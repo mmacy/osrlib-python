@@ -23,7 +23,7 @@ theme:
         name: Switch to light mode
 
 markdown_extensions:
-  # Explicit heading ids ({ #anchor }) — the generated reference pages carry them so
+  # Explicit heading ids ({ #anchor }): the generated reference pages carry them so
   # docstrings can cross-reference the content-id indexes via autorefs.
   - attr_list
   # Syntax highlighting for fenced and inline code. highlight tokenizes with
@@ -56,7 +56,7 @@ strict: true
 
 # `mkdocs serve` watches docs/ and mkdocs.yml by default, not the package source.
 # The API reference is generated from src/ docstrings via mkdocstrings, so watch it
-# too — otherwise docstring edits don't live-reload and the preview goes stale.
+# too. Otherwise docstring edits don't live-reload and the preview goes stale.
 watch:
   - src
 
