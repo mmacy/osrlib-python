@@ -777,8 +777,8 @@ class MonsterAbility(_Model):
     - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless
       `outcome` is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, and `length_feet`
       are whole numbers. Unless `targeting` is `"single"`, the param that sizes the area for its `shape` is a
-      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and otherwise `length_feet`, or
-      `side_feet` when there's no `length_feet`.
+      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and otherwise the first of
+      `length_feet`, `diameter_feet`, and `side_feet` that the params have.
     - `energy_drain`: `levels` is a whole number of at least 1, and `xp_policy` is `"halfway"` or
       `"level_minimum"`.
     - `paralysis`: `unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value, `duration` is a dice expression,
@@ -852,7 +852,7 @@ def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
 
 
 def _area_extent_feet(shape: str | None, dimensions: Mapping[str, Any]) -> int:
-    """Return an area's extent in feet from its shape: a sphere's diameter, a cube's side, or a length.
+    """Return an area's extent in feet from its shape: a sphere's diameter, a cube's side, or a length or diameter.
 
     A battle reads a breath's footprint and a spell's area through this, and a cone's span is this length less the
     gap the cone crosses first.
@@ -863,7 +863,10 @@ def _area_extent_feet(shape: str | None, dimensions: Mapping[str, Any]) -> int:
         return _whole_number_param(dimensions, "side_feet")
     if shape == "cone":
         return _whole_number_param(dimensions, "length_feet")
-    return _whole_number_param(dimensions, "length_feet" if "length_feet" in dimensions else "side_feet")
+    for key in ("length_feet", "diameter_feet"):
+        if key in dimensions:
+            return _whole_number_param(dimensions, key)
+    return _whole_number_param(dimensions, "side_feet")
 
 
 def _check_breath_weapon(params: Mapping[str, Any]) -> None:

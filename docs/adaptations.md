@@ -1331,7 +1331,7 @@ Locked by `test_battle.py::TestEffectConsumption`, and the invisible targets by 
 An area effect aimed at a monster group affects as many of the group as its shape covers. osrlib works that out from the shape's size, because the combat space is an abstract range track, not a map. The SRD leaves this to the referee, so it's a documented adaptation.
 
 - An area holds `ceil(span / 10) × width` creatures. The span is how far the shape reaches into the group, counted as one rank of creatures for every 10', a cell's depth.
-- A radius shape spans its diameter, because a circle reaches twice its radius across. Lines, cubes, and clouds span their length. A cone spans its length minus the caster's distance to the group, because a cone starts at the caster.
+- A radius shape spans its diameter, because a circle reaches twice its radius across. Lines, cubes, and clouds span their length. A shape that has only a diameter, such as the sea dragon's cloud of poison spittle, "20’ diameter", spans that diameter. A cone spans its length minus the caster's distance to the group, because a cone starts at the caster.
 - The width is the formation width, the same measure of the space that sets the party's rank width, because the monsters fight in the same space. With `formation_width_limit` off, the width has no limit.
 - For example, a *fire ball* has a 20' radius, so it spans 40'. In a 10' corridor, where the width is 2, it catches ceil(40 / 10) × 2 = 8 monsters. A cone 60' long, aimed at a group 30' away, spans 30', so in the same corridor it catches 6.
 - The area takes the group's creatures in spawn order, the fixed order in which the session created them, up to its capacity.

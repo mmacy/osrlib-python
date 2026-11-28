@@ -47,6 +47,7 @@ READ_KEYS: dict[str, tuple[str, ...]] = {
         "length_feet",
         "radius_feet",
         "side_feet",
+        "diameter_feet",
         "shape",
         "targeting",
         "element",
@@ -67,6 +68,7 @@ MALFORMED: tuple[object, ...] = ("ninety", "", ("a", "b"), -1, "9.5")
 COMPANIONS: dict[str, dict[str, object]] = {
     "radius_feet": {"shape": "sphere", "targeting": "area"},
     "side_feet": {"shape": "cube", "targeting": "area"},
+    "diameter_feet": {"shape": "cloud", "targeting": "area", "length_feet": None},
     "onset_amount": {"onset_unit": "turn", "onset_dice": None},
     "onset_dice": {"onset_unit": "turn", "onset_amount": None},
 }
@@ -200,10 +202,6 @@ def test_a_malformed_param_is_refused_at_load_or_plays(tag):
     print(tag, dict(outcomes))
 
 
-UNREACHED = {"breath_weapon": {"sea_dragon"}}
-"""The monsters whose unchanged copy never reaches the reader in the sweep's battle, by tag."""
-
-
 @pytest.mark.parametrize("tag", ["breath_weapon", "disease", "energy_drain", "paralysis", "poison", "regeneration"])
 def test_the_sweep_battle_reaches_the_reader_of_each_tag(tag):
     """The sweep's battle against an unchanged copy of each monster reaches the tag's reader, so a play outcome counts.
@@ -218,7 +216,7 @@ def test_the_sweep_battle_reaches_the_reader_of_each_tag(tag):
         events = _battle(MonsterTemplate.model_validate(_document(template, tag, {})), tag)
         if not _reached(template, tag, events):
             unreached.add(template.id)
-    assert unreached == UNREACHED.get(tag, set())
+    assert not unreached
 
 
 @pytest.mark.parametrize(
