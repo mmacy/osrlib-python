@@ -23,7 +23,13 @@ from osrlib.core.items import (
     magic_item_template,
     usable_by_class,
 )
-from osrlib.core.spells import MAGIC_STREAM, cast_from_scroll, caster_profile, validate_scroll_cast
+from osrlib.core.spells import (
+    MAGIC_STREAM,
+    cast_from_scroll,
+    caster_profile,
+    minimum_caster_level,
+    validate_scroll_cast,
+)
 from osrlib.core.validation import Rejection
 from osrlib.crawl._light import _requires_light
 from osrlib.crawl._party_members import _actable_target, _member_able, _named_spell_target, _remove_instance
@@ -72,15 +78,22 @@ def _identify_item_events(session, member, instance: MagicItemInstance) -> list:
 
 
 def _scroll_spell(session, spell_id: str):
-    """Return the session's spell for a spell on a scroll, or None when the session's catalog doesn't have it.
+    """Return the session's spell for a spell on a scroll, or None when the scroll's spell can't be read.
 
-    A scroll can hold a spell the catalog lacks, such as one from another adventure. Reading it, in a battle or out of
-    one, is refused with `items.scroll.unknown_spell`, as casting a memorized spell the catalog lacks is refused.
+    A scroll can hold a spell the catalog lacks, such as one from another adventure. It can also hold a spell the
+    adventure bundles that no built-in class casts, because its list is one only a class you write uses, such as
+    `"druid"`, or because no built-in class of its list ever has a slot of its level, such as a 6th-level spell on
+    the cleric list. A scroll's spell resolves at [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level],
+    which raises `ValueError` for such a spell, so it has no level to resolve at. Reading either kind, in a battle
+    or out of one, is refused with `items.scroll.unknown_spell`, as casting a memorized spell the catalog lacks is
+    refused. The call reads state and takes no draw.
     """
     try:
-        return session.effective_spells.get(spell_id)
+        spell = session.effective_spells.get(spell_id)
+        minimum_caster_level(spell)
     except ValueError:
         return None
+    return spell
 
 
 def _release_instance_effects(session, instance: MagicItemInstance) -> list:

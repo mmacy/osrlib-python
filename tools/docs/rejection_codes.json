@@ -101,7 +101,7 @@
   "items.remove.not_carried": "A referee tried to remove an item the member doesn't carry: fewer units of a mundane item than asked for, a magic item's catalog id rather than the instance id of a copy, or an instance id with a quantity other than 1.",
   "items.ring.hands_full": "The character tried to equip a third magic ring while already wearing the maximum of two.",
   "items.scroll.no_such_spell": "The character tried to read a spell from a scroll that isn't among the spells still inscribed on it.",
-  "items.scroll.unknown_spell": "The character tried to read a spell from a scroll, and the session's spell catalog doesn't have that spell, as for a scroll from another adventure.",
+  "items.scroll.unknown_spell": "The character tried to read a spell from a scroll, and the spell can't be read: the session's spell catalog doesn't have it, as for a scroll from another adventure, or no built-in class casts it, as for a bundled spell on a list only a custom class uses or a 6th-level spell on the cleric list. A scroll's spell resolves at the lowest level a built-in class casts it, so such a spell has no level to resolve at.",
   "items.scroll.spent": "The character tried to read from a scroll whose inscribed spells have all already been used up.",
   "items.scroll.wrong_caster": "The character tried to read an arcane or divine scroll but the character's class can't cast that kind of magic, and, for a thief attempting a magic-user scroll, doesn't meet the minimum level for that exception.",
   "items.use.battle_only": "The character tried to use a magic staff whose only power is a strike against a group, like the staff of striking, outside a battle. A strike is possible only as a battle declaration.",

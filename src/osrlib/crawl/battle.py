@@ -4138,8 +4138,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     spell_id = declaration.spell_id or remaining[0]
     spell = _magic_items._scroll_spell(session, spell_id)
     if spell is None:
-        # The declaration was refused at the top of the round for a spell the catalog lacks, and the catalog never
-        # changes in a session, so nothing reaches here. A read that did would spend nothing.
+        # The declaration was refused at the top of the round for a spell the catalog lacks or no built-in class
+        # casts. Neither the catalog nor the built-in classes change in a session, so nothing reaches here. A read
+        # that did would spend nothing.
         return []
     mode = declaration.spell_mode or spell.modes[0].key
     # The declaration is judged again, with the checks it passed at the top of the round,
