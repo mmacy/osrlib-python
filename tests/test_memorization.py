@@ -145,7 +145,7 @@ class TestOpenBookCapacity:
         magic_user, definition = make_character(streams, "magic_user", level=2, starting_spells=("sleep",))
         add_spell_to_book(magic_user, definition, load_spells(), "charm_person")
         drain_levels(magic_user, definition, xp_policy="level_minimum", stream=streams.get("advancement"))
-        # Level 1 capacity is one; the drained book holds two — floored at zero, never negative.
+        # Level 1 capacity is one; the drained book holds two: floored at zero, never negative.
         assert open_book_capacity(magic_user, definition, load_spells())[0] == 0
 
     def test_non_arcane_classes_answer_the_empty_tuple(self, streams):

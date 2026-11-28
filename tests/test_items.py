@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.items — purse, weights, movement rates, and legality."""
+"""Tests for osrlib.core.items: purse, weights, movement rates, and legality."""
 
 import pytest
 from hypothesis import given
@@ -258,7 +258,7 @@ class TestEquipLegality:
 
     def test_gear_combat_facets_are_exempt_from_weapon_policy(self):
         # Pinned: a cleric may buy, hold, and use holy water, a torch, and burning
-        # oil — and the rule deliberately over-grants: so may a magic-user.
+        # oil, and the rule deliberately over-grants: so may a magic-user.
         cleric = load_classes().get("cleric")
         magic_user = load_classes().get("magic_user")
         for item_id in ("holy_water", "torch", "oil_flask"):
@@ -276,7 +276,7 @@ class TestEquipLegality:
 
 
 class TestCarriedItemLookup:
-    """`Inventory.carried_item` — the one home for "does this pack hold item X"."""
+    """`Inventory.carried_item`: the one home for "does this pack hold item X"."""
 
     def test_it_finds_a_mundane_instance_wherever_it_is_carried(self):
         fighter = load_classes().get("fighter")

@@ -1,8 +1,8 @@
 """The phase 11 golden: the gated warren, refusal probes and all.
 
 Regenerate with `uv run python tests/generate_phase11_goldens.py` (and explain why
-in the commit message). The golden records the scripted delve — accepted commands,
-events, transcript, final streams, clock, doors, and packs — plus every refusal the
+in the commit message). The golden records the scripted delve (accepted commands,
+events, transcript, final streams, clock, doors, and packs) plus every refusal the
 script probed with. Rejections join neither log, so the replay runs the accepted
 commands alone; the two runs landing on identical state is the proof that a gate
 refusal consumes no draws, no time, and no items.

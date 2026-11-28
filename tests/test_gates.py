@@ -1,10 +1,10 @@
 """Gates: condition evaluation, the gated commands, consumption, and validation.
 
 Four groups. `TestConditionEvaluation` pins the union's semantics against live
-state — what counts as carried, whose inventory counts, how strictly a flag
+state: what counts as carried, whose inventory counts, how strictly a flag
 compares. `TestGatedCommands` walks the command census: which commands evaluate a
 gate, in what order relative to the mundane rejections, and which never look.
-`TestConsumption` covers the toll — what leaves whose pack, what the event says,
+`TestConsumption` covers the toll: what leaves whose pack, what the event says,
 and how often. `TestGateModels` and `TestGateValidation` cover the document
 surface: parsing, the trap-effect prohibition, and the item-id gate.
 """
@@ -103,7 +103,7 @@ def door_gate_session(gate, *, roster=STOCK_ROSTER, seed: int = 7, **door_fields
 
 
 def state_probe(session) -> tuple[dict, int, dict]:
-    """Streams, clock, and door overlay — what a refusal must leave untouched."""
+    """Streams, clock, and door overlay: what a refusal must leave untouched."""
     return (
         {key: value.model_dump() for key, value in session.streams.export_states().items()},
         session.clock.rounds,
@@ -173,7 +173,7 @@ class TestConditionEvaluation:
         assert hold(HasItemCondition(item_id="iron_spikes"), members=party.members)
 
     def test_a_spent_stack_is_not_carried(self):
-        """A quantity of zero — the empty magic quiver — satisfies nothing.
+        """A quantity of zero (the empty magic quiver) satisfies nothing.
 
         Otherwise a gate would pass on a stack its own toll could not take from.
         """
@@ -298,7 +298,7 @@ class TestGatedCommands:
     def test_the_dead_still_carry_what_a_door_asks_for(self):
         """The command seam's own proof of the domain: the party carries its dead.
 
-        Evaluation walks every member, living or dead — a key that rides a corpse
+        Evaluation walks every member, living or dead: a key that rides a corpse
         still opens its door, and a corpse still pays the toll it carries.
         """
         from osrlib.core.effects import Condition, grant_condition

@@ -2,7 +2,7 @@
 
 `TestMatching` pins each pattern against events that fit and events that don't,
 straight through the private matcher. `TestFiring` covers what decides whether a
-match becomes a firing — fired-state, conditions, document and batch order — and
+match becomes a firing (fired-state, conditions, document and batch order) and
 `TestSelectors`, `TestDrops`, and `TestCascadeDepth` cover what a firing issues and
 what happens when part of it cannot land. `TestQuestWalk`, `TestQuestRewards`, and
 `TestQuestFiat` do the same for the quest surface: the order the walk goes in, what a
@@ -83,7 +83,7 @@ def with_triggers(*triggers: TriggerSpec, adventure: Adventure | None = None) ->
 def build_tower() -> Adventure:
     """A two-cell tower whose stair lands the party inside a keyed area.
 
-    One command — `UseStairs` — therefore reports two crossings in one batch: the
+    One command (`UseStairs`) therefore reports two crossings in one batch: the
     level arrival, then the area the party landed in.
     """
     upper = LevelSpec(
