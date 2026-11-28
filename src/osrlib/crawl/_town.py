@@ -5,6 +5,7 @@ The temple's services and standard prices are `HEALING_SERVICES` in `osrlib.craw
 
 from typing import Any
 
+from osrlib.core._params import _flag_param
 from osrlib.core.character import Character
 from osrlib.core.combat import _healing_blocked
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition
@@ -242,7 +243,7 @@ def _temple_modes(spell: SpellTemplate) -> tuple[SpellMode, ...]:
     sold = [
         mode
         for mode in others
-        if not mode.manual and not (mode.effect is not None and mode.effect.params.get("undead_only"))
+        if not mode.manual and not (mode.effect is not None and _flag_param(mode.effect.params, "undead_only"))
     ]
     return (first, *sold)
 

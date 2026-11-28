@@ -7,10 +7,9 @@ Opening a door and opening a treasure cache spring their traps through the same 
 """
 
 from osrlib.core.classes import detection_check
-from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import DamageSource, SaveCategory, deal_damage, falling_damage, saving_throw
 from osrlib.core.dice import roll
-from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
+from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
 from osrlib.core.events import Event
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
 from osrlib.crawl._treasure import (
@@ -52,7 +51,7 @@ def _enter_hooks(session) -> list[Event]:
     for effect in list(session.ledger.active_on(ref)):
         kind = effect.definition.kind
         if kind == "burning_oil_pool":
-            dice = str(effect.definition.params.get("dice", "1d8"))
+            dice = _burning_oil_dice(effect.definition.params)
             for member in session.party.living_members():
                 result = roll(dice, session.streams.get(EXPLORATION_STREAM))
                 events.extend(
@@ -65,14 +64,7 @@ def _enter_hooks(session) -> list[Event]:
                     )
                 )
         elif kind == "web":
-            params = effect.definition.params
-            entangle = EffectDefinition(
-                kind="web",
-                condition=Condition.ENTANGLED,
-                duration_unit=TimeUnit(str(params.get("escape_unit", "turn"))),
-                duration_dice=str(params.get("escape_dice", "2d4")),
-                dispellable=True,
-            )
+            entangle = _web_entangle_definition(effect.definition.params)
             for member in session.party.living_members():
                 if session.ledger.active_on(member.id, "web"):
                     continue

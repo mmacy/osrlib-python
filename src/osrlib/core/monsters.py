@@ -96,6 +96,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import _flag_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core.alignment import Alignment
 from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import TimeUnit
@@ -772,7 +773,9 @@ class MonsterAbility(_Model):
 
     Constructing the ability raises `pydantic.ValidationError` when a param that play reads has a value play can't
     use, so `model_validate` refuses an adventure, a content pack, or a save that contains such a monster. A whole
-    number is checked with `int()`, as play reads it, so `"90"` and `True` pass. The checked params, by tag:
+    number is checked with `int()`, as play reads it, so `"90"` and `True` pass. A flag is read by its meaning:
+    `True`, `1`, and `"true"` in any letter case are true, `False`, `0`, and `"false"` in any letter case are false,
+    and any other value is refused. The checked params, by tag:
 
     - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless
       `outcome` is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, and `length_feet`
@@ -783,14 +786,15 @@ class MonsterAbility(_Model):
     - `energy_drain`: `levels` is a whole number of at least 1, and `xp_policy` is `"halfway"` or
       `"level_minimum"`.
     - `paralysis`: `unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value, `duration` is a dice expression,
-      and `unaffected` is a list or a string.
+      `unaffected` is a list or a string, and `attacks_others` is a flag.
     - `poison`: `save_modifier` is a whole number. When `onset_unit` is given, it's a `TimeUnit` value, and
       exactly one of `onset_amount`, a whole number, and `onset_dice`, a dice expression, goes with it.
     - `disease`: `kind` isn't empty.
     - `regeneration`: the params build an effect through
       [`regeneration_definition`][osrlib.core.effects.regeneration_definition], so `per_round` and
-      `delay_rounds` are whole numbers of at least 0 and `revive` is a dice expression. `blocked_by` is a list
-      of elements or one element as a string.
+      `delay_rounds` are whole numbers of at least 0, `revive` is a dice expression, and `while_alive` is a flag.
+      `blocked_by` is a list of elements or one element as a string.
+    - `surprise`: `meets_gaze` is a flag, unless the ability is `manual`, which a battle never reads.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
     isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
@@ -805,6 +809,9 @@ class MonsterAbility(_Model):
             return self
         if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
             # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
+            return self
+        if self.tag == "surprise" and self.manual:
+            # A battle reads a surprise's gaze only from an ability that isn't manual.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
         try:
@@ -830,24 +837,6 @@ def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility |
     [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
     """
     return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
-
-
-def _whole_number_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
-    """Return an ability param as `int()` reads it, or `default` when the params don't have the key.
-
-    Raises:
-        ValueError: If `int()` can't read the value. The message names the key.
-    """
-    value = params.get(key, default)
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
-
-
-def _optional_whole_number_param(params: Mapping[str, Any], key: str) -> int | None:
-    """Return an ability param as `int()` reads it, or None when the params don't have the key."""
-    return _whole_number_param(params, key) if key in params else None
 
 
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
@@ -941,6 +930,11 @@ def _spares_elves(params: Mapping[str, Any]) -> bool:
 def _check_paralysis(params: Mapping[str, Any]) -> None:
     _paralysis_definition(params)
     _spares_elves(params)
+    _flag_param(params, "attacks_others")
+
+
+def _check_surprise(params: Mapping[str, Any]) -> None:
+    _flag_param(params, "meets_gaze")
 
 
 def _poison_onset(params: Mapping[str, Any]) -> EffectDefinition | None:
@@ -1003,6 +997,7 @@ _PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
     "paralysis": _check_paralysis,
     "poison": _check_poison,
     "regeneration": _check_regeneration,
+    "surprise": _check_surprise,
 }
 """The check of each tag whose params play reads and converts, keyed by tag.
 

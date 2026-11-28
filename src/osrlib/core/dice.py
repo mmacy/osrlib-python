@@ -74,13 +74,19 @@ takes any positive bound.
 # Canonical ASCII digits only, no leading zeros, bounded lengths. Whatever parse accepts
 # becomes part of the grammar, so this pattern rejects what \d would accept (Unicode digits,
 # 5000-digit numerals) before anyone comes to depend on it.
+_MODIFIER_DIGITS = 6
+"""The most digits a modifier in an expression string can have."""
+
+_MAX_MODIFIER = 10**_MODIFIER_DIGITS - 1
+"""The largest modifier, up or down, that an expression string can write: 999,999."""
+
 _EXPRESSION_PATTERN = re.compile(
-    r"""
-    (?P<count>[1-9][0-9]{0,2})?
+    rf"""
+    (?P<count>[1-9][0-9]{{0,2}})?
     d
-    (?P<sides>%|[1-9][0-9]{0,2})
-    (?P<modifier>[+-](?:0|[1-9][0-9]{0,5}))?
-    (?:[x×*](?P<multiplier>[1-9][0-9]{0,5}))?
+    (?P<sides>%|[1-9][0-9]{{0,2}})
+    (?P<modifier>[+-](?:0|[1-9][0-9]{{0,{_MODIFIER_DIGITS - 1}}}))?
+    (?:[x×*](?P<multiplier>[1-9][0-9]{{0,5}}))?
     """,
     re.IGNORECASE | re.VERBOSE,
 )

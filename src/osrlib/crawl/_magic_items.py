@@ -8,7 +8,7 @@ effects through them.
 from collections.abc import Mapping
 from typing import Any
 
-from osrlib.core.classes import _class_param
+from osrlib.core._params import _whole_number_param
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import SaveCategory, saving_throw
 from osrlib.core.creature import Creature
@@ -460,7 +460,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
             if profile is None or profile.kind != "divine":
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
         elif profile is None or profile.kind != "arcane":
-            if thief_params is not None and member.level >= _class_param(thief_params, "min_level", 10):
+            if thief_params is not None and member.level >= _whole_number_param(thief_params, "min_level", 10):
                 thief_reading = True
             else:
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
@@ -512,7 +512,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
             )
         )
         if thief_reading and thief_params is not None:
-            error_pct = _class_param(thief_params, "error_pct", 10)
+            error_pct = _whole_number_param(thief_params, "error_pct", 10)
             if stream.randbelow(100) + 1 <= error_pct:
                 # The 10% error resolves as a fizzle that consumes the spell.
                 # RAW leaves the "unusual or deleterious effect" to the referee,

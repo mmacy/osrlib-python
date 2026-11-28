@@ -10,7 +10,7 @@ from functools import cache
 
 from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.combat import burning_oil_pool_definition
-from osrlib.core.effects import EffectDefinition
+from osrlib.core.effects import _DEFAULT_LIGHT_FEET, EffectDefinition, _light_radius_feet
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_location import _cell_ref, _level, _location, _position
@@ -93,20 +93,6 @@ def _sight_line_feet(session) -> int | None:
             run += 1
         longest = max(longest, run)
     return max(1, longest) * _CELL_FEET
-
-
-_DEFAULT_LIGHT_FEET = 30
-
-
-def _light_radius_feet(params) -> int:
-    """The radius of one light-family effect, in feet.
-
-    Equipment and magic-item light sources store the radius under
-    `light_radius_feet`. The *light* spell family stores it under `radius_feet`.
-    Read whichever the source has, falling back to the torch default.
-    """
-    raw = params.get("light_radius_feet", params.get("radius_feet"))
-    return int(raw) if raw is not None else _DEFAULT_LIGHT_FEET
 
 
 def _light_reveal(session) -> tuple[str | None, set[Position]]:

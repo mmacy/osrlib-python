@@ -100,12 +100,23 @@ assert ledger.effects == []
 ```
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import (
+    _dice_param,
+    _flag_param,
+    _names_param,
+    _optional_whole_number_param,
+    _required_param,
+    _save_category_param,
+    _time_unit_param,
+    _whole_number_param,
+)
+from osrlib.core.abilities import _check_score
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.creature import Creature
 from osrlib.core.dice import parse, roll
@@ -654,7 +665,8 @@ class ModifierSpec(_Model):
     value: int = 0
     """The signed adjustment, like +1 for *bless*'s attack bonus or -1 for *protection from evil*'s penalty on
     attackers. For `ac_set` and `ac_set_vs_missile` it's the armour class to set, and for `strength_set` the
-    strength score. Leave it at 0 for a kind that uses `dice` or acts as a flag."""
+    strength score, from 3 to 18: constructing a `strength_set` modifier with any other value raises
+    `pydantic.ValidationError`. Leave it at 0 for a kind that uses `dice` or acts as a flag."""
 
     dice: str | None = None
     """A dice expression rolled instead of adding `value`, for a kind that grants dice, like *striking*'s `"1d6"`
@@ -691,6 +703,12 @@ class ModifierSpec(_Model):
         if value not in MODIFIER_KINDS:
             raise ValueError(f"modifier kind must be one of {sorted(MODIFIER_KINDS)}, got {value!r}")
         return value
+
+    @model_validator(mode="after")
+    def _set_score_must_be_a_score(self) -> ModifierSpec:
+        if self.kind == "strength_set":
+            _check_score(self.value)
+        return self
 
     @field_validator("dice")
     @classmethod
@@ -1014,6 +1032,7 @@ class EffectDefinition(_Model):
     - `permanent` is set and the definition has a duration.
     - `tick` or `expiry` isn't a name osrlib defines.
     - The `"splash_damage"` expiry has no `dice` param.
+    - A param that osrlib reads has a value it can't use, as `params` lists.
 
     A malformed dice expression in `duration_dice`, in the `"splash_damage"` expiry's `dice` param, or in the
     `"regeneration"` tick's `revive` param raises [`ContentValidationError`][osrlib.errors.ContentValidationError].
@@ -1128,9 +1147,33 @@ class EffectDefinition(_Model):
 
     Constructing a definition raises `pydantic.ValidationError` when one of these integer params is present and
     isn't a whole number: `per_round` and `delay_rounds` on a regeneration tick, which can't be negative either,
-    `strength_set` on a `weakness_strength_set` expiry, and `healing_rest_days`, which has to be at least 1.
+    `strength_set` on a `weakness_strength_set` expiry, which is required and has to be an ability score from 3 to
+    18, and `healing_rest_days`, which has to be at least 1. It raises the same error when the `"splash_damage"`
+    expiry's `dice` can roll below 0, because the ledger deals the roll as damage, and when a regeneration tick's
+    `while_alive` isn't a flag, as the next paragraph describes flags.
 
-    osrlib ignores any key it doesn't read, so you can store your own values here."""
+    The crawl reads more params, by the effect's kind or condition, and constructing a definition raises
+    `pydantic.ValidationError` for a value it can't use, so [`load_game`][osrlib.persistence.load_game] refuses a
+    save whose ledger holds one. A whole number is checked with `int()`, as play reads it, so `"60"` and `True` pass.
+    A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
+    `"false"` in any letter case are false, and any other value is refused. The checked params:
+
+    - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `bars_melee_from` is a list
+      of creature categories or one category as a string, and `healing_rest_days` is as above.
+    - On an effect whose `condition` is `confused`: `resave_category` is a
+      [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
+      `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
+      `behaviour_table` is a band and an outcome, like `"2-5:attack_caster_group"`.
+    - `light` and `continual_light`: `light_radius_feet`, or `radius_feet` when that's absent, is a whole number.
+    - `darkness` and `continual_darkness`: `blocks_infravision` is a flag.
+    - `infravision`: `range_feet` is a whole number.
+    - `protection_ward`: `affected_1_3`, `affected_4_5`, and `affected_6_plus` are whole numbers, `all_affected` is
+      a flag, and `bars_template_ids` and `bars_categories` are lists or one name as a string.
+    - `web`: `escape_unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value and `escape_dice` a dice expression.
+    - `burning_oil_pool`: `dice` is a dice expression that can't roll below 0.
+
+    osrlib ignores any other key, and any key of a kind the list leaves out, so you can store your own values
+    there."""
 
     @field_validator("duration_dice")
     @classmethod
@@ -1152,17 +1195,60 @@ class EffectDefinition(_Model):
         if self.expiry == "splash_damage":
             if "dice" not in self.params:
                 raise ValueError("the splash_damage expiry needs a dice param")
-            parse(str(self.params["dice"]))
+            _splash_dice(self.params)
         if self.tick == "regeneration":
             if "revive" in self.params:
                 parse(str(self.params["revive"]))
             _check_int_param(self.params, "per_round", minimum=0)
             _check_int_param(self.params, "delay_rounds", minimum=0)
+            _flag_param(self.params, "while_alive")
         if self.expiry == "weakness_strength_set":
-            _check_int_param(self.params, "strength_set")
+            try:
+                _weakness_curse(self.params)
+            except ValidationError as error:
+                raise ValueError(f"the strength_set param can't set strength: {error.errors()[0]['msg']}") from None
         # natural_healing divides the rest days by this, so it has to be a whole number of at least 1.
         _check_int_param(self.params, "healing_rest_days", minimum=1)
         return self
+
+    @model_validator(mode="after")
+    def _params_can_play(self) -> EffectDefinition:
+        try:
+            _check_any_effect_params(self.params)
+            if self.condition is Condition.CONFUSED:
+                _check_confusion_params(self.params)
+            check = _EFFECT_PARAM_CHECKS.get(self.kind)
+            if check is not None:
+                check(self.params)
+        except TypeError as error:
+            # The readers' TypeErrors become ValueErrors, so constructing the definition raises ValidationError.
+            raise ValueError(f"the {self.kind} params can't be played: {error}") from None
+        return self
+
+
+def _splash_dice(params: Mapping[str, Any]) -> str:
+    """The second round of damage a `"splash_damage"` expiry deals: its `dice`, which can't roll below 0.
+
+    The ledger passes the roll to `deal_damage`, which refuses a negative amount.
+    """
+    return _dice_param(params, "dice", minimum=0)
+
+
+def _weakness_curse(params: Mapping[str, Any]) -> EffectDefinition:
+    """The Ring of Weakness curse a `"weakness_strength_set"` expiry attaches: STR set to its `strength_set` param.
+
+    Raises:
+        ValueError: If `strength_set` is missing or isn't a whole number.
+        pydantic.ValidationError: If `strength_set` isn't an ability score, 3 to 18.
+    """
+    _required_param(params, "strength_set")
+    return EffectDefinition(
+        kind="ring_of_weakness",
+        stacking="ignore",
+        modifiers=(
+            ModifierSpec(kind="strength_set", value=_whole_number_param(params, "strength_set"), from_item=True),
+        ),
+    )
 
 
 def _check_int_param(params: Mapping[str, Any], key: str, *, minimum: int | None = None) -> None:
@@ -1176,6 +1262,150 @@ def _check_int_param(params: Mapping[str, Any], key: str, *, minimum: int | None
         raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
     if minimum is not None and number < minimum:
         raise ValueError(f"the {key} param has to be at least {minimum}, got {number}")
+
+
+_LIGHT_EFFECT_KINDS = frozenset({"light", "continual_light"})
+"""The effect kinds whose light radius the crawl reads, those in
+[`LIGHT_EFFECT_KINDS`][osrlib.crawl.session.LIGHT_EFFECT_KINDS]. `osrlib.core` can't import the crawl, so the set is
+written out here too."""
+
+_DARKNESS_EFFECT_KINDS = frozenset({"darkness", "continual_darkness"})
+"""The effect kinds whose `blocks_infravision` flag the crawl reads, those in
+[`DARKNESS_EFFECT_KINDS`][osrlib.crawl.session.DARKNESS_EFFECT_KINDS]. `osrlib.core` can't import the crawl, so the
+set is written out here too."""
+
+_DEFAULT_LIGHT_FEET = 30
+"""The radius of a light whose params give none, a torch's."""
+
+_DEFAULT_INFRAVISION_FEET = 60
+"""How far infravision sees when its data gives no range. The Hazards and Challenges page: "Infravision works within a
+limited range (60' for monsters, unless specified otherwise in a monster's description)." The dwarf and the elf have
+"infravision to 60'"."""
+
+
+def _light_radius_feet(params: Mapping[str, Any]) -> int:
+    """The radius of one light-family effect, in feet.
+
+    Equipment and magic-item light sources store the radius under `light_radius_feet`. The *light* spell family
+    stores it under `radius_feet`. Read whichever the source has, falling back to the torch default.
+    """
+    key = "light_radius_feet" if "light_radius_feet" in params else "radius_feet"
+    return _whole_number_param(params, key, _DEFAULT_LIGHT_FEET)
+
+
+def _infravision_range_feet(params: Mapping[str, Any]) -> int:
+    """How far an `infravision` effect lets its bearer see, in feet: its `range_feet`, or 60 when it has none."""
+    return _whole_number_param(params, "range_feet", _DEFAULT_INFRAVISION_FEET)
+
+
+def _melee_bar_categories(params: Mapping[str, Any]) -> tuple[str, ...]:
+    """The creature categories an effect's `bars_melee_from` param bars from starting a melee with its bearer.
+
+    *Protection from evil* bars enchanted and conjured creatures. A string is one category.
+    """
+    return _names_param(params, "bars_melee_from")
+
+
+def _check_any_effect_params(params: Mapping[str, Any]) -> None:
+    """Check the params that the crawl reads from an effect of any kind: *haste*'s multipliers and the melee bar."""
+    _optional_whole_number_param(params, "attacks_multiplier")
+    _optional_whole_number_param(params, "movement_multiplier")
+    _melee_bar_categories(params)
+
+
+def _confusion_resave_category(params: Mapping[str, Any]) -> Any:
+    """The saving throw a confused creature rolls to shake off the confusion: its `resave_category`, or spells."""
+    return _save_category_param(params, "resave_category", "spells")
+
+
+def _confusion_resave_hd_min(params: Mapping[str, Any]) -> int:
+    """The Hit Dice a confused creature needs to re-save each round: its `resave_hd_min_count`, or 3."""
+    return _whole_number_param(params, "resave_hd_min_count", 3)
+
+
+def _confusion_behaviour_dice(params: Mapping[str, Any]) -> str:
+    """The dice a confused creature rolls each round for what it does: its `behaviour_dice`, or `2d6`."""
+    return _dice_param(params, "behaviour_dice", "2d6")
+
+
+def _behaviour_bands(params: Mapping[str, Any]) -> tuple[tuple[int, int, str], ...]:
+    """The bands of a confusion's `behaviour_table`, each the lowest roll, the highest roll, and the outcome.
+
+    An entry is a band and an outcome, like `"2-5:attack_caster_group"` or `"12:no_action"`. A string is one entry.
+
+    Raises:
+        ValueError: If an entry's band isn't a whole number or two whole numbers joined by `-`.
+    """
+    bands = []
+    for entry in _names_param(params, "behaviour_table"):
+        band, _, outcome = entry.partition(":")
+        low, _, high = band.partition("-")
+        try:
+            bands.append((int(low), int(high or low), outcome))
+        except ValueError:
+            raise ValueError(f"the behaviour_table entry {entry!r} has to be a band of rolls and an outcome") from None
+    return tuple(bands)
+
+
+def _check_confusion_params(params: Mapping[str, Any]) -> None:
+    _confusion_resave_category(params)
+    _confusion_resave_hd_min(params)
+    _flag_param(params, "resave_at_hd_count_2_with_bonus")
+    _confusion_behaviour_dice(params)
+    _behaviour_bands(params)
+
+
+_WARD_BANDS = ("affected_1_3", "affected_4_5", "affected_6_plus")
+"""The params of a scroll of protection's ward that count the monsters it bars in each Hit Dice band."""
+
+
+def _check_protection_ward(params: Mapping[str, Any]) -> None:
+    for band in _WARD_BANDS:
+        _whole_number_param(params, band)
+    _flag_param(params, "all_affected")
+    _names_param(params, "bars_template_ids")
+    _names_param(params, "bars_categories")
+
+
+def _check_darkness(params: Mapping[str, Any]) -> None:
+    _flag_param(params, "blocks_infravision")
+
+
+def _web_escape(params: Mapping[str, Any]) -> tuple[TimeUnit, str]:
+    """How long a *web* cast at a cell holds each creature that enters it: its `escape_unit` and `escape_dice`.
+
+    A web that gives neither holds for 2d4 turns.
+    """
+    return _time_unit_param(params, "escape_unit", "turn"), _dice_param(params, "escape_dice", "2d4")
+
+
+def _web_entangle_definition(params: Mapping[str, Any]) -> EffectDefinition:
+    """The entangling effect a *web* cast at a cell attaches to each creature that enters it, for `_web_escape`."""
+    unit, dice = _web_escape(params)
+    return EffectDefinition(
+        kind="web", condition=Condition.ENTANGLED, duration_unit=unit, duration_dice=dice, dispellable=True
+    )
+
+
+def _burning_oil_dice(params: Mapping[str, Any]) -> str:
+    """The damage a burning-oil pool deals to each creature that enters its cell: its `dice`, or `1d8`."""
+    return _dice_param(params, "dice", "1d8", minimum=0)
+
+
+_EFFECT_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
+    **dict.fromkeys(_LIGHT_EFFECT_KINDS, _light_radius_feet),
+    **dict.fromkeys(_DARKNESS_EFFECT_KINDS, _check_darkness),
+    "infravision": _infravision_range_feet,
+    "protection_ward": _check_protection_ward,
+    "web": _web_escape,
+    "burning_oil_pool": _burning_oil_dice,
+}
+"""The check of each effect kind whose params the crawl reads and converts, keyed by kind.
+
+Each check calls the functions the readers call, so it accepts what play accepts. The params that the crawl reads from
+an effect of any kind are checked by `_check_any_effect_params`, and a confused effect's by `_check_confusion_params`.
+A kind that isn't here has no other params that play converts.
+"""
 
 
 class ActiveEffect(_Model):
@@ -1715,15 +1945,7 @@ class EffectsLedger(_Model):
             # The Ring of Weakness's onset ran out: the curse takes hold as an
             # indefinite item-kind effect setting STR to the printed value.
             # `advance` checked for the allocator before the clock moved.
-            follow_on = EffectDefinition(
-                kind="ring_of_weakness",
-                stacking="ignore",
-                modifiers=(
-                    ModifierSpec(
-                        kind="strength_set", value=_int_param(definition.params, "strength_set"), from_item=True
-                    ),
-                ),
-            )
+            follow_on = _weakness_curse(definition.params)
             clock_now = GameClock(rounds=current_round)
             _, attach_events = self.attach(
                 follow_on, effect.target_ref, clock=clock_now, allocator=allocator, registry=registry
@@ -1734,10 +1956,9 @@ class EffectsLedger(_Model):
             # module scope would create a cycle.
             from osrlib.core.combat import DamageSource, deal_damage
 
-            dice = definition.params.get("dice")
             keys = definition.params.get("keys", ())
             element = definition.params.get("element")
-            result = roll(str(dice), stream)
+            result = roll(_splash_dice(definition.params), stream)
             source = DamageSource(
                 keys=tuple(str(key) for key in keys) if isinstance(keys, tuple) else (),
                 element=str(element) if element is not None else None,
@@ -1797,7 +2018,7 @@ class EffectsLedger(_Model):
         params = definition.params
         per_round = _int_param(params, "per_round")
         delay = _int_param(params, "delay_rounds")
-        while_alive = bool(params.get("while_alive", False))
+        while_alive = _flag_param(params, "while_alive")
         revive_dice = params.get("revive")
         target_id = _entity_id(target)
         regenerable_max = target.max_hp - getattr(target, "nonregen_damage", 0)

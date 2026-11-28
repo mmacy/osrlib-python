@@ -404,8 +404,7 @@ class AbilityTables(_Model):
         return self
 
     def _row[RowT: ScoreBand](self, rows: tuple[RowT, ...], score: int) -> RowT:
-        if not MIN_SCORE <= score <= MAX_SCORE:
-            raise ValueError(f"ability score must be in {MIN_SCORE}-{MAX_SCORE}, got {score}")
+        _check_score(score)
         for row in rows:
             if row.min_score <= score <= row.max_score:
                 return row
@@ -1475,3 +1474,12 @@ def apply_adjustment(
     for ability, amount in adjustment.raised.items():
         adjusted[ability] += amount
     return adjusted
+
+
+def _check_score(score: int) -> None:
+    """Raise `ValueError` when `score` isn't an ability score, from `MIN_SCORE` to `MAX_SCORE`.
+
+    The ability tables read a score through this, and so does a `strength_set` modifier when it's built.
+    """
+    if not MIN_SCORE <= score <= MAX_SCORE:
+        raise ValueError(f"ability score must be in {MIN_SCORE}-{MAX_SCORE}, got {score}")

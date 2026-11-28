@@ -73,6 +73,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 import osrlib.core
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import _whole_number_param
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.dice import ALLOWED_SIDES
 from osrlib.core.effects import kill
@@ -477,7 +478,7 @@ class ClassAbility(_Model):
     def _whole_number_params_read(self) -> ClassAbility:
         for key in _WHOLE_NUMBER_PARAMS.get(self.tag, ()):
             if key in self.params:
-                _class_param(self.params, key, 0)
+                _whole_number_param(self.params, key, 0)
         return self
 
 
@@ -494,20 +495,7 @@ _WHOLE_NUMBER_PARAMS: dict[str, tuple[str, ...]] = {
     "scroll_use": ("min_level", "error_pct"),
 }
 """The params that play reads from a class ability as whole numbers, by tag. Every reader reads them with
-`_class_param`."""
-
-
-def _class_param(params: Mapping[str, int | str], key: str, default: int) -> int:
-    """Return a class ability's whole-number param as `int()` reads it, or `default` when the params don't have it.
-
-    Raises:
-        ValueError: If `int()` can't read the value. The message names the key.
-    """
-    value = params.get(key, default)
-    try:
-        return int(value)
-    except ValueError:
-        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
+`_whole_number_param`."""
 
 
 class ClassDefinition(_Model):
@@ -1184,7 +1172,7 @@ def detection_check(chance_in_six: int, *, stream: RngStream) -> DetectionResult
 def _ability_chance(definition: ClassDefinition, tag: str) -> int | None:
     for ability in definition.abilities:
         if ability.tag == tag:
-            return _class_param(ability.params, "chance_in_six", 0)
+            return _whole_number_param(ability.params, "chance_in_six", 0)
     return None
 
 

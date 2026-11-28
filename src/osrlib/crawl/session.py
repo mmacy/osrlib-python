@@ -108,6 +108,7 @@ from typing import Any, Literal, Protocol, overload
 
 from pydantic import ConfigDict, Field
 
+from osrlib.core._params import _flag_param
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
@@ -1986,7 +1987,7 @@ class GameSession:
             if effect.target_ref == member_id and effect.definition.kind in DARKNESS_EFFECT_KINDS
         ]
         if darkness:
-            blocks = any(bool(effect.definition.params.get("blocks_infravision")) for effect in darkness)
+            blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
             return False, not blocks
         lit = any(
             effect.target_ref in living_ids and effect.definition.kind in LIGHT_EFFECT_KINDS
