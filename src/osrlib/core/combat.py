@@ -134,7 +134,7 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ConfigDict
 
 from osrlib.core._descriptions import _StrEnum
-from osrlib.core.classes import SavingThrows
+from osrlib.core.classes import SavingThrows, _class_param
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
 from osrlib.core.dice import RollResult, roll
@@ -180,7 +180,16 @@ from osrlib.core.items import (
     equipped_item_modifiers,
     magic_item_template,
 )
-from osrlib.core.monsters import Element, MonsterAbility, MonsterAttack, MonsterInstance, _breath_damage_rolls
+from osrlib.core.monsters import (
+    Element,
+    MonsterAttack,
+    MonsterInstance,
+    _breath_damage_rolls,
+    _energy_drain_terms,
+    _hit_effect_ability,
+    _optional_whole_number_param,
+    _regeneration_blocked_by,
+)
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult, reaction_result, to_hit_ac
@@ -1360,7 +1369,7 @@ def _defender_descending_ac(defender: Any, context: AttackContext, *, missile: b
     if context.attacker_large:
         params = _class_ability_params(defender, "defensive_bonus")
         if params is not None:
-            ac -= int(params.get("ac_bonus", 0))
+            ac -= _class_param(params, "ac_bonus", 0)
     # AC-set modifiers (*shield*): the effective AC is the better of the defender's
     # AC and the set value, never worse, which for descending AC is the minimum.
     set_kind = "ac_set_vs_missile" if missile else "ac_set"
@@ -1498,11 +1507,11 @@ def attack_roll(
         modifier += band if band is not None else 0
         halfling = _class_ability_params(attacker, "missile_attack_bonus")
         if halfling is not None:
-            modifier += int(halfling.get("bonus", 0))
+            modifier += _class_param(halfling, "bonus", 0)
     else:
         modifier += melee_modifier_for(attacker)
     if back_stab is not None:
-        modifier += int(back_stab.get("attack_bonus", 0))
+        modifier += _class_param(back_stab, "attack_bonus", 0)
     if context.defender_retreating:
         modifier += 2
     # An enchanted arm's bonus (versus-clauses swapping in their alternate).
@@ -1853,7 +1862,7 @@ def damage_roll(
     if context.behind_target and context.target_unaware:
         back_stab = _class_ability_params(attacker, "back_stab")
         if back_stab is not None:
-            multiplier *= int(back_stab.get("damage_multiplier", 1))
+            multiplier *= _class_param(back_stab, "damage_multiplier", 1)
     total = (sum(rolls) + modifier) * multiplier
     return RollResult(rolls=rolls, modifier=modifier, multiplier=multiplier, total=max(1, total))
 
@@ -2027,7 +2036,7 @@ def deal_damage(
         # never counts more than the damage the target had before this hit.
         before = min(regenerator.nonregen_damage, damage_before)
         regenerator.nonregen_damage = before
-        blocked_by = tuple(str(element) for element in regeneration.get("blocked_by", ()))
+        blocked_by = _regeneration_blocked_by(regeneration)
         blocked = source.element is not None and source.element in blocked_by
         if blocked:
             regenerator.nonregen_damage = min(regenerator.max_hp, before + amount)
@@ -2614,7 +2623,7 @@ def participant_modifier(combatant: Combatant, *, monster_modifier: int = 0) -> 
     modifier = getattr(combatant, "initiative_modifier", 0)
     bonus = _class_ability_params(combatant, "initiative_bonus")
     if bonus is not None:
-        modifier += int(bonus.get("bonus", 0))
+        modifier += _class_param(bonus, "bonus", 0)
     return modifier
 
 
@@ -3535,7 +3544,8 @@ def resolve_energy_drain(
 
     Args:
         attacker: The draining [`MonsterInstance`][osrlib.core.monsters.MonsterInstance],
-            whose template has an `energy_drain` ability.
+            whose template has an `energy_drain` ability. The drain uses the first one that isn't manual and has
+            the `touch` vector or no vector.
         target: The drained [`Creature`][osrlib.core.creature.Creature], a
             [`Character`][osrlib.core.character.Character] or a `MonsterInstance`. Its type
             decides whether levels or Hit Dice come off. The function changes it in place.
@@ -3558,8 +3568,9 @@ def resolve_energy_drain(
         [`kill`][osrlib.core.effects.kill] follow it.
 
     Raises:
-        ValueError: If the attacker has no `energy_drain` ability, so it doesn't drain, or a
-            character target has a memorized spell that isn't in `spell_catalog`. The message for
+        ValueError: If the attacker has no `energy_drain` ability that a hit applies, one that isn't manual and has
+            the `touch` vector or no vector, so it doesn't drain, or a character target has a memorized spell that
+            isn't in `spell_catalog`. The message for
             a spell includes its id. The function changes nothing first.
 
     Examples:
@@ -3583,24 +3594,22 @@ def resolve_energy_drain(
     """
     from osrlib.core.classes import drain_levels
 
-    params = _monster_ability_params(attacker, "energy_drain")
-    if params is None:
-        raise ValueError(f"{_entity_id(attacker)} has no energy_drain ability")
-    levels = int(params.get("levels", 1))
+    template = getattr(attacker, "template", None)
+    ability = _hit_effect_ability(template, "energy_drain") if template is not None else None
+    if ability is None:
+        raise ValueError(f"{_entity_id(attacker)} has no energy_drain ability that a hit applies")
+    levels, xp_policy = _energy_drain_terms(ability.params)
     if getattr(target, "definition", None) is not None:
         # A class definition is a character's, and its absence is what marks a monster.
         # The branch has settled which the target is, and the casts state that, since a `getattr`
         # test proves nothing to the type checker. The type name stays quoted because
         # `Character` is imported for type checking alone and `cast` never evaluates it.
         character = cast("Character", target)
-        # The params gate above proves the ability is there. The second lookup is for its
-        # prose, which the params don't contain.
-        ability = cast(MonsterAbility, attacker.template.ability("energy_drain"))
         result = drain_levels(
             character,
             character.definition,
             levels=levels,
-            xp_policy=str(params.get("xp_policy", "level_minimum")),
+            xp_policy=xp_policy,
             stream=stream,
             spawn_consequence=ability.prose,
             spell_catalog=spell_catalog,
@@ -3915,12 +3924,12 @@ def validate_breath(monster: MonsterInstance) -> list[Rejection]:
     params = _monster_ability_params(monster, "breath_weapon")
     if params is None:
         return [Rejection(code="combat.breath.no_breath_weapon", params={"monster": _entity_id(monster)})]
-    limit = params.get("uses_per_day")
-    if limit is not None and getattr(monster, "breath_uses_today", 0) >= int(limit):
+    limit = _optional_whole_number_param(params, "uses_per_day")
+    if limit is not None and getattr(monster, "breath_uses_today", 0) >= limit:
         return [
             Rejection(
                 code="combat.breath.exhausted",
-                params={"monster": _entity_id(monster), "uses_per_day": int(limit)},
+                params={"monster": _entity_id(monster), "uses_per_day": limit},
             )
         ]
     return []

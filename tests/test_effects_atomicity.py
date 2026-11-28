@@ -305,7 +305,7 @@ def dragon_document(**breath) -> dict:
 @pytest.mark.parametrize("breath", [{"damage": "lots"}, {"damage": None}, {"damage": "current"}])
 def test_a_monster_whose_breath_could_never_be_rolled_is_refused(breath):
     """A breath weapon's damage is rolled in a battle, so a bundled monster's is checked when the document loads."""
-    with pytest.raises(ValidationError, match="breath_weapon damage"):
+    with pytest.raises(ValidationError, match="breath_weapon params can.t be played: the damage param"):
         type(load_monsters().get("red_dragon")).model_validate(dragon_document(**breath))
 
 
@@ -328,7 +328,7 @@ def test_an_adventure_with_an_unrollable_breath_is_refused_when_it_loads():
     }
     assert Adventure.model_validate(document).monsters[0].id == "odd_dragon"
     document["monsters"] = [dragon_document(damage="lots")]
-    with pytest.raises(ValidationError, match="breath_weapon damage") as refused:
+    with pytest.raises(ValidationError, match="breath_weapon params can.t be played: the damage param") as refused:
         Adventure.model_validate(document)
     assert refused.value.error_count() == 1
 

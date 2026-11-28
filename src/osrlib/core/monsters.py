@@ -90,7 +90,7 @@ print(template.xp, template.ability("regeneration").params["per_round"])
 ```
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
@@ -98,9 +98,16 @@ from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_v
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
 from osrlib.core.classes import SavingThrows
+from osrlib.core.clock import TimeUnit
 from osrlib.core.creature import _assign_or_restore
 from osrlib.core.dice import parse
-from osrlib.core.effects import ActiveCondition, ActiveModifier, Condition, regeneration_definition
+from osrlib.core.effects import (
+    ActiveCondition,
+    ActiveModifier,
+    Condition,
+    EffectDefinition,
+    regeneration_definition,
+)
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.errors import ContentValidationError
@@ -763,39 +770,84 @@ class MonsterAbility(_Model):
     A troll's regeneration has `delay_rounds` 3 and `per_round` 3, and a wight's energy drain has
     `levels` 1. The keys differ by tag. Empty when the SRD gives no numbers.
 
-    A `regeneration` ability's params become an effect when an encounter starts, through
-    [`regeneration_definition`][osrlib.core.effects.regeneration_definition]. Constructing the ability raises
-    `pydantic.ValidationError` when the params can't build that effect, such as a `per_round` of `"three"` or a
-    `revive` of `"lots"`, which isn't a dice expression.
+    Constructing the ability raises `pydantic.ValidationError` when a param that play reads has a value play can't
+    use, so `model_validate` refuses an adventure, a content pack, or a save that contains such a monster. A whole
+    number is checked with `int()`, as play reads it, so `"90"` and `True` pass. The checked params, by tag:
 
-    A `breath_weapon` ability's `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`,
-    unless its `outcome` is `"death"`, as the sea dragon's is. Constructing the ability raises
-    `pydantic.ValidationError` for any other `damage`, and for a breath with neither a `damage` nor that `outcome`,
-    because [`resolve_breath`][osrlib.core.combat.resolve_breath] couldn't roll it.
+    - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless
+      `outcome` is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, and `length_feet`
+      are whole numbers. Unless `targeting` is `"single"`, the param that sizes the area for its `shape` is a
+      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and `length_feet` for a
+      `"cone"`, which is also the shape when `shape` is absent. For any other shape, it's the first of
+      `length_feet`, `side_feet`, and `diameter_feet` that the params have.
+    - `energy_drain`: `levels` is a whole number of at least 1, and `xp_policy` is `"halfway"` or
+      `"level_minimum"`.
+    - `paralysis`: `unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value, `duration` is a dice expression,
+      and `unaffected` is a list or a string.
+    - `poison`: `save_modifier` is a whole number. When `onset_unit` is given, it's a `TimeUnit` value, and
+      exactly one of `onset_amount`, a whole number, and `onset_dice`, a dice expression, goes with it.
+    - `disease`: `kind` isn't empty.
+    - `regeneration`: the params build an effect through
+      [`regeneration_definition`][osrlib.core.effects.regeneration_definition], so `per_round` and
+      `delay_rounds` are whole numbers of at least 0 and `revive` is a dice expression. `blocked_by` is a list
+      of elements or one element as a string.
+
+    A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
+    isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
+    The check covers each ability that a hit can use, so it skips one that's `manual` or has another vector. Any
+    key the list leaves out, and every key of a tag the list leaves out, can have any value.
     """
 
     @model_validator(mode="after")
-    def _regeneration_can_run(self) -> MonsterAbility:
-        if self.tag == "regeneration":
-            # Both errors become a ValueError, so constructing the ability always raises pydantic's ValidationError.
-            try:
-                regeneration_definition(self.params)
-            except ValidationError as error:
-                raise ValueError(
-                    f"the regeneration params can't build its effect: {error.errors()[0]['msg']}"
-                ) from None
-            except ContentValidationError as error:
-                raise ValueError(f"the regeneration params can't build its effect: {error}") from None
+    def _params_can_play(self) -> MonsterAbility:
+        check = _PLAY_PARAM_CHECKS.get(self.tag)
+        if check is None:
+            return self
+        if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
+            # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
+            return self
+        # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
+        try:
+            check(self.params)
+        except ValidationError as error:
+            raise ValueError(f"the {self.tag} params can't be played: {error.errors()[0]['msg']}") from None
+        except (ContentValidationError, TypeError, ValueError) as error:
+            raise ValueError(f"the {self.tag} params can't be played: {error}") from None
         return self
 
-    @model_validator(mode="after")
-    def _breath_damage_can_roll(self) -> MonsterAbility:
-        if self.tag == "breath_weapon" and not _breath_damage_rolls(self.params):
-            raise ValueError(
-                f"the breath_weapon damage param {self.params.get('damage')!r} has to be 'current_hp' or a dice "
-                "expression"
-            )
-        return self
+
+def _applies_on_hit(ability: MonsterAbility) -> bool:
+    """Return whether a hit applies the ability's effect: it isn't manual, and its vector is touch or absent."""
+    return not ability.manual and ability.params.get("vector", "touch") == "touch"
+
+
+def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility | None:
+    """Return the ability whose params a hit with the effect `tag` uses, or None when a hit doesn't apply it.
+
+    It's the first ability with the tag that `_applies_on_hit` accepts. A battle reads a hit's paralysis, poison,
+    disease, petrification, blindness, and energy drain through it, as
+    [`resolve_energy_drain`][osrlib.core.combat.resolve_energy_drain] does, and the
+    [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
+    """
+    return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
+
+
+def _whole_number_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
+    """Return an ability param as `int()` reads it, or `default` when the params don't have the key.
+
+    Raises:
+        ValueError: If `int()` can't read the value. The message names the key.
+    """
+    value = params.get(key, default)
+    try:
+        return int(value)
+    except TypeError, ValueError:
+        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
+
+
+def _optional_whole_number_param(params: Mapping[str, Any], key: str) -> int | None:
+    """Return an ability param as `int()` reads it, or None when the params don't have the key."""
+    return _whole_number_param(params, key) if key in params else None
 
 
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
@@ -815,6 +867,151 @@ def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
     except ContentValidationError:
         return False
     return True
+
+
+def _area_extent_feet(shape: str | None, dimensions: Mapping[str, Any]) -> int:
+    """Return an area's extent in feet from its shape: a sphere's diameter, a cube's side, or a length or diameter.
+
+    A battle reads a breath's footprint and a spell's area through this, and a cone's span is this length less the
+    gap the cone crosses first.
+    """
+    if shape == "sphere":
+        return 2 * _whole_number_param(dimensions, "radius_feet")
+    if shape == "cube":
+        return _whole_number_param(dimensions, "side_feet")
+    if shape == "cone":
+        return _whole_number_param(dimensions, "length_feet")
+    for key in ("length_feet", "side_feet"):
+        if key in dimensions:
+            return _whole_number_param(dimensions, key)
+    return _whole_number_param(dimensions, "diameter_feet")
+
+
+def _check_breath_weapon(params: Mapping[str, Any]) -> None:
+    if not _breath_damage_rolls(params):
+        raise ValueError(
+            f"the damage param {params.get('damage')!r} has to be 'current_hp' or a dice expression, or the outcome "
+            "'death'"
+        )
+    _optional_whole_number_param(params, "per_round_chance_in_six")
+    _optional_whole_number_param(params, "uses_per_day")
+    _optional_whole_number_param(params, "length_feet")
+    if str(params.get("targeting")) != "single":
+        _area_extent_feet(str(params.get("shape", "cone")), params)
+
+
+def _energy_drain_terms(params: Mapping[str, Any]) -> tuple[int, str]:
+    """Return an `energy_drain` ability's levels and XP policy, the terms `resolve_energy_drain` drains by.
+
+    Raises:
+        ValueError: If `levels` isn't a whole number of at least 1, or `xp_policy` isn't `"halfway"` or
+            `"level_minimum"`.
+    """
+    levels = _whole_number_param(params, "levels", 1)
+    if levels < 1:
+        raise ValueError(f"the levels param has to be at least 1, got {levels}")
+    xp_policy = str(params.get("xp_policy", "level_minimum"))
+    if xp_policy not in ("halfway", "level_minimum"):
+        raise ValueError(f"the xp_policy param has to be 'halfway' or 'level_minimum', got {xp_policy!r}")
+    return levels, xp_policy
+
+
+def _paralysis_definition(params: Mapping[str, Any]) -> EffectDefinition:
+    """Return the effect a failed save against a `paralysis` ability's hit attaches: its `duration` in its `unit`."""
+    return EffectDefinition(
+        kind="paralysis",
+        condition=Condition.PARALYSED,
+        duration_unit=TimeUnit(str(params.get("unit", "turn"))),
+        duration_dice=str(params.get("duration", "2d4")),
+    )
+
+
+def _spares_elves(params: Mapping[str, Any]) -> bool:
+    """Return whether a `paralysis` ability's `unaffected` list, or its one string, includes `elf`.
+
+    Raises:
+        ValueError: If `unaffected` is a number or a boolean.
+    """
+    unaffected = params.get("unaffected", ())
+    if not isinstance(unaffected, str | tuple | list):
+        raise ValueError(f"the unaffected param has to be a list or a string, got {unaffected!r}")
+    return "elf" in unaffected
+
+
+def _check_paralysis(params: Mapping[str, Any]) -> None:
+    _paralysis_definition(params)
+    _spares_elves(params)
+
+
+def _poison_onset(params: Mapping[str, Any]) -> EffectDefinition | None:
+    """Return the effect that kills when a poison's onset runs out, or None for a poison that kills at once.
+
+    The effect's kind is `poison`, so the ledger reports the death it causes with
+    [`DeathEvent.poison`][osrlib.core.events.DeathEvent.poison] set, and the session records a poison death.
+    """
+    unit = params.get("onset_unit")
+    if unit is None:
+        return None
+    dice = params.get("onset_dice")
+    return EffectDefinition(
+        kind="poison",
+        condition=Condition.POISONED,
+        duration_unit=TimeUnit(str(unit)),
+        duration_amount=_optional_whole_number_param(params, "onset_amount"),
+        duration_dice=str(dice) if dice is not None else None,
+        expiry="death",
+    )
+
+
+def _check_poison(params: Mapping[str, Any]) -> None:
+    _whole_number_param(params, "save_modifier")
+    _poison_onset(params)
+
+
+def _disease_definition(params: Mapping[str, Any]) -> EffectDefinition:
+    """Return the effect a `disease` ability's hit attaches: the disease named by its `kind`, until magic cures it."""
+    return EffectDefinition(
+        kind=str(params.get("kind", "disease")), condition=Condition.DISEASED, permanent=True, stacking="ignore"
+    )
+
+
+def _regeneration_blocked_by(params: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the elements whose damage a regeneration can't heal, from its `blocked_by` param.
+
+    A string is one element, so `"fire"` blocks fire.
+
+    Raises:
+        ValueError: If `blocked_by` is a number or a boolean.
+    """
+    value = params.get("blocked_by", ())
+    if isinstance(value, str):
+        return (value,)
+    if not isinstance(value, tuple | list):
+        raise ValueError(f"the blocked_by param has to be a list or a string, got {value!r}")
+    return tuple(str(element) for element in value)
+
+
+def _check_regeneration(params: Mapping[str, Any]) -> None:
+    regeneration_definition(params)
+    _regeneration_blocked_by(params)
+
+
+_PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
+    "breath_weapon": _check_breath_weapon,
+    "disease": _disease_definition,
+    "energy_drain": _energy_drain_terms,
+    "paralysis": _check_paralysis,
+    "poison": _check_poison,
+    "regeneration": _check_regeneration,
+}
+"""The check of each tag whose params play reads and converts, keyed by tag.
+
+Each check calls the functions the readers call, so it accepts what play accepts. A tag that isn't here has no
+params that play converts, so any params load.
+"""
+
+_HIT_EFFECT_TAGS = frozenset({"disease", "energy_drain", "paralysis", "poison"})
+"""The checked tags that a battle reads only from an ability that isn't manual and has the touch vector."""
 
 
 class AcAlternate(_Model):

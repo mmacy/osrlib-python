@@ -329,8 +329,7 @@ from typing import Any, Literal, NamedTuple, Protocol, cast
 from pydantic import ConfigDict
 
 from osrlib.core.character import ADVANCEMENT_STREAM
-from osrlib.core.classes import thief_skill_check
-from osrlib.core.clock import TimeUnit
+from osrlib.core.classes import _class_param, thief_skill_check
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
@@ -387,7 +386,21 @@ from osrlib.core.items import (
     _ItemNameFields,
     magic_item_template,
 )
-from osrlib.core.monsters import AttackRoutine, MonsterAbility, MonsterAttack, MonsterInstance, RoutineUse
+from osrlib.core.monsters import (
+    AttackRoutine,
+    MonsterAbility,
+    MonsterAttack,
+    MonsterInstance,
+    RoutineUse,
+    _area_extent_feet,
+    _disease_definition,
+    _hit_effect_ability,
+    _optional_whole_number_param,
+    _paralysis_definition,
+    _poison_onset,
+    _spares_elves,
+    _whole_number_param,
+)
 from osrlib.core.spells import (
     MAGIC_STREAM,
     cast_spell,
@@ -1010,17 +1023,18 @@ class ScriptedPolicy:
                 continue  # the round handler resolves confusion, not the policy
             breath = monster.template.ability("breath_weapon")
             if breath is not None and _breath_usable(monster, nearest):
-                params = breath.params
-                if params.get("per_round_chance_in_six") is not None:
+                chance_in_six = _optional_whole_number_param(breath.params, "per_round_chance_in_six")
+                uses_per_day = _optional_whole_number_param(breath.params, "uses_per_day")
+                if chance_in_six is not None:
                     gate = stream.randbelow(6) + 1
-                    if gate <= int(params["per_round_chance_in_six"]):
+                    if gate <= chance_in_six:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
-                elif params.get("uses_per_day") is not None:
+                elif uses_per_day is not None:
                     if monster.breath_uses_today == 0:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
-                    if monster.breath_uses_today < int(params["uses_per_day"]) and stream.randbelow(2) == 0:
+                    if monster.breath_uses_today < uses_per_day and stream.randbelow(2) == 0:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
             if nearest > MELEE_RANGE_FEET:
@@ -1379,8 +1393,8 @@ def _passing_over_statues(targets: list) -> list:
 
 def _attacks_others(monster: MonsterInstance) -> bool:
     """Whether the monster turns from the members it paralyses, as the ghoul's and the thoul's entries say."""
-    ability = monster.template.ability("paralysis")
-    return ability is not None and not ability.manual and bool(ability.params.get("attacks_others"))
+    ability = _hit_effect_ability(monster.template, "paralysis")
+    return ability is not None and bool(ability.params.get("attacks_others"))
 
 
 _PICKED_ROUTINE_USES = frozenset({RoutineUse.PRIMARY, RoutineUse.ALTERNATIVE})
@@ -1407,10 +1421,8 @@ def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
     ability = monster.template.ability("breath_weapon")
     if ability is None:  # unreachable: validate_breath rejected the tagless monster
         return False
-    params = ability.params
-    if "length_feet" in params and distance_feet >= _int_param(params, "length_feet"):
-        return False
-    return True
+    length_feet = _optional_whole_number_param(ability.params, "length_feet")
+    return length_feet is None or distance_feet < length_feet
 
 
 def _living_monsters(session, group) -> list:
@@ -2099,7 +2111,7 @@ def _infravision_feet(session, member) -> int:
     whether darkness or blindness stops it.
     """
     ranges = [
-        int(ability.params.get("range_feet", _DEFAULT_INFRAVISION_FEET))
+        _class_param(ability.params, "range_feet", _DEFAULT_INFRAVISION_FEET)
         for ability in member.definition.abilities
         if ability.tag == "infravision"
     ]
@@ -3585,13 +3597,8 @@ def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: 
     an area effect covers a group of creatures to the referee, so osrlib maps shape
     and dimensions to a span in feet here, deterministically.
     """
-    if shape == "sphere":
-        return 2 * int(dimensions.get("radius_feet", 0))
-    if shape == "cube":
-        return int(dimensions.get("side_feet", 0))
-    if shape == "cone":
-        return max(0, int(dimensions.get("length_feet", 0)) - gap_feet)
-    return int(dimensions.get("length_feet", dimensions.get("side_feet", 0)))
+    extent = _area_extent_feet(shape, dimensions)
+    return max(0, extent - gap_feet) if shape == "cone" else extent
 
 
 def _area_candidates(
@@ -3707,7 +3714,7 @@ def _validate_magic_item_declaration(
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})]
         elif profile is None or profile.kind != "arcane":
             thief_params = _magic_items._thief_scroll_use(definition)
-            if thief_params is None or member.level < int(thief_params.get("min_level", 10)):
+            if thief_params is None or member.level < _class_param(thief_params, "min_level", 10):
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})]
         # The reader's class is checked before the spell they name, as `_magic_items._use_scroll` does, so a member
         # who can't read the scroll gets the same refusal whatever spell they guess.
@@ -4056,7 +4063,7 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     profile = caster_profile(definition)
     if (profile is None or profile.kind != "arcane") and instance.state.get("spell_list") != "cleric":
         thief_params = _magic_items._thief_scroll_use(definition)
-        error_pct = int(thief_params.get("error_pct", 10)) if thief_params else 10
+        error_pct = _class_param(thief_params, "error_pct", 10) if thief_params else 10
         if session.streams.get(MAGIC_STREAM).randbelow(100) + 1 <= error_pct:
             return events
     result = cast_from_scroll(
@@ -6316,16 +6323,13 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
 def _hit_ability(monster, kind: str) -> MonsterAbility | None:
     """Return the ability that contains an attack effect's parameters, or None when battle doesn't apply the effect.
 
-    Battle applies a kind in `_HIT_EFFECT_KINDS` when the monster's ability for it isn't manual. The
-    basilisk has two `petrification` abilities. `_resolve_gazes` uses the one with the `gaze` vector,
-    so this function reads only an ability with the `touch` vector or with no vector.
+    Battle applies a kind in `_HIT_EFFECT_KINDS` through the first ability with its tag that isn't manual and has
+    the `touch` vector or no vector (see `_hit_effect_ability`). The basilisk has two `petrification` abilities.
+    `_resolve_gazes` uses the one with the `gaze` vector, and a hit uses the other.
     """
     if kind not in _HIT_EFFECT_KINDS:
         return None
-    for ability in monster.template.abilities:
-        if ability.tag == kind and ability.params.get("vector", "touch") == "touch":
-            return None if ability.manual else ability
-    return None
+    return _hit_effect_ability(monster.template, kind)
 
 
 def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, Any]) -> list[Event]:
@@ -6359,13 +6363,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
             lambda spells: resolve_energy_drain(monster, target, stream=stream, spell_catalog=spells),
         )
     if kind == "disease":
-        disease = EffectDefinition(
-            kind=str(params.get("kind", "disease")),
-            condition=Condition.DISEASED,
-            permanent=True,
-            stacking="ignore",
-        )
-        return _attach_hit_effect(session, target, disease)
+        return _attach_hit_effect(session, target, _disease_definition(params))
     category = SaveCategory.PARALYSIS
     modifier = 0
     condition: Condition
@@ -6374,12 +6372,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
         if _spared_by_ghoul_immunity(target, params):
             return []
         condition = Condition.PARALYSED
-        definition = EffectDefinition(
-            kind="paralysis",
-            condition=condition,
-            duration_unit=TimeUnit(str(params.get("unit", "turn"))),
-            duration_dice=str(params.get("duration", "2d4")),
-        )
+        definition = _paralysis_definition(params)
     elif kind == "petrification":
         condition = Condition.PETRIFIED
         definition = EffectDefinition(kind="petrification", condition=condition, permanent=True)
@@ -6389,7 +6382,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
         definition = EffectDefinition(kind="blindness", condition=condition, permanent=True, stacking="ignore")
     else:
         category = SaveCategory.DEATH
-        modifier = _int_param(params, "save_modifier")
+        modifier = _whole_number_param(params, "save_modifier")
         condition = Condition.POISONED
         definition = _poison_onset(params)
     defenses = getattr(getattr(target, "template", None), "defenses", None)
@@ -6407,27 +6400,6 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
     return events
 
 
-def _poison_onset(params: Mapping[str, Any]) -> EffectDefinition | None:
-    """Return the effect that kills when a poison's onset runs out, or None for a poison that kills at once.
-
-    The effect's kind is `poison`, so the ledger reports the death it causes with
-    [`DeathEvent.poison`][osrlib.core.events.DeathEvent.poison] set, and the session records a poison death.
-    """
-    unit = params.get("onset_unit")
-    if unit is None:
-        return None
-    amount = params.get("onset_amount")
-    dice = params.get("onset_dice")
-    return EffectDefinition(
-        kind="poison",
-        condition=Condition.POISONED,
-        duration_unit=TimeUnit(str(unit)),
-        duration_amount=int(amount) if amount is not None else None,
-        duration_dice=str(dice) if dice is not None else None,
-        expiry="death",
-    )
-
-
 def _spared_by_ghoul_immunity(target, params: Mapping[str, Any]) -> bool:
     """Return whether the target is an elf and the paralysis ability's `unaffected` list includes elves.
 
@@ -6435,7 +6407,7 @@ def _spared_by_ghoul_immunity(target, params: Mapping[str, Any]) -> bool:
     the character's class. The `unaffected` list also includes `larger_than_ogre`, but osrlib has no
     model of size, so no creature is spared for its size.
     """
-    if "elf" not in params.get("unaffected", ()):
+    if not _spares_elves(params):
         return False
     definition = getattr(target, "definition", None)
     return definition is not None and any(ability.tag == "ghoul_paralysis_immunity" for ability in definition.abilities)
