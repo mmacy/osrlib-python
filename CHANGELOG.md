@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose declaration casts a spell usage that takes one target per missile, such as *magic missile*, is judged at each target as if every missile went to that target (#420). The entry in [`BattleCandidateJudgement.rejections`][osrlib.crawl.battle.BattleCandidateJudgement.rejections] says whether the target can take a missile, with the rejections the declaration would get for that target, such as `magic.cast.out_of_range` or `battle.declaration.invisible_target`. In 2.13.0 each target was judged as the declaration's only target, so for a caster with two or more missiles every entry had `magic.cast.target_count`, beside any other rejection for the target. A scroll read with `use_item` is judged the same way at the scroll's missile count. A candidate judgement doesn't judge how many targets the declaration names, and the plan's `rejections` still refuse a declaration with too few or too many. A caster with one missile gets the same entries as before. A preview still takes no draw and changes nothing.
+
 ## [2.13.0] - 2026-11-28
 
 ### Added
