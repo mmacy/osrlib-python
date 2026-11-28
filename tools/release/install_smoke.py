@@ -1,7 +1,7 @@
 """Prove the built wheel installs and plays in a clean environment.
 
 Run this with a fresh venv's interpreter after installing the wheel by path into that
-venv — never against the repository checkout, and it imports nothing from `tests/` or
+venv, never against the repository checkout, and it imports nothing from `tests/` or
 `tools/`. It asserts the import resolves under site-packages rather than a shadowing
 checkout, that installed metadata and `engine_version()` report the expected version,
 that the shipped data loads, that the quickstart path runs end-to-end, that the OGL

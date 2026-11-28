@@ -1,7 +1,7 @@
 """Generate the content-id indexes from the data loaders.
 
-Runs under mkdocs-gen-files at build time. One page per catalog — classes, spells,
-monsters, equipment, magic items, languages, and treasure types — listing identification
+Runs under mkdocs-gen-files at build time. One page per catalog (classes, spells,
+monsters, equipment, magic items, languages, and treasure types), listing identification
 columns only (ids and display names, plus the odd classifying column), never republished
 stat blocks. Because the pages come from the loaders, an id that validates in play is an
 id that appears here.
@@ -140,12 +140,12 @@ with _page(
 with mkdocs_gen_files.open("reference/content-ids/index.md", "w") as index:
     index.write("# Content ids\n\n")
     index.write(
-        "The compiled rules content is addressed by id everywhere in the API — commands take "
+        "The compiled rules content is addressed by id everywhere in the API: commands take "
         "ids, events carry ids, and the loaders validate them. These indexes list every id that "
         "ships, one page per catalog:\n\n"
     )
     for filename, title, loader_ref in _PAGES:
-        index.write(f"- [{title}]({filename}) — {loader_ref}\n")
+        index.write(f"- [{title}]({filename}): {loader_ref}\n")
     index.write(_OGC_NOTE)
 
 with mkdocs_gen_files.open("reference/content-ids/SUMMARY.md", "w") as summary:

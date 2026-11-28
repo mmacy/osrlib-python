@@ -1,9 +1,9 @@
 """Parser for the dungeon encounter tables → `encounter_tables.json`.
 
-Source: `Dungeon_Encounters.md` — two pipe tables carrying six level columns
-(`Level 1`, `2`, `3`, `4–5`, `6-7`, `8+` — note the en-dash/hyphen inconsistency in
+Source: `Dungeon_Encounters.md`, two pipe tables carrying six level columns
+(`Level 1`, `2`, `3`, `4–5`, `6-7`, `8+`; note the en-dash/hyphen inconsistency in
 the printed headers) of twenty d20 rows each. Every row's number-appearing dice are
-the table's own — pinned per the SRD's note and the spec: the table value overrides
+the table's own, pinned per the SRD's note and the spec: the table value overrides
 the monster description's.
 
 The cell-name → id mapping is hand-curated in `_TABLE_ENTRIES` (the
@@ -17,7 +17,7 @@ monster catalog, exactly like *conjure elemental*'s in Phase 3.
 
 Overrides apply *inside* this compiler, between parsing and entry resolution, because
 they normalize printed cell names the resolution step keys on: the "Basic Adventures"
-typo (row 2 of the Level 3 column — the spec's own overrides example) and the deeper
+typo (row 2 of the Level 3 column, the spec's own overrides example) and the deeper
 tables' singular "Expert Adventurer" label.
 """
 
@@ -42,7 +42,7 @@ _TABLES = (
 _CELL = re.compile(r"(?P<name>.+?) \((?P<count>[^)]+)\)")
 
 # Exact (post-override) cell names → compiled monster ids. A tuple is a packed-variant
-# pool: at spawn time each individual picks uniformly on the wandering stream (pinned —
+# pool: at spawn time each individual picks uniformly on the wandering stream (pinned:
 # RAW leaves the pick to the referee; per-individual uniform is deterministic and
 # matches the pages' "3 to 7" spreads). An unknown name is an error, so SRD drift is
 # caught at compile time instead of shipping a dangling reference.
@@ -150,7 +150,7 @@ _TABLE_ENTRIES: dict[str, str | tuple[str, ...]] = {
 }
 
 # The two hydra cells compile as variant pools with `variant_dice`: the printed HD
-# dice roll on the wandering stream selects the template — pinned. The pool is
+# dice roll on the wandering stream selects the template (pinned). The pool is
 # ordered so the dice minimum maps to index 0.
 _HYDRA_ENTRIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "Hydra 1d4+4HD": ("1d4+4", ("hydra_5", "hydra_6", "hydra_7", "hydra_8")),
@@ -176,7 +176,7 @@ def _parse_npc_tables(page: str, classes: list[dict[str, object]]) -> dict[str, 
     """Parse the NPC adventurer class/level, alignment, and composition tables.
 
     The class/level table carries a two-row spanning header (`|  | | Level | |`
-    above the real one — the scroll spell-level treatment). Every printed Expert
+    above the real one, the scroll spell-level treatment). Every printed Expert
     level range is asserted against the class's own maximum at compile time (the
     demi-human caps).
     """

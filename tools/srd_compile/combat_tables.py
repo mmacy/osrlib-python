@@ -6,7 +6,7 @@ columns −3..9, with the monster-HD row labels), the monster saving-throw bands
 separate `N+` rows for bonus hit-point modifiers, the turning-undead table from
 `Cleric.md` (11 cleric-level rows × 8 monster-HD columns, cells `—`/number/`T`/`D`),
 and the monster reaction table from `Encounters.md` (five 2d6 bands with open outer
-bands). The matrix's AC-0 column is printed bold — data, stripped here.
+bands). The matrix's AC-0 column is printed bold: data, stripped here.
 """
 
 import re

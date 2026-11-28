@@ -1,24 +1,24 @@
 """Parser for the 106 SRD spell pages → `spells.json`.
 
-The manifest is the two list pages — `Cleric_Spells.md` (34 entries over levels 1–5)
-and `Magic-User_Spells.md` (72 entries, 12 per level over levels 1–6) — read as the
+The manifest is the two list pages, `Cleric_Spells.md` (34 entries over levels 1 to 5)
+and `Magic-User_Spells.md` (72 entries, 12 per level over levels 1 to 6), read as the
 authority, exactly like `Monster_Descriptions.md` was for monsters. Spell pages are
-identified by the italic level line (`*3rd Level [Magic-User Spell](...)*`) — never by
+identified by the italic level line (`*3rd Level [Magic-User Spell](...)*`), never by
 the `**Duration:**`/`**Range:**` labels, which also appear on potion, hazard, and
 water-vessel pages and would false-positive a label scanner.
 
-Hazards handled here: filename encoding is inconsistent — parentheses are
+Hazards handled here: filename encoding is inconsistent: parentheses are
 single-encoded (`%28`) but the typographic foot mark `’` is double-encoded on disk
 (`Silence_15%25E2%2580%2599_Radius.md`), and the list-page hrefs use single encoding
 for the same files, so the href→file resolver re-encodes `%` → `%25` (the same
 `quote()` mapping the monster manifest uses). Durations range from keywords through
 dice and per-level arithmetic to pure prose and slash-separated dual forms; anything
-unparseable keeps `kind="special"` with the raw string — the parser never fails on
+unparseable keeps `kind="special"` with the raw string, so the parser never fails on
 prose. *Charm person*/*charm monster* put a second `**Duration:**` label deeper in
-the page — the parser takes the first. `Sticks_to_Snakes.md` and
+the page. The parser takes the first. `Sticks_to_Snakes.md` and
 `Conjure_Elemental.md` embed inline stat lines (`**AC** 6 [13], **HD** 1 (4hp), …`)
 parsed with the Phase 2 cell parsers; the elemental blocks are matched against
-`monsters.json` instead of recompiled. `Spells.md` is the single rules source —
+`monsters.json` instead of recompiled. `Spells.md` is the single rules source.
 `Rules_of_Magic.md` carries identical content and is never read.
 
 Structured mechanics are hand-curated in `_SPELL_MECHANICS` below (the Phase 1
@@ -27,7 +27,7 @@ alongside and stays the authority for narration. The compiler fails if a mechani
 id doesn't resolve to a parsed page. The nine concepts with separate `(C)` and
 `(MU)` pages compile as two entries with `_c`/`_mu` suffixes (the pairs differ
 mechanically); the *invisible stalker* spell page's `(MU)` marker distinguishes it
-from the monster page, not a dual-class pair — its id stays plain
+from the monster page, not a dual-class pair, so its id stays plain
 `invisible_stalker`.
 
 Each mode of a multi-mode form takes its `display_name` from the lead-in of the numbered
@@ -280,7 +280,7 @@ def _resist_modes(element: str, targeting: dict[str, object]) -> list[dict[str, 
 
 # Spell id → structured mechanics: the automated census pinned by the Phase 3 plan.
 # Everything absent here compiles with a single manual "cast" mode carrying the page
-# prose (and a manual reversed mode when a reversed form exists) — a supported cast,
+# prose (and a manual reversed mode when a reversed form exists), a supported cast,
 # not a gap. "usage" binds a mode's prose to the page's numbered usage item.
 _SPELL_MECHANICS: dict[str, dict[str, list[dict[str, object]]]] = {
     # --- damage and save-or-die -------------------------------------------------
@@ -1041,7 +1041,7 @@ class _ParsedPage:
             reversed_lines = lines[reversed_index + 1 :]
             lines = lines[:reversed_index]
         # The title's reversed parenthetical (abbreviated forms like "Cause Lt.
-        # Wounds") is dropped from the name — the reversed section heading carries
+        # Wounds") is dropped from the name, because the reversed section heading carries
         # the full reversed name.
         if self.reversed_name is not None:
             title = re.sub(r"\s*\([^)]*\)$", "", title).strip()

@@ -1,6 +1,6 @@
 """Audit the built wheel and sdist before either can reach PyPI.
 
-Stdlib-only, run against artifacts rather than the repository tree — which is why it is
+Stdlib-only, run against artifacts rather than the repository tree, which is why it is
 a script here and not a pytest module. Given a dist directory and the expected version,
 it asserts the wheel is pure (`py3-none-any`), carries the complete `osrlib/` module
 tree from the checked-in `src/osrlib/` listing (so a dropped data file fails), ships
@@ -31,7 +31,7 @@ def expected_package_files() -> set[str]:
 
     Returns:
         Every file under `src/osrlib/` (bytecode caches excluded) as an
-        `osrlib/...` POSIX path — the exact set the wheel must contain.
+        `osrlib/...` POSIX path, the exact set the wheel must contain.
     """
     return {
         f"osrlib/{path.relative_to(SRC_PACKAGE).as_posix()}"
@@ -45,7 +45,7 @@ def forbidden_members(members: list[str], skip_leading: int) -> list[str]:
 
     Args:
         members: Archive member names, POSIX-style.
-        skip_leading: Path components to ignore before checking — 1 for an sdist
+        skip_leading: Path components to ignore before checking: 1 for an sdist
             (its versioned root directory), 0 for a wheel.
 
     Returns:

@@ -4,7 +4,7 @@ The rejection vocabulary has no runtime registry: codes appear only as
 `Rejection(code="…")` string literals at their construction sites. This scan walks the
 `src/` ASTs and collects them, so the reference page and the command-contract gates key
 off the source itself and can never miss a code. A non-literal `code=` argument is an
-error by construction — if one ever appears, the scan must grow explicit handling for
+error by construction: if one ever appears, the scan must grow explicit handling for
 it rather than silently skipping it.
 """
 

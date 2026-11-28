@@ -33,7 +33,7 @@ _ALIGNMENTS = {"l": Alignment.LAWFUL, "n": Alignment.NEUTRAL, "c": Alignment.CHA
 
 # --8<-- [start:scripted-party-fn]
 def scripted_party(stream: RngStream, ruleset: Ruleset) -> Party:
-    """Build the fixed script party — the non-interactive and test path."""
+    """Build the fixed script party for the non-interactive and test path."""
     members = []
     for name, class_id, alignment, purchases, equip_ids, spells in _SCRIPT_PARTY:
         result = create_character(

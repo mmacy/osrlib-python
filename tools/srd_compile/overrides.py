@@ -1,7 +1,7 @@
 """The compiler's overrides mechanism.
 
 Bad or ambiguous parses are corrected by JSON patch files in `overrides/`, keyed by
-output file and entry id and merged after parsing — `srd/` is read-only and
+output file and entry id and merged after parsing. `srd/` is read-only and
 `src/osrlib/data/` is never hand-edited, so this is the only place parser corrections
 live. Every override carries a `reason`, and overridden entries record the touched
 field paths in an `overrides_applied` list in the output, per the spec's provenance
@@ -52,7 +52,7 @@ def apply_overrides(entries: list[dict[str, object]], overrides: list[dict[str, 
 
     Each override's `set` paths are dotted from the entry root; the touched paths are
     recorded, sorted, in the entry's `overrides_applied` list. A numeric path segment
-    steps into a list (`rows.1.name` is the second row's name — the encounter tables'
+    steps into a list (`rows.1.name` is the second row's name, as in the encounter tables'
     per-row corrections).
 
     Args:

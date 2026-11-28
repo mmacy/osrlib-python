@@ -2,7 +2,7 @@
 
 Runs under mkdocs-gen-files at build time. Every code in the formatter's `_TEMPLATES`
 registry appears with its owning event class (the one whose `allowed_codes` declares it),
-the event's default visibility, and the default English template — shown as the template's
+the event's default visibility, and the default English template, shown as the template's
 Python source, extracted from the registry AST, so front-end authors see exactly what
 ships before overriding it.
 """
@@ -19,14 +19,14 @@ from osrlib.crawl.events import ALL_EVENT_CLASSES
 _INTRO = """\
 # Message codes
 
-Every event carries a message code — dotted snake_case, namespaced by subsystem — and
+Every event carries a message code (dotted snake_case, namespaced by subsystem), and
 [`format_message`][osrlib.messages.format_message] maps each code to a default English line.
 The table lists all shipped codes: the event class that emits each one, that class's default
 visibility, and the default template. Templates are code (each receives the typed event),
 so the template column shows the registry source verbatim; the named helper functions it
 references, and the helpers those call, appear in full at the bottom of the page.
 
-The visibility column is the event class's field default — there is no per-code visibility.
+The visibility column is the event class's field default. There is no per-code visibility.
 Specific emissions may override it: the referee's door-state command, for example, emits the
 door open/close codes at referee visibility so scripted changes stay hidden until discovered.
 

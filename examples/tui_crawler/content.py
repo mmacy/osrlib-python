@@ -4,8 +4,8 @@ Everything here is frozen game content built from the library's authoring models
 a keyed goblin lair whose treasure ref (`R (C)`) generates a real hoard when the
 encounter first spawns, an `unguarded: true` vault on level 2, a custom wandering
 table whose rows field Basic Adventurers (the level-2 halls are picked clean of
-monsters — rival parties prowl them instead), the Jade Idol — a bundled item in a
-hand-placed cache, so taking it reports a catalog id — and the fetch quest that
+monsters; rival parties prowl them instead), the Jade Idol (a bundled item in a
+hand-placed cache, so taking it reports a catalog id), and the fetch quest that
 watches for it, written as adventure data and played by the library's
 [`Interpreter`][osrlib.crawl.interpreter.Interpreter].
 """
@@ -81,7 +81,7 @@ def _rival_party_table() -> EncounterTable:
 def _fetch_quest() -> QuestSpec:
     """The temple's errand, authored as data: take the idol, bring it home.
 
-    Both clauses are the trigger vocabulary the library already speaks — an
+    Both clauses are the trigger vocabulary the library already speaks: an
     acquisition matched on the bundled idol's catalog id, and a homecoming narrowed
     by a condition that asks whether the party is still carrying it. Walking back
     empty-handed is not a return; the second objective simply does not fire.
@@ -125,7 +125,7 @@ def _fetch_quest() -> QuestSpec:
 
 
 def build_adventure() -> Adventure:
-    """Build the example adventure — the milestone's playable minimal crawl."""
+    """Build the example adventure, the milestone's playable minimal crawl."""
     level_one = LevelSpec(
         number=1,
         width=5,
@@ -186,7 +186,7 @@ def build_adventure() -> Adventure:
             AreaSpec(
                 id="vault",
                 name="Looted vault",
-                description="Empty niches — but one flagstone sits proud of the floor.",
+                description="Empty niches, but one flagstone sits proud of the floor.",
                 cells=((2, 0),),
                 treasure=AreaTreasureSpec(unguarded=True),
             ),
@@ -206,7 +206,7 @@ def build_adventure() -> Adventure:
     )
     return Adventure(
         name="The Barrow of the Forgotten King",
-        description="A plundered barrow outside town — and the idol the temple wants back.",
+        description="A plundered barrow outside town, and the idol the temple wants back.",
         hooks=("The temple pays 200 gp for the Jade Idol's return.",),
         town=TownSpec(
             name="Threshold",

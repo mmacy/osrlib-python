@@ -1,4 +1,4 @@
-"""The FastAPI wrapper: the barrow behind an HTTP API — the second front-end proof.
+"""The FastAPI wrapper: the barrow behind an HTTP API, the second front-end proof.
 
 The same adventure the TUI crawler serves at a terminal, served over HTTP: run it
 with `uv run uvicorn examples.fastapi_crawler:app` (this package exposes `app`, the

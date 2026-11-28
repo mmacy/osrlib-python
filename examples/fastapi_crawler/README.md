@@ -1,6 +1,6 @@
 # FastAPI barrow crawler
 
-The example TUI crawler's barrow adventure behind an HTTP API — the second front-end proof that osrlib is presentation-agnostic. The content is imported from `examples.tui_crawler.content` unchanged; only the presentation differs.
+The example TUI crawler's barrow adventure behind an HTTP API, the second front-end proof that osrlib is presentation-agnostic. The content is imported from `examples.tui_crawler.content` unchanged; only the presentation differs.
 
 ## Run it
 
@@ -36,10 +36,10 @@ curl -s "localhost:8000/sessions/$SID/view"
 
 ## The patterns it demonstrates
 
-- **The per-session lock.** `GameSession` is not thread-safe by contract, and FastAPI runs sync `def` endpoints in its threadpool. The store holds `(GameSession, threading.Lock)` per session id, and the lock is held across every `execute` and every view read: one session's commands serialize, separate sessions proceed in parallel. The endpoints are deliberately sync — the engine is synchronous and CPU-bound, so an async facade would add nothing.
-- **Player visibility at the wire.** Command results return events filtered to player visibility; the only game-state read is `GET /sessions/{id}/view`, which returns `session.view(Visibility.PLAYER)`. There is no referee-view endpoint at all — referee events, hidden geometry, monster HP, and unidentified items' true identities never cross the wire.
+- **The per-session lock.** `GameSession` is not thread-safe by contract, and FastAPI runs sync `def` endpoints in its threadpool. The store holds `(GameSession, threading.Lock)` per session id, and the lock is held across every `execute` and every view read: one session's commands serialize, separate sessions proceed in parallel. The endpoints are deliberately sync: the engine is synchronous and CPU-bound, so an async facade would add nothing.
+- **Player visibility at the wire.** Command results return events filtered to player visibility; the only game-state read is `GET /sessions/{id}/view`, which returns `session.view(Visibility.PLAYER)`. There is no referee-view endpoint at all: referee events, hidden geometry, monster HP, and unidentified items' true identities never cross the wire.
 - **The seed is a server secret.** The server draws the master seed and never returns it. The optional `seed` field on session creation exists for reproducible demos and the tests.
-- **Saves stay server-side.** `POST /sessions/{id}/save` snapshots into an in-memory store and returns an opaque save id; `POST /sessions` accepts that id to restore. The save document — seed, referee state, full logs — never leaves the server.
+- **Saves stay server-side.** `POST /sessions/{id}/save` snapshots into an in-memory store and returns an opaque save id; `POST /sessions` accepts that id to restore. The save document (seed, referee state, full logs) never leaves the server.
 - **The status mapping.** In-fiction rejections (`accepted: false`) are 200s: rejections are game feedback, not transport errors, and they cost nothing (no draws, no clock time, no log entry). Out-of-fiction failures map from the typed `osrlib.errors` hierarchy: `ContentValidationError` → 422, `SaveVersionError` → 409, an unknown session or save id → 404, anything else → 500.
 
 ## Endpoints
@@ -54,4 +54,4 @@ curl -s "localhost:8000/sessions/$SID/view"
 
 ## What it deliberately is not
 
-Authentication, multi-process session stores, and persistence beyond the in-memory save store are production backend concerns, out of scope by design — the example teaches the lock and visibility patterns, not deployment.
+Authentication, multi-process session stores, and persistence beyond the in-memory save store are production backend concerns, out of scope by design. The example teaches the lock and visibility patterns, not deployment.

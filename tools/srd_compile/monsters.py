@@ -1,7 +1,7 @@
 """Parser for the 138 SRD monster pages → `monsters.json`.
 
-The page inventory is exactly the entries of `Monster_Descriptions.md` (the A–Z
-index), which is the compiler's manifest — `Game_Statistics_(Monsters).md` and
+The page inventory is exactly the entries of `Monster_Descriptions.md` (the A to Z
+index), which is the compiler's manifest. `Game_Statistics_(Monsters).md` and
 `General.md` match a naive stat-block grep but are rules pages. Stat blocks are
 uniform 2-column key/value pipe tables with 11 rows in fixed order, fenced by
 horizontal rules, followed by `- **Label:** prose` ability bullets. Multi-variant
@@ -9,7 +9,7 @@ pages carry one `##` section per variant; shared bullets above the page's
 `## Contents` merge into every variant, and per-variant `See main entry.` bullets
 (including combined `A; B` labels) resolve against them.
 
-Packed-variant pages — cells that pack several creatures — expand into one concrete
+Packed-variant pages (cells that pack several creatures) expand into one concrete
 entry per variant, because a frozen template must be spawnable: `2 [17] / 0 [19]`
 slash-lists zip per variant, `3 to 7` HD ranges enumerate, `By HD` THAC0 resolves
 from the attack matrix HD rows, `By HD` and `See main entry (8 / 12 / 16)` saves
@@ -23,8 +23,8 @@ the data without a table edit.
 
 Mechanized ability tags carry params pinned in the `_ABILITY_PARAMS` table below
 (the Phase 1 `_CLASS_ABILITIES` precedent); every other bullet compiles with
-`manual=True`. Defense bullets are keyword-matched, not exact-string-matched — the
-lycanthrope's `can only harmed by` grammar slip parses fine — and every compiled
+`manual=True`. Defense bullets are keyword-matched, not exact-string-matched (the
+lycanthrope's `can only harmed by` grammar slip parses fine), and every compiled
 shape is override-correctable. Mechanical cell noise (the gnome XP cell's stray
 commas, the centaur attacks cell's trailing comma, the carcass crawler's stray
 `Att` prefix, bold `**HD**` markers, typographic `’` and `×`) is normalized by the
@@ -112,7 +112,7 @@ _PACKED_BULLETS = frozenset(
 )
 
 # (page filename, variant heading or None, bullet label) → (tag, params, manual).
-# Params are pinned here rather than parsed from prose — the Phase 1 precedent; the
+# Params are pinned here rather than parsed from prose (the Phase 1 precedent); the
 # prose ships alongside and stays the authority for narration.
 _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object], bool]] = {
     ("Troll.md", None, "Regeneration"): (
@@ -180,7 +180,7 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     # effect, and battle applies it under this tag.
     ("Snake.md", "Spitting Cobra", "Blinding spit"): ("blindness", {}, False),
     # The sea snake's slow-acting onset interacts with *neutralize poison* (25% failure
-    # after onset) — referee territory; the tarantella's dance and the giant
+    # after onset): referee territory; the tarantella's dance and the giant
     # centipede's sickness are not death outcomes. All three stay manual.
     ("Snake.md", "Sea Snake", "Poison"): ("poison", {"outcome": "death"}, True),
     ("Spider%2C_Giant.md", "Black Widow", "Poison"): (
@@ -249,7 +249,7 @@ _DRAGON_SHAPE_DEFAULTS: dict[str, dict[str, int]] = {
 
 # Dragon variant breath weapons, pinned from each variant's bullet prose: shape,
 # dimensions where printed, and element. Damage is current hit points, three uses per
-# day, save versus breath for half — the page-level rule. The sea dragon's spittle is
+# day, save versus breath for half (the page-level rule). The sea dragon's spittle is
 # save-or-die poison instead.
 _DRAGON_BREATH: dict[str, dict[str, object]] = {
     "Black Dragon": {"shape": "line", "length_feet": 60, "element": "acid"},
@@ -262,7 +262,7 @@ _DRAGON_BREATH: dict[str, dict[str, object]] = {
 }
 
 # Monsters that use fire, immune to burning oil (pinned; the SRD's example is "e.g.
-# red dragons"). Elemental defenses already gate most of these — the tag is the
+# red dragons"). Elemental defenses already gate most of these. The tag is the
 # burning-oil marker the damage pipeline checks directly.
 _USES_FIRE_PAGES = {
     "Hellhound.md": None,
@@ -398,7 +398,7 @@ def names(printed_name: str, family_id: str) -> dict[str, str]:
 def manifest(srd_dir: Path) -> list[tuple[str, str]]:
     """Return the monster page inventory: `(index link text, filename)` pairs.
 
-    The manifest is `Monster_Descriptions.md`'s A–Z index; link targets map to
+    The manifest is `Monster_Descriptions.md`'s A to Z index; link targets map to
     on-disk filenames by URL-encoding (`Dwarf_(Monster)` → `Dwarf_%28Monster%29.md`,
     the already-encoded `Doppelg%C3%A4nger` double-encodes).
 
@@ -646,7 +646,7 @@ def _parse_attacks(cell: str) -> list[dict[str, object]]:
         return []
     cell = re.sub(r"^Att ", "", cell).rstrip(",").strip()
     # Split top-level " or " into alternative routines, but only where the next
-    # segment starts an attack — "1 × talons or beak (1d2)" keeps its name intact.
+    # segment starts an attack, so "1 × talons or beak (1d2)" keeps its name intact.
     segments = _split_top_level(cell, " or ")
     routines_text: list[str] = []
     for segment in segments:
@@ -1055,7 +1055,7 @@ def _apply_defense_bullet(
             # The dragons' shared bullet (whose prose names elements only in its
             # red-dragon example): immune to their own breath element(s) and lesser
             # (non-magical) versions, automatically saving versus similar (magical)
-            # forms — pinned encoding, keyed by the variant's breath element(s).
+            # forms: pinned encoding, keyed by the variant's breath element(s).
             for element in breath_elements:
                 energy[element] = {"immunity": "nonmagical", "auto_save_magical": True}
         else:

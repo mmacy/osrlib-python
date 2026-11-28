@@ -1,45 +1,45 @@
 """Parser for the magic item generation tables and per-item pages → `magic_items.json`.
 
-Sources: the eight category pages — `Potions.md`, `Scrolls_and_Maps.md`, `Rings.md`,
+Sources: the eight category pages (`Potions.md`, `Scrolls_and_Maps.md`, `Rings.md`,
 `Rods%2C_Staves%2C_Wands.md`, `Miscellaneous_Items.md`, `Swords.md`, `Weapons.md`
-(the *magic* weapons page — mundane weapons live in `Weapons_and_Armour.md`), and
-`Armour_and_Shields.md` — plus the four sentient-sword pages and the per-item pages.
+(the *magic* weapons page; mundane weapons live in `Weapons_and_Armour.md`), and
+`Armour_and_Shields.md`), plus the four sentient-sword pages and the per-item pages.
 
 Sub-table conventions, pinned from the survey: each category table carries a sparse
-small-die B column (blank cells are not data — B and X are independent index spaces
+small-die B column (blank cells are not data, because B and X are independent index spaces
 over the same outcome list) and a full d% X column; `00` reads as 100;
 `Miscellaneous_Items.md` alone uses ASCII hyphens in its ranges (every other table
-uses en-dashes) and contains the degenerate `94-94` — the range parser accepts both
+uses en-dashes) and contains the degenerate `94-94`. The range parser accepts both
 dash forms and single-value ranges. The scroll spell-level table's two-row spanning
 header gets the encounter-table special-case treatment.
 
 Rows whose printed links have no backing page (the six `Potion of Control *` forms,
 the two `Crystal Ball with *` forms, `Ring of Protection, 5' Radius`, and the four
-elemental summoning devices) resolve to hand-mapped ids against the combined pages —
-the `_TABLE_ENTRIES` precedent — and every sub-table outcome is asserted to resolve
+elemental summoning devices) resolve to hand-mapped ids against the combined pages
+(the `_TABLE_ENTRIES` precedent), and every sub-table outcome is asserted to resolve
 to a catalog id. Catalog ids are per printed variant (the `oil_beetle` precedent),
 while payload-only bands (the three ring wish-count rows, the repeated arrow and
 bolt quantity rows) compile as one id whose count or quantity dice are generation
 params on the row, pinned.
 
-Swords, weapons, and armour have no per-item pages — their outcomes compile from the
+Swords, weapons, and armour have no per-item pages. Their outcomes compile from the
 inline table-cell grammar (`Sword +1, +3 vs Dragons`, `Cursed Armour -2 with Shield
 +1`): leading bonus, optional versus clause, optional paired second item.
 Comma-tokenizing is banned; the grammar is positional. Versus targets resolve
-structurally through `_VERSUS_TARGETS` — lycanthropes and dragons as page-derived id
+structurally through `_VERSUS_TARGETS` (lycanthropes and dragons as page-derived id
 sets, spell users and regenerating creatures as ability-derived sets, undead and
-enchanted creatures as category tags — so no clause resolves by string-matching
+enchanted creatures as category tags), so no clause resolves by string-matching
 prose at play time.
 
 Base-item pins for enchanted arms (registered): `Axe` overlays `battle_axe` and
-`Bow` overlays `long_bow` — the SRD prints the bare nouns and the mundane list has
+`Bow` overlays `long_bow`: the SRD prints the bare nouns and the mundane list has
 two of each; the heavier form is the pinned reading. Every magic staff overlays the
 mundane `staff`, and the compiler reads a staff's bonus, its charged strike, whether it
 has other powers, and the classes the *Staves in Melee* rule lets wield it from the page
 text. A device page's "No charges" line overrides the category's charges. Structured mechanics are
 hand-curated in `_MAGIC_ITEM_MECHANICS` (the `_SPELL_MECHANICS` precedent) for
 exactly the Phase 5 wired census; everything else ships `manual`-tagged prose.
-`Helm_of_Telepathy.md` is truncated mid-sentence in the SRD dump — its description
+`Helm_of_Telepathy.md` is truncated mid-sentence in the SRD dump, so its description
 completes via `overrides/magic_items.json` with provenance.
 
 Every item gets the names a sentence uses for one and for two or more, from `display_names`.
@@ -202,7 +202,7 @@ _SPECIAL_PURPOSES = {
 
 # The wired census (the `_SPELL_MECHANICS` precedent): id → template field patches.
 # Everything not named here ships `manual`-tagged prose. Modifiers carry
-# `from_item=True` — item bonuses are exempt from the spell cumulative cap (pinned).
+# `from_item=True`: item bonuses are exempt from the spell cumulative cap (pinned).
 _MAGIC_ITEM_MECHANICS: dict[str, dict[str, object]] = {
     "sword_plus_1_energy_drain": {
         "effect": {
