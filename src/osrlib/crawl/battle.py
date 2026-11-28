@@ -4184,7 +4184,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         spell,
         mode,
         targets=targets,
-        context=CastContext(in_combat=True, distance_feet=distance),
+        context=CastContext(
+            in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+        ),
         ledger=session.ledger,
         clock=session.clock,
         allocator=session.allocator,
@@ -4256,7 +4258,7 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     context = AttackContext(
         distance_feet=MELEE_RANGE_FEET,
         situational_modifier=_gaze_stance_modifier(member, declaration),
-        defender_retreating=group.fleeing,
+        defender_retreating=_group_runs(session, group),
     )
     rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
     events.extend(rolled.events)
@@ -5009,7 +5011,7 @@ def _melee_fizzle(
         reason = "battle.declaration.no_target"
     elif group.fled:
         reason = "combat.attack.out_of_reach"
-    elif (group.fleeing or _group_all_shaken(session, group)) and member_id in engaged:
+    elif _group_runs(session, group) and member_id in engaged:
         return None
     else:
         stopped = _melee_rejection(member_id, group, _placement(session), front_rank=front_rank)
@@ -5058,7 +5060,7 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             distance_feet=distance if missile else MELEE_RANGE_FEET,
             situational_modifier=_gaze_stance_modifier(member, declaration),
             fired_last_round=member.id in state.fired_last_round,
-            defender_retreating=group.fleeing,
+            defender_retreating=_group_runs(session, group),
             # An accepted back-stab stays one for every swing of the round, after the held turn too.
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
@@ -5243,6 +5245,7 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         distance_feet=_member_distance(session, member.id, group),
         situational_modifier=_gaze_stance_modifier(member, declaration),
         lit=True,
+        defender_retreating=_group_runs(session, group),
     )
     result = resolve_splash_attack(
         member,
@@ -5553,7 +5556,9 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             profile=profile,
             reversed=declaration.reversed,
             targets=targets,
-            context=CastContext(in_combat=True, distance_feet=distance),
+            context=CastContext(
+                in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+            ),
             ledger=session.ledger,
             clock=session.clock,
             allocator=session.allocator,
@@ -5651,7 +5656,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     pool = _monster_pool(session, nearest)
                     if pool:
                         target = pool[session.streams.get(COMBAT_STREAM).randbelow(len(pool))]
-                        context = AttackContext(distance_feet=MELEE_RANGE_FEET, situational_modifier=stance_modifier)
+                        context = AttackContext(
+                            distance_feet=MELEE_RANGE_FEET,
+                            situational_modifier=stance_modifier,
+                            defender_retreating=_group_runs(session, nearest),
+                        )
                         result = resolve_attack(
                             member,
                             target,
@@ -5957,7 +5966,7 @@ def _monster_block(
                 )
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_cast":
-                events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted))
+                events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_drink":
@@ -6054,7 +6063,9 @@ def _masked_npc_attack_names(events, weapon) -> list[Event]:
     ]
 
 
-def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> list[Event]:
+def _resolve_npc_cast(
+    session, npc, group, ready: _Ready, disrupted: set, *, retreating: Collection[str] = frozenset()
+) -> list[Event]:
     """Resolve (or disrupt) an NPC's declared cast through the character kernel.
 
     `ready` is what `_npc_cast_ready` found for the cast: the spell, its mode, the creature in its `target_id`, and
@@ -6062,7 +6073,8 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
     spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`). The spell's range is
     checked against the target member's own distance to the group, or against the nearest member's distance for an
     area spell. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand together on
-    the range track, so a cure spell, which works by touch, reaches any of them.
+    the range track, so a cure spell, which works by touch, reaches any of them. A touch spell's attack on a member
+    in `retreating` gets the retreat's +2, as every attack on that member does.
     """
     from osrlib.core.spells import CastContext, cast_spell, validate_cast
 
@@ -6083,7 +6095,9 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
             distance = 0
     else:
         targets = []
-    context = CastContext(in_combat=True, distance_feet=distance)
+    context = CastContext(
+        in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
+    )
     if validate_cast(npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger):
         return []
     if target is not None:
@@ -6113,6 +6127,26 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
 def _group_all_shaken(session, group) -> bool:
     living = _living_monsters(session, group)
     return bool(living) and all(_shaken(monster) for monster in living)
+
+
+def _cast_target_runs(session, targets) -> bool:
+    """Whether a party cast's first target is a monster in a group that runs (see `_group_runs`).
+
+    A touch spell resolves on its first target, so that's the one the touch attack's retreat bonus depends on.
+    """
+    target_id = getattr(targets[0], "id", targets[0]) if targets else None
+    group = next((group for group in session.encounter.groups if target_id in group.monster_ids), None)
+    return group is not None and _group_runs(session, group)
+
+
+def _group_runs(session, group) -> bool:
+    """Whether a group runs from the party: it failed morale, or its living members are all turned or afraid.
+
+    A group that runs is a retreating combatant for every attack on it, which then sets
+    `AttackContext.defender_retreating`: the OSE SRD's Combat page gives "a +2 bonus to all attacks against the
+    retreating combatant" and ignores its shield.
+    """
+    return group.fleeing or _group_all_shaken(session, group)
 
 
 def _pursuer_full_rate(session, group) -> int:

@@ -2155,6 +2155,19 @@ class CastContext(_Model):
     unset, and nobody is raised.
     """
 
+    target_retreating: bool = False
+    """True when the target of a touch spell is retreating, for the touch attack roll in combat.
+
+    The OSE SRD's Combat page gives the opponent of a retreating combatant "a +2 bonus to all attacks against the
+    retreating combatant" and ignores its shield. With this field set, the touch attack that
+    [`in_combat`][osrlib.core.spells.CastContext.in_combat] calls for is rolled with
+    [`AttackContext.defender_retreating`][osrlib.core.combat.AttackContext.defender_retreating] set, so it gets the
+    +2, ignores the shield, and its [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] has
+    `defender_retreating` set. It changes nothing else about the cast. A
+    [`GameSession`][osrlib.crawl.session.GameSession] sets it in a battle on a member's cast or scroll at a monster in a
+    group that runs, and on an NPC adventurer's cast at a member who declared a retreat that round.
+    """
+
     strength_tiers: dict[str, str] = {}
     """Entity ids mapped to `"augmented"` or `"giant"`, for *web*.
 
@@ -2590,7 +2603,8 @@ def cast_spell(
             then applies the mode's targeting to the rest, so for an area or group mode you can pass
             more candidates than the spell takes.
         context: The [`CastContext`][osrlib.core.spells.CastContext] with the facts you state about
-            the situation. `None` states nothing.
+            the situation. `None` states nothing. In combat, set its `in_combat` for a touch spell's attack
+            roll, and its `target_retreating` when the target is retreating, which gives that roll +2.
         ledger: The [`EffectsLedger`][osrlib.core.effects.EffectsLedger] that lasting effects attach
             to. Pass the same ledger every time, not a new one, or the spell's effect is lost when you
             discard the new ledger.
@@ -3035,7 +3049,8 @@ def cast_from_scroll(
             [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] both satisfy, or location
             strings for spells you attach to a place.
         context: The [`CastContext`][osrlib.core.spells.CastContext] with the facts you state about
-            the situation. `None` states nothing.
+            the situation. `None` states nothing. In combat, set its `in_combat` for a touch spell's attack
+            roll, and its `target_retreating` when the target is retreating, which gives that roll +2.
         ledger: The [`EffectsLedger`][osrlib.core.effects.EffectsLedger] that lasting effects attach
             to. Pass the same ledger every time.
         clock: The [`GameClock`][osrlib.core.clock.GameClock], read to record when attached effects
@@ -3339,10 +3354,14 @@ def _spell_save(
 
 
 def _touch_attack(
-    caster: Any, target: Any, spell: SpellTemplate, *, ruleset: Ruleset, stream: RngStream
+    caster: Any, target: Any, spell: SpellTemplate, *, retreating: bool, ruleset: Ruleset, stream: RngStream
 ) -> tuple[bool, list[Event]]:
-    """Roll the in-combat touch attack: a melee attack roll from the magic stream."""
-    result = attack_roll(caster, target, None, context=AttackContext(), ruleset=ruleset, stream=stream)
+    """Roll the in-combat touch attack: a melee attack roll from the magic stream.
+
+    With `retreating`, the roll gets the retreat's +2 and ignores the target's shield.
+    """
+    context = AttackContext(defender_retreating=retreating)
+    result = attack_roll(caster, target, None, context=context, ruleset=ruleset, stream=stream)
     events = [
         event.model_copy(update={"attack_name": spell.id}) if hasattr(event, "attack_name") else event
         for event in result.events
@@ -3769,7 +3788,9 @@ def _resolve_damage(
         if target is None:
             return
         if context.in_combat:
-            hit, touch_events = _touch_attack(caster, target, spell, ruleset=ruleset, stream=stream)
+            hit, touch_events = _touch_attack(
+                caster, target, spell, retreating=context.target_retreating, ruleset=ruleset, stream=stream
+            )
             state.events.extend(touch_events)
             if not hit:
                 return

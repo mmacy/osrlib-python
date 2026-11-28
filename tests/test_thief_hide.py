@@ -703,12 +703,14 @@ def _digest(game: GameSession) -> str:
     Some event fields arrived after the digests were taken at d31702f, and none changes a draw, so the digest leaves
     them out: `DeathEvent.poison` when it's false, `LocationEnteredEvent.display_name` (#314), and the item events'
     `item_names` and `item_names_plural` and `EquipmentDestroyedEvent`'s `saved_item_names` and
-    `saved_item_names_plural` (#325).
+    `saved_item_names_plural` (#325), and `AttackRolledEvent.defender_retreating` when it's false (#437).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     for event in events:
         if event["event_type"] == "death" and event["poison"] is False:
             del event["poison"]
+        if event["event_type"] == "attack_rolled" and event["defender_retreating"] is False:
+            del event["defender_retreating"]
         if event["event_type"] == "location_entered":
             del event["display_name"]
         for key in ("item_names", "item_names_plural", "saved_item_names", "saved_item_names_plural"):
