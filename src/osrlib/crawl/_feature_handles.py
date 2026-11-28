@@ -237,7 +237,7 @@ def _is_cache(candidate: _ResolvedFeature) -> bool:
     )
 
 
-def _current_cache_handles(session) -> set[str]:
+def _current_cache_handles(session, candidates: list[_ResolvedFeature] | None = None) -> set[str]:
     """Return the handles of the caches the feature commands accept from where the party stands.
 
     They are the treasure caches among the candidates that `_resolve_current_feature` resolves a
@@ -249,7 +249,9 @@ def _current_cache_handles(session) -> set[str]:
     location = session.dungeon_state.location
     if session.mode is not SessionMode.EXPLORING or location.position is None:
         return set()
-    return {candidate.public_id for candidate in _current_feature_candidates(session) if _is_cache(candidate)}
+    if candidates is None:
+        candidates = _current_feature_candidates(session)
+    return {candidate.public_id for candidate in candidates if _is_cache(candidate)}
 
 
 def _session_feature_handles(session) -> dict[str, str]:
@@ -278,11 +280,18 @@ def _session_feature_handles(session) -> dict[str, str]:
     return handles
 
 
-def _resolve_current_feature(session, identifier: str) -> _ResolvedFeature | None:
-    """Resolve a public handle or unambiguous legacy raw id at the current location."""
+def _resolve_current_feature(
+    session, identifier: str, candidates: list[_ResolvedFeature] | None = None
+) -> _ResolvedFeature | None:
+    """Resolve a public handle or unambiguous legacy raw id at the current location.
+
+    Pass `candidates` as `_current_feature_candidates` returns them to skip building them again, when one view
+    resolves several handles against the same state.
+    """
     if identifier == "pile":
         return None
-    candidates = _current_feature_candidates(session)
+    if candidates is None:
+        candidates = _current_feature_candidates(session)
     if identifier.startswith(_HANDLE_PREFIX):
         matches = [
             candidate

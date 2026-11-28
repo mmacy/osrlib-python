@@ -4,7 +4,7 @@
 `RemoveTreasureTrap` disarms it.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
@@ -13,7 +13,6 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _areas_at_door, _record_trap_door, _resolve_trap
 from osrlib.crawl._doors import _door_state, _materialize_door
 from osrlib.crawl._feature_handles import _authored_feature_id, _resolve_current_feature
-from osrlib.crawl._light import _requires_light
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import (
     _area_ref,
@@ -25,48 +24,46 @@ from osrlib.crawl._party_location import (
     _level,
     _position,
 )
-from osrlib.crawl._party_members import _members_able
+from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
 from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, cell_ref, step
 from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, TrapEvent
 
 
 def _search_rejections(
-    session, able: Mapping[str, tuple[Any, list[Rejection]]], kinds: Sequence[str]
-) -> dict[str, dict[str, tuple[Any, list[Rejection]]]]:
+    readings: _Readings, kinds: Sequence[str]
+) -> dict[str, dict[str, tuple[Any, tuple[Rejection, ...]]]]:
     """Return, for each member and kind, the member and the rejections that their `Search` of that kind gets now.
 
     `_handle_search` asks for its one member and kind, and the player view's `PlayerView.search_rejections` asks for
     the whole party and every kind, so the view and the command can't disagree. The checks for each member run in
     this order: whether the member can act, the party's light and the member's infravision, and whether the member
-    has searched the party's cell for the kind before. They read nothing about what the cell hides. The light is
-    looked up once for all the members. The call draws nothing and changes nothing.
+    has searched the party's cell for the kind before. They read nothing about what the cell hides. The cell's
+    attempts are read once for all the members. The call draws nothing and changes nothing.
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session.
-        able: What `_members_able` returns for the searchers.
+        readings: The readings of the session, built for the searchers' ids.
         kinds: [`Search.kind`][osrlib.crawl.commands.Search.kind] values.
 
     Returns:
         A map from each id to a map from each kind to a pair: the member, or `None` when the member check refuses,
             and the rejections, empty when the handler would accept the command.
     """
-    light = session.party_light()
+    session = readings.session
     cell = _cell_ref(session)
     attempts = {kind: session.dungeon_state.search_attempts.get(f"{cell}:{kind}", ()) for kind in kinds}
-    answers: dict[str, dict[str, tuple[Any, list[Rejection]]]] = {}
-    for character_id, (member, rejections) in able.items():
-        rejections = list(rejections)
+    answers: dict[str, dict[str, tuple[Any, tuple[Rejection, ...]]]] = {}
+    for character_id, (member, rejections) in readings.able.items():
         if not rejections:
-            rejections = _requires_light(session, member, infravision_suffices=True, light=light)
+            rejections = readings.light_rejections(member, infravision_suffices=True)
         answers[character_id] = {
             kind: (
                 member,
                 rejections
                 or (
-                    [Rejection(code="exploration.search.already_tried", params={"character": member.id})]
+                    (Rejection(code="exploration.search.already_tried", params={"character": member.id}),)
                     if member.id in attempts[kind]
-                    else []
+                    else ()
                 ),
             )
             for kind in kinds
@@ -75,11 +72,11 @@ def _search_rejections(
 
 
 def _handle_search(session, command: Search) -> tuple[list[Rejection], list[Event]]:
-    member, rejections = _search_rejections(session, _members_able(session, (command.character_id,)), (command.kind,))[
+    member, rejections = _search_rejections(_Readings(session, (command.character_id,)), (command.kind,))[
         command.character_id
     ][command.kind]
     if rejections:
-        return rejections, []
+        return list(rejections), []
     attempts = session.dungeon_state.search_attempts.setdefault(f"{_cell_ref(session)}:{command.kind}", [])
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -210,59 +207,67 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
     return found, handles
 
 
-def _inspect_rejections(
-    session, able: Mapping[str, tuple[Any, list[Rejection]]], feature_id: str
-) -> dict[str, tuple[Any, Any, list[Rejection]]]:
+def _treasure_trap_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
+    """The first steps of the `InspectTreasure` and `RemoveTreasureTrap` checks, which read only the member.
+
+    They ask whether the member can act and is a thief. The two commands make the same steps with the same codes.
+    """
+    member, rejections = readings.able[character_id]
+    if not rejections and not readings.thief(member):
+        rejections = (Rejection(code="exploration.trap.not_a_thief", params={"character": member.id}),)
+    return member, rejections
+
+
+def _inspect_rejections(readings: _Readings, feature_id: str) -> dict[str, tuple[Any, Any, tuple[Rejection, ...]]]:
     """Return, for each member, the member, the resolved cache, and the rejections that their `InspectTreasure` gets.
 
     `_handle_inspect_treasure` asks for its one member, and the player view's `MapFeatureView.inspect_rejections`
     asks for the whole party, so the view and the command can't disagree. The checks for each member run in this
     order: whether the member can act and is a thief, whether `feature_id` names a treasure cache where the party
     stands, the party's light, and whether the member has inspected the cache before. They read nothing about whether
-    the cache is trapped. The cache and the light are looked up once for all the members. The call draws nothing and
-    changes nothing.
+    the cache is trapped. The steps that read only the member run once for each member, in
+    `_treasure_trap_member_rejections`, and the cache is resolved once for all the members. The call draws nothing
+    and changes nothing.
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session.
-        able: What `_members_able` returns for the thieves.
+        readings: The readings of the session, built for the thieves' ids.
         feature_id: The cache's `feature:` handle or raw id, as the command sends it.
 
     Returns:
         A triple for each id: the member, the resolved cache, and the rejections, empty when the handler would accept
             the command. The member or the cache is `None` when a check refuses before it resolves them.
     """
-    unknown = [Rejection(code="exploration.feature.unknown", params={"feature": feature_id})]
-    target = _resolve_current_feature(session, feature_id)
+    session = readings.session
+    unknown = (Rejection(code="exploration.feature.unknown", params={"feature": feature_id}),)
+    target = _resolve_current_feature(session, feature_id, readings.feature_candidates())
     ref = None
     if target is not None and (target.feature is None or target.feature.kind == "treasure_cache"):
         ref = target.ref if target.feature is not None else target.cache_id
     else:
         target = None
-    light = session.party_light()
     attempts = session.dungeon_state.inspect_attempts.get(ref, ()) if ref is not None else ()
-    answers: dict[str, tuple[Any, Any, list[Rejection]]] = {}
-    for character_id, (member, rejections) in able.items():
-        rejections = list(rejections)
-        if not rejections and not member.definition.thief_skills:
-            rejections = [Rejection(code="exploration.trap.not_a_thief", params={"character": member.id})]
+    answers: dict[str, tuple[Any, Any, tuple[Rejection, ...]]] = {}
+    for character_id in readings.able:
+        member, refused = readings.member_answer("treasure_trap", character_id, _treasure_trap_member_rejections)
+        rejections = refused
         if not rejections and target is None:
-            rejections = list(unknown)
+            rejections = unknown
         if not rejections:
-            rejections = _requires_light(session, member, infravision_suffices=False, light=light)
+            rejections = readings.light_rejections(member, infravision_suffices=False)
         if not rejections and ref is None:  # a resolved candidate always has one internal identity
-            rejections = list(unknown)
+            rejections = unknown
         if not rejections and member.id in attempts:
-            rejections = [Rejection(code="exploration.search.already_tried", params={"character": member.id})]
+            rejections = (Rejection(code="exploration.search.already_tried", params={"character": member.id}),)
         answers[character_id] = (member, target, rejections)
     return answers
 
 
 def _handle_inspect_treasure(session, command: InspectTreasure) -> tuple[list[Rejection], list[Event]]:
-    member, target, rejections = _inspect_rejections(
-        session, _members_able(session, (command.character_id,)), command.feature_id
-    )[command.character_id]
+    member, target, rejections = _inspect_rejections(_Readings(session, (command.character_id,)), command.feature_id)[
+        command.character_id
+    ]
     if rejections:
-        return rejections, []
+        return list(rejections), []
     definition = member.definition
     feature = target.feature
     ref = target.ref if feature is not None else target.cache_id
@@ -299,9 +304,7 @@ def _handle_inspect_treasure(session, command: InspectTreasure) -> tuple[list[Re
     return [], events
 
 
-def _remove_trap_rejections(
-    session, able: Mapping[str, tuple[Any, list[Rejection]]], feature_id: str
-) -> dict[str, tuple[Any, Any, list[Rejection]]]:
+def _remove_trap_rejections(readings: _Readings, feature_id: str) -> dict[str, tuple[Any, Any, tuple[Rejection, ...]]]:
     """Return, for each member, the member, the resolved cache, and the rejections that their `RemoveTreasureTrap` gets.
 
     `_handle_remove_treasure_trap` asks for its one member, and the player view's
@@ -310,23 +313,22 @@ def _remove_trap_rejections(
     treasure cache where the party stands whose trap the party has found, whether the trap has been removed or has
     sprung, the party's light, and whether the member has tried to remove the trap before. A cache with no trap and a
     cache whose trap the party hasn't found get the same rejection, so the answer doesn't tell the players which one a
-    cache is. The cache and the light are looked up once for all the members. The call draws nothing and changes
-    nothing.
+    cache is. The steps that read only the member run once for each member, in `_treasure_trap_member_rejections`,
+    and the cache and its trap are read once for all the members. The call draws nothing and changes nothing.
 
     Args:
-        session (osrlib.crawl.session.GameSession): The running session.
-        able: What `_members_able` returns for the thieves.
+        readings: The readings of the session, built for the thieves' ids.
         feature_id: The cache's `feature:` handle or raw id, as the command sends it.
 
     Returns:
         A triple for each id: the member, the resolved cache, and the rejections, empty when the handler would accept
             the command. The member or the cache is `None` when a check refuses before it resolves them.
     """
-    state = session.dungeon_state
-    target = _resolve_current_feature(session, feature_id)
-    feature_rejections: list[Rejection] = []
+    state = readings.session.dungeon_state
+    target = _resolve_current_feature(readings.session, feature_id, readings.feature_candidates())
+    feature_rejections: tuple[Rejection, ...] = ()
     if target is None:
-        feature_rejections = [Rejection(code="exploration.feature.unknown", params={"feature": feature_id})]
+        feature_rejections = (Rejection(code="exploration.feature.unknown", params={"feature": feature_id}),)
     else:
         feature = target.feature
         if (
@@ -337,32 +339,28 @@ def _remove_trap_rejections(
             or target.ref not in state.found_traps
         ):
             target = None
-            feature_rejections = [Rejection(code="exploration.feature.unknown", params={"feature": feature_id})]
+            feature_rejections = (Rejection(code="exploration.feature.unknown", params={"feature": feature_id}),)
         elif target.ref in state.removed_traps or target.ref in state.sprung_traps:
-            feature_rejections = [Rejection(code="exploration.trap.already_resolved", params={"feature": feature_id})]
-    light = session.party_light()
+            feature_rejections = (Rejection(code="exploration.trap.already_resolved", params={"feature": feature_id}),)
     attempts = state.removal_attempts.get(target.ref, ()) if target is not None and target.ref is not None else ()
-    answers: dict[str, tuple[Any, Any, list[Rejection]]] = {}
-    for character_id, (member, rejections) in able.items():
-        rejections = list(rejections)
-        if not rejections and not member.definition.thief_skills:
-            rejections = [Rejection(code="exploration.trap.not_a_thief", params={"character": member.id})]
+    answers: dict[str, tuple[Any, Any, tuple[Rejection, ...]]] = {}
+    for character_id in readings.able:
+        member, refused = readings.member_answer("treasure_trap", character_id, _treasure_trap_member_rejections)
+        rejections = refused or feature_rejections
         if not rejections:
-            rejections = list(feature_rejections)
-        if not rejections:
-            rejections = _requires_light(session, member, infravision_suffices=False, light=light)
+            rejections = readings.light_rejections(member, infravision_suffices=False)
         if not rejections and member.id in attempts:
-            rejections = [Rejection(code="exploration.search.already_tried", params={"character": member.id})]
+            rejections = (Rejection(code="exploration.search.already_tried", params={"character": member.id}),)
         answers[character_id] = (member, target, rejections)
     return answers
 
 
 def _handle_remove_treasure_trap(session, command: RemoveTreasureTrap) -> tuple[list[Rejection], list[Event]]:
     member, target, rejections = _remove_trap_rejections(
-        session, _members_able(session, (command.character_id,)), command.feature_id
+        _Readings(session, (command.character_id,)), command.feature_id
     )[command.character_id]
     if rejections:
-        return rejections, []
+        return list(rejections), []
     definition = member.definition
     feature = target.feature
     ref = target.ref

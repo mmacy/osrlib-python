@@ -149,7 +149,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES
 from osrlib.core.validation import Rejection
-from osrlib.crawl._doors import _known_door, _listen_rejections, _pick_lock_rejections
+from osrlib.crawl._doors import _door_reading, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _authored_feature_id,
     _cache_available,
@@ -159,8 +159,8 @@ from osrlib.crawl._feature_handles import (
     _session_feature_handles,
 )
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
-from osrlib.crawl._party_location import _can_travel_to_town
-from osrlib.crawl._party_members import _members_able
+from osrlib.crawl._party_location import _can_travel_to_town, _level
+from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
@@ -2414,7 +2414,7 @@ def build_player_view(session) -> PlayerView:
     )
     attempts = _attempt_rejections(session)
     explored = tuple(_explored_levels(session, attempts))
-    features_here = _features_here_view(session, explored)
+    features_here = _features_here_view(explored, attempts.handles, session.dungeon_state.location)
     visible_refs = _visible_cell_refs(session)
     known_piles = {ref: pile for ref, pile in session.dungeon_state.piles.items() if ref in visible_refs}
     piles = {ref: _pile_view(pile) for ref, pile in known_piles.items()}
@@ -2491,9 +2491,11 @@ class _AttemptRejections(NamedTuple):
     """For each cache handle the feature commands accept here, the `MapFeatureView` fields to set."""
     searches: dict[str, dict[str, tuple[Rejection, ...]]]
     """The view's `search_rejections`."""
+    handles: frozenset[str]
+    """The handles `_current_cache_handles` gives, which `features_here` lists in the map's order."""
 
 
-_NO_ATTEMPTS = _AttemptRejections(doors={}, caches={}, searches={})
+_NO_ATTEMPTS = _AttemptRejections(doors={}, caches={}, searches={}, handles=frozenset())
 
 
 def _attempt_rejections(session) -> _AttemptRejections:
@@ -2502,7 +2504,8 @@ def _attempt_rejections(session) -> _AttemptRejections:
     Each answer comes from the check the command's handler makes: `_listen_rejections` and `_pick_lock_rejections`
     for the doors of the party's cell, `_search_rejections` for the cell, and `_inspect_rejections` and
     `_remove_trap_rejections` for the caches that `_current_cache_handles` gives, the ones `features_here` lists.
-    The pick-lock check gets `players_view`, so the view never shows the players that a door has no lock. The
+    The checks share one `_Readings`, so the members, the light, the doors, and the caches here are each read once
+    per view. The pick-lock check gets `players_view`, so the view never shows the players that a door has no lock. The
     function checks only the party's cell and its edges, so the cost doesn't grow with the map. An undiscovered
     secret door, which the map shows as a wall, gets no entry, and `_explored_levels` sets the door fields only on
     an edge it shows as a door. Outside the `exploring` mode there are no answers, because the commands are legal
@@ -2512,30 +2515,36 @@ def _attempt_rejections(session) -> _AttemptRejections:
     position = location.position
     if session.mode is not SessionMode.EXPLORING or position is None:
         return _NO_ATTEMPTS
-    able = _members_able(session, [member.id for member in session.party.members])
+    readings = _Readings(session, [member.id for member in session.party.members])
     searches = {
-        member_id: {kind: tuple(rejections) for kind, (_, rejections) in by_kind.items()}
-        for member_id, by_kind in _search_rejections(session, able, _SEARCH_KINDS).items()
+        member_id: {kind: rejections for kind, (_, rejections) in by_kind.items()}
+        for member_id, by_kind in _search_rejections(readings, _SEARCH_KINDS).items()
     }
     doors: dict[str, dict[str, Any]] = {}
+    level = _level(session)
     for direction in Direction:
-        if _known_door(session, direction) is None:
+        # A side whose edge isn't a door has no known door, so skip it before the door check reads the overlay.
+        if level.edge(position, direction).kind is not EdgeKind.DOOR:
             continue
-        listens = _listen_rejections(session, able, direction)
-        picks = _pick_lock_rejections(session, able, direction, players_view=True)
+        known, _ = _door_reading(readings, direction)
+        if known is None:
+            continue
+        listens = _listen_rejections(readings, direction)
+        picks = _pick_lock_rejections(readings, direction, players_view=True)
         doors[edge_key(position, direction)] = {
-            "listen_rejections": {member_id: tuple(answer[1]) for member_id, answer in listens.items()},
-            "pick_lock_rejections": {member_id: tuple(answer[1]) for member_id, answer in picks.items()},
+            "listen_rejections": {member_id: answer[1] for member_id, answer in listens.items()},
+            "pick_lock_rejections": {member_id: answer[1] for member_id, answer in picks.items()},
         }
     caches: dict[str, dict[str, Any]] = {}
-    for handle in sorted(_current_cache_handles(session)):
-        inspects = _inspect_rejections(session, able, handle)
-        removals = _remove_trap_rejections(session, able, handle)
+    handles = _current_cache_handles(session, readings.feature_candidates())
+    for handle in sorted(handles):
+        inspects = _inspect_rejections(readings, handle)
+        removals = _remove_trap_rejections(readings, handle)
         caches[handle] = {
-            "inspect_rejections": {member_id: tuple(answer[2]) for member_id, answer in inspects.items()},
-            "remove_trap_rejections": {member_id: tuple(answer[2]) for member_id, answer in removals.items()},
+            "inspect_rejections": {member_id: answer[2] for member_id, answer in inspects.items()},
+            "remove_trap_rejections": {member_id: answer[2] for member_id, answer in removals.items()},
         }
-    return _AttemptRejections(doors=doors, caches=caches, searches=searches)
+    return _AttemptRejections(doors=doors, caches=caches, searches=searches, handles=frozenset(handles))
 
 
 def _town_healing_offers(
@@ -3030,16 +3039,14 @@ def _door_trap_state(
     return strongest.get(key_text)
 
 
-def _features_here_view(session, explored) -> tuple[str, ...]:
+def _features_here_view(explored, accepted: frozenset[str], location) -> tuple[str, ...]:
     """The handles of the caches the feature commands accept here, in the current level's feature order.
 
-    The handles come from the resolution the commands run, and the function keeps only the features
-    the view lists, so the list never shows a handle the players can't already see.
+    `accepted` is what `_current_cache_handles` gives, the resolution the commands run, and the function keeps only
+    the features the view lists, so the list never shows a handle the players can't already see.
     """
-    accepted = _current_cache_handles(session)
     if not accepted:
         return ()
-    location = session.dungeon_state.location
     for level in explored:
         if (level.dungeon_id, level.level_number) == (location.dungeon_id, location.level_number):
             return tuple(feature.id for feature in level.features if feature.id in accepted)
