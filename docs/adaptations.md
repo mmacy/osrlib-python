@@ -751,6 +751,8 @@ Every draw inside spell resolution comes from the `"magic"` stream: targeting di
 
 Draws inside an effect stay on the `"effects"` stream, as [The combat kernel streams](#the-combat-kernel-streams) describes. Those are durations rolled when the effect attaches, *web* escape dice, and saves made when the effect ticks, like the charm re-save. That's why `cast_spell` takes both streams.
 
+A dice duration's per-level bonus is added to the dice's modifier when the spell is cast, so *fly*'s `1d6` turns +1 per level attaches as `1d6+5` at level 5. The modifier is held at 999,999, up or down, the largest a dice expression can write, so a spell whose bonus would pass it lasts its dice plus 999,999 of its unit, and the cast goes ahead.
+
 Spell resolution has no `Ruleset` flags: every choice is rules-as-written or an interpretation, never a variant the referee picks. Locked by the Phase 3 milestone goldens.
 
 ### Encounter tables: hand-mapped ids, table counts override, variant pools

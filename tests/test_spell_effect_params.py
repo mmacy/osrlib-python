@@ -1073,3 +1073,36 @@ def test_a_dice_duration_keeps_its_multiplier():
     asleep = [effect for effect in game.ledger.effects if effect.definition.condition is Condition.ASLEEP]
     assert asleep
     assert {effect.definition.duration_dice for effect in asleep} == {"1d4x10"}
+
+
+def test_a_duration_bonus_past_the_dice_grammar_holds_at_the_bound():
+    """*Fly* with a `per_level` of 100,000 cast at level 14 attaches `1d6+999999` turns.
+
+    Before, the cast raised `ContentValidationError`, because `1d6+1400000` isn't a dice expression.
+    """
+    document = _built_in_document("fly", "grant", {})
+    document["duration_spec"]["per_level"] = 100_000
+    spell = SpellTemplate.model_validate(document)
+    game = pf.session(0, _roster(spell), levels=LEVELS, adventure=_adventure(document), light=True)
+    caster = _memorize(game, "Wren", spell.id, False)
+    hild = pf.named(game, "Hild")
+    assert game.execute(CastSpell(character_id=caster, spell_id=spell.id, mode="grant", targets=(hild,))).accepted
+    (flight,) = game.ledger.active_on(hild, "fly")
+    assert flight.definition.duration_dice == "1d6+999999"
+
+
+@pytest.mark.parametrize("per_level", [100_000, -100_000, 10**6, -(10**6), 10**12, -(10**12)])
+def test_a_dice_duration_with_any_per_level_bonus_loads_and_plays(per_level):
+    """Each built-in spell with a dice duration, given a huge per-level bonus, casts and plays without raising."""
+    played = []
+    for spell in load_spells().spells:
+        if spell.duration_spec.dice is None:
+            continue
+        for reversed, mode in _forms(spell):
+            if mode.manual or mode.effect is None:
+                continue
+            document = _spell_document(spell, reversed, mode.key, {})
+            document["duration_spec"] = {**document["duration_spec"], "per_level": per_level}
+            assert _play_spell(spell, reversed, mode, document)  # raising here fails the test
+            played.append(spell.id)
+    assert {"fly", "sleep"} <= set(played)

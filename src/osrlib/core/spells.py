@@ -192,7 +192,7 @@ from osrlib.core.combat import (
     select_targets,
 )
 from osrlib.core.creature import Caster, Creature
-from osrlib.core.dice import DiceExpression, _lowest_total, parse, roll
+from osrlib.core.dice import _MAX_MODIFIER, DiceExpression, _lowest_total, parse, roll
 from osrlib.core.effects import (
     ActiveCondition,
     ActiveModifier,
@@ -3373,8 +3373,9 @@ def _resolved_duration(
 
     Per-level durations are computed at cast. A fixed amount gains `per_level × caster level`, and a
     dice duration adds the bonus to the dice modifier, so `1d6 turns +1 per level` at level 3
-    attaches `1d6+3`, which is still rolled on the effects stream when the effect attaches. A concentration
-    duration attaches indefinite, since the caller releases concentration effects.
+    attaches `1d6+3`, which is still rolled on the effects stream when the effect attaches. The modifier is held at
+    999,999 either way, the largest a dice expression can write. A concentration duration attaches indefinite,
+    since the caller releases concentration effects.
 
     An effect param overrides all of that: `permanent`, `indefinite`, or an explicit
     `duration_dice`, `duration_amount`, and `duration_unit` (*cause disease*'s 2d12 days).
@@ -3393,7 +3394,8 @@ def _resolved_duration(
     bonus = spec.per_level * caster_level
     if spec.dice is not None:
         parsed = parse(spec.dice)
-        modifier = parsed.modifier + bonus
+        # An expression string can't write a larger modifier, and no game lasts that many units.
+        modifier = max(-_MAX_MODIFIER, min(_MAX_MODIFIER, parsed.modifier + bonus))
         suffix = f"{modifier:+d}" if modifier else ""
         times = f"x{parsed.multiplier}" if parsed.multiplier != 1 else ""
         return {"duration_unit": unit, "duration_dice": f"{parsed.count}d{parsed.sides}{suffix}{times}"}
