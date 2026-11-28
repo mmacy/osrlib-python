@@ -4184,7 +4184,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         spell,
         mode,
         targets=targets,
-        context=CastContext(in_combat=True, distance_feet=distance),
+        context=CastContext(
+            in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+        ),
         ledger=session.ledger,
         clock=session.clock,
         allocator=session.allocator,
@@ -5554,7 +5556,9 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             profile=profile,
             reversed=declaration.reversed,
             targets=targets,
-            context=CastContext(in_combat=True, distance_feet=distance),
+            context=CastContext(
+                in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+            ),
             ledger=session.ledger,
             clock=session.clock,
             allocator=session.allocator,
@@ -5962,7 +5966,7 @@ def _monster_block(
                 )
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_cast":
-                events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted))
+                events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_drink":
@@ -6059,7 +6063,9 @@ def _masked_npc_attack_names(events, weapon) -> list[Event]:
     ]
 
 
-def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> list[Event]:
+def _resolve_npc_cast(
+    session, npc, group, ready: _Ready, disrupted: set, *, retreating: Collection[str] = frozenset()
+) -> list[Event]:
     """Resolve (or disrupt) an NPC's declared cast through the character kernel.
 
     `ready` is what `_npc_cast_ready` found for the cast: the spell, its mode, the creature in its `target_id`, and
@@ -6067,7 +6073,8 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
     spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`). The spell's range is
     checked against the target member's own distance to the group, or against the nearest member's distance for an
     area spell. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand together on
-    the range track, so a cure spell, which works by touch, reaches any of them.
+    the range track, so a cure spell, which works by touch, reaches any of them. A touch spell's attack on a member
+    in `retreating` gets the retreat's +2, as every attack on that member does.
     """
     from osrlib.core.spells import CastContext, cast_spell, validate_cast
 
@@ -6088,7 +6095,9 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
             distance = 0
     else:
         targets = []
-    context = CastContext(in_combat=True, distance_feet=distance)
+    context = CastContext(
+        in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
+    )
     if validate_cast(npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger):
         return []
     if target is not None:
@@ -6118,6 +6127,16 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
 def _group_all_shaken(session, group) -> bool:
     living = _living_monsters(session, group)
     return bool(living) and all(_shaken(monster) for monster in living)
+
+
+def _cast_target_runs(session, targets) -> bool:
+    """Whether a party cast's first target is a monster in a group that runs (see `_group_runs`).
+
+    A touch spell resolves on its first target, so that's the one the touch attack's retreat bonus depends on.
+    """
+    target_id = getattr(targets[0], "id", targets[0]) if targets else None
+    group = next((group for group in session.encounter.groups if target_id in group.monster_ids), None)
+    return group is not None and _group_runs(session, group)
 
 
 def _group_runs(session, group) -> bool:

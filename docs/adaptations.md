@@ -528,8 +528,9 @@ Casting uses up the first matching memorized copy, the one with the lowest index
 
 - In combat, the touch needs a melee attack roll ("In combat, a melee attack roll is required"). osrlib reads the inverse too: outside combat, the touch needs no roll.
 - The copy is spent whether or not the touch lands, because RAW has no rule for holding the charge.
+- The touch attack on a retreating target gets the Retreat rule's +2 and ignores the shield, as every attack on a retreating combatant does. You state it with [`CastContext.target_retreating`][osrlib.core.spells.CastContext.target_retreating]. In a battle, the session sets it on a member's cast or scroll at a monster in a group that runs, and on an NPC adventurer's cast at a member who declared a retreat.
 
-Locked by `test_casting.py::TestCuresAndRestoration`.
+Locked by `test_casting.py::TestCuresAndRestoration`, and the touch attack on a retreating target by `test_retreating_defender.py::TestAGroupThatRunsIsARetreatingDefender`.
 
 ### The holy symbol is not a mechanical gate on casting or turning
 

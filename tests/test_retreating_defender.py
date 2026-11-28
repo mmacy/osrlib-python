@@ -33,7 +33,7 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.events import GroupMovedEvent, MonsterFledEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
-from positions_fixtures import HILD, attacks_by, battle, character, declare, monster_attacks, named, play, strike
+from positions_fixtures import HILD, TAM, attacks_by, battle, character, declare, monster_attacks, named, play, strike
 
 RETREAT_BONUS = 2
 
@@ -58,6 +58,28 @@ class TestAGroupThatRunsIsARetreatingDefender:
         assert isinstance(attack, AttackRolledEvent)
         assert attack.modifier == RETREAT_BONUS
         assert attack.defender_retreating is True
+
+    @pytest.mark.parametrize("runs", [True, False], ids=["afraid", "standing"])
+    def test_a_touch_spell_on_the_running_group_gets_the_bonus(self, runs):
+        """A cleric in the front rank casts the reversed *cure light wounds* at a goblin 5' away."""
+        game = battle(roster=(TAM, HILD), distance=5, spells={TAM[0]: ("cure_light_wounds",)})
+        group = game.encounter.groups[0]
+        if runs:
+            for index, monster_id in enumerate(group.monster_ids):
+                game.combatant(monster_id).conditions = (
+                    ActiveCondition(condition=Condition.AFRAID, effect_id=f"effect-990{index}"),
+                )
+        tam = named(game, TAM[0])
+        cast = declare(
+            tam, "cast", spell_id="cure_light_wounds", spell_mode="harm", reversed=True, targets=(group.monster_ids[0],)
+        )
+
+        events = play(game, cast)
+
+        (touch,) = attacks_by(events, tam)
+        assert touch.attack_name == "cure_light_wounds"
+        assert touch.defender_retreating is runs
+        assert touch.modifier == (RETREAT_BONUS if runs else 0)
 
 
 # ---------------------------------------------------------------------- the issue's battle
