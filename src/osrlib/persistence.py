@@ -108,9 +108,12 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import cast
 
+from pydantic import ConfigDict
+
 from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import EffectsLedger
+from osrlib.core.frozen import _Model
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
@@ -131,6 +134,7 @@ from osrlib.crawl.session import (
     QuestState,
     _take_catalog_item_names,
 )
+from osrlib.crawl.views import ExplorationCounters
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
 
@@ -189,16 +193,27 @@ def migrate_2_to_3(payload: dict) -> dict:
         A new payload in the schema 3 format.
     """
     payload = copy.deepcopy(payload)
-    for dungeon in payload.get("adventure", {}).get("dungeons", ()):
-        for level in dungeon.get("levels", ()):
-            feature_lists = [level.get("features", ())]
-            feature_lists.extend(area.get("features", ()) for area in level.get("areas", ()))
+    # The step passes over a value of the wrong JSON type and leaves it as it is, for load_game to refuse.
+    for dungeon in _dicts(_entries(payload.get("adventure"), "dungeons")):
+        for level in _dicts(dungeon.get("levels")):
+            feature_lists = [level.get("features")]
+            feature_lists.extend(area.get("features") for area in _dicts(level.get("areas")))
             for features in feature_lists:
-                for feature in features:
+                for feature in _dicts(features):
                     trap = feature.get("trap")
                     if isinstance(trap, dict) and trap.get("kind") == "treasure" and trap.get("trigger") == "enter":
                         trap["trigger"] = "open"
     return payload
+
+
+def _entries(block: object, key: str) -> object:
+    """The value under `key` when `block` is a dict, or None."""
+    return block.get(key) if isinstance(block, dict) else None
+
+
+def _dicts(entries: object) -> list[dict]:
+    """The dicts in `entries` when it's a list or a tuple, or none."""
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, (list, tuple)) else []
 
 
 def migrate_3_to_4(payload: dict) -> dict:
@@ -236,10 +251,11 @@ def migrate_3_to_4(payload: dict) -> dict:
         A new payload in the schema 4 format.
     """
     payload = copy.deepcopy(payload)
-    for entry in payload.get("command_log", ()):
+    # The step passes over a value of the wrong JSON type and leaves it as it is, for load_game to refuse.
+    for entry in _dicts(payload.get("command_log")):
         if entry.get("command_type") != "resolve_battle_round":
             continue
-        for declaration in entry.get("declarations", ()):
+        for declaration in _dicts(entry.get("declarations")):
             if declaration.get("move") != "withdraw":
                 continue
             if declaration.get("action") == "move":
@@ -479,6 +495,74 @@ _DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATT
 """The modes the session is in only while the party stands in a dungeon."""
 
 
+class _SavePayload(_Model):
+    """The JSON type of every field of a save payload that `load_game` reads.
+
+    The blocks that the session stores as models are declared as those models. The blocks that it stores as plain
+    dicts and lists are declared with the types the session gives them, which are the types `RefereeView` checks when
+    it's built, and the exploration counters are the view's `ExplorationCounters`. A block that a release added after
+    schema version 1 has a default, so a save that an older release wrote loads without it. A key the model doesn't
+    declare is ignored.
+    """
+
+    model_config = ConfigDict(title="save payload")
+
+    master_seed: int
+    """The seed every RNG stream of the session derives from."""
+    player_handle_key: str | None = None
+    """The hex encoding of the session's player-handle key, when the session has one."""
+    ruleset: Ruleset
+    """The ruleset the session plays under."""
+    party: Party
+    """The party, with each member's state."""
+    adventure: Adventure
+    """The adventure content the session plays."""
+    mode: SessionMode
+    """The session's mode."""
+    clock_rounds: int
+    """The game clock, in rounds."""
+    allocator: IdAllocator
+    """The id allocator."""
+    ledger: EffectsLedger
+    """The active effects."""
+    dungeon_state: DungeonState
+    """The explored dungeon and the party's location."""
+    monsters: list[MonsterInstance]
+    """The spawned monsters."""
+    npcs: list[Character]
+    """The NPC adventurers."""
+    flags: dict[str, str | int | bool]
+    """The session's flags, by key."""
+    fired_triggers: list[str] = []
+    """The ids of the triggers that have fired. A save that osrlib 1.4.0 or earlier wrote lacks it."""
+    journal: list[JournalEntry] = []
+    """The journal entries. A save that osrlib 1.4.0 or earlier wrote lacks it."""
+    quests: dict[str, QuestState] = {}
+    """Quest progress, by quest id. A save that osrlib 1.4.0 or earlier wrote lacks it."""
+    listener_state: dict[str, dict]
+    """Each listener's state, by listener key."""
+    death_records: dict[str, DeathRecord]
+    """How and when each dead creature died, by id."""
+    defeated_monsters: list[DefeatedMonsterRecord]
+    """The monsters the party has defeated since it left town."""
+    deprivation: dict[str, DeprivationState]
+    """Each member's food and water deprivation, by member id."""
+    treasure_snapshot_cp: int | None = None
+    """The party's valuation when it left town, in copper pieces, or null in town."""
+    exploration: ExplorationCounters
+    """The exploration counters, as the referee view reads them."""
+    encounter: EncounterState | None = None
+    """The open encounter, or null."""
+    battle: BattleState | None = None
+    """The open battle, or null."""
+    rng_streams: dict[str, RngStreamState]
+    """Each RNG stream's position, by stream name."""
+    command_log: list[object]
+    """The accepted commands. The load checks each entry."""
+    event_log: list[object] = []
+    """The events, when the save includes them. The load checks each entry."""
+
+
 def load_game(document: Mapping[str, object]) -> GameSession:
     """Restore a session from a save document.
 
@@ -547,7 +631,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             transition, or a trap's transition, that leads to a level that doesn't exist or to a cell
             off its grid. A saved adventure that breaks only an authoring rule that play tolerates,
             such as an area with no cell of its own, still loads. A retry with the same document fails
-            the same way.
+            the same way. The call checks the JSON type of every field it reads, at every depth, before it restores any
+            of them. A value of the wrong type anywhere in the payload, such as a `quests` that is a list,
+            a `listener_state` entry that is a number, or an `exploration.heard_areas` that holds numbers,
+            raises this error, and the message states the path of each such field. The fields that the
+            session stores as plain dicts and lists are checked against the types that
+            [`RefereeView`][osrlib.crawl.views.RefereeView] reads, so a value that passes the load
+            doesn't make a view raise later. A field that an older release didn't write still loads with
+            its default.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -580,75 +671,61 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         ```
     """
     payload = check_document(document, "save")
-    payload = _migrate(payload, int(cast(int, document["schema_version"])))
     try:
-        master_seed = int(payload["master_seed"])
-        encoded_handle_key = payload.get("player_handle_key")
-        if encoded_handle_key is not None and not isinstance(encoded_handle_key, str):
-            raise ContentValidationError("save player_handle_key is not a string")
-        player_handle_key = bytes.fromhex(encoded_handle_key) if encoded_handle_key is not None else None
-        adventure = Adventure.model_validate(payload["adventure"])
+        payload = _migrate(payload, int(cast(int, document["schema_version"])))
+        # Every field's JSON type is checked here, before any of it reaches a session, so a wrong type anywhere in
+        # the payload is refused with its path, and the views, which read the same types, can't fail on it later.
+        saved = _SavePayload.model_validate(payload)
+        player_handle_key = bytes.fromhex(saved.player_handle_key) if saved.player_handle_key is not None else None
+        adventure = saved.adventure
         _validate_canonical_references(adventure)
         session = GameSession(
-            party=Party.model_validate(payload["party"]),
+            party=saved.party,
             adventure=adventure,
-            ruleset=Ruleset.model_validate(payload["ruleset"]),
-            streams=RngStreams(master_seed=master_seed),
-            master_seed=master_seed,
+            ruleset=saved.ruleset,
+            streams=RngStreams(master_seed=saved.master_seed),
+            master_seed=saved.master_seed,
             player_handle_key=player_handle_key,
         )
-        session.mode = SessionMode(str(payload["mode"]))
-        session.clock = GameClock(rounds=int(payload["clock_rounds"]))
-        session.allocator = IdAllocator.model_validate(payload["allocator"])
-        session.ledger = EffectsLedger.model_validate(payload["ledger"])
-        session.dungeon_state = DungeonState.model_validate(payload["dungeon_state"])
+        session.mode = saved.mode
+        session.clock = GameClock(rounds=saved.clock_rounds)
+        session.allocator = saved.allocator
+        session.ledger = saved.ledger
+        session.dungeon_state = saved.dungeon_state
         problems = _dungeon_state_reference_problems(session)
         if problems:
             raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
-        session.monsters = {}
-        for entry in payload["monsters"]:
-            instance = MonsterInstance.model_validate(entry)
-            session.monsters[instance.id] = instance
+        session.monsters = {instance.id: instance for instance in saved.monsters}
         session.npcs = {}
-        for entry in payload["npcs"]:
-            npc = Character.model_validate(entry)
+        for npc in saved.npcs:
             if npc.id is None:
                 raise ContentValidationError("an NPC in the save carries no id")
             session.npcs[npc.id] = npc
         for npc in session.npcs.values():
             _take_catalog_item_names(session.effective_equipment, npc)
-        session.flags = dict(payload["flags"])
-        # Both blocks are newer than schema version 3 and load with empty defaults, so an
-        # older save restores unchanged, and the session records them from then on.
-        session.fired_triggers = [str(entry) for entry in payload.get("fired_triggers", [])]
-        session.journal = [JournalEntry.model_validate(entry) for entry in payload.get("journal", [])]
-        if "quests" in payload:
+        session.flags = saved.flags
+        session.fired_triggers = saved.fired_triggers
+        session.journal = saved.journal
+        if "quests" in saved.model_fields_set:
             # For a payload without the block, the session keeps the block the constructor seeded from
             # the save's adventure, which is right for a save from a release whose
             # adventures had no quests: that seed is the empty block anyway.
-            session.quests = {key: QuestState.model_validate(value) for key, value in payload["quests"].items()}
-        session.listener_state = {key: dict(value) for key, value in payload["listener_state"].items()}
-        session.death_records = {
-            key: DeathRecord.model_validate(value) for key, value in payload["death_records"].items()
-        }
-        session.defeated_monsters = [
-            DefeatedMonsterRecord.model_validate(entry) for entry in payload["defeated_monsters"]
-        ]
-        session.deprivation = {
-            key: DeprivationState.model_validate(value) for key, value in payload["deprivation"].items()
-        }
-        snapshot = payload.get("treasure_snapshot_cp")
-        session.treasure_snapshot_cp = int(snapshot) if snapshot is not None else None
-        exploration = payload["exploration"]
-        session.odometer_thirds = int(exploration["odometer_thirds"])
-        session.turns_since_rest = int(exploration["turns_since_rest"])
-        session.wandering_counter = int(exploration["wandering_counter"])
-        session.noise_since_check = bool(exploration["noise_since_check"])
-        session.sleep_count = int(exploration["sleep_count"])
-        session.last_prepared_sleep = {key: int(value) for key, value in exploration["last_prepared_sleep"].items()}
-        session.alerted_areas = list(exploration["alerted_areas"])
-        session.heard_areas = list(exploration["heard_areas"])
-        session._provisions_day = int(exploration["provisions_day"])
+            session.quests = saved.quests
+        session.listener_state = saved.listener_state
+        session.death_records = saved.death_records
+        session.defeated_monsters = saved.defeated_monsters
+        session.deprivation = saved.deprivation
+        session.treasure_snapshot_cp = saved.treasure_snapshot_cp
+        exploration = saved.exploration
+        session.odometer_thirds = exploration.odometer_thirds
+        session.turns_since_rest = exploration.turns_since_rest
+        session.wandering_counter = exploration.wandering_counter
+        session.noise_since_check = exploration.noise_since_check
+        session.sleep_count = exploration.sleep_count
+        session.last_prepared_sleep = dict(exploration.last_prepared_sleep)
+        session.alerted_areas = list(exploration.alerted_areas)
+        session.heard_areas = list(exploration.heard_areas)
+        session._provisions_day = exploration.provisions_day
         if session._provisions_day != session.clock.days:
             # The session settles food and water for each day the clock enters, in the same call that moves the
             # clock, so the two agree after every command. The next command would settle every day between them.
@@ -656,21 +733,17 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 f"save exploration failed validation: provisions_day is {session._provisions_day}, "
                 f"and the clock is on day {session.clock.days}"
             )
-        session.encounter = (
-            EncounterState.model_validate(payload["encounter"]) if payload.get("encounter") is not None else None
-        )
+        session.encounter = saved.encounter
         if session.encounter is not None:
             # A chase saved before groups kept their distances in step with it resumes from the gap.
             _restore_chase_distances(session.encounter)
-        session.battle = BattleState.model_validate(payload["battle"]) if payload.get("battle") is not None else None
+        session.battle = saved.battle
         problems = _open_state_problems(session)
         if problems:
             raise ContentValidationError("save mode failed validation:\n" + "\n".join(problems))
-        session.streams.restore_states(
-            {key: RngStreamState.model_validate(value) for key, value in payload["rng_streams"].items()}
-        )
+        session.streams.restore_states(saved.rng_streams)
         session.command_log = []
-        for entry in payload["command_log"]:
+        for entry in saved.command_log:
             if not isinstance(entry, Mapping):
                 raise ContentValidationError(f"save command log has an entry that isn't a mapping: {entry!r}")
             command = parse_command(entry)
@@ -678,7 +751,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save command log carries unknown command type {entry!r}")
             session.command_log.append(command)
         session.event_log = []
-        for entry in payload.get("event_log", []):
+        for entry in saved.event_log:
             if not isinstance(entry, Mapping):
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
@@ -768,8 +841,9 @@ def replay_game(
             versions.
         ContentValidationError: If `party_document` isn't a valid party document, if
             `adventure` fails the checks [`GameSession.new`][osrlib.crawl.session.GameSession.new]
-            runs, if a logged command is of a type this osrlib doesn't define or its fields
-            don't fit that type, or if the session rejects a logged command. The log contains
+            runs, if `commands` isn't a list, if a logged command isn't a mapping, is of a type this
+            osrlib doesn't define, or has fields that don't fit that type, or if the session rejects
+            a logged command. The log contains
             only commands the original session accepted, so a rejection means the replay no
             longer matches the game it was meant to reproduce. Check that you passed the
             starting party, the same ruleset and seed, and the original player-handle key
@@ -825,6 +899,8 @@ def replay_game(
         raise ReplayVersionError(
             f"command log recorded under engine {recorded_engine_version}, running {engine_version()}"
         )
+    if isinstance(commands, (str, bytes)) or not isinstance(commands, Sequence):
+        raise ContentValidationError(f"replay commands must be a list, not {type(commands).__name__}")
     from osrlib.core.character import party_from_document
 
     party = Party(members=party_from_document(party_document))

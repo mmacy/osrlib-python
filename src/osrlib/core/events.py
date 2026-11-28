@@ -1616,6 +1616,8 @@ def _parse_record(data: Mapping[str, object], classes: Mapping[str, type[Event]]
     """
     from osrlib.errors import ContentValidationError
 
+    if not isinstance(data, Mapping):
+        raise ContentValidationError(f"a stored {label} must be a mapping, not {type(data).__name__}")
     event_type = data.get("event_type")
     cls = classes.get(event_type) if isinstance(event_type, str) else None
     if cls is None:
@@ -1659,7 +1661,8 @@ def parse_event(data: Mapping[str, object]) -> Event | None:
         osrlib.errors.ContentValidationError: If osrlib defines the event type and the code, but the rest of the
             mapping doesn't fit the class, like a required field that's missing or a code in the wrong format. A
             broken event of a known type is an error in the log, so `parse_event` raises rather than skipping it.
-            The message includes pydantic's report.
+            The message includes pydantic's report. It's also raised when `data` isn't a mapping, such as a JSON
+            array or number.
 
     Examples:
         ```python

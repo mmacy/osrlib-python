@@ -4991,7 +4991,8 @@ def parse_command(data: Mapping[str, object]) -> Command | None:
     Raises:
         osrlib.errors.ContentValidationError: If the command type is known but the payload is
             malformed. The message includes pydantic's description of each bad field. Fix the
-            payload. Parsing the same payload again fails the same way.
+            payload. Parsing the same payload again fails the same way. It's also raised when
+            `data` isn't a mapping, such as a JSON array or number.
 
     Examples:
         ```python
@@ -5012,7 +5013,10 @@ def parse_command(data: Mapping[str, object]) -> Command | None:
         assert parse_command({"command_type": "teleport_party"}) is None
         ```
     """
-    if data.get("command_type") not in _known_command_types():
+    if not isinstance(data, Mapping):
+        raise ContentValidationError(f"a serialized command must be a mapping, not {type(data).__name__}")
+    command_type = data.get("command_type")
+    if not isinstance(command_type, str) or command_type not in _known_command_types():
         return None
     try:
         return _any_command_adapter().validate_python(data)
