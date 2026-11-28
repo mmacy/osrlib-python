@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-11-28
+
 ### Added
 
 - The `encounter.evade.cannot_move` rejection names the member in both of its cases and gives the reason in both (#411). When a living member would still carry more than the maximum load after the drop, the rejection has the `character` param beside `reason: "overloaded"`, so a client can say whose pack to lighten. When a living member is caught in a *web*, it has `reason: "entangled"` beside the `character` param. Read `reason` to tell the two cases apart. The member named is the first in marching order that the reason applies to. [`Evade`][osrlib.crawl.commands.Evade] and [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections] give the same rejection. In 2.12.0 the overloaded case had no `character` and the entangled case had no `reason`.
@@ -860,7 +862,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...HEAD
+[2.13.0]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/mmacy/osrlib-python/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/mmacy/osrlib-python/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/mmacy/osrlib-python/compare/v2.9.0...v2.10.0
