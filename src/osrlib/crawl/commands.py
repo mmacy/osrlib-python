@@ -2494,10 +2494,11 @@ class Evade(Command):
         - `encounter.evade.already_evading` - a pursuit is already running.
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
           is paralysed, petrified, or asleep. A party with nobody able to act can't run.
-        - `encounter.evade.cannot_move` - the party can't run. The `character` param names a
-          living member caught in a *web*. The `reason` param `overloaded` means that a living
-          member would still carry more than the maximum load once the drop is made. In
-          practice only `treasure` can clear an overload, because it scatters every coin first.
+        - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
+          the `character` param names the first living member in marching order that it applies
+          to. With `entangled`, the member is caught in a *web*. With `overloaded`, the member
+          would still carry more than the maximum load once the drop is made. In practice only
+          `treasure` can clear an overload, because it scatters every coin first.
         - `encounter.evade.nothing_to_drop` - no living member has coins (for
           `treasure`) or rations (for `food`) to scatter.
 

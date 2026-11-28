@@ -1201,11 +1201,12 @@ class EncounterView(_Model):
       [`DropItems`][osrlib.crawl.commands.DropItems] instead.
     - `encounter.evade.nobody_able_to_act`, for every value, when no living member can act, because each one is
       paralysed, petrified, or asleep.
-    - `encounter.evade.cannot_move`, for every value, with the `character` param, when that living member is caught in
-      a *web*.
+    - `encounter.evade.cannot_move`, for every value, with the `reason` param `"entangled"`, when a living member is
+      caught in a *web*. The `character` param names the first such member in marching order.
     - `encounter.evade.cannot_move`, with the `reason` param `"overloaded"`, when a living member would still carry
-      more than the maximum load after the drop. The `"treasure"` drop scatters every coin before the party runs, so
-      an overloaded party can get the rejection for `"none"` and `"food"` and none for `"treasure"`.
+      more than the maximum load after the drop. The `character` param names the first such member in marching
+      order, so you can say whose pack to lighten. The `"treasure"` drop scatters every coin before the party runs,
+      so an overloaded party can get the rejection for `"none"` and `"food"` and none for `"treasure"`.
     - `encounter.evade.nothing_to_drop`, with the `drop` param `"treasure"`, when no living member has a coin in
       their purse.
     - `encounter.evade.nothing_to_drop`, with the `drop` param `"food"`, when no living member carries a
