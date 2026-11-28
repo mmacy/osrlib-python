@@ -570,6 +570,15 @@ def _validate_transition(
     """
     if not level.in_bounds(transition.position):
         errors.append(f"{site} is out of bounds")
+    _validate_transition_target(transition, site, adventure, errors)
+
+
+def _validate_transition_target(transition: TransitionSpec, site: str, adventure: Adventure, errors: list[str]) -> None:
+    """Check that a transition leads to a cell on the grid of a level that exists.
+
+    Taking the transition looks the level up, which raises for one that doesn't exist, and puts the party on the
+    target cell, so [`load_game`][osrlib.persistence.load_game] runs this check too.
+    """
     target = _resolve_level(adventure, transition.to_dungeon_id, transition.to_level_number)
     if target is None:
         errors.append(f"{site} targets unknown {transition.to_dungeon_id!r} level {transition.to_level_number}")
@@ -591,7 +600,19 @@ def _validate_trap(
     transition = trap.effect.transition
     if transition.kind == "passage":
         errors.append(f"{subject} has a trap whose transition is a passage")
-    _validate_transition(transition, level, f"{subject} trap transition at {transition.position}", adventure, errors)
+    _validate_transition(transition, level, _trap_transition_site(subject, transition), adventure, errors)
+
+
+def _trap_transition_site(subject: str, transition: TransitionSpec) -> str:
+    return f"{subject} trap transition at {transition.position}"
+
+
+def _validate_trap_target(trap: TrapSpec | None, subject: str, adventure: Adventure, errors: list[str]) -> None:
+    """Check that the transition in a trap's effect, when it has one, leads to a cell on the grid of a level."""
+    if trap is None or trap.effect.transition is None:
+        return
+    transition = trap.effect.transition
+    _validate_transition_target(transition, _trap_transition_site(subject, transition), adventure, errors)
 
 
 def _passage_far_cells(adventure: Adventure) -> set[tuple[str, int, Position]]:
@@ -678,6 +699,13 @@ def _validate_feature(
             f"which is listed before area {area.id!r}, so the party can't reach the feature"
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
+    _validate_feature_items(feature, owner, equipment, magic, errors)
+
+
+def _validate_feature_items(
+    feature: FeatureSpec, owner: str, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
+) -> None:
+    """Check that the ids in a feature's `item_ids` and `magic_item_ids` resolve. Taking the treasure looks them up."""
     for item_id in feature.item_ids:
         try:
             equipment.get(item_id)
@@ -898,6 +926,90 @@ def _validate_quest(
         _validate_consequence(reward, f"{owner}: reward {position}", adventure, monsters, equipment, magic, errors)
 
 
+def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
+    """Check that each treasure type letter in a bundled monster's `treasure` names a treasure type."""
+    for template in adventure.monsters:
+        for letter in _unknown_treasure_types((*template.treasure.letters, *template.treasure.parenthetical)):
+            errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
+
+
+def _validate_entrance(level: LevelSpec, owner: str, errors: list[str]) -> None:
+    """Check that a level's entrance, when it has one, is on the grid. Entering the dungeon puts the party there."""
+    if level.entrance is not None and not level.in_bounds(level.entrance):
+        errors.append(f"{owner}: entrance {level.entrance} is out of bounds")
+
+
+def _validate_area_contents(area: AreaSpec, owner: str, monsters: MonsterCatalog, errors: list[str]) -> None:
+    """Check what entering an area rolls: its treasure type letters and its keyed encounter's monsters and alignment."""
+    if area.treasure is not None:
+        for letter in _unknown_treasure_types(area.treasure.letters):
+            errors.append(f"{owner}: area {area.id!r} has unknown treasure type {letter!r}")
+    if area.encounter is None:
+        return
+    for keyed in area.encounter.monsters:
+        try:
+            template = monsters.get(keyed.template_id)
+        except ValueError:
+            errors.append(f"{owner}: area {area.id!r} references unknown monster {keyed.template_id!r}")
+            continue
+        alignment = area.encounter.alignment
+        if alignment is not None and alignment not in template.alignment.options:
+            errors.append(
+                f"{owner}: area {area.id!r} sets alignment {alignment.value!r} outside {keyed.template_id!r}'s options"
+            )
+
+
+def _validate_wandering(level: LevelSpec, owner: str, monsters: MonsterCatalog, errors: list[str]) -> None:
+    """Check that the monster ids in a level's wandering table, when it has one, resolve."""
+    if level.wandering.table is None:
+        return
+    for row in level.wandering.table.rows:
+        if row.entry.kind != "monster":
+            continue
+        for monster_id in row.entry.monster_ids:
+            try:
+                monsters.get(monster_id)
+            except ValueError:
+                errors.append(f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}")
+
+
+def _play_reference_problems(
+    adventure: Adventure, monsters: MonsterCatalog, equipment: EquipmentCatalog, magic: MagicItemCatalog
+) -> list[str]:
+    """Return a line for each reference in the adventure that play or a view looks up with a lookup that raises.
+
+    These are the checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure makes a
+    command raise, through the same functions and with the same lines: the treasure type letters of the bundled
+    monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
+    table's monsters, each feature's item and magic item ids, and where each transition and each trap's transition
+    lead. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
+    [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
+    `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`
+    and `equipment` are the session's effective catalogs.
+    """
+    errors: list[str] = []
+    _validate_bundled_treasure(adventure, errors)
+    for dungeon in adventure.dungeons:
+        for level in dungeon.levels:
+            owner = f"{dungeon.id} level {level.number}"
+            _validate_entrance(level, owner, errors)
+            for area in level.areas:
+                _validate_trap_target(area.trap, f"{owner}: area {area.id!r}", adventure, errors)
+                _validate_area_contents(area, owner, monsters, errors)
+                for feature in area.features:
+                    _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
+                    _validate_feature_items(feature, owner, equipment, magic, errors)
+            for feature in level.features:
+                _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
+                _validate_feature_items(feature, owner, equipment, magic, errors)
+            _validate_wandering(level, owner, monsters, errors)
+            for transition in level.transitions:
+                _validate_transition_target(
+                    transition, f"{owner}: transition at {transition.position}", adventure, errors
+                )
+    return errors
+
+
 def _validate_canonical_references(adventure: Adventure, errors: list[str] | None = None) -> None:
     """Reject ambiguous canonical area and feature references.
 
@@ -1109,9 +1221,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     _, spell_conflicts = _effective_spells(adventure, load_spells())
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
-    for template in adventure.monsters:
-        for letter in _unknown_treasure_types((*template.treasure.letters, *template.treasure.parenthetical)):
-            errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
+    _validate_bundled_treasure(adventure, errors)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")
@@ -1130,8 +1240,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 # `TakeTreasure(feature_id="pile")` targets the cell's drop pile. The name is
                 # reserved so that no authored feature id can collide with it.
                 errors.append(f"{owner}: feature id 'pile' is reserved for drop piles")
-            if level.entrance is not None and not level.in_bounds(level.entrance):
-                errors.append(f"{owner}: entrance {level.entrance} is out of bounds")
+            _validate_entrance(level, owner, errors)
             area_ids = [area.id for area in level.areas]
             if len(set(area_ids)) != len(area_ids):
                 errors.append(f"{owner}: area ids are not unique")
@@ -1156,37 +1265,12 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 if area.trap is not None and area.trap.trigger == "open" and not _area_has_boundary_door(area, level):
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
-                if area.treasure is not None:
-                    for letter in _unknown_treasure_types(area.treasure.letters):
-                        errors.append(f"{owner}: area {area.id!r} has unknown treasure type {letter!r}")
-                if area.encounter is not None:
-                    for keyed in area.encounter.monsters:
-                        try:
-                            template = effective.get(keyed.template_id)
-                        except ValueError:
-                            errors.append(f"{owner}: area {area.id!r} references unknown monster {keyed.template_id!r}")
-                            continue
-                        alignment = area.encounter.alignment
-                        if alignment is not None and alignment not in template.alignment.options:
-                            errors.append(
-                                f"{owner}: area {area.id!r} sets alignment {alignment.value!r} "
-                                f"outside {keyed.template_id!r}'s options"
-                            )
+                _validate_area_contents(area, owner, effective, errors)
                 for feature in area.features:
                     _validate_feature(feature, area, level, owner, adventure, effective_items, magic, errors)
             for feature in level.features:
                 _validate_feature(feature, None, level, owner, adventure, effective_items, magic, errors)
-            if level.wandering.table is not None:
-                for row in level.wandering.table.rows:
-                    if row.entry.kind != "monster":
-                        continue
-                    for monster_id in row.entry.monster_ids:
-                        try:
-                            effective.get(monster_id)
-                        except ValueError:
-                            errors.append(
-                                f"{owner}: wandering row {row.name!r} references unknown monster {monster_id!r}"
-                            )
+            _validate_wandering(level, owner, effective, errors)
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")

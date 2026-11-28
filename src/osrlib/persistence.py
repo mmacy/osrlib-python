@@ -550,8 +550,16 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             item isn't in the built-in catalogs, a malformed
             [`DungeonState`][osrlib.crawl.dungeon.DungeonState] key, and the params that
             [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] and
-            [`ClassAbility`][osrlib.core.classes.ClassAbility] check. A retry with the same document
-            fails the same way.
+            [`ClassAbility`][osrlib.core.classes.ClassAbility] check. The saved adventure gets the
+            checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure
+            would make a command raise, and the call raises this error when one fails: a treasure type
+            letter of a bundled monster or an area that names no treasure type, an entrance off the
+            grid, a keyed encounter's or a wandering table's unknown monster, a keyed encounter's
+            alignment outside its monster's options, a feature's unknown item or magic item, or a
+            transition, or a trap's transition, that leads to a level that doesn't exist or to a cell
+            off its grid. A saved adventure that breaks only an authoring rule that play tolerates,
+            such as an area with no cell of its own, still loads. A retry with the same document fails
+            the same way.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 

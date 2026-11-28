@@ -148,6 +148,7 @@ from osrlib.crawl.adventure import (
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
+    _play_reference_problems,
     _validate_canonical_references,
     validate_adventure,
 )
@@ -731,8 +732,15 @@ class GameSession:
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes.
             ContentValidationError: If the adventure bundles monster, item, or spell ids that
-                collide with the built-in catalogs or with each other. This check still runs for
-                `load_game`, which doesn't validate the rest of a saved adventure.
+                collide with the built-in catalogs or with each other, or if it fails one of the
+                checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
+                failure would make a command raise: a treasure type letter of a bundled monster or an
+                area that names no treasure type, an entrance off the grid, a keyed encounter's or a
+                wandering table's unknown monster, a keyed encounter's alignment outside its monster's
+                options, a feature's unknown item or magic item, or a transition, or a trap's
+                transition, that leads to a level that doesn't exist or to a cell off its grid. These
+                checks still run for `load_game`, which doesn't run the other checks on a saved
+                adventure.
         """
         if player_handle_key is not None and (not isinstance(player_handle_key, bytes) or len(player_handle_key) < 32):
             raise ValueError("player_handle_key must contain at least 32 bytes")
@@ -762,6 +770,8 @@ class GameSession:
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
         self._spell_catalog = spells
+        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items()):
+            raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # effects of the spells that shoot missiles. Both depend on the catalog alone, which never changes in a
         # session, so `views._spell_mode_views` and `views._missile_counts` build each one once.
