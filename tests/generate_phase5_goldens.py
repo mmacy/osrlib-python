@@ -2,17 +2,17 @@
 
 Three golden files:
 
-- `phase5_hoards.json` — every treasure type A–V generated from one seed under
+- `phase5_hoards.json`: every treasure type A to V generated from one seed under
   both tiers, sequentially on one treasure stream, full contents byte-asserted.
-- `phase5_npc_parties.json` — one basic and one expert NPC roster from one seed,
+- `phase5_npc_parties.json`: one basic and one expert NPC roster from one seed,
   members, spells, items, and the shared U+V bundle byte-asserted.
-- `phase5_milestone.json` — the example adventure's scripted playthrough (the
+- `phase5_milestone.json`: the example adventure's scripted playthrough (the
   same seed and text script `test_example_crawler.py` drives through the actual
   binary) resolved through `GameSession.execute`: creation from the session's
   own streams, the delve with its generated lair hoard, the rival NPC party
   fought and looted, the first return with its award and town business, the
   second trip for the MacGuffin, and the homecoming that completes the authored
-  quest into victory — with the accepted-command log, the full event stream, the
+  quest into victory, with the accepted-command log, the full event stream, the
   formatted transcript, per-stream final states, the quest block, and
   checkpoints mid-delve, at the first return, and after the final one.
 
@@ -53,7 +53,7 @@ TREASURE_TYPES = tuple(string.ascii_uppercase[:22])  # A through V
 
 
 def _example():
-    """Import the example package lazily — the repo root joins sys.path here.
+    """Import the example package lazily. The repo root joins sys.path here.
 
     The example is not an installed package; the milestone golden reuses its
     content, creation script, and dispatcher directly. The quest is part of the
@@ -73,7 +73,7 @@ def _example():
 
 
 def build_hoard_golden() -> dict:
-    """Every type A–V under both tiers, drawn sequentially from one stream."""
+    """Every type A to V under both tiers, drawn sequentially from one stream."""
     streams = RngStreams(master_seed=HOARD_SEED)
     stream = streams.get(TREASURE_STREAM)
     allocator = IdAllocator()
@@ -120,12 +120,12 @@ def milestone_session(seed: int, *, interpreting: bool) -> tuple[GameSession, di
     """Build the session exactly as the example binary does.
 
     Creation draws ride the session's own creation stream (the example's
-    construction), so the whole game — party included — reproduces from `seed`.
+    construction), so the whole game (party included) reproduces from `seed`.
 
     Args:
         seed: The master seed.
         interpreting: Register the library interpreter that plays the adventure's
-            quest. The scripted run wants it; a command-log replay must not — the
+            quest. The scripted run wants it; a command-log replay must not, because the
             commands it issued are in the log, and a registered interpreter would
             issue them a second time.
 
@@ -172,7 +172,7 @@ def run_milestone(seed: int) -> tuple[GameSession, dict, dict[str, int]]:
     if len(returns) != 2:
         raise RuntimeError(f"the two-trip script must come home twice, not {len(returns)} times")
     # Named rather than last-write-wins: the script comes home twice, and the two
-    # returns are different beats — the first banks an award with the town business
+    # returns are different beats: the first banks an award with the town business
     # and the whole second trip still ahead of it, the second ends the adventure.
     checkpoints["first_return"], checkpoints["post_award"] = returns
     for marker in ("(refused:", "(unknown command", "(no cache here)", "(nothing to sell)"):

@@ -1,7 +1,7 @@
 """The Advanced Fantasy groundwork proof: fixture content through the full kernel lifecycle.
 
 The spec's flavor strategy promises Advanced classes, races, and spells as additive
-data. This suite proves the landing zone with hand-authored fixtures — invented
+data. This suite proves the landing zone with hand-authored fixtures: invented
 mechanics in B/X shape, never scraped from the SRD and never shipped:
 
 - The **warden**, a human divine half-caster with spell slots from level 1, its own
@@ -13,10 +13,10 @@ mechanics in B/X shape, never scraped from the SRD and never shipped:
 - **Mend wounds**, a reversible spell on the `warden` list, giving the re-keyed divine
   choose-reversal-at-cast freedom its non-cleric test subject.
 
-The authoring path this suite walks — build `ClassDefinition`/`SpellTemplate` models,
+The authoring path this suite walks (build `ClassDefinition`/`SpellTemplate` models,
 round-trip them through JSON into `ClassCatalog`/`SpellCatalog` validation (the
 identical path the shipped loaders apply), then drive the stepwise kernel functions
-with the definitions in hand — is the path a real Advanced catalog takes through the
+with the definitions in hand) is the path a real Advanced catalog takes through the
 SRD pipeline, and seeds the Phase 7 authoring guide.
 
 A character of a fixture class states that class in `Character.custom_class`, so
@@ -182,7 +182,7 @@ def build_gnome() -> ClassDefinition:
 
 
 def build_mend_wounds() -> SpellTemplate:
-    """The reversible fixture spell on the `warden` list — the reversal re-key's subject."""
+    """The reversible fixture spell on the `warden` list, the reversal re-key's subject."""
     return SpellTemplate.model_validate(
         {
             "id": "mend_wounds",

@@ -6,7 +6,7 @@
 
 Run with `uv run --with numpy tests/generate_rng_vectors.py` (numpy is not a project
 dependency, dev or otherwise) and paste the output into `test_rng.py`. The vectors were
-generated once; regenerating them must reproduce the embedded values exactly — if it
+generated once; regenerating them must reproduce the embedded values exactly. If it
 doesn't, either numpy changed (it won't; PCG64 output is frozen) or the embedded values
 were tampered with.
 
@@ -18,7 +18,7 @@ Two independent numpy anchors are produced:
 - Init procedure: numpy cannot be handed `(initstate, initseq)` directly (its seeding
   runs through `SeedSequence`), so we call `SeedSequence.generate_state(4, uint64)`
   ourselves, assemble `initstate = (w0 << 64) | w1` and `initseq = (w2 << 64) | w3`,
-  and record numpy's post-seed `.state` — which exercises numpy's real
+  and record numpy's post-seed `.state`, which exercises numpy's real
   `pcg64_srandom_r`. The test runs osrlib's init on the same pair and asserts the
   resulting `(state, inc)` matches.
 """
