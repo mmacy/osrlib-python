@@ -394,6 +394,7 @@ from osrlib.core.monsters import (
     RoutineUse,
     _area_extent_feet,
     _disease_definition,
+    _hit_effect_ability,
     _optional_whole_number_param,
     _paralysis_definition,
     _poison_onset,
@@ -1392,8 +1393,8 @@ def _passing_over_statues(targets: list) -> list:
 
 def _attacks_others(monster: MonsterInstance) -> bool:
     """Whether the monster turns from the members it paralyses, as the ghoul's and the thoul's entries say."""
-    ability = monster.template.ability("paralysis")
-    return ability is not None and not ability.manual and bool(ability.params.get("attacks_others"))
+    ability = _hit_effect_ability(monster.template, "paralysis")
+    return ability is not None and bool(ability.params.get("attacks_others"))
 
 
 _PICKED_ROUTINE_USES = frozenset({RoutineUse.PRIMARY, RoutineUse.ALTERNATIVE})
@@ -6322,16 +6323,13 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
 def _hit_ability(monster, kind: str) -> MonsterAbility | None:
     """Return the ability that contains an attack effect's parameters, or None when battle doesn't apply the effect.
 
-    Battle applies a kind in `_HIT_EFFECT_KINDS` when the monster's ability for it isn't manual. The
-    basilisk has two `petrification` abilities. `_resolve_gazes` uses the one with the `gaze` vector,
-    so this function reads only an ability with the `touch` vector or with no vector.
+    Battle applies a kind in `_HIT_EFFECT_KINDS` through the first ability with its tag that isn't manual and has
+    the `touch` vector or no vector (see `_hit_effect_ability`). The basilisk has two `petrification` abilities.
+    `_resolve_gazes` uses the one with the `gaze` vector, and a hit uses the other.
     """
     if kind not in _HIT_EFFECT_KINDS:
         return None
-    for ability in monster.template.abilities:
-        if ability.tag == kind and ability.params.get("vector", "touch") == "touch":
-            return None if ability.manual else ability
-    return None
+    return _hit_effect_ability(monster.template, kind)
 
 
 def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, Any]) -> list[Event]:

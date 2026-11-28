@@ -777,8 +777,9 @@ class MonsterAbility(_Model):
     - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless
       `outcome` is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, and `length_feet`
       are whole numbers. Unless `targeting` is `"single"`, the param that sizes the area for its `shape` is a
-      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and otherwise the first of
-      `length_feet`, `diameter_feet`, and `side_feet` that the params have.
+      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and `length_feet` for a
+      `"cone"`, which is also the shape when `shape` is absent. For any other shape, it's the first of
+      `length_feet`, `side_feet`, and `diameter_feet` that the params have.
     - `energy_drain`: `levels` is a whole number of at least 1, and `xp_policy` is `"halfway"` or
       `"level_minimum"`.
     - `paralysis`: `unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value, `duration` is a dice expression,
@@ -791,9 +792,10 @@ class MonsterAbility(_Model):
       `delay_rounds` are whole numbers of at least 0 and `revive` is a dice expression. `blocked_by` is a list
       of elements or one element as a string.
 
-    A battle reads a `paralysis`, `poison`, `disease`, or `energy_drain` ability only when it isn't `manual` and its
-    `vector` is `"touch"` or absent, so the check skips any other. Any key the list leaves out, and every key of a
-    tag the list leaves out, can have any value.
+    A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
+    isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
+    The check covers each ability that a hit can use, so it skips one that's `manual` or has another vector. Any
+    key the list leaves out, and every key of a tag the list leaves out, can have any value.
     """
 
     @model_validator(mode="after")
@@ -801,8 +803,8 @@ class MonsterAbility(_Model):
         check = _PLAY_PARAM_CHECKS.get(self.tag)
         if check is None:
             return self
-        if self.tag in _HIT_EFFECT_TAGS and (self.manual or self.params.get("vector", "touch") != "touch"):
-            # A battle reads a hit effect's params only from an ability that isn't manual and has the touch vector.
+        if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
+            # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
         try:
@@ -812,6 +814,22 @@ class MonsterAbility(_Model):
         except (ContentValidationError, TypeError, ValueError) as error:
             raise ValueError(f"the {self.tag} params can't be played: {error}") from None
         return self
+
+
+def _applies_on_hit(ability: MonsterAbility) -> bool:
+    """Return whether a hit applies the ability's effect: it isn't manual, and its vector is touch or absent."""
+    return not ability.manual and ability.params.get("vector", "touch") == "touch"
+
+
+def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility | None:
+    """Return the ability whose params a hit with the effect `tag` uses, or None when a hit doesn't apply it.
+
+    It's the first ability with the tag that `_applies_on_hit` accepts. A battle reads a hit's paralysis, poison,
+    disease, petrification, blindness, and energy drain through it, as
+    [`resolve_energy_drain`][osrlib.core.combat.resolve_energy_drain] does, and the
+    [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
+    """
+    return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
 
 
 def _whole_number_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
@@ -863,10 +881,10 @@ def _area_extent_feet(shape: str | None, dimensions: Mapping[str, Any]) -> int:
         return _whole_number_param(dimensions, "side_feet")
     if shape == "cone":
         return _whole_number_param(dimensions, "length_feet")
-    for key in ("length_feet", "diameter_feet"):
+    for key in ("length_feet", "side_feet"):
         if key in dimensions:
             return _whole_number_param(dimensions, key)
-    return _whole_number_param(dimensions, "side_feet")
+    return _whole_number_param(dimensions, "diameter_feet")
 
 
 def _check_breath_weapon(params: Mapping[str, Any]) -> None:
@@ -915,7 +933,7 @@ def _spares_elves(params: Mapping[str, Any]) -> bool:
         ValueError: If `unaffected` is a number or a boolean.
     """
     unaffected = params.get("unaffected", ())
-    if not isinstance(unaffected, str | tuple):
+    if not isinstance(unaffected, str | tuple | list):
         raise ValueError(f"the unaffected param has to be a list or a string, got {unaffected!r}")
     return "elf" in unaffected
 

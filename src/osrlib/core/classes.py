@@ -469,7 +469,8 @@ class ClassAbility(_Model):
     - `defensive_bonus`: `ac_bonus`.
     - `scroll_use`: `min_level` and `error_pct`.
 
-    Any other key, and every key of a tag the list leaves out, can have any value.
+    The check doesn't constrain any other key, or any key of a tag the list leaves out. The casting tags' `spell_list`
+    is checked by `ClassDefinition`, as the paragraph above says.
     """
 
     @model_validator(mode="after")

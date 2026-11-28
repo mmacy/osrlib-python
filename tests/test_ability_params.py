@@ -15,9 +15,10 @@ from pydantic import ValidationError
 
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
+from osrlib.core.clock import ROUNDS_PER_TURN
 from osrlib.core.combat import DamageSource, deal_damage, incapacitated
 from osrlib.core.effects import EffectDefinition, ModifierSpec
-from osrlib.core.events import AttackRolledEvent, DamageDealtEvent, SavingThrowRolledEvent
+from osrlib.core.events import AttackRolledEvent, DamageDealtEvent, LevelDrainedEvent, SavingThrowRolledEvent
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, MonsterTemplate, spawn_monster
 from osrlib.core.rng import RngStreams
 from osrlib.crawl.adventure import Adventure, TownSpec
@@ -89,10 +90,10 @@ def _document(template: MonsterTemplate, tag: str, patch: dict[str, object]) -> 
     return {**document, "id": f"swept_{template.id}"}
 
 
-def _hero(level: int) -> Character:
+def _hero(level: int, name: str = "Hild") -> Character:
     definition = load_classes().get("fighter")
     return Character(
-        name="Hild",
+        name=name,
         class_id="fighter",
         race=definition.race,
         level=level,
@@ -104,8 +105,15 @@ def _hero(level: int) -> Character:
     )
 
 
-def _battle(template: MonsterTemplate, tag: str) -> list:
-    """Fight the template for up to `ROUNDS` rounds, and return the events. Any exception from `execute` propagates.
+def _battle(template: MonsterTemplate, tag: str, members: int = 1) -> list:
+    """The events of `_play`."""
+    return _play(template, tag, members)[1]
+
+
+def _play(template: MonsterTemplate, tag: str, members: int = 1) -> tuple[GameSession, list]:
+    """Fight the template for up to `ROUNDS` rounds, and return the session and the events.
+
+    Any exception from `execute` propagates.
 
     Against most tags a third-level fighter holds and fails every save, so the monster lives and each hit effect
     lands. Against a regenerating monster a tenth-level fighter attacks with a magic sword and passes every save, so a
@@ -128,16 +136,18 @@ def _battle(template: MonsterTemplate, tag: str) -> list:
         ).model_dump(mode="json")
     )
     wounding = tag == "regeneration"
-    game = GameSession.new(Party(members=[_hero(10 if wounding else 3)]), adventure, seed=11)
-    hero = game.party.members[0]
+    party = Party(members=[_hero(10 if wounding else 3, f"Hero {number}") for number in range(members)])
+    game = GameSession.new(party, adventure, seed=11)
     bonus = ALWAYS_PASS if wounding else ALWAYS_FAIL
-    game.ledger.attach(
-        EffectDefinition(kind="test_save_ward", modifiers=(ModifierSpec(kind="save_bonus", value=bonus),)),
-        hero.id,
-        clock=game.clock,
-        allocator=game.allocator,
-        registry=game.registry(),
-    )
+    for member in game.party.members:
+        game.ledger.attach(
+            EffectDefinition(kind="test_save_ward", modifiers=(ModifierSpec(kind="save_bonus", value=bonus),)),
+            member.id,
+            clock=game.clock,
+            allocator=game.allocator,
+            registry=game.registry(),
+        )
+    hero = game.party.members[0]
     assert game.execute(GrantItem(character_id=hero.id, item_id="sword_plus_1")).accepted
     sword = next(item for item in hero.inventory.items if getattr(item, "template_id", None) == "sword_plus_1")
     assert game.execute(EquipItem(character_id=hero.id, item_id=sword.instance_id)).accepted
@@ -159,7 +169,7 @@ def _battle(template: MonsterTemplate, tag: str) -> list:
             for member in able
         )
         events.extend(game.execute(ResolveBattleRound(declarations=declarations)).events)
-    return events
+    return game, events
 
 
 def _reached(template: MonsterTemplate, tag: str, events: list) -> bool:
@@ -323,3 +333,99 @@ def test_a_regeneration_blocked_by_one_element_as_a_string_blocks_that_element()
     dealt = [event for event in events if isinstance(event, DamageDealtEvent)]
     assert [event.non_regenerable for event in dealt] == [True, False]
     assert troll.nonregen_damage == 3
+
+
+def _breathed_on(patch: dict[str, object]) -> set[str]:
+    """The members of an eight-strong party that a red dragon, its breath reshaped by `patch`, breathes on."""
+    template = MonsterTemplate.model_validate(_document(load_monsters().get("red_dragon"), "breath_weapon", patch))
+    events = _battle(template, "breath_weapon", members=8)
+    return {
+        event.target_id for event in events if isinstance(event, SavingThrowRolledEvent) and event.category == "breath"
+    }
+
+
+CLOUD = {"shape": "cloud", "length_feet": None}
+
+
+def test_a_cloud_spans_its_side_before_its_diameter_as_in_2_12():
+    """A side wins over a diameter, so a shape 2.12.0 sized by its side keeps its size, and its diameter is unread."""
+    assert _breathed_on({**CLOUD, "diameter_feet": 40, "side_feet": 10}) == _breathed_on({**CLOUD, "side_feet": 10})
+    assert len(_breathed_on({**CLOUD, "side_feet": 10})) < len(_breathed_on({**CLOUD, "side_feet": 40}))
+    assert _breathed_on({**CLOUD, "diameter_feet": "twenty", "side_feet": 20}) == _breathed_on(
+        {**CLOUD, "side_feet": 20}
+    )
+
+
+def test_a_cloud_with_only_a_diameter_spans_that_diameter():
+    assert _breathed_on({**CLOUD, "diameter_feet": 40}) == _breathed_on({**CLOUD, "side_feet": 40})
+    with pytest.raises(ValidationError, match="diameter_feet param has to be a whole number"):
+        MonsterTemplate.model_validate(
+            _document(load_monsters().get("red_dragon"), "breath_weapon", {**CLOUD, "diameter_feet": "twenty"})
+        )
+
+
+HIT_TAGS = ("disease", "energy_drain", "paralysis", "poison")
+
+
+def _shadowed(template: MonsterTemplate, tag: str, patch: dict[str, object], shadow: str) -> dict:
+    """The template as a document whose first ability with `tag` is a copy with `patch`, gazing or manual.
+
+    The copy is never one a hit uses, so it can hold params that play can't read. The template's own ability follows.
+    """
+    document = _document(template, tag, {})
+    original = next(ability for ability in document["abilities"] if ability["tag"] == tag)
+    params = {**original["params"], **patch}
+    copy = {**original, "name": f"Shadow {original['name']}", "manual": shadow == "manual"}
+    copy["params"] = {key: value for key, value in params.items() if value is not None}
+    if shadow == "gaze":
+        copy["params"]["vector"] = "gaze"
+    original["manual"] = False
+    document["abilities"] = [copy, *document["abilities"]]
+    return document
+
+
+@pytest.mark.parametrize("shadow", ["gaze", "manual"])
+@pytest.mark.parametrize("tag", HIT_TAGS)
+def test_a_malformed_ability_a_hit_never_uses_loads_and_plays_ahead_of_the_one_it_uses(tag, shadow):
+    """A hit uses the first touch ability that isn't manual, and the check covers exactly that one (#418 review)."""
+    played = 0
+    for template in load_monsters().monsters:
+        if template.ability(tag) is None or not _carries(template, tag):
+            continue
+        for key in READ_KEYS[tag]:
+            for value in MALFORMED:
+                document = _shadowed(template, tag, {**COMPANIONS.get(key, {}), key: value}, shadow)
+                swept = MonsterTemplate.model_validate(document)
+                _battle(swept, tag)
+                played += 1
+    assert played
+
+
+def _carries(template: MonsterTemplate, tag: str) -> bool:
+    return any(tag in attack.effects for routine in template.attacks for attack in routine.attacks)
+
+
+@pytest.mark.parametrize("shadow", ["gaze", "manual"])
+def test_a_wights_touch_drains_by_its_touch_ability_not_by_one_ahead_of_it(shadow):
+    """A gazing or manual drain of `"two"` levels ahead of the touch drain used to raise from `execute`.
+
+    A valid gazing drain of 2 ahead of it used to set how many levels the touch took.
+    """
+    wight = load_monsters().get("wight")
+    for levels in ("two", 2):
+        template = MonsterTemplate.model_validate(_shadowed(wight, "energy_drain", {"levels": levels}, shadow))
+        drained = [event for event in _battle(template, "energy_drain") if isinstance(event, LevelDrainedEvent)]
+        assert drained
+        assert {event.levels_lost for event in drained} == {1}
+
+
+def test_a_ghouls_paralysis_lasts_as_its_touch_ability_says():
+    """The paralysis a hit attaches takes its unit from the touch ability, not from a gazing one ahead of it."""
+    ghoul = load_monsters().get("ghoul")
+    template = MonsterTemplate.model_validate(_shadowed(ghoul, "paralysis", {"unit": "day", "duration": "9d9"}, "gaze"))
+    game, _ = _play(template, "paralysis")
+    effects = game.ledger.active_on(game.party.members[0].id, "paralysis")
+    assert effects
+    for effect in effects:
+        rounds = effect.expires_round - effect.attached_round
+        assert rounds % ROUNDS_PER_TURN == 0 and 2 <= rounds // ROUNDS_PER_TURN <= 8, "2d4 turns, not 9d9 days"

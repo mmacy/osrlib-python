@@ -182,11 +182,11 @@ from osrlib.core.items import (
 )
 from osrlib.core.monsters import (
     Element,
-    MonsterAbility,
     MonsterAttack,
     MonsterInstance,
     _breath_damage_rolls,
     _energy_drain_terms,
+    _hit_effect_ability,
     _optional_whole_number_param,
     _regeneration_blocked_by,
 )
@@ -3544,7 +3544,8 @@ def resolve_energy_drain(
 
     Args:
         attacker: The draining [`MonsterInstance`][osrlib.core.monsters.MonsterInstance],
-            whose template has an `energy_drain` ability.
+            whose template has an `energy_drain` ability. The drain uses the first one that isn't manual and has
+            the `touch` vector or no vector.
         target: The drained [`Creature`][osrlib.core.creature.Creature], a
             [`Character`][osrlib.core.character.Character] or a `MonsterInstance`. Its type
             decides whether levels or Hit Dice come off. The function changes it in place.
@@ -3567,8 +3568,9 @@ def resolve_energy_drain(
         [`kill`][osrlib.core.effects.kill] follow it.
 
     Raises:
-        ValueError: If the attacker has no `energy_drain` ability, so it doesn't drain, or a
-            character target has a memorized spell that isn't in `spell_catalog`. The message for
+        ValueError: If the attacker has no `energy_drain` ability that a hit applies, one that isn't manual and has
+            the `touch` vector or no vector, so it doesn't drain, or a character target has a memorized spell that
+            isn't in `spell_catalog`. The message for
             a spell includes its id. The function changes nothing first.
 
     Examples:
@@ -3592,19 +3594,17 @@ def resolve_energy_drain(
     """
     from osrlib.core.classes import drain_levels
 
-    params = _monster_ability_params(attacker, "energy_drain")
-    if params is None:
-        raise ValueError(f"{_entity_id(attacker)} has no energy_drain ability")
-    levels, xp_policy = _energy_drain_terms(params)
+    template = getattr(attacker, "template", None)
+    ability = _hit_effect_ability(template, "energy_drain") if template is not None else None
+    if ability is None:
+        raise ValueError(f"{_entity_id(attacker)} has no energy_drain ability that a hit applies")
+    levels, xp_policy = _energy_drain_terms(ability.params)
     if getattr(target, "definition", None) is not None:
         # A class definition is a character's, and its absence is what marks a monster.
         # The branch has settled which the target is, and the casts state that, since a `getattr`
         # test proves nothing to the type checker. The type name stays quoted because
         # `Character` is imported for type checking alone and `cast` never evaluates it.
         character = cast("Character", target)
-        # The params gate above proves the ability is there. The second lookup is for its
-        # prose, which the params don't contain.
-        ability = cast(MonsterAbility, attacker.template.ability("energy_drain"))
         result = drain_levels(
             character,
             character.definition,
