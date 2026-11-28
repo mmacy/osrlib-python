@@ -734,8 +734,8 @@ class GameSession:
             ContentValidationError: If the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
                 checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
-                failure would make a command raise: a treasure type letter of a bundled monster or an
-                area that names no treasure type, an entrance off the grid, a keyed encounter's or a
+                failure would make a command raise: a bundled monster's or an area's treasure type
+                letter that isn't a treasure type, an entrance off the grid, a keyed encounter's or a
                 wandering table's unknown monster, a keyed encounter's alignment outside its monster's
                 options, a feature's unknown item or magic item, or a transition, or a trap's
                 transition, that leads to a level that doesn't exist or to a cell off its grid. These
