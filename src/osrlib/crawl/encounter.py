@@ -338,7 +338,14 @@ class PursuitState(_Model):
     It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
     left each group at the encounter's starting distance, so
     [`load_game`][osrlib.persistence.load_game] moves every group that hasn't fled to `gap_feet`, and
-    the next round counts every group able and willing to pursue as a pursuer."""
+    the next round counts every group able and willing to pursue as a pursuer.
+
+    This field records the latest round. The player view's
+    [`EncounterGroupView.pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] gives the answer
+    for the next round, from the check that round runs. The two can differ: after a referee's
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] ends the condition that stopped a group
+    pursuing, this list leaves the group out while its flag is true, and in a restored chase this
+    field is None while the flags are set."""
 
 
 class EncounterState(_Model):
@@ -1302,7 +1309,8 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     round keeps pursuing at any distance.
 
     In a chase restored from a save without `pursuer_ids`, which `_restore_chase_distances` has already
-    moved to the gap, every group that `_group_pursues` accepts counts. The call draws nothing.
+    moved to the gap, every group that `_group_pursues` accepts counts. The player view asks this once per build for
+    `EncounterGroupView.pursuing`, so the view and the next round agree. The call draws nothing and changes nothing.
     """
     from osrlib.crawl.battle import FLEE_EXIT_FEET
 

@@ -518,6 +518,7 @@ def test_the_player_view_never_leaks(seed, commands):
                 "condition_counts",
                 "fled",
                 "fleeing",
+                "pursuing",
                 "members",
                 "member_distance_feet",
                 "front_rank",
