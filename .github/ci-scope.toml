@@ -22,12 +22,14 @@ suite = "test"
 # tests/, srd/, tools/srd_compile/, or tools/release/.
 [jobs.docs]
 skip_for = ["tests/**", "srd/**", "tools/srd_compile/**", "tools/release/**"]
+roots = ["src/**", "tools/docs/**", "examples/**"]
 
 # The compiler reads srd/ and its overrides, and imports osrlib.core and osrlib.data, so
 # src/ can change its output. Nothing in it imports tests/, examples/, tools/docs/, or
 # tools/release/.
 [jobs.srd-data]
 skip_for = ["tests/**", "examples/**", "tools/docs/**", "tools/release/**"]
+roots = ["tools/__init__.py", "tools/srd_compile/**"]
 
 # Prose that no test, check, or site build reads.
 [[prose]]
