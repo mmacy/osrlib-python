@@ -41,7 +41,7 @@ def make_caster(class_id, level):
     book=st.lists(st.sampled_from(SOME_SPELL_IDS), max_size=4),
 )
 def test_memorize_never_raises_and_never_overfills(class_id, level, spell_ids, reversed_flags, book):
-    """Fuzzed memorize inputs reject, never throw — and legal ones never exceed slots."""
+    """Fuzzed memorize inputs reject, never throw, and legal ones never exceed slots."""
     caster = make_caster(class_id, level)
     caster.spell_book = tuple(dict.fromkeys(spell for spell in book if spell != "nonsense_spell"))
     definition = load_classes().get(class_id)

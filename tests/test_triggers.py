@@ -1,6 +1,6 @@
 """The trigger document surface: patterns, the spec's parse rules, and validation.
 
-`TestPatternModels` and `TestTriggerSpec` pin what an authored document may say —
+`TestPatternModels` and `TestTriggerSpec` pin what an authored document may say:
 the discriminated pattern union, the consequence sub-union, and the two things a
 trigger may never carry (a consuming condition, a hand-written `source`).
 `TestFlagValuesEqual` pins the shared strict comparison. `TestTriggerValidation`

@@ -1,13 +1,13 @@
 """The terminal modes: `game_over` and `victory`.
 
-Three contracts live here. The legality census — which commands a session that has
-ended still executes — asserted both as declared data and at the executed seam.
+Three contracts live here. The legality census (which commands a session that has
+ended still executes), asserted both as declared data and at the executed seam.
 The centralized wipe check, which routes every party wipe to `game_over` whatever
 killed the party, and leaves a concluded session alone. And the wiped-party guards
 that keep a mid-command procedure from starting something new for corpses.
 
-Nothing in this phase transitions *into* `victory` — the entrance arrives with the
-authored quest layer — so these tests assign `session.mode` directly, the same
+Nothing in this phase transitions *into* `victory` (the entrance arrives with the
+authored quest layer), so these tests assign `session.mode` directly, the same
 direct-state posture the battle tests use for hit points.
 """
 
@@ -149,7 +149,7 @@ class TestTheLegalityCensus:
             assert command_class.allowed_modes & TERMINAL_MODES == TERMINAL_MODES - withheld, command_class.__name__
 
     def test_the_carve_outs_are_the_three_commands_that_resume_play(self):
-        # PlaceParty keeps game_over — the salvage door — and loses victory alone;
+        # PlaceParty keeps game_over (the salvage door) and loses victory alone;
         # spawning opens an encounter, which no ended session gets.
         assert PlaceParty.allowed_modes & TERMINAL_MODES == frozenset({SessionMode.GAME_OVER})
         assert not SpawnMonsters.allowed_modes & TERMINAL_MODES
@@ -204,7 +204,7 @@ class TestVictoryAtTheExecutedSeam:
 class TestNonBattleWipes:
     """The non-battle entrances to game-over, plus the edge-trigger rule.
 
-    The fourth entrance — a wipe during an open encounter — is proven in
+    The fourth entrance (a wipe during an open encounter) is proven in
     `TestWipedPartyGuards`, where the guard that keeps it from opening a battle
     among corpses is what makes the ending honest.
     """

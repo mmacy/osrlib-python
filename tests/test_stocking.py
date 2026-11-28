@@ -1,10 +1,10 @@
 """SRD dungeon stocking tests: `stock_area` goldens and the keyed-hoard gate.
 
 `stock_area` is deterministic from its stream, so the goldens pin a seed's exact
-answer — a change in the pinned draw order (contents d6, treasure d6, d20, count,
+answer, and a change in the pinned draw order (contents d6, treasure d6, d20, count,
 then variant/pool) breaks them. The monster-branch cases (variant, pool, NPC
-party, count-pinning, catalog resolution) drive a *uniform* table — twenty d20
-rows carrying the same entry — so whatever the d20 rolls, the row under test is
+party, count-pinning, catalog resolution) drive a *uniform* table (twenty d20
+rows carrying the same entry), so whatever the d20 rolls, the row under test is
 selected. The gate tests drive a real session into a keyed area and compare the
 same seed with `hoard=True` and `hoard=False`.
 """
@@ -51,7 +51,7 @@ def stock(seed: int, table: EncounterTable | None = None):
 
 
 def uniform(entry, *, count_fixed=None, count_dice=None) -> EncounterTable:
-    """A 20-row d20 table carrying the same entry at every roll — the d20 is fixed out."""
+    """A 20-row d20 table carrying the same entry at every roll: the d20 is fixed out."""
     rows = tuple(
         EncounterTableRow(roll=i, name=f"row{i}", entry=entry, count_fixed=count_fixed, count_dice=count_dice)
         for i in range(1, 21)
@@ -172,7 +172,7 @@ class TestDeterminism:
         assert first.export_state() == second.export_state()
 
     def test_per_address_streams_are_independent(self):
-        # Two addresses off one master seed roll independently — re-rolling one
+        # Two addresses off one master seed roll independently: re-rolling one
         # never disturbs the other, which is what order-independent re-rolls need.
         room_7 = RngStream.from_seed_material(99, "stock:d/1/7")
         room_9 = RngStream.from_seed_material(99, "stock:d/1/9")
@@ -233,7 +233,7 @@ class TestHoardGate:
         assert seed is not None, "no non-empty goblin lair hoard within the seed budget"
         on = _run_keyed(True, seed)
         # Exactly one cache: the lair. There is no AreaTreasureSpec, so the first-entry
-        # treasure path contributes nothing — treasure generates exactly once.
+        # treasure path contributes nothing: treasure generates exactly once.
         assert len(on.dungeon_state.generated_caches) == 1
         # The same seed with the gate closed generates nothing at all.
         off = _run_keyed(False, seed)

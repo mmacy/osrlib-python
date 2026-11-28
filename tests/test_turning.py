@@ -72,8 +72,8 @@ class TestColumnMapping:
         assert turning_column(monsters.get("skeleton").hit_dice) == "1"
         assert turning_column(monsters.get("zombie").hit_dice) == "2"
         assert turning_column(monsters.get("ghoul").hit_dice) == "2*"  # 2 HD with an asterisk
-        assert turning_column(monsters.get("wight").hit_dice) == "3"  # 3* — the asterisk matters only at 2 HD
-        assert turning_column(monsters.get("mummy").hit_dice) == "5"  # 5+1 — modifiers don't shift columns
+        assert turning_column(monsters.get("wight").hit_dice) == "3"  # 3*: the asterisk matters only at 2 HD
+        assert turning_column(monsters.get("mummy").hit_dice) == "5"  # 5+1: modifiers don't shift columns
         assert turning_column(monsters.get("spectre").hit_dice) == "6"
         assert turning_column(monsters.get("vampire_7").hit_dice) == "7-9"
         assert turning_column(monsters.get("vampire_9").hit_dice) == "7-9"
@@ -111,7 +111,7 @@ class TestValidation:
 
     def test_holy_symbol_is_not_a_gate(self):
         # Pinned: Cleric.md's "must carry a holy symbol" is a class edict, not a
-        # mechanical precondition — a gear-less cleric turns (and casts) unimpeded.
+        # mechanical precondition: a gear-less cleric turns (and casts) unimpeded.
         harness = Harness()
         cleric = build_cleric(4)
         assert not cleric.inventory.items
@@ -219,7 +219,7 @@ class TestProcedure:
             pytest.fail("no seed rolled a 5 HD pool")
         result, skeleton, wight, spectre = outcome
         # Lowest-first: skeleton (1), wight (3), then the spectre (6) exceeds the
-        # remaining 1 — the excess is wasted, not reallocated.
+        # remaining 1: the excess is wasted, not reallocated.
         assert set(result.affected_ids) == {skeleton.id, wight.id}
 
     def test_minimum_one_effect_on_a_successful_turn(self):

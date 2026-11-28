@@ -166,7 +166,7 @@ class TestMagicItemGeneration:
                     specials += 1
                     assert instance.sentience.intelligence == 12
                     assert instance.sentience.ego == 12
-                    # INT 12 grants 3 sensory + 1 extraordinary; the sensory 96–99
+                    # INT 12 grants 3 sensory + 1 extraordinary; the sensory 96-99
                     # band converts a sensory grant into an extraordinary one.
                     total_powers = len(instance.sentience.sensory_powers) + len(instance.sentience.extraordinary_powers)
                     assert total_powers >= 4
