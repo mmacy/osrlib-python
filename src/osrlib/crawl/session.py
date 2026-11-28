@@ -978,7 +978,8 @@ class GameSession:
                 bundles a monster, item, or spell whose id is already a built-in id or another
                 bundled entry's id. The message lists every problem found, and no member has been
                 given an id. Fix the adventure and call again. The same adventure fails the same way
-                every time.
+                every time. Also if two members of the party arrive with the same id. No member has
+                been given an id then either.
             ValueError: If `player_handle_key` is shorter than 32 bytes. No member has been given an
                 id.
 
