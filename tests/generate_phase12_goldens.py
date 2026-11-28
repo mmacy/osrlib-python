@@ -84,7 +84,7 @@ def run_scenario(seed: int) -> GameSession:
         if index == 1:
             codes = [getattr(event, "code", None) for event in result.events]
             if "exploration.trap.sprung" not in codes:
-                raise RuntimeError(f"seed {seed}: the spring die missed — pick a seed whose 2-in-6 fires on entry")
+                raise RuntimeError(f"seed {seed}: the spring die missed. Pick a seed whose 2-in-6 fires on entry")
             if codes[-1] != "session.game_over":
                 raise RuntimeError("the wipe must close the command that caused it")
     if session.mode is not SessionMode.GAME_OVER:

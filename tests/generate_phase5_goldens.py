@@ -177,7 +177,7 @@ def run_milestone(seed: int) -> tuple[GameSession, dict, dict[str, int]]:
     checkpoints["first_return"], checkpoints["post_award"] = returns
     for marker in ("(refused:", "(unknown command", "(no cache here)", "(nothing to sell)"):
         if marker in captured.getvalue():
-            raise RuntimeError(f"the milestone script hit {marker!r} — the transcript no longer runs clean")
+            raise RuntimeError(f"the milestone script hit {marker!r}, so the transcript no longer runs clean")
     return session, party_document, checkpoints
 
 
