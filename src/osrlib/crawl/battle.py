@@ -5890,6 +5890,8 @@ def _ready(
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
+    - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
+      `_cannot_attack`).
     - A `melee` has a `target_id` that's a living party member in the group's reach (see `_reachable_front_rank`)
       or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see `_in_front_rank`), no
       ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a monster's `routine` is
@@ -5924,7 +5926,7 @@ def _ready(
         return _Ready(actor) if monster and not validate_breath(actor) else None
     if action.kind == "melee":
         target = _living_member(session, action.target_id)
-        if target is None or not _in_front_rank(session, actor, group):
+        if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
             return None
         reach = {*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())}
         if target.id not in reach or not _reachable_targets(session, actor, [target]):
@@ -5936,7 +5938,7 @@ def _ready(
         return None
     if action.kind == "npc_shoot":
         target = _living_member(session, action.target_id)
-        if target is None:
+        if target is None or _cannot_attack(session, actor):
             return None
         if _npc_wielded(actor, missile=True, distance_feet=_member_distance(session, target.id, group)) is None:
             return None
