@@ -1907,7 +1907,9 @@ class UseItem(Command):
         - Scrolls: `exploration.action.requires_light` (reading needs light, and
           infravision isn't enough), `items.scroll.spent`, `items.scroll.wrong_caster`,
           `items.scroll.no_such_spell`, and `items.scroll.unknown_spell` (the session's spell
-          catalog doesn't have the spell), in that order, so a member who can't read the scroll
+          catalog doesn't have the spell, or no built-in class casts it, so it has no
+          [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level] to resolve at), in
+          that order, so a member who can't read the scroll
           gets `items.scroll.wrong_caster` whatever `spell_id` names. A read also gets the checks of a cast, at the
           scroll's level: `magic.cast.unknown_target` (a target that isn't a party member and
           isn't a living creature in a group of the open encounter that hasn't fled, or a cell

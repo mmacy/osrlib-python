@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose declaration casts a spell usage that takes one target per missile, such as *magic missile*, is judged at each target without the `magic.cast.target_count` rejection that one target alone gets (#420). The entry in [`BattleCandidateJudgement.rejections`][osrlib.crawl.battle.BattleCandidateJudgement.rejections] says whether the target can take a missile, with the rejections the declaration would get for that target, such as `magic.cast.out_of_range` or `battle.declaration.invisible_target`. In 2.13.0 each target was judged as the declaration's only target, so for a caster with more or fewer than one missile every entry had `magic.cast.target_count`, beside any other rejection for the target. A scroll read with `use_item` of such a spell is judged the same way. A candidate judgement doesn't judge how many targets the declaration names, and the plan's `rejections` still refuse a declaration with too few or too many. A caster with one missile gets the same entries as before. A preview still takes no draw and changes nothing.
+- Reading a scroll whose spell no built-in class casts is refused with `items.scroll.unknown_spell`, with [`UseItem`][osrlib.crawl.commands.UseItem] and in a battle's `use_item` declaration, and [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] gives the same rejection for the plan and for a candidate. Such a spell is one an adventure bundles on a list only a custom class uses, such as `"druid"`, or at a level no built-in class of its list has a slot of, such as a 6th-level cleric spell. A scroll's spell resolves at [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level], which raises `ValueError` for it. In 2.13.0 the read raised `ValueError: no class casts level-1 druid spells` from [`GameSession.execute`][osrlib.crawl.session.GameSession.execute], and the preview raised it too. A custom class that casts from the spell's list gets the same refusal, because the level comes from the built-in classes only. The player and referee views build with such a scroll carried, as they did in 2.13.0.
+
 ## [2.13.0] - 2026-11-28
 
 ### Added

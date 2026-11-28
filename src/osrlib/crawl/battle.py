@@ -2412,7 +2412,10 @@ class BattleCandidate(_Model):
         It's `declaration` with `target_group_id` set to `target_id`, or with `targets` set to a tuple
         that contains only `target_id`, as `target_field` says. Every other field keeps its value. The
         preview judges exactly this declaration for each entry, and you can send it in the plan once
-        the player picks that target.
+        the player picks that target. For a spell usage that takes one target per missile, such as
+        *magic missile*'s, the declaration you send names one target for each missile, and the entry
+        leaves out the count rejection that this declaration alone would get (see
+        [`BattleCandidateJudgement.rejections`][osrlib.crawl.battle.BattleCandidateJudgement.rejections]).
 
         Args:
             target_id: The id to aim at. It doesn't have to be in `target_ids`.
@@ -2449,7 +2452,25 @@ class BattleCandidateJudgement(_Model):
     for the member if you previewed the plan with their declaration replaced by
     `candidate.declaration_for(target_id)`. It has the same codes and params, and every rejection has
     the member's id as its `character` param. A rejection that doesn't depend on the target, such as
-    `battle.declaration.weapon_not_wielded`, appears under every target."""
+    `battle.declaration.weapon_not_wielded`, appears under every target.
+
+    A spell usage that takes one target per missile, such as *magic missile*'s, needs exactly one
+    target for each of the caster's missiles, and the SRD lets several missiles strike one target.
+    So a declaration with one target is refused with `magic.cast.target_count` whenever the caster
+    has more or fewer than one missile, and that rejection is about the declaration, not the
+    target. For a `cast` or a scroll read with `use_item` of such a usage, at ids in `targets`, the
+    entry is the plan's rejections for `candidate.declaration_for(target_id)` without
+    `magic.cast.target_count`. No other check depends on how many targets the declaration names, so
+    an entry says whether the target can take a missile, with the rejections that belong to it, such
+    as `magic.cast.out_of_range` or `battle.declaration.invisible_target`. An entry for such a usage
+    never has `magic.cast.target_count`, whatever the caster's missile count.
+
+    An entry is about the target, not about how many targets the declaration names. For every usage,
+    the entries agree with the declaration you send in two ways. A declaration whose targets are
+    all accepted ids, in a number the usage takes, is accepted. A declaration that names a refused
+    id beside accepted ids, in a number the usage takes, is refused with that id's rejections. A
+    declaration that names too few or too many targets gets `magic.cast.target_count` in the plan's
+    `rejections`."""
     attack_kinds: dict[str, Literal["melee", "missile"]] = {}
     """Whether an `attack` candidate would be a melee or a missile attack at each target, keyed by
     target id, in the order of `target_ids`.
@@ -2558,7 +2579,10 @@ class BattleRoundPreview(_Model):
     first, so a candidate that closes is judged from where the member stands now. For each
     candidate and each of its targets, the entry matches what this function returns for the same
     plan with that member's declaration replaced by `candidate.declaration_for(target_id)`: the
-    judgement's `rejections` entry is that preview's `rejections` for the member."""
+    judgement's `rejections` entry is that preview's `rejections` for the member. For a spell usage
+    that takes one target per missile, the entry leaves out `magic.cast.target_count`, as
+    [`BattleCandidateJudgement.rejections`][osrlib.crawl.battle.BattleCandidateJudgement.rejections]
+    describes."""
 
 
 def preview_battle_round(
@@ -2620,6 +2644,16 @@ def preview_battle_round(
     member's declaration replaced: for each candidate and target, the entry is what this function
     returns in `rejections` for the member when you pass that plan with
     `candidate.declaration_for(target_id)` in place of the member's declaration.
+
+    The preview judges a candidate at each target, not by the number of targets. For a usage that takes one
+    target per missile, such as *magic missile* cast by a 6th-level magic-user with three
+    missiles, the entry leaves out the `magic.cast.target_count` that one target alone would get,
+    so an accepted entry is a target that can take a missile. A declaration made of accepted targets, in the
+    number the usage takes, is accepted, and one that names a refused target among accepted ones is
+    refused with that target's rejections. The plan's `rejections` still refuse a declaration
+    with too few or too many targets with `magic.cast.target_count`. See
+    [`BattleCandidateJudgement.rejections`][osrlib.crawl.battle.BattleCandidateJudgement.rejections]
+    for the details.
 
     Each entry reports only the candidate's own rejections. A candidate that changes the ranks can
     still be accepted when it would refuse another member's planned declaration. For example, a
@@ -2781,8 +2815,9 @@ def _judge_candidates(
 
     Each entry is judged with `_judge_declaration`, the code `_judge_round` judges a planned declaration with,
     against the projection `_Replacement` gives for it. So each entry is what `_judge_round` would give the member
-    for the plan with their declaration replaced by the entry's declaration. Such a declaration plans no trade, so
-    it gets no trade rejection. The call reads state and takes no draw.
+    for the plan with their declaration replaced by the entry's declaration, except that an entry for a usage that
+    takes one target per missile leaves out `magic.cast.target_count` (see `_one_target_per_missile`). Such a
+    declaration plans no trade, so it gets no trade rejection. The call reads state and takes no draw.
     """
     judgements = []
     for candidate in candidates:
@@ -2791,16 +2826,69 @@ def _judge_candidates(
         member = session.member(member_id)
         rejections: dict[str, tuple[Rejection, ...]] = {}
         attack_kinds: dict[str, Literal["melee", "missile"]] = {}
+        per_missile = _one_target_per_missile(session, candidate, member)
         for target_id in candidate.target_ids:
             declaration = candidate.declaration_for(target_id)
             judged = _judge_declaration(session, declaration, member, replacement.placement(declaration))
-            rejections[target_id] = tuple(judged.rejections)
+            found = judged.rejections
+            if per_missile:
+                # The count belongs to the declaration, not to the target (see `_one_target_per_missile`).
+                found = [rejection for rejection in found if rejection.code != "magic.cast.target_count"]
+            rejections[target_id] = tuple(found)
             if judged.missile is not None:
                 attack_kinds[target_id] = "missile" if judged.missile else "melee"
         judgements.append(
             BattleCandidateJudgement(candidate=candidate, rejections=rejections, attack_kinds=attack_kinds)
         )
     return tuple(judgements)
+
+
+def _one_target_per_missile(session, candidate: BattleCandidate, member) -> bool:
+    """Whether a `targets` candidate casts a usage that takes one target per missile, such as *magic missile*'s.
+
+    Such a usage needs exactly one target for each of the caster's missiles (see `validate_cast`), so a declaration
+    with one target is refused with `magic.cast.target_count` whenever the caster has more or fewer than one
+    missile. No other check of a cast or a scroll read depends on how many targets the declaration names, so
+    `_judge_candidates` judges each entry with the target named once and leaves that rejection out. The usage is
+    found as the checks find it: the `cast`'s spell and usage, or a scroll read's spell and usage, which default as
+    `_validate_magic_item_declaration` defaults them. A candidate whose spell, usage, or item the session can't find
+    isn't one, and its entries keep every rejection. The answer reads the usage alone, never a missile count, so
+    the call costs the same whatever the count is. It reads state and takes no draw.
+    """
+    declaration = candidate.declaration
+    if candidate.target_field != "targets":
+        return False
+    spell_id, mode_key, reversed_ = declaration.spell_id, declaration.spell_mode, declaration.reversed
+    reads_scroll = declaration.action == "use_item" and declaration.item_id is not None
+    if reads_scroll:
+        instance = member.inventory.magic_item(declaration.item_id)
+        if instance is None or magic_item_template(instance).category is not MagicItemCategory.SCROLL:
+            return False
+        remaining = _scroll_spells(instance)
+        spell_id = spell_id or (remaining[0] if remaining else None)
+        if spell_id not in remaining:
+            return False
+        reversed_ = False
+    elif declaration.action != "cast":
+        return False
+    if spell_id is None:
+        return False
+    try:
+        spell = session.effective_spells.get(spell_id)
+        if reads_scroll:
+            mode_key = mode_key or spell.modes[0].key
+        if mode_key is None:
+            return False
+        mode = spell.mode(mode_key, reversed=reversed_)
+    except ValueError:
+        return False
+    targeting, effect = mode.targeting, mode.effect
+    return (
+        targeting is not None
+        and targeting.mode is TargetingMode.UP_TO_N
+        and effect is not None
+        and "missiles_base" in effect.params
+    )
 
 
 def _could_hide(session, replacements: _Replacements, member) -> bool:
@@ -4050,8 +4138,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     spell_id = declaration.spell_id or remaining[0]
     spell = _magic_items._scroll_spell(session, spell_id)
     if spell is None:
-        # The declaration was refused at the top of the round for a spell the catalog lacks, and the catalog never
-        # changes in a session, so nothing reaches here. A read that did would spend nothing.
+        # The declaration was refused at the top of the round for a spell the catalog lacks or no built-in class
+        # casts. Neither the catalog nor the built-in classes change in a session, so nothing reaches here. A read
+        # that did would spend nothing.
         return []
     mode = declaration.spell_mode or spell.modes[0].key
     # The declaration is judged again, with the checks it passed at the top of the round,
