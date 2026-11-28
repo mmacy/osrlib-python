@@ -14,12 +14,13 @@ The params of an effect definition in the ledger are left out of the sweep, beca
 import copy
 import functools
 import json
+import signal
 from collections.abc import Iterator
 
 import pytest
 
 import positions_fixtures as pf
-from osrlib.core.character import party_from_document, party_to_document
+from osrlib.core.character import Character, party_from_document, party_to_document
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import Visibility
@@ -216,6 +217,41 @@ def _npc_battle() -> GameSession:
     raise AssertionError("precondition: no seed opened the battle with NPC adventurers")
 
 
+def _with_containers(document: dict) -> dict:
+    """The save with copies of the party's magic items in each container a save holds them in.
+
+    A drop pile and a generated cache on the party's cell get a copy of every magic item, and, while an encounter is
+    open, the first group's treasure and its first monster's treasure get one too. Each copy has an id of its own.
+    """
+    document = copy.deepcopy(document)
+    payload = document["payload"]
+    carried = [
+        item
+        for member in payload["party"]["members"]
+        for slot in member["inventory"].values()
+        for item in (slot if isinstance(slot, list) else [slot])
+        if isinstance(item, dict) and item.get("instance_type") == "magic_item"
+    ]
+    counter = iter(range(9000, 10000))
+
+    def copies() -> list[dict]:
+        return [{**copy.deepcopy(item), "instance_id": f"magic-item-{next(counter)}"} for item in carried]
+
+    location = payload["dungeon_state"]["location"]
+    ref = cell_ref(location["dungeon_id"], location["level_number"], tuple(location["position"]))
+    payload["dungeon_state"]["piles"][ref] = {"magic_items": copies()}
+    payload["dungeon_state"]["generated_caches"]["cache-9001"] = {
+        "cell_ref": ref,
+        "origin": "legacy",
+        "magic_items": copies(),
+    }
+    if payload.get("encounter"):
+        group = payload["encounter"]["groups"][0]
+        group["group_treasure"] = {"magic_items": copies()}
+        group["member_treasure"] = {group["monster_ids"][0]: {"magic_items": copies()}}
+    return document
+
+
 BASES = {
     "town": _town,
     "dungeon": _dungeon,
@@ -223,12 +259,17 @@ BASES = {
     "encounter": _encounter,
     "battle": _battle,
     "npc_battle": _npc_battle,
+    "containers": _magic,
+    "battle_containers": _battle,
 }
+"""The saves the sweep corrupts. The two container saves are the magic and battle saves with items in a pile, a
+cache, and a group's and a monster's treasure."""
 
 
 @functools.cache
 def _base(name: str) -> dict:
-    return save_game(BASES[name]())
+    document = save_game(BASES[name]())
+    return _with_containers(document) if "containers" in name else document
 
 
 def _magic_item(item) -> bool:
@@ -265,6 +306,18 @@ def _audited(path: tuple, kind: str) -> bool:
     if kind == "entry":
         return (len(path) >= 2 and path[-2] in ID_KEYED) or _names_an_id(path[-1])
     return _names_an_id(keys[-1])
+
+
+def _numeric(path: tuple, value: object) -> bool:
+    """Whether the sweep gives this value the numeric corruptions: any whole number outside an embedded template."""
+    keys = [step for step in path if isinstance(step, str)]
+    return (
+        isinstance(value, int) and not isinstance(value, bool) and "template" not in keys and "definition" not in keys
+    )
+
+
+NUMERIC: tuple[object, ...] = (10**12, -(10**12), float("inf"), float("-inf"), float("nan"), 1e308)
+"""The numeric corruptions: huge, hugely negative, infinite, not a number, and the largest float."""
 
 
 def _corruptions(value, kind: str) -> Iterator[tuple[str, object]]:
@@ -318,6 +371,9 @@ def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
             if _audited(path, kind):
                 for op, new in _corruptions(value, kind):
                     yield path, op, new, _corrupted(document, path, op, new)
+            if kind == "leaf" and _numeric(path, value):
+                for new in NUMERIC:
+                    yield path, "set", new, _corrupted(document, path, "set", new)
 
 
 def _declarations(game: GameSession, chosen: dict[str, BattleDeclaration]) -> tuple[BattleDeclaration, ...]:
@@ -389,10 +445,20 @@ def _fight(game: GameSession) -> None:
             game.execute(ResolveBattleRound(declarations=_declarations(game, {})))
 
 
+def _take_everything(game: GameSession) -> None:
+    """Each member in turn takes the drop pile and every generated cache, when the party is exploring."""
+    if game.mode is not SessionMode.EXPLORING:
+        return
+    for member in game.party.members:
+        for feature_id in ("pile", *game.dungeon_state.generated_caches):
+            game.execute(TakeTreasure(feature_id=feature_id, recipient_id=member.id))
+
+
 def _play(game: GameSession) -> None:
     """Build both views, use the items, fight or explore as the mode allows, and save and load again."""
     game.view(Visibility.PLAYER)
     game.view(Visibility.REFEREE)
+    _take_everything(game)
     _use_items(game)
     for member in game.party.members:
         game.execute(PrepareSpells(character_id=member.id, selections=tuple(member.memorized_spells)))
@@ -401,6 +467,8 @@ def _play(game: GameSession) -> None:
         game.execute(EngageBattle())
     if game.mode is SessionMode.BATTLE:
         _fight(game)
+        _take_everything(game)
+        _use_items(game)
     if game.mode is SessionMode.EXPLORING:
         for member in game.party.members:
             for memorized in list(member.memorized_spells):
@@ -436,13 +504,33 @@ def test_the_base_save_plays(name):
     assert _outcome(_base(name)) == "played"
 
 
+CASE_SECONDS = 10
+"""How long one corrupted save may take to load and play before the sweep calls it a hang."""
+
+
+def _timed_outcome(document: dict) -> str:
+    """`_outcome`, raising `TimeoutError` when the case runs past `CASE_SECONDS`, as a hang would."""
+
+    def expire(signum, frame):
+        raise TimeoutError(f"the case ran past {CASE_SECONDS} seconds")
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, CASE_SECONDS)
+    try:
+        return _outcome(document)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 @pytest.mark.parametrize("name", BASES)
 def test_a_corrupted_save_is_refused_when_it_loads_or_plays(name):
-    """Every corruption of an id, an id-keyed map, or a state mapping is refused by `load_game` or plays (#427)."""
+    """Every corruption of an id, an id-keyed map, a state mapping, or a whole number is refused by `load_game` or
+    plays (#427). A case that runs past `CASE_SECONDS` fails as a hang."""
     outcomes = {"refused": 0, "played": 0}
     for path, op, new, document in _sweep(name):
         try:
-            outcomes[_outcome(document)] += 1
+            outcomes[_timed_outcome(document)] += 1
         except Exception as error:
             raise AssertionError(f"{name}: {op} {new!r} at {'/'.join(map(str, path))} raised {error!r}") from error
     assert outcomes["refused"] and outcomes["played"]
@@ -641,3 +729,41 @@ def test_new_assigns_the_ids_in_order_and_takes_them_back_when_it_refuses():
     session = GameSession.new(Party(members=members), _hoard(), seed=1)
     assert [member.id for member in members] == ["character-0001", "character-0002"]
     assert session.allocator.allocate("character") == "character-0003"
+
+
+@pytest.mark.parametrize("gap", [1, 20000])
+def test_a_save_whose_provisions_day_lags_the_clock_is_refused(gap):
+    """The next command would settle food and water once for each missing day, so a huge gap would hang it (#427)."""
+    document = copy.deepcopy(_base("dungeon"))
+    document["payload"]["exploration"]["provisions_day"] -= gap
+    with pytest.raises(ContentValidationError, match="provisions_day"):
+        load_game(document)
+
+
+def test_a_save_whose_clock_runs_far_past_its_provisions_day_is_refused():
+    document = copy.deepcopy(_base("dungeon"))
+    document["payload"]["clock_rounds"] = 10**12
+    with pytest.raises(ContentValidationError, match="provisions_day"):
+        load_game(document)
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize("field", ["clock_rounds", "master_seed", "treasure_snapshot_cp"])
+def test_a_save_with_a_number_int_cant_read_is_refused(field, value):
+    """`int()` raises `OverflowError` for an infinity, which `load_game` reports as `ContentValidationError` (#427)."""
+    document = copy.deepcopy(_base("dungeon"))
+    document["payload"][field] = value
+    with pytest.raises(ContentValidationError):
+        load_game(document)
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan"), 1e308])
+def test_a_party_or_character_document_with_a_number_int_cant_read_is_refused(value):
+    party = party_to_document([pf.character("Hild", "fighter")])
+    party["payload"]["characters"][0]["max_hp"] = value
+    with pytest.raises(ContentValidationError):
+        party_from_document(party)
+    character = pf.character("Hild", "fighter").to_document()
+    character["payload"]["xp"] = value
+    with pytest.raises(ContentValidationError):
+        Character.from_document(character)

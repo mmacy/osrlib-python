@@ -523,8 +523,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             `mode` is `encounter` with no open encounter, or `battle` without both an open encounter
             and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
             while the party's location is the town. It's raised for a save in which an encounter
-            group lists a monster or NPC adventurer that the save doesn't have, or a party member has
-            no id. The
+            group lists a monster or NPC adventurer that the save doesn't have, a party member has no
+            id, or `exploration.provisions_day` isn't the clock's day, since the session settles food
+            and water for each day the clock enters and the next command would settle every day
+            between them. A number that `int()` can't read, such as an infinity, is refused too. The
             models also refuse other values that play couldn't use, and the call raises this error for
             them: a [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base
             item isn't in the built-in catalogs, a malformed
@@ -641,6 +643,13 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.alerted_areas = list(exploration["alerted_areas"])
         session.heard_areas = list(exploration["heard_areas"])
         session._provisions_day = int(exploration["provisions_day"])
+        if session._provisions_day != session.clock.days:
+            # The session settles food and water for each day the clock enters, in the same call that moves the
+            # clock, so the two agree after every command. The next command would settle every day between them.
+            raise ContentValidationError(
+                f"save exploration failed validation: provisions_day is {session._provisions_day}, "
+                f"and the clock is on day {session.clock.days}"
+            )
         session.encounter = (
             EncounterState.model_validate(payload["encounter"]) if payload.get("encounter") is not None else None
         )
@@ -668,7 +677,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
-    except (KeyError, TypeError, ValueError) as error:
+    except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise
         raise ContentValidationError(f"save payload failed validation: {error}") from error

@@ -184,6 +184,7 @@ from osrlib.crawl.dungeon import DungeonState, _level_key_parts, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
+    BattleEndedEvent,
     CharacterLeveledUpEvent,
     DiceRolledEvent,
     DoorEvent,
@@ -2291,13 +2292,17 @@ class GameSession:
                 self.death_records[event.target_id] = DeathRecord(round=self.clock.rounds, cause=cause)
 
     def _felled_a_member(self, events: Sequence[Event]) -> bool:
-        """Whether these events killed or petrified a party member, which is when the session checks for a wipe.
+        """Whether these events felled a party member or ended a battle in defeat, when the session checks for a wipe.
 
         Monsters and NPC adventurers have ids that aren't members', so their deaths and statues never count.
         """
         member_ids = {member.id for member in self.party.members}
         return any(
-            (isinstance(event, DeathEvent) and event.target_id in member_ids)
+            # A battle the party enters with nobody standing ends in defeat at once, and no member falls in it. The
+            # defeat clears the battle and the encounter, so the session has to end there too, or it would be left
+            # in `battle` mode with neither open.
+            (isinstance(event, BattleEndedEvent) and event.code == "battle.ended.defeat")
+            or (isinstance(event, DeathEvent) and event.target_id in member_ids)
             or (
                 isinstance(event, ConditionGainedEvent)
                 and event.condition == Condition.PETRIFIED.value
