@@ -4256,7 +4256,7 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     context = AttackContext(
         distance_feet=MELEE_RANGE_FEET,
         situational_modifier=_gaze_stance_modifier(member, declaration),
-        defender_retreating=group.fleeing,
+        defender_retreating=_group_runs(session, group),
     )
     rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
     events.extend(rolled.events)
@@ -5009,7 +5009,7 @@ def _melee_fizzle(
         reason = "battle.declaration.no_target"
     elif group.fled:
         reason = "combat.attack.out_of_reach"
-    elif (group.fleeing or _group_all_shaken(session, group)) and member_id in engaged:
+    elif _group_runs(session, group) and member_id in engaged:
         return None
     else:
         stopped = _melee_rejection(member_id, group, _placement(session), front_rank=front_rank)
@@ -5058,7 +5058,7 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             distance_feet=distance if missile else MELEE_RANGE_FEET,
             situational_modifier=_gaze_stance_modifier(member, declaration),
             fired_last_round=member.id in state.fired_last_round,
-            defender_retreating=group.fleeing,
+            defender_retreating=_group_runs(session, group),
             # An accepted back-stab stays one for every swing of the round, after the held turn too.
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
@@ -5243,6 +5243,7 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         distance_feet=_member_distance(session, member.id, group),
         situational_modifier=_gaze_stance_modifier(member, declaration),
         lit=True,
+        defender_retreating=_group_runs(session, group),
     )
     result = resolve_splash_attack(
         member,
@@ -5651,7 +5652,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     pool = _monster_pool(session, nearest)
                     if pool:
                         target = pool[session.streams.get(COMBAT_STREAM).randbelow(len(pool))]
-                        context = AttackContext(distance_feet=MELEE_RANGE_FEET, situational_modifier=stance_modifier)
+                        context = AttackContext(
+                            distance_feet=MELEE_RANGE_FEET,
+                            situational_modifier=stance_modifier,
+                            defender_retreating=_group_runs(session, nearest),
+                        )
                         result = resolve_attack(
                             member,
                             target,
@@ -6113,6 +6118,16 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
 def _group_all_shaken(session, group) -> bool:
     living = _living_monsters(session, group)
     return bool(living) and all(_shaken(monster) for monster in living)
+
+
+def _group_runs(session, group) -> bool:
+    """Whether a group runs from the party: it failed morale, or its living members are all turned or afraid.
+
+    A group that runs is a retreating combatant for every attack on it, which then sets
+    `AttackContext.defender_retreating`: the OSE SRD's Combat page gives "a +2 bonus to all attacks against the
+    retreating combatant" and ignores its shield.
+    """
+    return group.fleeing or _group_all_shaken(session, group)
 
 
 def _pursuer_full_rate(session, group) -> int:

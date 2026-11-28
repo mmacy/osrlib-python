@@ -418,7 +418,9 @@ class AttackContext(_Model):
     without the shield, a magic shield's enchantment included, but never a better one. A
     [`GameSession`][osrlib.crawl.session.GameSession] sets it for you in two cases:
 
-    - On an attack against a monster group that's fleeing.
+    - On a party member's attack against a monster group that runs, because it failed
+      morale or because its living monsters are all turned or afraid: a weapon attack, a
+      thrown flask, a device's attack, or a confused member's blow.
     - On every attack from the monster side against a party member who declared a retreat
       that round. When the whole party retreats, that's every member. The retreat counts
       from the start of the round, so it applies to monsters that act before the member moves.

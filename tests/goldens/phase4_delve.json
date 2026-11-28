@@ -3851,11 +3851,11 @@
       "defender_ac": 7,
       "defender_id": "monster-0015",
       "event_type": "attack_rolled",
-      "modifier": 0,
+      "modifier": 2,
       "natural": null,
       "required": 12,
       "roll": 13,
-      "total": 13,
+      "total": 15,
       "visibility": "player"
     },
     {
@@ -4015,11 +4015,11 @@
       "defender_ac": 7,
       "defender_id": "monster-0015",
       "event_type": "attack_rolled",
-      "modifier": 0,
+      "modifier": 2,
       "natural": null,
       "required": 12,
       "roll": 5,
-      "total": 5,
+      "total": 7,
       "visibility": "player"
     },
     {
@@ -5703,7 +5703,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.11.0",
+    "engine_version": "2.13.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -6176,7 +6176,7 @@
     "monster-0017 is turned.",
     "Effect effect-0005 (turned) attached to monster-0018.",
     "monster-0018 is turned.",
-    "character-0001 hits monster-0015 with Sword: rolled 13+0 = 13, needing 12.",
+    "character-0001 hits monster-0015 with Sword: rolled 13+2 = 15, needing 12.",
     "monster-0015 takes 2 damage from character-0001.",
     "monster-0015 is at 5/7 hit points.",
     "Battle round 3 begins.",
@@ -6190,7 +6190,7 @@
     "character-0004 casts cure_light_wounds [Heal a living subject] at character-0005.",
     "character-0005 regains 4 hit points (magical).",
     "character-0005 is at 7/9 hit points.",
-    "character-0001 misses monster-0015 with Sword: rolled 5+0 = 5, needing 12.",
+    "character-0001 misses monster-0015 with Sword: rolled 5+2 = 7, needing 12.",
     "Battle round 4 begins.",
     "Initiative (side): party 6, monsters 3. Order: character-0005, character-0001, character-0002, character-0003, character-0004, group-0003.",
     "character-0005 closes to 25' from group-0003.",
