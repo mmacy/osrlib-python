@@ -4,6 +4,7 @@ import pytest
 
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.items import Coins
+from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
@@ -85,15 +86,18 @@ def construct_session_without_validation(adventure: Adventure) -> GameSession:
     The constructor takes a party whose ids are assigned, so the helper assigns them as `GameSession.new` does.
     """
     seed = 7
+    party = build_party()
+    allocator = IdAllocator()
+    for member in party.members:
+        member.id = allocator.allocate("character")
     session = GameSession(
-        party=build_party(),
+        party=party,
         adventure=adventure,
         ruleset=Ruleset(),
         streams=RngStreams(master_seed=seed),
         master_seed=seed,
     )
-    for member in session.party.members:
-        member.id = session.allocator.allocate("character")
+    session.allocator = allocator
     return session
 
 

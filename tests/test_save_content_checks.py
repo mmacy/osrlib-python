@@ -13,6 +13,7 @@ The params of an effect definition in the ledger are left out of the sweep, beca
 
 import copy
 import functools
+import json
 from collections.abc import Iterator
 
 import pytest
@@ -23,6 +24,8 @@ from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import Visibility
 from osrlib.core.items import MagicItemInstance
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -49,7 +52,7 @@ from osrlib.crawl.commands import (
     UseItem,
     Wait,
 )
-from osrlib.crawl.dungeon import AreaSpec, DoorSpec, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec
+from osrlib.crawl.dungeon import AreaSpec, DoorSpec, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, cell_ref
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError
@@ -468,7 +471,6 @@ def _with_item(document: dict, which: str, fields: dict) -> dict:
         ("sword_plus_1_energy_drain", {"template_id": ""}, "unknown magic item id ''"),
         ("sword_plus_1_energy_drain", {"base_item_id": "no_such_item"}, "unknown item id 'no_such_item'"),
         ("sword_plus_1_energy_drain", {"state": {"drains_remaining": "x"}}, "drains_remaining"),
-        ("spell_scroll_3", {"state": {"spells": ["web", "no_such_spell"]}}, "no_such_spell"),
     ],
 )
 def test_a_magic_item_play_cant_use_is_refused_when_the_save_loads(template_id, fields, message):
@@ -517,16 +519,63 @@ def test_a_scroll_whose_spells_arent_a_list_reads_as_spent_everywhere(spells):
     assert "items.scroll.spent" in [rejection.code for rejection in round_.rejections]
 
 
-def test_a_new_session_refuses_a_party_carrying_a_scroll_with_an_unknown_spell():
+def _scroll_in_a_pile(base: str) -> dict:
+    """The save with a scroll of a spell the catalog lacks lying in a drop pile on the party's cell."""
+    document = copy.deepcopy(_base(base))
+    payload = document["payload"]
+    location = payload["dungeon_state"]["location"]
+    ref = cell_ref(location["dungeon_id"], location["level_number"], tuple(location["position"]))
+    scroll = {
+        "instance_type": "magic_item",
+        "instance_id": "magic-item-0777",
+        "template_id": "spell_scroll_1",
+        "identified": True,
+        "state": {"spell_list": "magic_user", "spells": ["no_such_spell"]},
+    }
+    payload["dungeon_state"]["piles"][ref] = {"magic_items": [scroll]}
+    return document
+
+
+def test_a_scroll_of_a_spell_the_catalog_lacks_is_refused_when_read_and_the_session_keeps_saving():
+    """A scroll another adventure made loads wherever it lies, and reading it is refused (#427).
+
+    Before, `load_game` refused such a scroll only in a character's inventory. One in a drop pile loaded, the party
+    took it, the read raised `ValueError` from `execute`, and `load_game` then refused the session's own save.
+    """
+    game = load_game(_scroll_in_a_pile("magic"))
+    wren = pf.named(game, "Wren")
+    assert game.execute(TakeTreasure(feature_id="pile", recipient_id=wren)).accepted
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+    for spell_id in ("no_such_spell", None):
+        read = game.execute(UseItem(character_id=wren, item_id="magic-item-0777", spell_id=spell_id))
+        assert [rejection.code for rejection in read.rejections] == ["items.scroll.unknown_spell"]
+        assert dict(read.rejections[0].params) == {"item": "magic-item-0777"}
+    _play(load_game(json.loads(json.dumps(save_game(game)))))
+
+
+def test_a_scroll_of_a_spell_the_catalog_lacks_is_refused_in_a_battle_declaration():
+    game = load_game(_with_item(_base("battle"), "spell_scroll_3", {"state": {"spells": ["no_such_spell"]}}))
+    wren = pf.named(game, "Wren")
+    scroll = next(
+        i for i in game.member(wren).inventory.all_instances() if getattr(i, "template_id", "") == "spell_scroll_3"
+    )
+    use = BattleDeclaration(character_id=wren, action="use_item", item_id=scroll.instance_id)
+    round_ = game.execute(ResolveBattleRound(declarations=_declarations(game, {wren: use})))
+    assert not round_.accepted
+    assert "items.scroll.unknown_spell" in [rejection.code for rejection in round_.rejections]
+
+
+def test_a_new_session_takes_a_party_carrying_a_scroll_of_a_spell_the_catalog_lacks():
     game = load_game(_base("magic"))
     wren = game.member(pf.named(game, "Wren"))
     scroll = next(i for i in wren.inventory.all_instances() if getattr(i, "template_id", "") == "spell_scroll_1")
     scroll.state = {**scroll.state, "spells": ("no_such_spell",)}
     member = wren.model_copy(deep=True)
     member.id = None
-    with pytest.raises(ContentValidationError, match="no_such_spell"):
-        GameSession.new(Party(members=[member]), _hoard(), seed=1)
-    assert member.id is None
+    session = GameSession.new(Party(members=[member]), _hoard(), seed=1)
+    session.view(Visibility.PLAYER)
+    load_game(save_game(session))
 
 
 def test_an_npc_with_an_unknown_memorized_spell_passes_over_it():
@@ -554,7 +603,7 @@ def _payload_edit(name: str, edit) -> dict:
         ("dungeon", lambda p: p["dungeon_state"].update(location={"kind": "town"}), "isn't in a dungeon"),
         ("battle", lambda p: p["encounter"]["groups"][0]["monster_ids"].append("monster-9999"), "monster-9999"),
         ("battle", lambda p: p.update(monsters=[]), "no monster or NPC"),
-        ("dungeon", lambda p: p["party"]["members"][0].pop("id"), "carries no id"),
+        ("dungeon", lambda p: p["party"]["members"][0].pop("id"), "has no id"),
         ("dungeon", lambda p: p["dungeon_state"]["explored"].update({"crypt": [[0, 0]]}), "crypt"),
         ("dungeon", lambda p: p["dungeon_state"]["seen"].update({"crypt:one": [[0, 0]]}), "one"),
         ("dungeon", lambda p: p["dungeon_state"]["doors"].update({"crypt:1:2,0": {}}), "door key"),
@@ -569,3 +618,26 @@ def test_a_well_formed_level_key_for_a_dungeon_the_adventure_lacks_still_loads()
     """The views pass over a map of a dungeon that isn't in the adventure, so such a save keeps loading."""
     document = _payload_edit("dungeon", lambda p: p["dungeon_state"]["explored"].update({"gone:1": [[0, 0]]}))
     _play(load_game(document))
+
+
+def test_the_constructor_refuses_a_party_whose_members_have_no_ids():
+    """The views and the commands address members by id, so a session can't start without them (#427)."""
+    members = [pf.character("Hild", "fighter"), pf.character("Wren", "magic_user")]
+    with pytest.raises(ContentValidationError, match=r"party member 0 \('Hild'\) has no id"):
+        GameSession(
+            party=Party(members=members),
+            adventure=_hoard(),
+            ruleset=Ruleset(),
+            streams=RngStreams(master_seed=1),
+            master_seed=1,
+        )
+
+
+def test_new_assigns_the_ids_in_order_and_takes_them_back_when_it_refuses():
+    members = [pf.character("Hild", "fighter"), pf.character("Wren", "magic_user")]
+    with pytest.raises(ValueError, match="player_handle_key"):
+        GameSession.new(Party(members=members), _hoard(), seed=1, player_handle_key=b"short")
+    assert [member.id for member in members] == [None, None]
+    session = GameSession.new(Party(members=members), _hoard(), seed=1)
+    assert [member.id for member in members] == ["character-0001", "character-0002"]
+    assert session.allocator.allocate("character") == "character-0003"

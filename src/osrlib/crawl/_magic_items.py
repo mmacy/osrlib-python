@@ -71,6 +71,18 @@ def _identify_item_events(session, member, instance: MagicItemInstance) -> list:
     return events
 
 
+def _scroll_spell(session, spell_id: str):
+    """Return the session's spell for a spell on a scroll, or None when the session's catalog doesn't have it.
+
+    A scroll can hold a spell the catalog lacks, such as one from another adventure. Reading it, in a battle or out of
+    one, is refused with `items.scroll.unknown_spell`, as casting a memorized spell the catalog lacks is refused.
+    """
+    try:
+        return session.effective_spells.get(spell_id)
+    except ValueError:
+        return None
+
+
 def _release_instance_effects(session, instance: MagicItemInstance) -> list:
     """Release the ledger effects a worn item attached (its state records them)."""
     events: list[Event] = []
@@ -469,7 +481,9 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
         spell_id = command.spell_id or remaining[0]
         if spell_id not in remaining:
             return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})], []
-        spell = session.effective_spells.get(spell_id)
+        spell = _scroll_spell(session, spell_id)
+        if spell is None:
+            return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})], []
         mode = command.mode or spell.modes[0].key
         targets: list[Creature | str] = []
         target_refs = command.targets or ((command.target_id,) if command.target_id else ())

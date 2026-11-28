@@ -3739,7 +3739,9 @@ def _validate_magic_item_declaration(
         spell_id = declaration.spell_id or remaining[0]
         if spell_id not in remaining:
             return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})]
-        spell = session.effective_spells.get(spell_id)
+        spell = _magic_items._scroll_spell(session, spell_id)
+        if spell is None:
+            return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})]
         mode = declaration.spell_mode or spell.modes[0].key
         targets, distance, rejections = _cast_targets(
             session, declaration.model_copy(update={"spell_id": spell_id, "spell_mode": mode}), spell, placement
@@ -4046,7 +4048,11 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     if not remaining:
         return []
     spell_id = declaration.spell_id or remaining[0]
-    spell = session.effective_spells.get(spell_id)
+    spell = _magic_items._scroll_spell(session, spell_id)
+    if spell is None:
+        # The declaration was refused at the top of the round for a spell the catalog lacks, and the catalog never
+        # changes in a session, so nothing reaches here. A read that did would spend nothing.
+        return []
     mode = declaration.spell_mode or spell.modes[0].key
     # The declaration is judged again, with the checks it passed at the top of the round,
     # because the phases before this one can change what those checks read (see the

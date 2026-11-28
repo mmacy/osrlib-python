@@ -133,7 +133,6 @@ from osrlib.core.items import (
     ItemInstance,
     MagicItemInstance,
     _item_name_fields,
-    _scroll_spells,
 )
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
 from osrlib.core.rng import RngStreams, StreamName
@@ -465,26 +464,6 @@ class DeprivationState(_Model):
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
 
 
-def _carried_spell_problems(catalog: SpellCatalog, character: Character, owner: str) -> list[str]:
-    """Return a message for each spell on a scroll the character carries that the session's catalog doesn't have.
-
-    Reading a scroll looks its spell up in the catalog, so such a scroll couldn't be read. A spell in a spell book or
-    memorized is different: the session leaves an unknown one on the character and refuses the commands that name it.
-    """
-    known = {spell.id for spell in catalog.spells}
-    problems = []
-    for instance in character.inventory.all_instances():
-        if not isinstance(instance, MagicItemInstance):
-            continue
-        for spell_id in _scroll_spells(instance):
-            if spell_id not in known:
-                problems.append(
-                    f"{owner} carries scroll {instance.instance_id!r} with spell {spell_id!r}, "
-                    "which the session's spell catalog doesn't have"
-                )
-    return problems
-
-
 def _take_catalog_item_names(catalog: EquipmentCatalog, character: Character) -> None:
     """Give each item template the character's stacks embed the display names of the catalog's template with its id.
 
@@ -731,7 +710,10 @@ class GameSession:
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes.
-            ContentValidationError: If the adventure bundles monster, item, or spell ids that
+            ContentValidationError: If a party member has no id, since the views and the
+                commands address members by id, and
+                [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised
+                too if the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
                 checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
                 failure would make a command raise: a bundled monster's or an area's treasure type
@@ -744,6 +726,13 @@ class GameSession:
         """
         if player_handle_key is not None and (not isinstance(player_handle_key, bytes) or len(player_handle_key) < 32):
             raise ValueError("player_handle_key must contain at least 32 bytes")
+        unassigned = [
+            f"party member {index} ({member.name!r}) has no id"
+            for index, member in enumerate(party.members)
+            if member.id is None
+        ]
+        if unassigned:
+            raise ContentValidationError("party members need session ids:\n" + "\n".join(unassigned))
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -980,12 +969,11 @@ class GameSession:
             ContentValidationError: If the adventure refers to something that doesn't exist, like
                 an unknown monster or item id or a transition with no destination, or if it
                 bundles a monster, item, or spell whose id is already a built-in id or another
-                bundled entry's id. It's raised too when a member carries a scroll with a spell that
-                the session's [`effective_spells`][osrlib.crawl.session.GameSession.effective_spells]
-                doesn't have, because the scroll couldn't be read. The message lists every problem
-                found, and no member has been given an id. Fix the adventure or the party and call
-                again. The same arguments fail the same way every time.
-            ValueError: If `player_handle_key` is shorter than 32 bytes.
+                bundled entry's id. The message lists every problem found, and no member has been
+                given an id. Fix the adventure and call again. The same adventure fails the same way
+                every time.
+            ValueError: If `player_handle_key` is shorter than 32 bytes. No member has been given an
+                id.
 
         Examples:
             ```python
@@ -1017,24 +1005,26 @@ class GameSession:
             ```
         """
         validate_adventure(adventure, load_monsters(), load_equipment())
-        session = cls(
-            party=party,
-            adventure=adventure,
-            ruleset=ruleset if ruleset is not None else Ruleset(),
-            streams=RngStreams(master_seed=seed),
-            master_seed=seed,
-            player_handle_key=player_handle_key,
-        )
-        problems = [
-            problem
-            for member in party.members
-            for problem in _carried_spell_problems(session.effective_spells, member, f"member {member.name!r}")
-        ]
-        if problems:
-            raise ContentValidationError("party failed validation:\n" + "\n".join(problems))
-        for member in party.members:
-            if member.id is None:
-                member.id = session.allocator.allocate("character")
+        # The constructor takes a party whose ids are assigned, so the ids come from the allocator the session then
+        # takes, in the order a new session would hand them out. A refused construction takes them back.
+        allocator = IdAllocator()
+        unassigned = [member for member in party.members if member.id is None]
+        for member in unassigned:
+            member.id = allocator.allocate("character")
+        try:
+            session = cls(
+                party=party,
+                adventure=adventure,
+                ruleset=ruleset if ruleset is not None else Ruleset(),
+                streams=RngStreams(master_seed=seed),
+                master_seed=seed,
+                player_handle_key=player_handle_key,
+            )
+        except BaseException:
+            for member in unassigned:
+                member.id = None
+            raise
+        session.allocator = allocator
         return session
 
     @property
