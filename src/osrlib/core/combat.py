@@ -180,7 +180,16 @@ from osrlib.core.items import (
     equipped_item_modifiers,
     magic_item_template,
 )
-from osrlib.core.monsters import Element, MonsterAbility, MonsterAttack, MonsterInstance, _breath_damage_rolls
+from osrlib.core.monsters import (
+    Element,
+    MonsterAbility,
+    MonsterAttack,
+    MonsterInstance,
+    _breath_damage_rolls,
+    _energy_drain_terms,
+    _optional_whole_number_param,
+    _regeneration_blocked_by,
+)
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult, reaction_result, to_hit_ac
@@ -2027,7 +2036,7 @@ def deal_damage(
         # never counts more than the damage the target had before this hit.
         before = min(regenerator.nonregen_damage, damage_before)
         regenerator.nonregen_damage = before
-        blocked_by = tuple(str(element) for element in regeneration.get("blocked_by", ()))
+        blocked_by = _regeneration_blocked_by(regeneration)
         blocked = source.element is not None and source.element in blocked_by
         if blocked:
             regenerator.nonregen_damage = min(regenerator.max_hp, before + amount)
@@ -3586,7 +3595,7 @@ def resolve_energy_drain(
     params = _monster_ability_params(attacker, "energy_drain")
     if params is None:
         raise ValueError(f"{_entity_id(attacker)} has no energy_drain ability")
-    levels = int(params.get("levels", 1))
+    levels, xp_policy = _energy_drain_terms(params)
     if getattr(target, "definition", None) is not None:
         # A class definition is a character's, and its absence is what marks a monster.
         # The branch has settled which the target is, and the casts state that, since a `getattr`
@@ -3600,7 +3609,7 @@ def resolve_energy_drain(
             character,
             character.definition,
             levels=levels,
-            xp_policy=str(params.get("xp_policy", "level_minimum")),
+            xp_policy=xp_policy,
             stream=stream,
             spawn_consequence=ability.prose,
             spell_catalog=spell_catalog,
@@ -3915,12 +3924,12 @@ def validate_breath(monster: MonsterInstance) -> list[Rejection]:
     params = _monster_ability_params(monster, "breath_weapon")
     if params is None:
         return [Rejection(code="combat.breath.no_breath_weapon", params={"monster": _entity_id(monster)})]
-    limit = params.get("uses_per_day")
-    if limit is not None and getattr(monster, "breath_uses_today", 0) >= int(limit):
+    limit = _optional_whole_number_param(params, "uses_per_day")
+    if limit is not None and getattr(monster, "breath_uses_today", 0) >= limit:
         return [
             Rejection(
                 code="combat.breath.exhausted",
-                params={"monster": _entity_id(monster), "uses_per_day": int(limit)},
+                params={"monster": _entity_id(monster), "uses_per_day": limit},
             )
         ]
     return []

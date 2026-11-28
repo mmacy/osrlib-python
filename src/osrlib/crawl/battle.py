@@ -330,7 +330,6 @@ from pydantic import ConfigDict
 
 from osrlib.core.character import ADVANCEMENT_STREAM
 from osrlib.core.classes import thief_skill_check
-from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
@@ -387,7 +386,20 @@ from osrlib.core.items import (
     _ItemNameFields,
     magic_item_template,
 )
-from osrlib.core.monsters import AttackRoutine, MonsterAbility, MonsterAttack, MonsterInstance, RoutineUse
+from osrlib.core.monsters import (
+    AttackRoutine,
+    MonsterAbility,
+    MonsterAttack,
+    MonsterInstance,
+    RoutineUse,
+    _area_extent_feet,
+    _disease_definition,
+    _optional_whole_number_param,
+    _paralysis_definition,
+    _poison_onset,
+    _spares_elves,
+    _whole_number_param,
+)
 from osrlib.core.spells import (
     MAGIC_STREAM,
     cast_spell,
@@ -1010,17 +1022,18 @@ class ScriptedPolicy:
                 continue  # the round handler resolves confusion, not the policy
             breath = monster.template.ability("breath_weapon")
             if breath is not None and _breath_usable(monster, nearest):
-                params = breath.params
-                if params.get("per_round_chance_in_six") is not None:
+                chance_in_six = _optional_whole_number_param(breath.params, "per_round_chance_in_six")
+                uses_per_day = _optional_whole_number_param(breath.params, "uses_per_day")
+                if chance_in_six is not None:
                     gate = stream.randbelow(6) + 1
-                    if gate <= int(params["per_round_chance_in_six"]):
+                    if gate <= chance_in_six:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
-                elif params.get("uses_per_day") is not None:
+                elif uses_per_day is not None:
                     if monster.breath_uses_today == 0:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
-                    if monster.breath_uses_today < int(params["uses_per_day"]) and stream.randbelow(2) == 0:
+                    if monster.breath_uses_today < uses_per_day and stream.randbelow(2) == 0:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
             if nearest > MELEE_RANGE_FEET:
@@ -1407,10 +1420,8 @@ def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
     ability = monster.template.ability("breath_weapon")
     if ability is None:  # unreachable: validate_breath rejected the tagless monster
         return False
-    params = ability.params
-    if "length_feet" in params and distance_feet >= _int_param(params, "length_feet"):
-        return False
-    return True
+    length_feet = _optional_whole_number_param(ability.params, "length_feet")
+    return length_feet is None or distance_feet < length_feet
 
 
 def _living_monsters(session, group) -> list:
@@ -3585,13 +3596,8 @@ def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: 
     an area effect covers a group of creatures to the referee, so osrlib maps shape
     and dimensions to a span in feet here, deterministically.
     """
-    if shape == "sphere":
-        return 2 * int(dimensions.get("radius_feet", 0))
-    if shape == "cube":
-        return int(dimensions.get("side_feet", 0))
-    if shape == "cone":
-        return max(0, int(dimensions.get("length_feet", 0)) - gap_feet)
-    return int(dimensions.get("length_feet", dimensions.get("side_feet", 0)))
+    extent = _area_extent_feet(shape, dimensions)
+    return max(0, extent - gap_feet) if shape == "cone" else extent
 
 
 def _area_candidates(
@@ -6359,13 +6365,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
             lambda spells: resolve_energy_drain(monster, target, stream=stream, spell_catalog=spells),
         )
     if kind == "disease":
-        disease = EffectDefinition(
-            kind=str(params.get("kind", "disease")),
-            condition=Condition.DISEASED,
-            permanent=True,
-            stacking="ignore",
-        )
-        return _attach_hit_effect(session, target, disease)
+        return _attach_hit_effect(session, target, _disease_definition(params))
     category = SaveCategory.PARALYSIS
     modifier = 0
     condition: Condition
@@ -6374,12 +6374,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
         if _spared_by_ghoul_immunity(target, params):
             return []
         condition = Condition.PARALYSED
-        definition = EffectDefinition(
-            kind="paralysis",
-            condition=condition,
-            duration_unit=TimeUnit(str(params.get("unit", "turn"))),
-            duration_dice=str(params.get("duration", "2d4")),
-        )
+        definition = _paralysis_definition(params)
     elif kind == "petrification":
         condition = Condition.PETRIFIED
         definition = EffectDefinition(kind="petrification", condition=condition, permanent=True)
@@ -6389,7 +6384,7 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
         definition = EffectDefinition(kind="blindness", condition=condition, permanent=True, stacking="ignore")
     else:
         category = SaveCategory.DEATH
-        modifier = _int_param(params, "save_modifier")
+        modifier = _whole_number_param(params, "save_modifier")
         condition = Condition.POISONED
         definition = _poison_onset(params)
     defenses = getattr(getattr(target, "template", None), "defenses", None)
@@ -6407,27 +6402,6 @@ def _apply_hit_effect(session, monster, target, kind: str, params: Mapping[str, 
     return events
 
 
-def _poison_onset(params: Mapping[str, Any]) -> EffectDefinition | None:
-    """Return the effect that kills when a poison's onset runs out, or None for a poison that kills at once.
-
-    The effect's kind is `poison`, so the ledger reports the death it causes with
-    [`DeathEvent.poison`][osrlib.core.events.DeathEvent.poison] set, and the session records a poison death.
-    """
-    unit = params.get("onset_unit")
-    if unit is None:
-        return None
-    amount = params.get("onset_amount")
-    dice = params.get("onset_dice")
-    return EffectDefinition(
-        kind="poison",
-        condition=Condition.POISONED,
-        duration_unit=TimeUnit(str(unit)),
-        duration_amount=int(amount) if amount is not None else None,
-        duration_dice=str(dice) if dice is not None else None,
-        expiry="death",
-    )
-
-
 def _spared_by_ghoul_immunity(target, params: Mapping[str, Any]) -> bool:
     """Return whether the target is an elf and the paralysis ability's `unaffected` list includes elves.
 
@@ -6435,7 +6409,7 @@ def _spared_by_ghoul_immunity(target, params: Mapping[str, Any]) -> bool:
     the character's class. The `unaffected` list also includes `larger_than_ogre`, but osrlib has no
     model of size, so no creature is spared for its size.
     """
-    if "elf" not in params.get("unaffected", ()):
+    if not _spares_elves(params):
         return False
     definition = getattr(target, "definition", None)
     return definition is not None and any(ability.tag == "ghoul_paralysis_immunity" for ability in definition.abilities)

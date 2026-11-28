@@ -644,6 +644,8 @@ print(BOG_TROLL.ability("regeneration").params["per_round"], troll.ability("rege
 # 5 3
 ```
 
+`model_validate` checks each ability param that a battle reads, so a value that play can't use is refused when you build the template, and an adventure, a content pack, or a save that contains it is refused when it loads. A `per_round` of `"five"` raises `pydantic.ValidationError` here, while `5` and `"5"` both load, because play reads the number with `int()`. [`MonsterAbility.params`][osrlib.core.monsters.MonsterAbility.params] lists the checked params by tag. Any other key, and every param of a tag that the list leaves out, can have any value.
+
 When you only need to override top-level fields (such as `id` and `name`), call `model_copy(update=...)`, which re-validates the updated fields and converts mapping values to `FrozenMap`:
 
 ```python
