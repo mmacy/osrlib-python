@@ -1158,7 +1158,9 @@ class SpellDisruptedEvent(Event):
       checks each declared spell again, just before the spell would go off. If a check the spell passed at the start of
       the round now fails, because something earlier in the round changed, the spell fizzles. Two examples are an ally's
       *silence 15' radius* centered on the party's cell, and the party's last torch going out when its bearer
-      dies. Any of the checks can cause a fizzle, and `reason` has the rejection code of the one that failed.
+      dies. Any of the checks can cause a fizzle, and `reason` has the rejection code of the one that failed. An
+      NPC adventurer's declared spell is checked the same way when it comes up in the monsters' turn, and fizzles
+      the same way.
 
     Either way, nothing happened and the memorized copy is gone, as if the spell had been cast. Tell the player
     the spell failed and the copy is used up. A spell read from a scroll that fizzles uses up the scroll's spell
