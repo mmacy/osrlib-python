@@ -97,11 +97,12 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_v
 
 import osrlib.core
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import _whole_number_param
 from osrlib.core.classes import ArmourPolicyKind, ClassDefinition, WeaponPolicyKind
 from osrlib.core.dice import parse
 from osrlib.core.effects import ModifierSpec
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.monsters import _regular_plural, _whole_number_param
+from osrlib.core.monsters import _regular_plural
 from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.core.treasure import MagicItemType, TreasureEntry
