@@ -3,16 +3,35 @@
 The OSE SRD's Confusion page gives a confused subject's behaviour as "Attack caster's group" or "Attack subject's
 group" and says nothing about the weapon. osrlib reads the blow as one ordinary melee attack with the wielded weapon a
 member attacks with at 5' when no weapon is named: the first wielded weapon with the `melee` quality. A member who
-wields none strikes unarmed. Before 2.15.0 every confused blow was unarmed.
+wields none strikes unarmed. In 2.14.0 every confused blow was unarmed.
 
 Every member here has ability scores of 10, so no ability modifier reaches the attack roll.
 """
 
+import pytest
+
 import positions_fixtures
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
+from osrlib.core.items import MagicItemInstance
+from osrlib.crawl.commands import GrantItem
 from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.session import GameSession
-from positions_fixtures import AELIN, HILD, OSRIC, WREN, attach, attacks_by, battle, named, play, strike
+from positions_fixtures import (
+    AELIN,
+    HILD,
+    OSRIC,
+    TAM,
+    WREN,
+    attach,
+    attacks_by,
+    battle,
+    declare,
+    group_id,
+    hold_monsters,
+    named,
+    play,
+    strike,
+)
 
 
 def _confusion(outcome: str) -> EffectDefinition:
@@ -38,6 +57,8 @@ BRYN = ("Bryn", "fighter")
 
 
 INVISIBLE = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE)
+WEAKENED = EffectDefinition(kind="weakness", condition=Condition.WEAKENED, permanent=True)
+BLIND = EffectDefinition(kind="blindness", condition=Condition.BLIND, permanent=True)
 
 
 def mirror_images(game: GameSession, target_id: str):
@@ -94,6 +115,43 @@ class TestAConfusedMemberStrikesWithTheirWeapon:
             isinstance(event, ItemIdentifiedEvent) and event.instance_id == sword.instance_id for event in events
         )
 
+    def test_a_blow_at_a_group_engages_the_monster_it_strikes(self):
+        """A melee attack on a monster breaks the *protection from evil* ban against it, a confused blow included."""
+        game = battle(roster=(HILD,), distance=5)
+        hild = confused(game, HILD[0], AT_THE_FOES)
+
+        (blow,) = attacks_by(play(game), hild)
+
+        assert blow.defender_id in game.battle.melee_engagements[hild]
+
+
+class TestWhoCanStrike:
+    def test_a_member_behind_the_front_rank_attacks_no_one(self):
+        """Tam stands in the third rank of a 10' corridor, where an ordinary melee attack can't reach the goblins."""
+        game = battle(distance=5)
+        hold_monsters(game)
+        tam = confused(game, TAM[0], AT_THE_FOES)
+
+        assert attacks_by(play(game), tam) == []
+
+    @pytest.mark.parametrize("state", [WEAKENED, BLIND], ids=["weakened", "blind"])
+    @pytest.mark.parametrize("outcome", [AT_THE_FOES, AT_THE_PARTY], ids=["foes", "party"])
+    def test_a_member_who_cannot_attack_makes_no_blow(self, state, outcome):
+        game = battle(roster=(HILD, OSRIC), distance=5)
+        hold_monsters(game)
+        hild = confused(game, HILD[0], outcome)
+        attach(game, state, hild)
+
+        assert attacks_by(play(game), hild) == []
+
+    def test_a_weakened_monster_makes_no_blow(self):
+        game = battle(roster=(HILD,), distance=5)
+        goblin = game.encounter.groups[0].monster_ids[0]
+        attach(game, AT_THE_FOES, goblin)
+        attach(game, WEAKENED, goblin)
+
+        assert attacks_by(play(game), goblin) == []
+
 
 class TestWhatAConfusedMemberWithoutAMeleeWeaponDoes:
     def test_a_member_with_only_a_bow_strikes_the_adjacent_group_unarmed(self):
@@ -147,6 +205,18 @@ class TestTheFellowAConfusedMemberAttacks:
 
         assert attacks_by(play(game), goblin) == []
 
+    def test_a_magic_sword_whose_blow_destroys_an_image_stays_unidentified(self, monkeypatch):
+        monkeypatch.setitem(positions_fixtures.WEAPONS, BRYN[0], ("sword_plus_1",))
+        game = battle(roster=(BRYN, OSRIC), distance=30)
+        bryn = confused(game, BRYN[0], AT_THE_PARTY)
+        images = mirror_images(game, named(game, OSRIC[0]))
+
+        events = play(game)
+
+        assert attacks_by(events, bryn) == []
+        assert images.state["images"] == 1
+        assert not any(isinstance(event, ItemIdentifiedEvent) for event in events)
+
 
 class TestWhatTheBlowDoesBeyondTheRoll:
     def test_an_invisible_member_who_strikes_becomes_visible(self):
@@ -170,3 +240,48 @@ class TestWhatTheBlowDoesBeyondTheRoll:
 
         assert attacks_by(events, hild) == []
         assert images.state["images"] == 1
+
+
+class TestOtherAttacksOnMirrorImages:
+    """The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images (even if the attack misses)"."""
+
+    def test_a_staffs_charged_strike_destroys_an_image_and_spends_the_charge(self, monkeypatch):
+        monkeypatch.setitem(positions_fixtures.WEAPONS, TAM[0], ("staff_of_striking",))
+        game = battle(roster=(TAM, HILD), distance=5, npc_party=True)
+        hold_monsters(game)
+        tam = named(game, TAM[0])
+        (staff,) = game.member(tam).inventory.wielded
+        assert isinstance(staff, MagicItemInstance)
+        charges = staff.charges_remaining
+        images = mirror_images(game, game.encounter.groups[0].monster_ids[0])
+
+        events = play(game, declare(tam, "use_item", item_id=staff.instance_id, target_group_id=group_id(game)))
+
+        assert attacks_by(events, tam) == []
+        assert images.state["images"] == 1
+        assert staff.charges_remaining == charges - 1
+
+    def test_a_thrown_flask_destroys_an_image_and_deals_no_damage(self, monkeypatch):
+        opened = positions_fixtures.session
+
+        def with_holy_water(*args, **kwargs):
+            game = opened(*args, **kwargs)
+            hild = game.party.members[0].id
+            assert game.execute(GrantItem(character_id=hild, item_id="holy_water")).accepted
+            return game
+
+        monkeypatch.setattr(positions_fixtures, "session", with_holy_water)
+        game = battle(roster=(HILD,), distance=5, npc_party=True)
+        hold_monsters(game)
+        hild = named(game, HILD[0])
+        npc = game.encounter.groups[0].monster_ids[0]
+        images = mirror_images(game, npc)
+        hit_points = game.combatant(npc).current_hp
+
+        events = play(game, declare(hild, "use_item", item_id="holy_water", target_group_id=group_id(game)))
+
+        assert attacks_by(events, hild) == []
+        assert images.state["images"] == 1
+        assert not game.ledger.active_on(npc, "splash_douse")
+        assert game.combatant(npc).current_hp == hit_points
+        assert not any(getattr(item.template, "id", None) == "holy_water" for item in game.member(hild).inventory.items)
