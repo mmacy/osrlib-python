@@ -1,0 +1,113 @@
+# Which CI checks each change needs. The changes job in ci.yml reads this file through
+# ci_scope.py, and tests/test_ci_scope.py checks it against the test sources, the workflow,
+# and mkdocs.yml, so a new reader of a mapped file cannot be left out silently.
+#
+# A file that matches a [[prose]] rule needs only that rule's checks: the test files in
+# `tests` and the jobs in `jobs`. A file that matches no rule is code and runs every job,
+# except that a job with `skip_for` skips when every code file matches that list. Patterns
+# use GitHub's filter syntax, and a leading ! takes back what earlier patterns matched.
+#
+# To map a new prose file, add a rule with every test file and job that reads it. A rule
+# with no tests and no jobs is prose that nothing reads, and its patterns must also be the
+# paths-ignore list in ci.yml, in the same order. To add a reader, add its test file to the
+# rule of each file it reads; the drift test fails until you do.
+
+# The job that runs the whole suite. When it runs, no test file runs on its own.
+suite = "test"
+
+[jobs.test]
+
+# The site build reads docs/ and mkdocs.yml, imports osrlib through mkdocstrings and the
+# tools/docs generators, and excerpts examples/ through snippets. Nothing in it imports
+# tests/, srd/, tools/srd_compile/, or tools/release/.
+[jobs.docs]
+skip_for = ["tests/**", "srd/**", "tools/srd_compile/**", "tools/release/**"]
+
+# The compiler reads srd/ and its overrides, and imports osrlib.core and osrlib.data, so
+# src/ can change its output. Nothing in it imports tests/, examples/, tools/docs/, or
+# tools/release/.
+[jobs.srd-data]
+skip_for = ["tests/**", "examples/**", "tools/docs/**", "tools/release/**"]
+
+# Prose that no test, check, or site build reads.
+[[prose]]
+paths = ["AGENTS.md", "CLAUDE.md", ".claude/**", "docs/**/phase-*-plan.md", "docs/**/docstring-audit.md"]
+
+[[prose]]
+paths = ["README.md"]
+tests = ["tests/test_docs_examples.py", "tests/test_docs_example_output.py", "tests/test_docs_gates.py"]
+
+[[prose]]
+paths = ["CHANGELOG.md"]
+tests = [
+  "tests/test_can_back_stab.py",
+  "tests/test_creation_house_rules.py",
+  "tests/test_feature_description_docs.py",
+  "tests/test_spell_mode_names.py",
+  "tests/test_sub_par_scores.py",
+  "tests/test_view_prepare_now.py",
+  "tests/test_view_spell_lists.py",
+  "tests/test_view_valuable_names.py",
+  "tests/test_view_valuable_phrases.py",
+]
+
+[[prose]]
+paths = ["docs/**/spec.md"]
+tests = ["tests/test_sub_par_scores.py"]
+
+# The site: every published page and the config. The two example tests read every page,
+# test_docs_site builds the site, and test_ci_scope reads mkdocs.yml's exclude_docs, which
+# the ! patterns here must equal.
+[[prose]]
+paths = ["mkdocs.yml", "docs/**", "!docs/**/spec.md", "!docs/**/phase-*-plan.md", "!docs/**/docstring-audit.md"]
+also_detect = ["mkdocs"]
+jobs = ["docs"]
+tests = [
+  "tests/test_ci_scope.py",
+  "tests/test_docs_examples.py",
+  "tests/test_docs_example_output.py",
+  "tests/test_docs_site.py",
+]
+
+# Pages that a test reads by name, beyond the readers of every page above.
+[[prose]]
+paths = ["docs/adaptations.md"]
+tests = [
+  "tests/test_attack_routines.py",
+  "tests/test_docs_examples.py",
+  "tests/test_docs_example_output.py",
+  "tests/test_monster_attack_effects.py",
+  "tests/test_sub_par_scores.py",
+]
+
+[[prose]]
+paths = ["docs/guides/views-and-visibility.md"]
+tests = [
+  "tests/test_can_back_stab.py",
+  "tests/test_view_prepare_now.py",
+  "tests/test_view_spell_lists.py",
+  "tests/test_view_valuable_names.py",
+  "tests/test_view_valuable_phrases.py",
+]
+
+[[prose]]
+paths = ["docs/guides/authoring-custom-content.md"]
+tests = ["tests/test_feature_description_docs.py", "tests/test_view_valuable_phrases.py"]
+
+[[prose]]
+paths = ["docs/guides/ruleset-options.md"]
+tests = ["tests/test_creation_house_rules.py"]
+
+[[prose]]
+paths = ["docs/getting-started/quickstart.md"]
+tests = ["tests/test_sub_par_scores.py"]
+
+[[prose]]
+paths = ["docs/reference/rng-streams.md"]
+tests = ["tests/test_docs_gates.py", "tests/test_stream_names.py"]
+
+# A test that names a mapped file's name without reading that file.
+[[mention]]
+file = "tests/test_creation_house_rules.py"
+token = "README.md"
+why = "It reads examples/rulesets/README.md, not the root README."
