@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.classes — XP modifiers, awards, and leveling up."""
+"""Tests for osrlib.core.classes: XP modifiers, awards, and leveling up."""
 
 import pytest
 

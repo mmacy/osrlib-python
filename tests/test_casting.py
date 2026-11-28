@@ -1285,7 +1285,7 @@ class TestSilenceWebDispelFeeblemind:
 
         harness, victim = scan_seeds(probe)
         # The kernel alone attaches nothing to the creature on a passed save; the
-        # crawl session anchors the stationary area to the party's cell (Phase 4 —
+        # crawl session anchors the stationary area to the party's cell (Phase 4:
         # see test_exploration.py::TestStationarySilence).
         assert not harness.ledger.active_on(victim.id)
 
@@ -1397,7 +1397,7 @@ class TestAttachOnlyCensus:
         assert confusion.effect.params["behaviour_dice"] == "2d6"
         assert confusion.targeting.count_dice == "3d6"
         # "2+1 HD or greater" re-saves: count 3+, or count 2 with a positive
-        # modifier — encoded so a 2+1 creature keeps its save under the
+        # modifier, encoded so a 2+1 creature keeps its save under the
         # bonuses-dropped HD convention.
         assert confusion.effect.params["resave_hd_min_count"] == 3
         assert confusion.effect.params["resave_at_hd_count_2_with_bonus"] is True

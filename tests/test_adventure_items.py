@@ -34,7 +34,7 @@ def idol(item_id: str = CUSTOM_ID, **overrides) -> GearTemplate:
 
 
 def maul(item_id: str = "iron_maul", **overrides) -> WeaponTemplate:
-    """A bundled weapon heavier than the 1,600-coin maximum load — nobody can lift it."""
+    """A bundled weapon heavier than the 1,600-coin maximum load. Nobody can lift it."""
     data = {
         "id": item_id,
         "name": "Iron maul",
@@ -93,7 +93,7 @@ def bundled_adventure(
 
 
 def at_the_chest(adventure: Adventure, seed: int = 5, *, ruleset: Ruleset | None = None) -> GameSession:
-    """A session standing on the chest's cell, exploring — the take needs no light."""
+    """A session standing on the chest's cell, exploring. The take needs no light."""
     session = GameSession.new(build_party(), adventure, seed=seed, ruleset=ruleset)
     session.execute(
         PlaceParty(
@@ -167,7 +167,7 @@ class TestValidation:
 
     def test_a_collision_reports_no_spurious_unknown_item_echo(self):
         # The chest names 'torch'; the colliding bundle must produce exactly the
-        # collision line — cache references resolve the union's first occurrence
+        # collision line: cache references resolve the union's first occurrence
         # and stay quiet.
         adventure = bundled_adventure(items=(idol("torch"),), cache_item_ids=("torch",))
         with pytest.raises(ContentValidationError) as excinfo:
