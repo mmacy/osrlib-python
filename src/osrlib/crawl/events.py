@@ -1216,8 +1216,8 @@ class PursuitEvent(Event):
     round: int
     """Which round of the chase this is, counting from one."""
     gap_feet: int
-    """How far ahead the party is, in feet, at the end of this round. It never goes below zero, and
-    at five feet or less the pursuers have caught up."""
+    """How far ahead of its nearest pursuer the party is, in feet, at the end of this round. It never
+    goes below zero, and at five feet or less the pursuers have caught up."""
 
 
 class ExhaustionEvent(Event):
@@ -1598,8 +1598,11 @@ class MonsterFledEvent(Event):
     the battle at once, and a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for
     it comes right after this event.
 
-    When a cleric turns only some of a group, the turned members leave the group and flee as
-    a new group, and `group_id` is the new group's id.
+    When a cleric turns only some of a group, or a fear effect such as a wand of fear or *cause
+    fear* frightens only some of it, the turned and afraid members leave the group and flee as a
+    new group, and `group_id` is the new group's id. A fear effect used outside a battle, during an
+    encounter or a pursuit, splits the group the same way, and the event comes in the result of the
+    [`UseItem`][osrlib.crawl.commands.UseItem] that frightened them.
 
     A group that fails its morale check is still in the battle when this event comes, and
     [`EncounterGroupView.fleeing`][osrlib.crawl.views.EncounterGroupView.fleeing] is true from

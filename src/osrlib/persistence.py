@@ -119,7 +119,7 @@ from osrlib.crawl.adventure import Adventure, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, SessionMode, parse_command
 from osrlib.crawl.dungeon import DungeonState
-from osrlib.crawl.encounter import EncounterState
+from osrlib.crawl.encounter import EncounterState, _restore_chase_distances
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
@@ -613,6 +613,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.encounter = (
             EncounterState.model_validate(payload["encounter"]) if payload.get("encounter") is not None else None
         )
+        if session.encounter is not None:
+            # A chase saved before groups kept their distances in step with it resumes from the gap.
+            _restore_chase_distances(session.encounter)
         session.battle = BattleState.model_validate(payload["battle"]) if payload.get("battle") is not None else None
         problems = _open_state_problems(session)
         if problems:

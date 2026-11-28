@@ -1940,7 +1940,10 @@ class UseItem(Command):
         [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], each a separate event. While
         exploring, one round passes. During an encounter, the encounter round's events
         follow instead. During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
-        round follows, because the party keeps running.
+        round follows, because the party keeps running. When a wand of fear or a scroll of
+        *cause fear* frightens only some of a group, a
+        [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] for the new group of afraid
+        members comes before the round's events.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER})
@@ -2553,7 +2556,9 @@ class EngageBattle(Command):
     [`TurnUndead`][osrlib.crawl.commands.TurnUndead] is the one aggressive act the
     party can take in an encounter without starting a battle first. When the monsters were
     surprised at the start of the encounter, the party gets a free first round. During a
-    pursuit, the party turns and fights at the current distance. Once the battle has
+    pursuit, the party turns and fights, and each group stands where the chase has left it, as
+    its [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] shows,
+    and no nearer than 5'. Once the battle has
     started, send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for
     each round.
 
@@ -2649,7 +2654,8 @@ class TurnUndead(Command):
 
     Presenting the symbol is an aggressive act. If any monster is left neither turned nor
     destroyed, the monsters that weren't turned attack at once, and battle starts. In a group
-    that was only partly turned, the turned monsters split off as a new group and flee.
+    that was only partly turned, the turned monsters, and any afraid ones, split off as a new
+    group and flee.
 
     Modes:
         `encounter`
@@ -2675,7 +2681,7 @@ class TurnUndead(Command):
         comes before the round, and battle starts after it
         ([`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]). A
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] follows for each new group
-        of turned members.
+        of turned and afraid members.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -4222,7 +4228,10 @@ class EndEncounter(Command):
         - `session.command.wrong_mode` or `encounter.none_active` - no encounter is open.
 
     Events:
-        A [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] for each monster
+        A [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] for each group of turned or
+        afraid members that breaks away from a group that still has a member who is neither, such
+        as one restored from an older save. Then a
+        [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] for each monster
         that counts as defeated, a [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent]
         when the slain leave anything on the floor, the events of effects ending on the
         encounter's monsters, and the experience award when the ruleset awards it immediately.

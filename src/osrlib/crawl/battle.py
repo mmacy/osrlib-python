@@ -95,7 +95,7 @@ You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.e
 - [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent] when a group's distance from the party
   line changes.
 - [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] when a group fails its morale check
-  and flees, and when the turned members of a group split off as a new group and flee.
+  and flees, and when the turned and afraid members of a group split off as a new group and flee.
 - [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] when a running group gets away
   and leaves the battle, right after the `GroupMovedEvent` that takes it past
   [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. A group with a morale score of 2 gets
@@ -191,8 +191,9 @@ During a round, the session also applies these rules without a command for them:
   session then applies that choice's penalties to the member's attack rolls that round.
 - When a basilisk surprises the party, every member meets its gaze once as the encounter opens,
   at any distance. The basilisk doesn't gaze again in the monsters' free round that follows.
-- Turned undead attack no one. When a cleric turns only some of a group, the turned monsters
-  split off as a new group and flee. The rest fight on.
+- Turned undead and afraid monsters attack no one. When a cleric turns only some of a group, or a
+  fear effect frightens only some of it, the turned and afraid monsters split off as a new group
+  and flee. The rest fight on.
 - A thief who hides is hiding until the attempt ends. The monsters pass over a thief whose hide in
   shadows roll passed while they can pick another member, and the thief can back-stab from hiding, as
   [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] describes.
@@ -816,8 +817,8 @@ class ActionPolicy(Protocol):
         - [`BattleState.monsters_hold_rounds`][osrlib.crawl.battle.BattleState.monsters_hold_rounds]
           is above zero. Then the session calls it for no group.
 
-        The group you choose for has no living turned members, because the session moves them into
-        a separate group before it calls your policy.
+        The session moves turned and afraid members into a separate group as soon as they become
+        so, and it skips any action you choose for a member who is turned or afraid.
 
         Args:
             session (osrlib.crawl.session.GameSession): The running session. Read the party, the
@@ -2910,7 +2911,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     events: list[Event] = [BattleStartedEvent()]
     for group in session.encounter.groups:
         events.extend(_flee_if_unwilling(session, group))
-    events.extend(_split_off_turned(session))
+    events.extend(_split_off_shaken(session))
     end_events = _check_ends(session, party_retreating=False)
     if end_events is not None:
         return [*events, *end_events]
@@ -2984,8 +2985,13 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
             return [BattleEndedEvent(code="battle.ended.fled"), *encounter_module.end_encounter(session, "evaded")]
         session.mode = SessionMode.ENCOUNTER
         session.encounter.evading = True
+        # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
+        # member, and the chase measures from there.
+        for group in groups:
+            if not group.fled:
+                group.distance_feet = distances[group.id]
         gap = min(distances[group.id] for group in pursuers)
-        session.encounter.pursuit = PursuitState(gap_feet=gap)
+        session.encounter.pursuit = PursuitState(gap_feet=gap, pursuer_ids=[group.id for group in pursuers])
         return [BattleEndedEvent(code="battle.ended.fled")]
     return None
 
@@ -2994,9 +3000,7 @@ def _all_routed(session, group) -> bool:
     living = _living_monsters(session, group)
     return (
         bool(living)
-        and all(
-            has_condition(monster, Condition.TURNED) or has_condition(monster, Condition.AFRAID) for monster in living
-        )
+        and all(_shaken(monster) for monster in living)
         and _nearest_member_distance(session, group) > FLEE_EXIT_FEET
     )
 
@@ -5355,6 +5359,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
                     acted.add(member.id)
                     continue
             events.extend(_resolve_magic_item_use(session, member, declaration, state))
+            # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
+            events.extend(_split_off_shaken(session))
             if category is not MagicItemCategory.POTION:
                 # Unleashing a device or scroll is an attack for invisibility's
                 # purposes (see the adaptations register). Drinking is not.
@@ -5385,7 +5391,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
                 stream=session.streams.get(MAGIC_STREAM),
             )
             events.extend(result.events)
-            events.extend(_split_off_turned(session))
+            events.extend(_split_off_shaken(session))
             events.extend(_break_invisibility(session, member))
             events.extend(_release_concentration(session, member.id, state))
             acted.add(member.id)
@@ -5440,6 +5446,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
         # *silence* form anchors in battle too: the battle's location is the party's position
         # (see the adaptations register).
         events.extend(_spells._cast_outcomes(session, spell, result, targets))
+        # A *cause fear* can frighten one member of a group, and it runs at once.
+        events.extend(_split_off_shaken(session))
         events.extend(_track_concentration(session, member.id, spell, result, state))
         acted.add(member.id)
     # Any declaration other than a cast or a hold releases the actor's concentration.
@@ -5625,7 +5633,7 @@ def _ready(
     The session carries out an action when all of these hold:
 
     - `monster_id` is one of the group's `monster_ids`, and that monster or NPC can act. It isn't incapacitated,
-      confused, or turned. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
+      confused, turned, or afraid. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
@@ -5652,7 +5660,7 @@ def _ready(
     actor = session.combatant(action.monster_id)
     if actor is None or incapacitated(actor) or has_condition(actor, Condition.CONFUSED):
         return None
-    if has_condition(actor, Condition.TURNED):
+    if _shaken(actor):
         return None
     monster = isinstance(actor, MonsterInstance)
     if action.kind == "hold":
@@ -5773,7 +5781,7 @@ def _monster_block(
     acted = acted if acted is not None else set()
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
-    events = _split_off_turned(session)
+    events = _split_off_shaken(session)
     for group in list(session.encounter.groups):
         if group.fled or not _living_monsters(session, group):
             continue
@@ -5841,7 +5849,12 @@ def _monster_block(
 
 
 def _declare_npc_actions(session, state, pending_casters: dict, events: list[Event]) -> dict[str, list[MonsterAction]]:
-    """Choose NPC sides' actions at the top of the round and post their casts."""
+    """Choose NPC sides' actions at the top of the round and post their casts.
+
+    A side that is running, because it failed morale or because its living members are all turned or afraid,
+    chooses nothing. The monster block moves such a side away without asking its policy, so a cast it declared
+    would post and never resolve.
+    """
     from osrlib.crawl.session import MONSTER_ACTION_STREAM
 
     chosen: dict[str, list[MonsterAction]] = {}
@@ -5853,7 +5866,7 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
         first = session.combatant(group.monster_ids[0])
         if getattr(first, "definition", None) is None:
             continue
-        if not _living_monsters(session, group):
+        if not _living_monsters(session, group) or group.fleeing or _group_all_shaken(session, group):
             continue
         actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
         # An NPC declares only a cast the session can carry out now, so a cast it couldn't never posts. The
@@ -5978,9 +5991,7 @@ def _resolve_npc_cast(session, npc, group, ready: _Ready, disrupted: set) -> lis
 
 def _group_all_shaken(session, group) -> bool:
     living = _living_monsters(session, group)
-    return bool(living) and all(
-        has_condition(monster, Condition.TURNED) or has_condition(monster, Condition.AFRAID) for monster in living
-    )
+    return bool(living) and all(_shaken(monster) for monster in living)
 
 
 def _pursuer_full_rate(session, group) -> int:
@@ -6025,23 +6036,36 @@ def _leave_helpless_behind(session, group) -> list[Event]:
     return [MonstersLeftBehindEvent(group_id=stay_behind.id, source_group_id=group.id, count=len(left_ids))]
 
 
-def _split_off_turned(session) -> list[Event]:
-    """Move the turned members of each partly turned group into a new group.
+def _shaken(combatant) -> bool:
+    """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one."""
+    return has_condition(combatant, Condition.TURNED) or has_condition(combatant, Condition.AFRAID)
+
+
+def _split_off_shaken(session) -> list[Event]:
+    """Move the turned and afraid members of each group that isn't wholly shaken into a new group.
 
     The OSE SRD's turned undead "flee from the cleric's presence if possible, and will not harm
-    the cleric". A group whose living members are all turned or afraid already runs as a whole, so
+    the cleric", and creatures caught by a wand of fear "will flee from the wielder of the wand at
+    maximum speed". A group whose living members are all turned or afraid already runs as a whole, so
     this splits only a group that still has a living member who is neither turned nor afraid.
 
-    The turned members become a new group at the same distance. Each one takes the treasure it
-    carries, because monsters that flee take their treasure with them. The group's shared bundle stays with
-    the members who fight on, so it drops only when they're all slain. The monster block moves the
-    new group away like any wholly turned group, and leaves behind a member who can't move. The
-    members who fight on stay in the original group, so its id and its registered policy don't
-    change. Dead members stay in the original group's record, as in `_leave_helpless_behind`.
+    The turned and afraid members of such a group become one new group at the same distance, with
+    the same label. Each one takes the treasure it carries, because monsters that flee take their
+    treasure with them. The group's shared bundle stays with the members who fight on, so it drops
+    only when they're all slain. The new group's living members are all shaken, so it runs as a
+    whole: the monster block moves it away, and leaves behind a member who can't move, and a pursuit
+    doesn't count it as a pursuer. The members who fight on stay in the original group, so its id
+    and its registered policy don't change. Dead members stay in the original group's record, as in
+    `_leave_helpless_behind`. When the turning or the fear on a member of the new group ends, the
+    member stays in the new group, which fights or pursues again as a group of its own once a
+    living member is neither turned nor afraid. The split draws nothing.
 
-    The session calls this when a battle starts, after each turning in the magic phase, and at the
-    top of each monster block. The last call catches a group that becomes partly turned later, like
-    a group of turned and afraid members after the fear on one of them ends.
+    The session calls this when a battle starts, after each turning, device use, scroll, and cast
+    in the party's magic phase, at the top of each monster block, before each encounter round or
+    pursuit round that a party command takes outside a battle, and at the start of `end_encounter`.
+    The monster block's call catches a group that becomes partly shaken later, like a group of
+    turned and afraid members after the fear on one of them ends. The call in `end_encounter`
+    catches a partly shaken group in a session restored from an older save.
     """
     from osrlib.crawl.encounter import EncounterGroup
 
@@ -6049,23 +6073,21 @@ def _split_off_turned(session) -> list[Event]:
     for group in list(session.encounter.groups):
         if group.fled or group.fleeing or _group_all_shaken(session, group):
             continue
-        turned_ids = [
-            monster.id for monster in _living_monsters(session, group) if has_condition(monster, Condition.TURNED)
-        ]
-        if not turned_ids:
+        shaken_ids = [monster.id for monster in _living_monsters(session, group) if _shaken(monster)]
+        if not shaken_ids:
             continue
         runners = EncounterGroup(
             id=session.allocator.allocate("group"),
             label=group.label,
             label_plural=group.label_plural,
-            monster_ids=turned_ids,
+            monster_ids=shaken_ids,
             distance_feet=group.distance_feet,
         )
-        for monster_id in turned_ids:
+        for monster_id in shaken_ids:
             bundle = group.member_treasure.pop(monster_id, None)
             if bundle is not None:
                 runners.member_treasure[monster_id] = bundle
-        group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(turned_ids)]
+        group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(shaken_ids)]
         session.encounter.groups.append(runners)
         events.append(MonsterFledEvent(code="battle.side.fled", group_id=runners.id))
     return events
