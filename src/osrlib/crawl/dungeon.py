@@ -435,6 +435,10 @@ class Edge(_Model):
         return self
 
 
+_WALL = Edge(kind=EdgeKind.WALL)
+"""The wall that `LevelSpec.edge` returns for an edge with no entry. `Edge` is frozen, so every caller can share it."""
+
+
 class TransitionSpec(_Model):
     """A way from one cell to another: stairs, a trapdoor, a chute, or a passage.
 
@@ -1530,12 +1534,16 @@ class LevelSpec(_Model):
 
         Returns:
             The edge from `edges`, or a wall when there is no entry or either cell is off the grid.
-            A wall that has no entry is a new [`Edge`][osrlib.crawl.dungeon.Edge] each time, with no
-            door.
+            A wall that has no entry is one frozen [`Edge`][osrlib.crawl.dungeon.Edge] with no door,
+            the same object for every such edge.
         """
+        return self._edge_at(position, direction, edge_key(position, direction))
+
+    def _edge_at(self, position: Position, direction: Direction, key: str) -> Edge:
+        """Return `edge(position, direction)`, for a caller that has the edge's `edge_key` already."""
         if not self.in_bounds(position) or not self.in_bounds(step(position, direction)):
-            return Edge(kind=EdgeKind.WALL)
-        return self.edges.get(edge_key(position, direction), Edge(kind=EdgeKind.WALL))
+            return _WALL
+        return self.edges.get(key, _WALL)
 
     def area_at(self, position: Position) -> AreaSpec | None:
         """Return the keyed area that covers a cell, or `None` for corridor.

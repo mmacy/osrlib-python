@@ -164,6 +164,7 @@ from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, Evade, PurchaseHealing, SessionMode
 from osrlib.crawl.dungeon import (
+    AreaSpec,
     Direction,
     DropPile,
     DungeonState,
@@ -172,6 +173,7 @@ from osrlib.crawl.dungeon import (
     Position,
     _pile_goods,
     cell_ref,
+    edge_key,
     edge_ref,
     step,
 )
@@ -2440,9 +2442,12 @@ def _spell_names(session, members, effects) -> _SpellNames:
     of what each member may prepare or learn, the effect kinds, and the spells left on each identified scroll in a
     member's inventory. So a spell that the members can't choose stays hidden, such as one on an unidentified scroll
     or one on a list that the party's classes don't cast from. An id the session's catalog lacks, and an effect kind
-    that is no spell's id, get no entry.
+    that is no spell's id, get no entry. The session's catalog never changes, so the session stores the map of its
+    spells by id and builds it once.
     """
-    catalog = {spell.id: spell for spell in session.effective_spells.spells}
+    catalog = session._spells_by_id
+    if catalog is None:
+        catalog = session._spells_by_id = {spell.id: spell for spell in session.effective_spells.spells}
     shown = [
         *(spell_id for member in members for spell_id in member.spell_book),
         *(copy["spell_id"] for member in members for copy in member.memorized_spells),
@@ -2879,6 +2884,10 @@ def _generated_feature_views(session, dungeon_id, level_number, level, known, en
     return sorted(features, key=lambda feature: feature.id)
 
 
+_PLAIN_EDGE_VIEWS = {kind.value: EdgeView(kind=kind.value) for kind in EdgeKind}
+"""The view of an edge that isn't a door, for each edge kind. `EdgeView` is frozen, so every level's map shares them."""
+
+
 def _explored_levels(session):
     reveal_key, reveal_cells = _light_reveal(session)
     dungeon_state = session.dungeon_state
@@ -2906,11 +2915,17 @@ def _explored_levels(session):
             visible.extend(cell for cell in reveal_cells if cell not in known)
         known = set(visible)
         walked = set(dungeon_state.explored.get(key, []))
+        # The area of each walked cell that an area lists, as `level.area_at` gives it: the first area to list it.
+        walked_areas: dict[Position, AreaSpec] = {}
+        for area in level.areas:
+            for cell in area.cells:
+                if cell in walked:
+                    walked_areas.setdefault(cell, area)
         areas = []
         entered_area_ids = set()
         walked_by_area: dict[str, tuple[Position, ...]] = {}
         for area in level.areas:
-            walked_cells = tuple(cell for cell in area.cells if cell in walked and level.area_at(cell) is area)
+            walked_cells = tuple(cell for cell in area.cells if walked_areas.get(cell) is area)
             if not walked_cells:
                 continue
             entered_area_ids.add(area.id)
@@ -2937,7 +2952,7 @@ def _explored_levels(session):
         # A passage's side is a wall in the level's edges, but the party walks through it, so
         # the view reports it as open.
         passage_edges = {
-            _canonical_edge(transition.position, transition.side)
+            edge_key(transition.position, transition.side)
             for transition in level.transitions
             if transition.kind == "passage" and transition.side is not None
         }
@@ -2945,18 +2960,18 @@ def _explored_levels(session):
         edges: dict[str, EdgeView] = {}
         for cell in visible:
             for direction in Direction:
-                key_text = _canonical_edge(cell, direction)
+                key_text = edge_key(cell, direction)
                 if key_text in edges:
                     continue
                 if key_text in passage_edges:
-                    edges[key_text] = EdgeView(kind="open")
+                    edges[key_text] = _PLAIN_EDGE_VIEWS["open"]
                     continue
-                edge = level.edge(cell, direction)
+                edge = level._edge_at(cell, direction, key_text)
                 if edge.kind is EdgeKind.DOOR:
                     ref = edge_ref(dungeon_id, level_number, cell, direction)
                     state = session.dungeon_state.doors.get(ref)
                     if edge.door.kind == "secret" and (state is None or not state.discovered):
-                        edges[key_text] = EdgeView(kind="wall")
+                        edges[key_text] = _PLAIN_EDGE_VIEWS["wall"]
                         continue
                     edges[key_text] = EdgeView(
                         kind="door",
@@ -2965,7 +2980,7 @@ def _explored_levels(session):
                         trap_state=_door_trap_state(door_traps, key_text, cell, direction),
                     )
                 else:
-                    edges[key_text] = EdgeView(kind=edge.kind.value)
+                    edges[key_text] = _PLAIN_EDGE_VIEWS[edge.kind.value]
         yield ExploredLevelView(
             dungeon_id=dungeon_id,
             level_number=level_number,
@@ -2978,21 +2993,14 @@ def _explored_levels(session):
         )
 
 
-def _canonical_edge(cell: Position, direction: Direction) -> str:
-    from osrlib.crawl.dungeon import edge_key
-
-    return edge_key(cell, direction)
-
-
 def _member_view(session, member) -> MemberView:
     """One member's sheet, read from the live character."""
-    from osrlib.crawl._spells import _learnable_spells, _preparable_spells, _prepare_now
+    from osrlib.crawl._spells import _prepare_now, _spell_lists
 
     definition = member.definition
     profile = caster_profile(definition)
     can_prepare_now, needs_sleep_to_prepare = _prepare_now(session, member, profile)
-    preparable_spells = _preparable_spells(session, member)
-    learnable_spells = _learnable_spells(session, member)
+    preparable_spells, learnable_spells = _spell_lists(session, member)
     missile_counts, reversed_missile_counts = _missile_counts(
         session,
         member,
