@@ -9,7 +9,7 @@ rules measure a creature's power by its Hit Dice, and each one should read the H
   "Subjects of 2 HD or lower: May not make a saving throw." A 3 HD boar drained to 2 HD is a subject of 2 HD.
 - The protection scrolls' Hit Dice bands. The scroll page reads "A number of undead monsters are barred from entering
   the circle of protection. The number depends on their Hit Dice: 1–3 HD: 2d12 undead affected, 4–5 HD: 2d6 undead
-  affected, 6+ HD: 1d6 undead affected." A 4 HD wraith drained to 3 HD counts in the 1–3 band.
+  affected, 6+ HD: 1d6 undead affected." A 4 HD wraith drained to 3 HD counts in the 1-3 band.
 - The invulnerabilities optional rule. The combat page lets a monster that only magic or silver can harm also be
   harmed by "A monster with 5 HD or greater." A 5 HD grizzly drained to 4 HD no longer qualifies.
 

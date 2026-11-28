@@ -2,7 +2,7 @@
 
 From one master seed: roll and equip a legal 1st-level party of all seven classes,
 serialize it with schema and engine version stamps, reload it, and level a character
-up — deterministic across runs and platforms. The serialized party document is
+up (deterministic across runs and platforms). The serialized party document is
 compared byte-for-byte (as JSON) against the committed golden file; regenerate it
 with `uv run python tests/generate_creation_goldens.py` and explain why in the commit
 message.
@@ -13,7 +13,7 @@ change can never invalidate it.
 
 The kits below are canonical purchases costing at most 30 gp (the minimum starting
 gold), so they are affordable at any roll. The fighter's adjustment and the extra
-language choices are legal for MASTER_SEED's rolled scores specifically — the test
+language choices are legal for MASTER_SEED's rolled scores specifically. The test
 would fail loudly on a seed change, which is the point of a golden.
 """
 

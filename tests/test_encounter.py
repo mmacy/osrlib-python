@@ -167,7 +167,7 @@ class TestEvasionAndPursuit:
         assert any(event.code == "encounter.evasion.succeeded" for event in result.events)
 
     def slow_party_session(self, seed=5, stance=ReactionResult.HOSTILE, template="normal_wolf"):
-        # Wolves run 180: faster than the party's 120 — a pursuit is guaranteed.
+        # Wolves run 180: faster than the party's 120, so a pursuit is guaranteed.
         session = quiet_session(seed=seed)
         events = start(session, template_id=template, count=2, distance=40, pinned_stance=stance)
         return session, events
@@ -220,7 +220,7 @@ class TestEvasionAndPursuit:
 
     def test_gap_arithmetic_and_the_thirty_round_exhaustion_terminal(self):
         # Equal rates keep the gap constant, so the pursuit runs to the 30-round
-        # cap: monsters give up, the party is exhausted. Hellhounds run 120 —
+        # cap: monsters give up, the party is exhausted. Hellhounds run 120:
         # exactly the unencumbered party's rate.
         session2 = quiet_session()
         start(
@@ -403,7 +403,7 @@ class TestEncounterDistance:
 
     def test_a_long_corridor_keeps_the_full_2d6_range(self):
         # The corridor affords 130' of straight sight, so no roll is ever cut and
-        # the distances span the printed 20'–120'.
+        # the distances span the printed 20' to 120'.
         distances = {self.rolled(seed, CORRIDOR_CELL) for seed in range(60)}
         assert distances <= set(range(20, 130, 10))
         assert max(distances) > 100  # nothing clipped the top of the range
@@ -437,7 +437,7 @@ class TestEncounterDistance:
 
     def test_a_shut_door_shortens_the_line_and_opening_it_restores_the_roll(self):
         # One cell, one door: shut, the closet is all there is; open, the roll
-        # runs the full corridor beyond it — the same roll, off the same draws.
+        # runs the full corridor beyond it, the same roll, off the same draws.
         for seed in range(30):
             assert self.rolled(seed, CLOSET_CELL) == 10
             assert self.rolled(seed, CLOSET_CELL, open_closet=True) == self.rolled(seed, CORRIDOR_CELL)
@@ -515,7 +515,7 @@ class TestSurpriseFreeRounds:
         # Scan for a seed where the monsters roll surprised while the party
         # (aware) never rolls; the attacks stance then opens battle with the
         # party's free round: the monsters hold through round one. The party
-        # must be unlit — the lit-party rule skips the monsters' roll entirely.
+        # must be unlit: the lit-party rule skips the monsters' roll entirely.
         for seed in range(60):
             session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
             session.execute(GrantItem(character_id="character-0001", item_id="sword"))
@@ -551,7 +551,7 @@ class TestSurpriseFreeRounds:
     def test_surprised_party_gives_hostile_monsters_their_surprise_round(self):
         # An unlit party is surprised on 1-3; the hostile stance's deadline then
         # fires on the party's lost beat and battle opens with the monsters'
-        # machine-run free round — they close before the party can act.
+        # machine-run free round: they close before the party can act.
         for seed in range(60):
             session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
             session.execute(EnterDungeon(dungeon_id="delve"))

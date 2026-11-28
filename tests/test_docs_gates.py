@@ -2,10 +2,10 @@
 command-contract and reference drift checks.
 
 These are mechanical backstops for the documentation's editorial rules. They catch
-drift and phantom entries — a quickstart that diverges between its two homes, a
+drift and phantom entries (a quickstart that diverges between its two homes, a
 decision-log term surviving in a public docstring, a command docstring naming a
 rejection code or event that doesn't exist, a reference input out of sync with the
-source — not prose quality, which belongs to review.
+source), not prose quality, which belongs to review.
 """
 
 import ast
@@ -72,7 +72,7 @@ def _module_docstrings(path: Path) -> list[tuple[int, str]]:
     """Every rendered docstring in the module, with its line number.
 
     Covers module, class, and function docstrings plus PEP 224 attribute docstrings
-    (a bare string that follows an assignment) — mkdocstrings renders the latter, so
+    (a bare string that follows an assignment). mkdocstrings renders the latter, so
     the tripwire must scan them too.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -118,7 +118,7 @@ _EVENT_TOKEN = re.compile(r"`(\w+Event)`")
 
 
 class TestCommandContract:
-    """Every command documents its modes, rejection codes, and emitted events —
+    """Every command documents its modes, rejection codes, and emitted events,
     and never a phantom one. Completeness of the lists is editorial; these gates
     check existence and exactness."""
 

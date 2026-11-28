@@ -2,7 +2,7 @@
 
 Every fenced Python block in the package docstrings, the README, and the user-facing
 site pages is a test: it must lint clean and run to completion. Blocks tagged with the
-`no-run` fence tag (```{.python .no-run}) are exempt from execution — they are either
+`no-run` fence tag (```{.python .no-run}) are exempt from execution: they are either
 narrated fragments whose complete runnable twin appears on the same page, or code that
 genuinely cannot run self-contained (client code against a live server, interactive
 transcripts).

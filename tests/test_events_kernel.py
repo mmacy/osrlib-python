@@ -1,6 +1,6 @@
 """Tests for the event registry: discriminators, round-trips, codes, and messages.
 
-Covers the kernel classes and, through `ALL_EVENT_CLASSES`, the crawl classes —
+Covers the kernel classes and, through `ALL_EVENT_CLASSES`, the crawl classes:
 the exhaustive template and round-trip tests extend automatically as the registry
 grows.
 """
