@@ -230,7 +230,7 @@ def _with_containers(document: dict) -> dict:
         for member in payload["party"]["members"]
         for slot in member["inventory"].values()
         for item in (slot if isinstance(slot, list) else [slot])
-        if isinstance(item, dict) and item.get("instance_type") == "magic_item"
+        if isinstance(item, dict) and item.get("template_id") in CONTAINED
     ]
     counter = iter(range(9000, 10000))
 
@@ -316,8 +316,53 @@ def _numeric(path: tuple, value: object) -> bool:
     )
 
 
-NUMERIC: tuple[object, ...] = (10**12, -(10**12), float("inf"), float("-inf"), float("nan"), 1e308)
-"""The numeric corruptions: huge, hugely negative, infinite, not a number, and the largest float."""
+NUMERIC: tuple[object, ...] = (10**12, -1, float("inf"))
+"""The numeric corruptions: huge, negative, and not finite. A larger number, a negative infinity, and the largest
+float take the branches these take, and the explicit tests below give `nan`, which `int()` refuses with a different
+error than an infinity, its own cases. An audited whole number already gets -1 from `_corruptions`."""
+
+SWEPT: dict[str, frozenset[str] | None] = {
+    "town": None,
+    "dungeon": frozenset(
+        {
+            "master_seed",
+            "ruleset",
+            "mode",
+            "clock_rounds",
+            "allocator",
+            "ledger",
+            "dungeon_state",
+            "flags",
+            "exploration",
+            "treasure_snapshot_cp",
+            "encounter",
+            "battle",
+            "deprivation",
+            "death_records",
+            "defeated_monsters",
+            "fired_triggers",
+            "journal",
+            "quests",
+        }
+    ),
+    "magic": None,
+    "encounter": frozenset({"mode", "allocator", "monsters", "encounter"}),
+    "battle": frozenset({"party", "mode", "allocator", "monsters", "encounter", "battle"}),
+    "npc_battle": frozenset({"allocator", "npcs", "encounter", "battle"}),
+    "containers": frozenset({"dungeon_state"}),
+    "battle_containers": frozenset({"dungeon_state", "encounter"}),
+}
+"""The blocks of each save the sweep corrupts, or None for every block. A save built from another sweeps only the
+blocks it adds or changes: the dungeon save's party is the magic save's party without the items, the encounter and
+the NPC battle add their monsters, NPC adventurers, and open state to the magic and battle saves, the battle save
+sweeps the party again because a battle reads it in other ways, and the container saves add the pile, the cache, and
+the treasure."""
+
+CONTAINED = frozenset(
+    {"spell_scroll_3", "sword_plus_1_energy_drain", "staff_of_healing", "ring_of_protection", "potion_of_speed"}
+)
+"""The magic items the container saves copy into each container: one of each kind whose state play reads, or that
+attaches an effect. The party carries every item of the hoard, so every template's fields are swept there."""
 
 
 def _corruptions(value, kind: str) -> Iterator[tuple[str, object]]:
@@ -362,17 +407,38 @@ def _corrupted(document: dict, path: tuple, op: str, new: object) -> dict:
     return document
 
 
+NPC_CLASSES = ("cleric", "magic_user", "fighter")
+"""The classes of the NPC adventurers the sweep corrupts: a divine caster, an arcane caster, and a fighter. An NPC's
+policy casts, drinks, and fights by those three, and every NPC has the same fields."""
+
+
+def _swept_npcs(npcs: list[dict]) -> set[int]:
+    """The index of the first NPC adventurer of each class in `NPC_CLASSES`."""
+    first: dict[str, int] = {}
+    for index, npc in enumerate(npcs):
+        if npc.get("class_id") in NPC_CLASSES:
+            first.setdefault(npc["class_id"], index)
+    return set(first.values())
+
+
 def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
     document = _base(name)
+    blocks = SWEPT[name]
+    npcs = _swept_npcs(document["payload"].get("npcs", []))
     for block, content in document["payload"].items():
-        if block in LEFT_OUT:
+        if block in LEFT_OUT or (blocks is not None and block not in blocks):
             continue
         for path, value, kind in _paths(content, (block,)):
-            if _audited(path, kind):
+            if block == "npcs" and len(path) > 1 and path[1] not in npcs:
+                continue
+            audited = _audited(path, kind)
+            if audited:
                 for op, new in _corruptions(value, kind):
                     yield path, op, new, _corrupted(document, path, op, new)
             if kind == "leaf" and _numeric(path, value):
                 for new in NUMERIC:
+                    if audited and new == -1:
+                        continue
                     yield path, "set", new, _corrupted(document, path, "set", new)
 
 
@@ -392,20 +458,32 @@ def _holder(game: GameSession, instance_id: str):
     return None
 
 
+def _stateful(item) -> bool:
+    """Whether a magic item has state or charges that its use reads, so a battle round's use of it is worth a round."""
+    return bool(item.state) or item.charges_remaining is not None
+
+
 def _use_items(game: GameSession) -> None:
-    """Each member in turn takes each magic item, identifies, equips, uses, and takes it off; in a battle, its holder
-    uses it in a round."""
+    """Each magic item's holder identifies, equips, uses, and takes it off, and so does each caster in turn, so a
+    scroll is read by both kinds of caster. In a battle, the holder of each item with state or charges uses it in a
+    round. Every other member's use of an item takes the class and template checks a caster's use takes, which read
+    only the built-in template."""
     members = list(game.party.members)
+    casters = [member for member in members if member.class_id in ("magic_user", "cleric")]
     carried = [item for member in members for item in member.inventory.all_instances() if _magic_item(item)]
     for item in carried:
-        for reader in members:
+        first = _holder(game, item.instance_id)
+        if first is None:
+            continue
+        readers = [first, *(caster for caster in casters if caster is not first)]
+        for reader in readers:
             holder = _holder(game, item.instance_id)
             if holder is None:
                 break
             spells = item.state.get("spells", ())
             named = tuple(str(spell) for spell in spells) if isinstance(spells, tuple) else ()
             if game.mode is SessionMode.BATTLE:
-                if holder is not reader:
+                if holder is not reader or not _stateful(item):
                     continue
                 for spell_id in named or (None,):
                     if game.battle is None:
