@@ -4,6 +4,7 @@ A door gets an entry in `DungeonState.doors` the first time a command or the ref
 helpers here read a default built from the door's authored spec, so reading a door never changes the state.
 """
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
@@ -178,7 +179,7 @@ def _handle_close_door(session, command: CloseDoor) -> tuple[list[Rejection], li
 def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], list[Event]]:
     member, rejections = _member_able(session, command.character_id)
     if rejections:
-        return list(rejections), []
+        return rejections, []
     known = _known_door(session, command.direction)
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
@@ -273,6 +274,14 @@ def _door_reading(readings: _Readings, direction: Direction):
     return readings.once(("door", direction), read)
 
 
+def _listen_place(readings: _Readings, direction: Direction) -> tuple[tuple[Rejection, ...], Sequence[str]]:
+    """The door's part of the `ListenAtDoor` check: the rejection for no known door, and who has listened at it."""
+    known, ref = _door_reading(readings, direction)
+    if known is None:
+        return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), ()
+    return (), readings.session.dungeon_state.listen_attempts.get(ref, ())
+
+
 def _listen_rejections(readings: _Readings, direction: Direction) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
     """Return, for each member, the member and the rejections that their `ListenAtDoor` toward `direction` gets now.
 
@@ -280,8 +289,10 @@ def _listen_rejections(readings: _Readings, direction: Direction) -> dict[str, t
     whole party, so the view and the command can't disagree. The checks for each member run in this order: whether
     the member can act, whether a door the party knows of faces `direction`, the party's light and the member's
     infravision, and whether the member has listened at that door before. An undiscovered secret door gets the
-    rejection that blank wall gets. The door is read once for all the members, and the member's part of the check
-    is the loop at the end. The call draws nothing and changes nothing.
+    rejection that blank wall gets. The door is read the first time a member passes the member check, and once for
+    all the members, so a command refused because its member can't act reads no door. The attempt is recorded for
+    the door, so a member who listened at it from one side is refused from the other. The call draws nothing and
+    changes nothing.
 
     Args:
         readings: The readings of the session, built for the listeners' ids.
@@ -291,16 +302,13 @@ def _listen_rejections(readings: _Readings, direction: Direction) -> dict[str, t
         A pair for each id: the member, or `None` when the member check refuses, and the rejections, empty when the
             handler would accept the command.
     """
-    known, ref = _door_reading(readings, direction)
-    no_door = (
-        (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),) if known is None else ()
-    )
-    attempts = readings.session.dungeon_state.listen_attempts.get(ref, ()) if ref is not None else ()
     answers: dict[str, tuple[Any, tuple[Rejection, ...]]] = {}
     for character_id, (member, rejections) in readings.able.items():
-        rejections = rejections or no_door
-        if not rejections:
-            rejections = readings.light_rejections(member, infravision_suffices=True)
+        if rejections:
+            answers[character_id] = (member, rejections)
+            continue
+        no_door, attempts = readings.once(("listen", direction), lambda: _listen_place(readings, direction))
+        rejections = no_door or readings.light_rejections(member, infravision_suffices=True)
         if not rejections and member.id in attempts:
             rejections = (Rejection(code="exploration.listen.already_tried", params={"character": member.id}),)
         answers[character_id] = (member, rejections)
@@ -355,6 +363,20 @@ def _pick_lock_member_rejections(readings: _Readings, character_id: str) -> tupl
     return member, rejections
 
 
+def _pick_lock_place(
+    readings: _Readings, direction: Direction, players_view: bool
+) -> tuple[tuple[Rejection, ...], Mapping[str, int]]:
+    """The door's part of the `PickLock` check: its rejection, if any, and the level at which each thief failed it."""
+    known, ref = _door_reading(readings, direction)
+    if known is None:
+        return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
+    edge, state = known
+    locked = edge.door.locked if not players_view or state.open else True
+    if not locked or state.unlocked:
+        return (Rejection(code="exploration.lock.not_locked"),), {}
+    return (), readings.session.dungeon_state.lock_failures.get(ref, {})
+
+
 def _pick_lock_rejections(
     readings: _Readings, direction: Direction, *, players_view: bool = False
 ) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
@@ -364,13 +386,16 @@ def _pick_lock_rejections(
     whole party, so the view and the command can't disagree. The checks for each member run in this order: whether
     the member can act, is a thief, and carries thieves' tools, whether a door the party knows of faces `direction`,
     whether the door is locked, the party's light, and whether the thief failed at this lock at their current level
-    or higher. The steps that read only the member run once for each member, in `_pick_lock_member_rejections`, and
-    the door and its lock are read once for all the members. The call draws nothing and changes nothing.
+    or higher. The steps that read only the member run once for each member, in `_pick_lock_member_rejections`. The
+    door and its lock are read the first time a member passes them, and once for all the members, so a command
+    refused on a member step reads no door. The call draws nothing and changes nothing.
 
-    Whether a door is locked is authored and hidden: the players learn it by trying the door. With `players_view`,
-    the lock check reads only what play has changed, whether the door's state is `unlocked`, and treats every other
-    known door as locked. The player view passes it, so the view never shows the players that a door they haven't
-    tried has no lock. A `PickLock` at a door with no lock still gets `exploration.lock.not_locked`.
+    Whether a closed door is locked is authored and hidden: the players learn it by trying the door. With
+    `players_view`, the lock check of a closed door reads only what play has changed, whether the door's state is
+    `unlocked`, and treats every other closed door as locked. The player view passes it, so the view never shows the
+    players that a closed door they haven't unlocked has no lock. A `PickLock` at such a door with no lock still
+    gets `exploration.lock.not_locked`. An open door is checked as the command checks it, because the players can
+    see that it stands open.
 
     Args:
         readings: The readings of the session, built for the thieves' ids.
@@ -381,19 +406,16 @@ def _pick_lock_rejections(
         A pair for each id: the member, or `None` when the member check refuses, and the rejections, empty when the
             handler would accept the command.
     """
-    known, ref = _door_reading(readings, direction)
-    door_rejections: tuple[Rejection, ...] = ()
-    if known is None:
-        door_rejections = (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),)
-    else:
-        edge, state = known
-        if not (players_view or edge.door.locked) or state.unlocked:
-            door_rejections = (Rejection(code="exploration.lock.not_locked"),)
-    failures = readings.session.dungeon_state.lock_failures.get(ref, {}) if ref is not None else {}
     answers: dict[str, tuple[Any, tuple[Rejection, ...]]] = {}
     for character_id in readings.able:
-        member, refused = readings.member_answer("pick_lock", character_id, _pick_lock_member_rejections)
-        rejections = refused or door_rejections
+        member, rejections = readings.member_answer("pick_lock", character_id, _pick_lock_member_rejections)
+        if rejections:
+            answers[character_id] = (member, rejections)
+            continue
+        door_rejections, failures = readings.once(
+            ("pick_lock", direction, players_view), lambda: _pick_lock_place(readings, direction, players_view)
+        )
+        rejections = door_rejections
         if not rejections:
             rejections = readings.light_rejections(member, infravision_suffices=False)
         failed_at = failures.get(member.id) if not rejections else None

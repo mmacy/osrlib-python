@@ -30,6 +30,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.commands import (
     AwardXP,
+    CloseDoor,
     Command,
     InspectTreasure,
     ListenAtDoor,
@@ -105,8 +106,9 @@ def assert_view_matches_commands(session: GameSession) -> None:
             listen = command_answer(session, ListenAtDoor(character_id=member, direction=direction))
             assert edge.listen_rejections[member] == listen, (member, key)
             pick = command_answer(session, PickLock(character_id=member, direction=direction))
-            if key == NORTH_DOOR and pick == (Rejection(code="exploration.lock.not_locked"),):
-                # The north door has no lock, which the players can't see, so the view answers as for a locked door.
+            if key == NORTH_DOOR and not edge.door_open and pick == (Rejection(code="exploration.lock.not_locked"),):
+                # The closed north door has no lock, which the players can't see, so the view answers as for a locked
+                # door. An open door is checked as the command checks it.
                 continue
             assert edge.pick_lock_rejections[member] == pick, (member, key)
         for handle in current.features_here:
@@ -180,6 +182,18 @@ class TestListening:
         rejections = level(session).edges[NORTH_DOOR].listen_rejections[THIEF]
         assert rejections == session.execute(ListenAtDoor(character_id=THIEF, direction=Direction.NORTH)).rejections
         assert rejections[0].code == "exploration.listen.already_tried"
+
+    def test_the_refusal_holds_from_the_other_side_of_the_door(self):
+        session = vault_session()
+        assert session.execute(ListenAtDoor(character_id=THIEF, direction=Direction.NORTH)).accepted
+        assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+        assert session.execute(MoveParty(direction=Direction.NORTH)).accepted
+        assert view(session).location.position == (1, 0)
+        far_side = level(session).edges[NORTH_DOOR]
+        command = session.execute(ListenAtDoor(character_id=THIEF, direction=Direction.SOUTH))
+        assert far_side.listen_rejections[THIEF] == command.rejections
+        assert command.rejections[0].code == "exploration.listen.already_tried"
+        assert far_side.listen_rejections[FIGHTER] == ()
 
 
 class TestSearching:
@@ -275,6 +289,40 @@ class TestPickingLocks:
         north = session.execute(PickLock(character_id=THIEF, direction=Direction.NORTH))
         assert north.rejections == (Rejection(code="exploration.lock.not_locked"),)
         assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+
+    def test_an_open_door_gets_the_answer_the_command_gives(self):
+        # The players can see that an open door isn't locked, so the view checks it as the command does.
+        session = vault_session()
+        assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+        north = level(session).edges[NORTH_DOOR]
+        assert north.door_open
+        command = session.execute(PickLock(character_id=THIEF, direction=Direction.NORTH))
+        assert (
+            north.pick_lock_rejections[THIEF] == command.rejections == (Rejection(code="exploration.lock.not_locked"),)
+        )
+        assert_view_matches_commands(session)
+
+    def test_an_open_door_in_the_dark_gets_the_command_answer_in_its_order(self):
+        # The lock step comes before the light step, so the thief gets not_locked in the dark, as the command answers.
+        session = vault_session(light=False)
+        assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+        command = session.execute(PickLock(character_id=THIEF, direction=Direction.NORTH))
+        assert command.rejections == (Rejection(code="exploration.lock.not_locked"),)
+        assert level(session).edges[NORTH_DOOR].pick_lock_rejections[THIEF] == command.rejections
+        dark = (Rejection(code="exploration.action.requires_light", params={"character": THIEF}),)
+        assert level(session).edges[EAST_DOOR].pick_lock_rejections[THIEF] == dark
+        assert_view_matches_commands(session)
+
+    def test_a_closed_door_with_a_lock_and_one_without_still_look_the_same(self):
+        # Opening the north door and shutting it again leaves its lock hidden behind a closed door.
+        session = vault_session()
+        assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+        assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
+        edges = level(session).edges
+        assert edges[NORTH_DOOR].pick_lock_rejections == edges[EAST_DOOR].pick_lock_rejections
+        dark = vault_session(light=False)
+        edges = level(dark).edges
+        assert edges[NORTH_DOOR].pick_lock_rejections == edges[EAST_DOOR].pick_lock_rejections
 
 
 class TestTreasureTraps:

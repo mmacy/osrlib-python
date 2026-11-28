@@ -25,7 +25,6 @@ class _Readings:
     Attributes:
         session (osrlib.crawl.session.GameSession): The running session.
         able: `_member_able`'s answer for each id the readings were built for, keyed by the id, in the order given.
-        light: What [`party_light`][osrlib.crawl.session.GameSession.party_light] returned.
     """
 
     def __init__(self, session, character_ids: Sequence[str]) -> None:
@@ -34,11 +33,22 @@ class _Readings:
         for character_id in character_ids:
             member, rejections = _member_able(session, character_id)
             self.able[character_id] = (member, tuple(rejections))
-        self.light: tuple[bool, bool] = session.party_light()
+        self._light: tuple[bool, bool] | None = None
         self._read: dict[Hashable, Any] = {}
         self._thieves: dict[str, bool] = {}
         self._light_rejections: dict[tuple[str, bool], tuple[Rejection, ...]] = {}
         self._member_answers: dict[tuple[str, str], tuple[Any, tuple[Rejection, ...]]] = {}
+
+    @property
+    def light(self) -> tuple[bool, bool]:
+        """What [`party_light`][osrlib.crawl.session.GameSession.party_light] returns, asked the first time it's read.
+
+        A check refused before its light step, such as one whose member can't act, never asks.
+        """
+        light = self._light
+        if light is None:
+            light = self._light = self.session.party_light()
+        return light
 
     def once(self, key: Hashable, read: Callable[[], Any]) -> Any:
         """Return what `read` returns, calling it only the first time this `key` is asked for."""
