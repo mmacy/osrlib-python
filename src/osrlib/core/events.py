@@ -354,6 +354,25 @@ class AttackRolledEvent(Event):
     [`GameSession`][osrlib.crawl.session.GameSession] makes that attack for a member who declares
     [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab]."""
 
+    defender_retreating: bool = False
+    """True when the defender was retreating, so your game can word the attack as a blow at a combatant who turned to
+    run.
+
+    [`attack_roll`][osrlib.core.combat.attack_roll] sets it from the attack's
+    [`AttackContext.defender_retreating`][osrlib.core.combat.AttackContext.defender_retreating], the same fact that
+    gives the attack its +2. On a rolled attack the +2 is part of `modifier`, and `defender_ac` doesn't count the
+    defender's shield. It's true on an automatic hit too, which has no roll for the +2 to change.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets the context's flag, and so this field, on the attacks
+    that `AttackContext.defender_retreating` lists: a party member's attack on a monster group that runs, because it
+    failed morale or because its living monsters are all turned or afraid, and a monster's or an NPC adventurer's
+    attack on a member who declared a retreat that round. A member who stood within 5' of a group when the round was
+    accepted still strikes it after it runs. When the group acts first, its
+    [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent] comes before this event, because the session reports
+    events in the order it resolves them. The group might be 70' away by the time the event arrives, so word the
+    attack as a blow struck as the group turned to run, such as "As the goblin turns to run, Flarg strikes it",
+    rather than as a sword stroke at the distance the group now stands."""
+
 
 class DamageDealtEvent(Event):
     """Damage dealt to a creature.
