@@ -177,7 +177,7 @@ from osrlib.crawl.dungeon import (
     edge_ref,
     step,
 )
-from osrlib.crawl.encounter import _EVADE_DROPS, EncounterState, _evade_rejections, _member_kind
+from osrlib.crawl.encounter import _EVADE_DROPS, EncounterState, _chase_pursuers, _evade_rejections, _member_kind
 from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
@@ -943,14 +943,47 @@ class EncounterGroupView(_Model):
 
     The session emits a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for the
     group in the command result in which `fled` becomes true, and in no other result. You can show
-    the group getting away from the event stream, and then drop it from your target lists."""
+    the group getting away from the event stream, and then drop it from your target lists.
+
+    During a chase, a group with `fled` false isn't always chasing the party. Read `pursuing` to tell
+    whether it is."""
     fleeing: bool = False
     """True once the group has failed a morale check and turned to run, as in
     [`EncounterGroup.fleeing`][osrlib.crawl.encounter.EncounterGroup.fleeing].
 
     It stays true after the group gets away, when `fled` becomes true as well. A group that's
     `fleeing` and not `fled` is running and still in the battle, so you can show it running and
-    still offer it as a target."""
+    still offer it as a target. During a chase, read `pursuing` to tell which groups are chasing the
+    party."""
+    pursuing: bool = False
+    """True while the party is running from a chase and this group is one of the pursuers. False when no
+    chase is running, in a battle, and for a group that isn't chasing the party.
+
+    Use it to name the pursuers, such as "The goblins give chase", rather than reading `fled`. A group
+    that hasn't fled can still be out of the chase. Its living members are held by a condition that
+    stops it pursuing, such as sleep, paralysis, fear, turning, or a web, or all of its members are
+    dead, or it's running after a failed morale check, with `fleeing` true. A group also stays out
+    when it dropped out and fell more than 120' behind before it could follow again.
+
+    The view asks the check that the next chase round runs to pick its pursuers, so after a command
+    that ran a chase round, the flag is true for the groups that moved as pursuers in that round. A
+    [`UseItem`][osrlib.crawl.commands.UseItem] that paralyses or frightens a pursuer takes effect
+    before the round it takes, so in the view after that command the group's flag is already false.
+    The round begins by advancing the clock, so a condition that ends then can change the answer: when
+    the condition that stopped a group pursuing ends as the next round begins, the group rejoins in
+    that round if it's within 120', and its flag turns true in the view after that round.
+    [`PursuitState.pursuer_ids`][osrlib.crawl.encounter.PursuitState.pursuer_ids] records the groups
+    that pursued in the latest round, in the session state that the referee view contains.
+
+    A group that dropped out of the chase stays in `groups` until the encounter ends, with `pursuing`
+    and `fled` false and `fleeing` unchanged. Its `distance_feet` grows by the party's running rate
+    each round, because it stands still while the party runs on. Show it as left behind, not as
+    chasing or routed.
+
+    The flag reveals nothing that the view doesn't already show the players, because every group's
+    `distance_feet` and conditions appear here during a chase whether or not the party can see the
+    group, and each round a pursuer's distance changes by a different amount than the distance of a
+    group that has dropped out. A view built by osrlib 2.12.0 or earlier validates with the flag false."""
     member_distance_feet: dict[str, int] = {}
     """Each living party member's distance to this group, in feet, keyed by member id. Empty outside a
     battle.
@@ -1064,7 +1097,9 @@ class EncounterView(_Model):
     pursuit_gap_feet: int | None = None
     """How far ahead of its nearest pursuer the fleeing party is, in feet. `None` when the party
     isn't being pursued. A pursuing group's `distance_feet` in `groups` shows the same chase, so the
-    nearest pursuer's distance is this value."""
+    nearest pursuer's distance is this value. Each group's
+    [`pursuing`][osrlib.crawl.views.EncounterGroupView.pursuing] says whether it's one of the
+    pursuers."""
     declarers: tuple[str, ...] = ()
     """Every member who has to declare this round, in marching order: the ones living and
     able to act. A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with any
@@ -3091,6 +3126,11 @@ def _encounter_view(session) -> EncounterView | None:
     battle = session.battle
     placement = _placement(session)
     living_ids = [member.id for member in session.party.living_members()]
+    # The pursuers come from the check the next chase round runs, asked once for the whole view. A group's distance
+    # and conditions already show the players whether it keeps up, so the flag reveals nothing new.
+    pursuer_ids = (
+        {group.id for group in _chase_pursuers(session, state.pursuit)} if state.pursuit is not None else set()
+    )
     groups = []
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
@@ -3126,6 +3166,7 @@ def _encounter_view(session) -> EncounterView | None:
                 condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
                 fled=group.fled,
                 fleeing=group.fleeing,
+                pursuing=group.id in pursuer_ids,
                 member_distance_feet=distances,
                 front_rank=front_rank,
                 lit=lit,

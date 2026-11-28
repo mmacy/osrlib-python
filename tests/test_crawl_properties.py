@@ -34,6 +34,7 @@ from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TownEnteredPattern
+from osrlib.crawl.views import EncounterGroupView
 
 # "character-0005" is the id the first member an `AddMember` adds gets, so the fuzz can
 # address a member who joined during play.
@@ -440,6 +441,34 @@ def test_randomly_driven_sessions_save_and_load_round_trip(seed, commands):
     assert session_state(restored) == session_state(session)
 
 
+GROUP_VIEW_KEYS = {
+    "id",
+    "label",
+    "label_plural",
+    "family_id",
+    "categories",
+    "count",
+    "distance_feet",
+    "visible_conditions",
+    "condition_counts",
+    "fled",
+    "fleeing",
+    "pursuing",
+    "members",
+    "member_distance_feet",
+    "front_rank",
+    "lit",
+    "seen_by",
+}
+"""Every key a monster group may have in the player view. A new key is a decision about what the players see."""
+
+
+def test_the_group_view_has_exactly_the_reviewed_keys():
+    # The property test below reaches an encounter in only some of its examples, so this pins the model directly: a
+    # field added to the group view fails here on every run until it is added to the reviewed set.
+    assert set(EncounterGroupView.model_fields) == GROUP_VIEW_KEYS
+
+
 @settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=10**12, max_value=2**64),
@@ -506,24 +535,7 @@ def test_the_player_view_never_leaks(seed, commands):
     # Monster internals: no HP fields beyond the party's own.
     if parsed.get("encounter"):
         for group in parsed["encounter"]["groups"]:
-            assert set(group) == {
-                "id",
-                "label",
-                "label_plural",
-                "family_id",
-                "categories",
-                "count",
-                "distance_feet",
-                "visible_conditions",
-                "condition_counts",
-                "fled",
-                "fleeing",
-                "members",
-                "member_distance_feet",
-                "front_rank",
-                "lit",
-                "seen_by",
-            }
+            assert set(group) == GROUP_VIEW_KEYS
             assert all(set(member) == {"id", "status"} for member in group["members"])
     # Referee-visibility outcomes never appear (views carry no events at all).
     assert "exploration.detection.rolled" not in blob
