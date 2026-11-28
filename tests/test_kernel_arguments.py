@@ -294,15 +294,20 @@ def test_generate_npc_party_refuses_an_unknown_kind():
 
 
 def chimera_breathing(damage: str):
-    """A chimera whose breath deals `damage`, spawned from a copy of the built-in template."""
+    """A chimera whose breath deals `damage`, spawned from a copy of the built-in template.
+
+    The ability and the template are built with `model_construct`, which skips validation, because `MonsterAbility`
+    refuses a breath whose damage can't be rolled. `resolve_breath` checks its argument all the same, as every kernel
+    function does.
+    """
     template = load_monsters().get("chimera")
     abilities = tuple(
-        ability.model_copy(update={"params": {**ability.params, "damage": damage}})
+        type(ability).model_construct(**{**ability.__dict__, "params": {**ability.params, "damage": damage}})
         if ability.tag == "breath_weapon"
         else ability
         for ability in template.abilities
     )
-    copy = template.model_copy(update={"id": "odd_chimera", "abilities": abilities})
+    copy = type(template).model_construct(**{**template.__dict__, "id": "odd_chimera", "abilities": abilities})
     return spawn_monster(copy, id="monster-0009", stream=stream_for(MONSTER_SPAWN_STREAM, 3))
 
 

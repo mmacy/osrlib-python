@@ -137,7 +137,7 @@ from osrlib.core._descriptions import _StrEnum
 from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
-from osrlib.core.dice import RollResult, parse, roll
+from osrlib.core.dice import RollResult, roll
 from osrlib.core.effects import (
     Condition,
     EffectDefinition,
@@ -180,12 +180,11 @@ from osrlib.core.items import (
     equipped_item_modifiers,
     magic_item_template,
 )
-from osrlib.core.monsters import Element, MonsterAbility, MonsterAttack, MonsterInstance
+from osrlib.core.monsters import Element, MonsterAbility, MonsterAttack, MonsterInstance, _breath_damage_rolls
 from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult, reaction_result, to_hit_ac
 from osrlib.core.validation import Rejection
-from osrlib.errors import ContentValidationError
 
 if TYPE_CHECKING:
     from osrlib.core.character import Character
@@ -4024,14 +4023,9 @@ def resolve_breath(
         raise ValueError(f"{_entity_id(monster)} has no breath_weapon ability")
     save_or_die = params.get("outcome") == "death"
     damage_spec = params.get("damage")
-    if not save_or_die and damage_spec != "current_hp":
+    if not _breath_damage_rolls(params):
         # Check the damage before the use is counted and the saves draw.
-        try:
-            parse(str(damage_spec))
-        except ContentValidationError:
-            raise ValueError(
-                f"{_entity_id(monster)}'s breath damage {damage_spec!r} isn't current_hp or a dice expression"
-            ) from None
+        raise ValueError(f"{_entity_id(monster)}'s breath damage {damage_spec!r} isn't current_hp or a dice expression")
     if params.get("uses_per_day") is not None:
         monster.breath_uses_today += 1
     element = str(params.get("element")) if params.get("element") is not None else None

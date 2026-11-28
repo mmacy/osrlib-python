@@ -91,7 +91,7 @@ print(template.xp, template.ability("regeneration").params["per_round"])
 """
 
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
@@ -767,6 +767,11 @@ class MonsterAbility(_Model):
     [`regeneration_definition`][osrlib.core.effects.regeneration_definition]. Constructing the ability raises
     `pydantic.ValidationError` when the params can't build that effect, such as a `per_round` of `"three"` or a
     `revive` of `"lots"`, which isn't a dice expression.
+
+    A `breath_weapon` ability's `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`,
+    unless its `outcome` is `"death"`, as the sea dragon's is. Constructing the ability raises
+    `pydantic.ValidationError` for any other `damage`, and for a breath with neither a `damage` nor that `outcome`,
+    because [`resolve_breath`][osrlib.core.combat.resolve_breath] couldn't roll it.
     """
 
     @model_validator(mode="after")
@@ -782,6 +787,34 @@ class MonsterAbility(_Model):
             except ContentValidationError as error:
                 raise ValueError(f"the regeneration params can't build its effect: {error}") from None
         return self
+
+    @model_validator(mode="after")
+    def _breath_damage_can_roll(self) -> MonsterAbility:
+        if self.tag == "breath_weapon" and not _breath_damage_rolls(self.params):
+            raise ValueError(
+                f"the breath_weapon damage param {self.params.get('damage')!r} has to be 'current_hp' or a dice "
+                "expression"
+            )
+        return self
+
+
+def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
+    """Return whether a `breath_weapon` ability's params give a breath that `resolve_breath` can resolve.
+
+    A breath whose `outcome` is `"death"` rolls no damage. Any other breath needs a `damage` that is `"current_hp"`
+    or a dice expression. [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] asks this when an ability is built,
+    and [`resolve_breath`][osrlib.core.combat.resolve_breath] asks it of its argument before it counts the use.
+    """
+    if params.get("outcome") == "death":
+        return True
+    damage = params.get("damage")
+    if damage == "current_hp":
+        return True
+    try:
+        parse(str(damage))
+    except ContentValidationError:
+        return False
+    return True
 
 
 class AcAlternate(_Model):

@@ -290,3 +290,50 @@ def test_a_monster_whose_regeneration_could_never_run_is_refused(param, value):
             ability["params"] = {**ability["params"], param: value}
     with pytest.raises(ValidationError, match=value):
         type(load_monsters().get("troll")).model_validate({**troll, "id": "bog_troll"})
+
+
+def dragon_document(**breath) -> dict:
+    """A red dragon's template as a document, with `breath` set on its breath params. `None` removes a param."""
+    dragon = load_monsters().get("red_dragon").model_dump()
+    for ability in dragon["abilities"]:
+        if ability["tag"] == "breath_weapon":
+            params = {**ability["params"], **breath}
+            ability["params"] = {key: value for key, value in params.items() if value is not None}
+    return {**dragon, "id": "odd_dragon"}
+
+
+@pytest.mark.parametrize("breath", [{"damage": "lots"}, {"damage": None}, {"damage": "current"}])
+def test_a_monster_whose_breath_could_never_be_rolled_is_refused(breath):
+    """A breath weapon's damage is rolled in a battle, so a bundled monster's is checked when the document loads."""
+    with pytest.raises(ValidationError, match="breath_weapon damage"):
+        type(load_monsters().get("red_dragon")).model_validate(dragon_document(**breath))
+
+
+@pytest.mark.parametrize("breath", [{"damage": "3d6"}, {"damage": "current_hp"}, {"damage": None, "outcome": "death"}])
+def test_a_breath_that_can_be_rolled_or_that_kills_outright_loads(breath):
+    template = type(load_monsters().get("red_dragon")).model_validate(dragon_document(**breath))
+    assert template.ability("breath_weapon") is not None
+
+
+def test_an_adventure_with_an_unrollable_breath_is_refused_when_it_loads():
+    """The adventure is refused with pydantic's error at load, not with an error from a battle round (#416)."""
+    from osrlib.crawl.adventure import Adventure
+
+    level = {"number": 1, "width": 1, "height": 1, "entrance": [0, 0]}
+    document = {
+        "name": "Breath",
+        "town": {"name": "Threshold"},
+        "dungeons": [{"id": "lair", "name": "Lair", "levels": [level]}],
+        "monsters": [dragon_document(damage="3d6")],
+    }
+    assert Adventure.model_validate(document).monsters[0].id == "odd_dragon"
+    document["monsters"] = [dragon_document(damage="lots")]
+    with pytest.raises(ValidationError, match="breath_weapon damage") as refused:
+        Adventure.model_validate(document)
+    assert refused.value.error_count() == 1
+
+
+def test_every_built_in_breath_weapon_still_builds():
+    """Loading the catalog validates each ability, so this fails if a built-in breath weapon stops passing the check."""
+    breathers = [monster.id for monster in load_monsters().monsters if monster.ability("breath_weapon") is not None]
+    assert {"red_dragon", "chimera", "hellhound_3", "sea_dragon"} <= set(breathers)
