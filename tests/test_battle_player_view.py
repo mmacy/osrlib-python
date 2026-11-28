@@ -282,7 +282,7 @@ class TestTheEncounterMemberRosterInThePlayerView:
             ActiveCondition(condition=Condition.TURNED, effect_id="effect-9999"),
         )
 
-        split = battle_module._split_off_turned(session)
+        split = battle_module._split_off_shaken(session)
 
         assert len(split) == 1
         runners = session.encounter.groups[1]

@@ -5,10 +5,11 @@ that ends with such a group past 120' marks it fled. When the encounter ends whi
 of its living members ends `routed`, as a turned member and a member of a group that failed morale do. Each one gets a
 `MonsterDefeatedEvent` and a record in `session.defeated_monsters` with its experience. The rule is the same however the
 encounter ends: the tests close most encounters with the referee's `EndEncounter`, and one with an escape from a chase.
-An afraid member of a group that still has a living member who is neither turned nor afraid gets no outcome.
+Since #378, an afraid member of a group that still has a living member who is neither turned nor afraid breaks away
+as a group of its own, so it ends the encounter routed too.
 """
 
-from osrlib.core.effects import Condition, grant_condition, has_condition
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionGainedEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.tables import ReactionResult
@@ -114,27 +115,50 @@ def test_a_group_that_failed_morale_is_routed_by_end_encounter():
 
 
 def test_a_group_of_turned_and_afraid_members_is_routed_together():
-    """Four skeletons: a wand of fear frightens three, and then the cleric turns three, so one is only afraid."""
+    """Four skeletons: a wand of fear frightens three, and then the cleric turns three, so one is only afraid.
+
+    The three afraid skeletons break away from the fourth as a group of their own (#378). The turning then turns the
+    fourth and two of the three, so the group of three holds both turned and afraid skeletons and still runs as one.
+    """
     session = battle_session(template_id="skeleton", count=4, distance=60, seed=MIXED_SKELETONS_SEED)
     give_wand(session)
     group = session.encounter.groups[0]
     hold(session, use_wand(group))
     hold(session, BattleDeclaration(character_id=CLERIC, action="turn_undead"))
-    assert session.mode is SessionMode.BATTLE and len(session.encounter.groups) == 1, "precondition: one group"
-    mix = [conditions(session, monster_id) for monster_id in group.monster_ids]
-    assert all(mix) and {Condition.AFRAID} in mix and {Condition.TURNED} in mix, "precondition: afraid and turned"
-    assert not (group.fleeing or group.fled)
+    assert session.mode is SessionMode.BATTLE and len(session.encounter.groups) == 2, "precondition: two groups"
+    runners = session.encounter.groups[1]
+    mix = [conditions(session, monster_id) for monster_id in runners.monster_ids]
+    assert all(mix) and {Condition.AFRAID} in mix and {Condition.AFRAID, Condition.TURNED} in mix
+    assert not any(group.fleeing or group.fled for group in session.encounter.groups)
+    everyone = [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
 
-    assert depart(session) == [(monster_id, "routed", SKELETON_XP) for monster_id in group.monster_ids]
+    assert depart(session) == [(monster_id, "routed", SKELETON_XP) for monster_id in everyone]
 
 
-def test_an_afraid_member_beside_an_unshaken_one_is_not_routed():
-    """The group still has a goblin who is neither turned nor afraid, so it doesn't run as a whole, and nobody routs."""
-    session = battle_session(count=2, distance=60, seed=5)
-    group = session.encounter.groups[0]
-    grant_condition(session.combatant(group.monster_ids[0]), Condition.AFRAID, None)
+def test_an_afraid_member_beside_an_unshaken_one_breaks_away_and_is_routed():
+    """Two indifferent goblins 30' away (seed 6). The wand frightens one, and the party walks away.
 
-    assert depart(session) == []
+    The afraid goblin leaves its group as a group of its own when the wand goes off, so it ends the encounter routed
+    with its experience, and the goblin that stood its ground gets no outcome.
+    """
+    session = quiet_session(seed=6)
+    start(session, count=2, distance=30, pinned_stance=ReactionResult.INDIFFERENT)
+    give_wand(session)
+    goblins = session.encounter.groups[0]
+
+    result = session.execute(UseItem(character_id=MAGIC_USER, item_id=WAND_ID, target_id=goblins.id))
+
+    assert result.accepted and session.mode is SessionMode.ENCOUNTER
+    (goblin_id,) = [
+        event.target_id
+        for event in result.events
+        if isinstance(event, ConditionGainedEvent) and event.condition == "afraid"
+    ]
+    assert [group.monster_ids for group in session.encounter.groups] == [
+        [monster_id for monster_id in goblins.monster_ids if monster_id != goblin_id],
+        [goblin_id],
+    ]
+    assert depart(session) == [(goblin_id, "routed", GOBLIN_XP)]
 
 
 def test_a_wholly_afraid_group_is_routed_when_the_party_escapes_a_chase():

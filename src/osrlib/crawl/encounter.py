@@ -288,8 +288,8 @@ class EncounterGroup(_Model):
     group_treasure: TreasureBundle | None = None
     """The treasure the group shares, rolled at spawn from the treasure types for groups (U and V), or
     None when the group has none. It drops on the party's cell only when every member is slain. If
-    any member routed, the group's treasure goes with the runners. When a turning turns only some
-    members of a group, the group's treasure stays with the members who fight on."""
+    any member routed, the group's treasure goes with the runners. When a turning or a fear effect
+    catches only some members of a group, the group's treasure stays with the members who fight on."""
 
     @field_validator("label_plural")
     @classmethod
@@ -891,16 +891,24 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     [`GiveItems`][osrlib.crawl.commands.GiveItems], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
-    is left to spend, and the call returns no events.
+    is left to spend, and the call returns no events. Before the round, the call splits off the members that the
+    command frightened, as `_split_off_shaken` does in a battle.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session, in `encounter` mode.
         bait: What a drop scattered for the pursuers, `"treasure"` or `"food"`, or None. It matters only during
             a pursuit.
     """
-    if session.encounter is not None and session.encounter.pursuit is not None:
-        return _pursuit_round(session, dropped_kind=bait)
-    return _end_of_round(session)
+    if session.encounter is None:
+        return []
+    from osrlib.crawl.battle import _split_off_shaken
+
+    # A wand of fear or a scroll of *cause fear* used outside a battle can frighten some of a group, and the
+    # frightened members break away before the round runs, as they do in a battle.
+    events = _split_off_shaken(session)
+    if session.encounter.pursuit is not None:
+        return [*events, *_pursuit_round(session, dropped_kind=bait)]
+    return [*events, *_end_of_round(session)]
 
 
 # ---------------------------------------------------------------------- command handlers
@@ -1513,9 +1521,11 @@ def end_encounter(session, outcome: str) -> list[Event]:
     that fled, one that's still fleeing, one a cleric turned, and an afraid member of a group whose
     living members are all turned or afraid, because that group retreats as a whole. The rule is the
     same for every outcome, so a party that frightens a group and then evades gets the experience for
-    it. An afraid member of a group with a living member who is neither turned nor afraid isn't
-    routed. The function records a defeated
-    NPC adventurer with the template id `npc:<class_id>`.
+    it. Before it decides the outcomes, the function splits the turned and afraid members off any group
+    that still has a living member who is neither, with a
+    [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] for each new group, as a battle round
+    does, so those members are routed too. The function records a defeated NPC adventurer with the
+    template id `npc:<class_id>`.
 
     The treasure slain monsters carried drops in a pile on the party's cell, which
     [`PlayerView.piles`][osrlib.crawl.views.PlayerView.piles] shows and
@@ -1552,7 +1562,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
             `"departed"`. osrlib doesn't check the value, so you can pass any label.
 
     Returns:
-        The [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]s, the
+        A [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] for each group split off, the
+        [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]s, the
         [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when anything drops, the events of
         effects ending, the experience award when the ruleset awards it immediately, the
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and the events of the
@@ -1608,14 +1619,16 @@ def end_encounter(session, outcome: str) -> list[Event]:
         ```
     """
     from osrlib.core.clock import ROUNDS_PER_TURN
-    from osrlib.crawl.battle import _group_all_shaken
+    from osrlib.crawl.battle import _group_all_shaken, _split_off_shaken
     from osrlib.crawl.session import DefeatedMonsterRecord
 
     state = session.encounter
     if state is None:
         raise ValueError("no encounter is open on the session")
+    # Turned or afraid members of a group that isn't wholly shaken break away before the outcomes are decided, so
+    # they're routed however the encounter ends, a session restored from an older save included.
+    events: list[Event] = _split_off_shaken(session)
     session.battle = None
-    events: list[Event] = []
     all_defeated = True
     for group in state.groups:
         # A group whose living members are all turned or afraid retreats as a whole, so each of them is routed, as
