@@ -467,6 +467,11 @@ def _open_state_problems(session: GameSession) -> list[str]:
                     problems.append(
                         f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
                     )
+    if session.battle is not None:
+        member_ids = {member.id for member in session.party.members}
+        for member_id in session.battle.hiding:
+            if member_id not in member_ids:
+                problems.append(f"battle hiding names {member_id!r}, which is no party member in the save")
     return problems
 
 
@@ -523,13 +528,14 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             `mode` is `encounter` with no open encounter, or `battle` without both an open encounter
             and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
             while the party's location is the town. It's raised for a save in which an encounter
-            group lists a monster or NPC adventurer that the save doesn't have, a party member has no
-            id, or `exploration.provisions_day` isn't the clock's day, since the session settles food
-            and water for each day the clock enters and the next command would settle every day
-            between them. A number that `int()` can't read, such as an infinity, is refused too. The
-            models also refuse other values that play couldn't use, and the call raises this error for
-            them: a [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base
-            item isn't in the built-in catalogs, a malformed
+            group lists a monster or NPC adventurer that the save doesn't have, an open battle lists a
+            hiding member who isn't in the party, a party member has no id, or
+            `exploration.provisions_day` isn't the clock's day, since the session settles food and water
+            for each day the clock enters and the next command would settle every day between them. A
+            number that `int()` can't read, such as an infinity, is refused too. The models also refuse
+            other values that play couldn't use, and the call raises this error for them: a
+            [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base item isn't
+            in the built-in catalogs, a malformed
             [`DungeonState`][osrlib.crawl.dungeon.DungeonState] key, and the params that
             [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] and
             [`ClassAbility`][osrlib.core.classes.ClassAbility] check. The saved adventure gets the
