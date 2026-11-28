@@ -1062,8 +1062,9 @@ class EncounterView(_Model):
     battle_round: int | None = None
     """The current battle round, counting from the first. `None` outside a battle."""
     pursuit_gap_feet: int | None = None
-    """How far ahead of its pursuers the fleeing party is, in feet. `None` when the party
-    isn't being pursued."""
+    """How far ahead of its nearest pursuer the fleeing party is, in feet. `None` when the party
+    isn't being pursued. A pursuing group's `distance_feet` in `groups` shows the same chase, so the
+    nearest pursuer's distance is this value."""
     declarers: tuple[str, ...] = ()
     """Every member who has to declare this round, in marching order: the ones living and
     able to act. A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with any

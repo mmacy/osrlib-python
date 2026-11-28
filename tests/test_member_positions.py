@@ -624,8 +624,8 @@ class TestTheFormationAndTheEnd:
 
         assert "battle.ended.fled" in [event.code for event in events]
         assert game.mode is SessionMode.ENCOUNTER, "precondition: the goblins give chase"
-        assert game.encounter.groups[0].distance_feet == 50
         assert game.encounter.pursuit.gap_feet == 25, "Nim stood 25' ahead of the line"
+        assert game.encounter.groups[0].distance_feet == 25, "the party runs as one body from Nim's place"
 
     def test_a_spread_out_party_retreats_as_one_body_and_the_chase_starts_from_the_nearest_member(self):
         """Nim stands 25' forward and Wren 40' back. The goblins sleep, so only the kobolds can follow."""
@@ -644,9 +644,10 @@ class TestTheFormationAndTheEnd:
 
         assert "battle.ended.fled" in [event.code for event in events]
         assert moved(events) == [], "a formation move moves the groups, not the members"
-        assert [group.distance_feet for group in game.encounter.groups] == [50, 80], "the slowest rate of 20'"
+        assert [event.distance_feet for event in group_moves(events)] == [50, 80], "the slowest rate of 20'"
         assert game.mode is SessionMode.ENCOUNTER, "precondition: the kobolds give chase"
         assert game.encounter.pursuit.gap_feet == 55, "Nim, 25' forward, is 55' from the kobolds"
+        assert [group.distance_feet for group in game.encounter.groups] == [25, 55], "each group's distance from Nim"
 
     def test_positions_end_with_the_battle(self):
         from osrlib.core.combat import DamageSource, deal_damage

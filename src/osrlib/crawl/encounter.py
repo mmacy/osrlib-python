@@ -190,7 +190,8 @@ PURSUIT_ROUND_CAP = 30
 
 A chase usually ends before this round. Either the gap closes to 5 feet and the pursuers catch
 the party, which starts a battle, or treasure or food the party drops distracts them. When the
-party runs exactly as fast as its pursuers, the gap never changes, and this cap ends the chase.
+party runs exactly as fast as its pursuers, the gap stays the same unless the nearest pursuer drops out,
+and this cap ends the chase.
 At the cap, every living member who isn't already exhausted gets the exhausted condition (-2 to
 attack and damage rolls, and attackers get +2 to hit them), with an
 [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent]. The session then emits a
@@ -254,7 +255,13 @@ class EncounterGroup(_Model):
     [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of the nearest member they can see. A
     routed group moves away. When every member the monsters can see has fallen back behind the line,
     the line moves back to the foremost of them, and every group's distance grows by the same amount,
-    as `BattleState.advance_feet` describes."""
+    as `BattleState.advance_feet` describes.
+
+    During a pursuit, the party runs as one body, and this is the group's distance from the party. A
+    pursuing group's distance changes each round as
+    [`PursuitState.gap_feet`][osrlib.crawl.encounter.PursuitState.gap_feet] describes. A group that
+    doesn't pursue stands where it is, so its distance grows by the party's running rate each round.
+    A device used during the chase measures its reach from this distance."""
     fleeing: bool = False
     """True once the group has failed a morale check and turned to run. Until it gets away, the
     party can still attack it."""
@@ -300,7 +307,7 @@ class PursuitState(_Model):
     rejects [`Parley`][osrlib.crawl.commands.Parley] and
     [`TurnUndead`][osrlib.crawl.commands.TurnUndead], and [`Wait`][osrlib.crawl.commands.Wait] runs
     one round of the chase. [`EngageBattle`][osrlib.crawl.commands.EngageBattle] turns the party to
-    fight at the current gap.
+    fight, and each group stands where the chase has left it.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -309,12 +316,29 @@ class PursuitState(_Model):
     """The number of chase rounds run so far. The first round sets it to 1. The party escapes when it
     reaches [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP]."""
     gap_feet: int = Field(ge=0)
-    """The distance between the party and its pursuers, in feet. It starts at the distance of the
+    """The distance between the party and its nearest pursuer, in feet. It starts at the distance of the
     nearest pursuing group. When the pursuit follows a retreat from a battle, it starts at the smallest
     distance from any living member to any group that can follow, after the retreat's move, because
-    members can stand at different places on the battle's range track. Each round, it grows by the
-    party's running rate and shrinks by the running rate of the slowest pursuing group. At 5 feet or
-    less, the pursuers catch the party, and a battle starts."""
+    members can stand at different places on the battle's range track. That retreat also sets each
+    group's [`distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] to its distance from
+    the nearest standing member, because the party runs as one body from then on.
+
+    Each round, every pursuing group's `distance_feet` grows by the party's running rate and shrinks by
+    the running rate of the slowest pursuing group, and this field becomes the smallest of them. A group
+    that stops pursuing stays where it is, and the gap is measured to the pursuers that remain. At 5 feet
+    or less, the pursuers catch the party, and a battle starts. The groups that reached the party stand
+    at 5 feet, and every other group stays as far behind as the chase left it. When the nearest pursuer
+    stops pursuing and the next one is farther back, the gap grows to that group's distance."""
+    pursuer_ids: list[str] | None = None
+    """The ids of the groups that pursued the party in the last round, or at the start of the chase
+    before its first round. A group that has stopped pursuing joins the chase again only while it
+    stands within [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] of the party, so the session
+    reads this to tell a pursuer from a group that has dropped out.
+
+    It's None in a chase saved by an engine that didn't record it. That engine kept the gap here and
+    left each group at the encounter's starting distance, so
+    [`load_game`][osrlib.persistence.load_game] moves every group that hasn't fled to `gap_feet`, and
+    the next round counts every group able and willing to pursue as a pursuer."""
 
 
 class EncounterState(_Model):
@@ -1044,7 +1068,9 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
         events.extend(end_encounter(session, "evaded"))
         return [], events
     events.append(EvasionEvent(code="encounter.evasion.pursuit"))
-    state.pursuit = PursuitState(gap_feet=min(group.distance_feet for group in pursuers))
+    state.pursuit = PursuitState(
+        gap_feet=min(group.distance_feet for group in pursuers), pursuer_ids=[group.id for group in pursuers]
+    )
     events.extend(_pursuit_round(session, dropped_kind=dropped_kind))
     return [], events
 
@@ -1060,9 +1086,9 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
     party_free = state.monsters_skip_rounds > 0
     state.monsters_skip_rounds = 0
     if state.pursuit is not None:
-        # Turning to fight mid-chase: battle at the current gap.
+        # Turning to fight mid-chase: each group stands where the chase has left it, and no nearer than melee range.
         for group in state.groups:
-            group.distance_feet = max(5, state.pursuit.gap_feet)
+            group.distance_feet = max(5, group.distance_feet)
         state.pursuit = None
     return [], battle_module.start_battle(session, party_free_round=party_free)
 
@@ -1237,6 +1263,64 @@ def _group_intelligent(session, group: EncounterGroup) -> bool:
     return bool(template.treasure.letters)
 
 
+def _restore_chase_distances(state: EncounterState) -> None:
+    """Move every group of a chase saved without `pursuer_ids` to the saved gap, as the engine that wrote it assumed.
+
+    That engine kept the gap in `PursuitState.gap_feet` alone and left each group at the encounter's starting
+    distance. [`load_game`][osrlib.persistence.load_game] calls this, so the first command after the load, such as
+    `EngageBattle`, a device use, or a read of the player view, measures from the gap. A chase this engine writes
+    always records `pursuer_ids`, so the call changes nothing in its saves. It draws nothing.
+    """
+    pursuit = state.pursuit
+    if pursuit is None or pursuit.pursuer_ids is not None:
+        return
+    for group in state.groups:
+        if not group.fled:
+            group.distance_feet = pursuit.gap_feet
+
+
+def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
+    """The groups that pursue the party this round of the chase.
+
+    A group pursues when `_group_pursues` says it can and will. A group that didn't pursue last round
+    rejoins only while it stands within `FLEE_EXIT_FEET` of the party, because the SRD's pursuit rules say
+    that "Most monsters will stop pursuing if they lose sight of characters". A group that pursued last
+    round keeps pursuing at any distance.
+
+    In a chase restored from a save without `pursuer_ids`, which `_restore_chase_distances` has already
+    moved to the gap, every group that `_group_pursues` accepts counts. The call draws nothing.
+    """
+    from osrlib.crawl.battle import FLEE_EXIT_FEET
+
+    state = session.encounter
+    if pursuit.pursuer_ids is None:
+        return [group for group in state.groups if _group_pursues(session, group)]
+    return [
+        group
+        for group in state.groups
+        if _group_pursues(session, group) and (group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET)
+    ]
+
+
+def _run_chase_round(session, pursuers: list[EncounterGroup]) -> None:
+    """Move every group that hasn't fled by one round of the chase, measured from the party's new place.
+
+    The party runs at `_party_run_rate`, and the pursuers run at the pace of the slowest of them, so each pursuing
+    group's distance grows by the party's rate and shrinks by that pace, down to 0. A group that doesn't pursue
+    stands where it is, so its distance grows by the party's rate. The call draws nothing.
+    """
+    run = _party_run_rate(session)
+    pace = _pursuer_rate(session, pursuers)
+    pursuing = {group.id for group in pursuers}
+    for group in session.encounter.groups:
+        if group.fled:
+            continue
+        if group.id in pursuing:
+            group.distance_feet = max(0, group.distance_feet + run - pace)
+        else:
+            group.distance_feet += run
+
+
 def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
     """Run one pursuit round: distraction, the gap update, and the outcomes that end the chase.
 
@@ -1244,7 +1328,8 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
     ends there: nobody is running, so the function rolls no distraction die,
     doesn't update the gap, and starts no battle. If no group still pursues the
     party, as `_group_pursues` decides, the party escapes at once, with no
-    distraction roll and no exhaustion.
+    distraction roll and no exhaustion. Otherwise `_run_chase_round` moves every
+    group, and the gap becomes the nearest pursuer's distance.
     """
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -1254,7 +1339,8 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
     events = session.advance_rounds(1)
     if not session.party.living_members():
         return events
-    pursuers = [group for group in state.groups if _group_pursues(session, group)]
+    pursuers = _chase_pursuers(session, pursuit)
+    pursuit.pursuer_ids = [group.id for group in pursuers]
     if not pursuers:
         # Nobody is left to give chase, because every pursuer is asleep, paralysed, afraid, or otherwise out of the
         # chase, so the party gets away at once. A chase that ends early doesn't exhaust the party.
@@ -1271,14 +1357,16 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
                 )
                 events.extend(end_encounter(session, "escaped"))
                 return events
-    gap = pursuit.gap_feet + _party_run_rate(session) - _pursuer_rate(session, pursuers)
-    pursuit.gap_feet = max(0, gap)
+    _run_chase_round(session, pursuers)
+    pursuit.gap_feet = min(group.distance_feet for group in pursuers)
     if pursuit.gap_feet <= 5:
         events.append(PursuitEvent(code="encounter.pursuit.caught", round=pursuit.round, gap_feet=pursuit.gap_feet))
         from osrlib.crawl import battle as battle_module
 
+        # Only the pursuers that reached the party stand at 5'. Every other group stays as far behind as the chase
+        # left it (see the adaptations register).
         for group in state.groups:
-            group.distance_feet = 5
+            group.distance_feet = max(5, group.distance_feet)
         state.pursuit = None
         events.extend(battle_module.start_battle(session))
         return events

@@ -1216,8 +1216,8 @@ class PursuitEvent(Event):
     round: int
     """Which round of the chase this is, counting from one."""
     gap_feet: int
-    """How far ahead the party is, in feet, at the end of this round. It never goes below zero, and
-    at five feet or less the pursuers have caught up."""
+    """How far ahead of its nearest pursuer the party is, in feet, at the end of this round. It never
+    goes below zero, and at five feet or less the pursuers have caught up."""
 
 
 class ExhaustionEvent(Event):

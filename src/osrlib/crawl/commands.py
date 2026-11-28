@@ -2553,7 +2553,9 @@ class EngageBattle(Command):
     [`TurnUndead`][osrlib.crawl.commands.TurnUndead] is the one aggressive act the
     party can take in an encounter without starting a battle first. When the monsters were
     surprised at the start of the encounter, the party gets a free first round. During a
-    pursuit, the party turns and fights at the current distance. Once the battle has
+    pursuit, the party turns and fights, and each group stands where the chase has left it, as
+    its [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] shows,
+    and no nearer than 5'. Once the battle has
     started, send one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for
     each round.
 

@@ -2984,8 +2984,13 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
             return [BattleEndedEvent(code="battle.ended.fled"), *encounter_module.end_encounter(session, "evaded")]
         session.mode = SessionMode.ENCOUNTER
         session.encounter.evading = True
+        # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
+        # member, and the chase measures from there.
+        for group in groups:
+            if not group.fled:
+                group.distance_feet = distances[group.id]
         gap = min(distances[group.id] for group in pursuers)
-        session.encounter.pursuit = PursuitState(gap_feet=gap)
+        session.encounter.pursuit = PursuitState(gap_feet=gap, pursuer_ids=[group.id for group in pursuers])
         return [BattleEndedEvent(code="battle.ended.fled")]
     return None
 
