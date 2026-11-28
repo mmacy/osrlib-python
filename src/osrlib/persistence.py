@@ -129,6 +129,7 @@ from osrlib.crawl.session import (
     GameSession,
     JournalEntry,
     QuestState,
+    _carried_spell_problems,
     _take_catalog_item_names,
 )
 from osrlib.errors import ContentValidationError, ReplayVersionError
@@ -458,6 +459,37 @@ def _open_state_problems(session: GameSession) -> list[str]:
         problems.append(f"mode is {session.mode.value!r}, and the save has no open encounter")
     if session.mode is SessionMode.BATTLE and session.battle is None:
         problems.append("mode is 'battle', and the save has no open battle")
+    if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
+        problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.encounter is not None:
+        for group in session.encounter.groups:
+            for combatant_id in group.monster_ids:
+                if session.combatant(combatant_id) is None:
+                    problems.append(
+                        f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
+                    )
+    return problems
+
+
+_DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE)
+"""The modes the session is in only while the party stands in a dungeon."""
+
+
+def _character_problems(session: GameSession) -> list[str]:
+    """Return a message for each party member or NPC adventurer in a loaded save that play couldn't use.
+
+    The session gives every party member an id and writes only scrolls whose spells it can look up, so these come from
+    a hand-edited or damaged save. A member without an id makes the views raise, and a scroll whose spell the catalog
+    lacks makes reading it raise.
+    """
+    problems = []
+    for index, member in enumerate(session.party.members):
+        if member.id is None:
+            problems.append(f"party member {index} ({member.name!r}) carries no id")
+    for member in session.party.members:
+        problems.extend(_carried_spell_problems(session.effective_spells, member, f"party member {member.name!r}"))
+    for npc_id, npc in session.npcs.items():
+        problems.extend(_carried_spell_problems(session.effective_spells, npc, f"NPC {npc_id!r}"))
     return problems
 
 
@@ -508,7 +540,18 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             its `origin` and its cell, or a drop pile keyed by a cell reference that names no cell. The
             message identifies each such entry and its reference. It's raised too for a save whose
             `mode` is `encounter` with no open encounter, or `battle` without both an open encounter
-            and an open battle. A retry with the same document fails the same way.
+            and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
+            while the party's location is the town. It's raised for a save in which an encounter
+            group lists a monster or NPC adventurer that the save doesn't have, a party member has no
+            id, or a party member or an NPC adventurer carries a scroll whose spell isn't in the
+            session's [`effective_spells`][osrlib.crawl.session.GameSession.effective_spells]. The
+            models also refuse other values that play couldn't use, and the call raises this error for
+            them: a [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base
+            item isn't in the built-in catalogs, a malformed
+            [`DungeonState`][osrlib.crawl.dungeon.DungeonState] key, and the params that
+            [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] and
+            [`ClassAbility`][osrlib.core.classes.ClassAbility] check. A retry with the same document
+            fails the same way.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -620,6 +663,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         problems = _open_state_problems(session)
         if problems:
             raise ContentValidationError("save mode failed validation:\n" + "\n".join(problems))
+        problems = _character_problems(session)
+        if problems:
+            raise ContentValidationError("save characters failed validation:\n" + "\n".join(problems))
         session.streams.restore_states(
             {key: RngStreamState.model_validate(value) for key, value in payload["rng_streams"].items()}
         )

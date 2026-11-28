@@ -101,7 +101,7 @@ from osrlib.core.classes import ArmourPolicyKind, ClassDefinition, WeaponPolicyK
 from osrlib.core.dice import parse
 from osrlib.core.effects import ModifierSpec
 from osrlib.core.frozen import FrozenMap, _Model
-from osrlib.core.monsters import _regular_plural
+from osrlib.core.monsters import _regular_plural, _whole_number_param
 from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.core.treasure import MagicItemType, TreasureEntry
@@ -1933,9 +1933,27 @@ class MagicItemInstance(_Model):
     cursed item's curse at the same moment. From then on the bearer can't take it off until the *remove curse* spell
     lifts the curse, and [`unequip`][osrlib.core.items.unequip] raises a `ValueError` whose
     message includes `items.curse.stuck`.
+
+    Constructing an instance raises `pydantic.ValidationError` when play couldn't use it, so `model_validate` refuses
+    a character, a party, or a save that contains one. It refuses an instance whose `template_id` isn't in
+    [`load_magic_items`][osrlib.data.load_magic_items], whose `base_item_id` isn't empty and isn't in
+    [`load_equipment`][osrlib.data.load_equipment], or whose `state` has a `drains_remaining` that `int()` can't read,
+    as a hit with an energy-drain sword reads it.
     """
 
     model_config = ConfigDict(validate_assignment=True)
+
+    @model_validator(mode="after")
+    def _play_can_use(self) -> MagicItemInstance:
+        from osrlib.data import load_equipment, load_magic_items
+
+        # Play looks both ids up in the built-in catalogs. An adventure can't add a magic item, and every base item
+        # lookup reads the built-in equipment. An empty base_item_id reads as none there, so the template's applies.
+        load_magic_items().get(self.template_id)
+        if self.base_item_id:
+            load_equipment().get(self.base_item_id)
+        _drains_remaining(self)
+        return self
 
     instance_type: Literal["magic_item"] = "magic_item"
     """Always `"magic_item"`. This field distinguishes it from a mundane
@@ -1980,6 +1998,25 @@ class MagicItemInstance(_Model):
     remaining drains, a ring of wishes' remaining wishes, the day a staff of healing last healed each target, the
     spells left on a scroll.
     """
+
+
+def _drains_remaining(instance: MagicItemInstance) -> int:
+    """Return how many drains an energy-drain sword has left, as `int()` reads its state, or 0 without the key.
+
+    Raises:
+        ValueError: If `int()` can't read the value. The message names the key.
+    """
+    return _whole_number_param(instance.state, "drains_remaining")
+
+
+def _scroll_spells(instance: MagicItemInstance) -> tuple[str, ...]:
+    """Return the spell ids left on a scroll, or none when its `spells` state isn't a list.
+
+    Every reader of a scroll's spells reads them through this, the views and the reads in and out of a battle alike,
+    so a scroll whose state contains a word or a number reads as spent everywhere.
+    """
+    inscribed = instance.state.get("spells", ())
+    return tuple(str(spell) for spell in inscribed) if isinstance(inscribed, tuple) else ()
 
 
 class ItemInstance(_Model):

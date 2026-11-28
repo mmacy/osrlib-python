@@ -126,7 +126,15 @@ from osrlib.core.events import (
     Visibility,
 )
 from osrlib.core.frozen import _Model
-from osrlib.core.items import Coins, EquipmentCatalog, Inventory, ItemInstance, MagicItemInstance, _item_name_fields
+from osrlib.core.items import (
+    Coins,
+    EquipmentCatalog,
+    Inventory,
+    ItemInstance,
+    MagicItemInstance,
+    _item_name_fields,
+    _scroll_spells,
+)
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
@@ -172,7 +180,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, edge_ref
+from osrlib.crawl.dungeon import DungeonState, _level_key_parts, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -454,6 +462,26 @@ class DeprivationState(_Model):
 
 
 _ITEM_NAME_FIELDS = ("display_name", "display_name_plural")
+
+
+def _carried_spell_problems(catalog: SpellCatalog, character: Character, owner: str) -> list[str]:
+    """Return a message for each spell on a scroll the character carries that the session's catalog doesn't have.
+
+    Reading a scroll looks its spell up in the catalog, so such a scroll couldn't be read. A spell in a spell book or
+    memorized is different: the session leaves an unknown one on the character and refuses the commands that name it.
+    """
+    known = {spell.id for spell in catalog.spells}
+    problems = []
+    for instance in character.inventory.all_instances():
+        if not isinstance(instance, MagicItemInstance):
+            continue
+        for spell_id in _scroll_spells(instance):
+            if spell_id not in known:
+                problems.append(
+                    f"{owner} carries scroll {instance.instance_id!r} with spell {spell_id!r}, "
+                    "which the session's spell catalog doesn't have"
+                )
+    return problems
 
 
 def _take_catalog_item_names(catalog: EquipmentCatalog, character: Character) -> None:
@@ -942,9 +970,11 @@ class GameSession:
             ContentValidationError: If the adventure refers to something that doesn't exist, like
                 an unknown monster or item id or a transition with no destination, or if it
                 bundles a monster, item, or spell whose id is already a built-in id or another
-                bundled entry's id. The message lists every problem found, and no member has been given
-                an id. Fix the adventure and call again. The same adventure fails the same way
-                every time.
+                bundled entry's id. It's raised too when a member carries a scroll with a spell that
+                the session's [`effective_spells`][osrlib.crawl.session.GameSession.effective_spells]
+                doesn't have, because the scroll couldn't be read. The message lists every problem
+                found, and no member has been given an id. Fix the adventure or the party and call
+                again. The same arguments fail the same way every time.
             ValueError: If `player_handle_key` is shorter than 32 bytes.
 
         Examples:
@@ -985,6 +1015,13 @@ class GameSession:
             master_seed=seed,
             player_handle_key=player_handle_key,
         )
+        problems = [
+            problem
+            for member in party.members
+            for problem in _carried_spell_problems(session.effective_spells, member, f"member {member.name!r}")
+        ]
+        if problems:
+            raise ContentValidationError("party failed validation:\n" + "\n".join(problems))
         for member in party.members:
             if member.id is None:
                 member.id = session.allocator.allocate("character")
@@ -1417,8 +1454,8 @@ class GameSession:
         key, cells = _light_reveal(self)
         if key is None or not cells:
             return
-        dungeon_id, level_text = key.rsplit(":", 1)
-        self.dungeon_state.mark_seen(dungeon_id, int(level_text), cells)
+        dungeon_id, level_number = _level_key_parts(key)
+        self.dungeon_state.mark_seen(dungeon_id, level_number, cells)
 
     def register_listener(self, listener: Listener) -> None:
         """Register a listener, which then runs after every accepted command.

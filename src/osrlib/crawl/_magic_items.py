@@ -19,6 +19,7 @@ from osrlib.core.items import (
     MagicItemCategory,
     MagicItemInstance,
     _item_name_fields,
+    _scroll_spells,
     magic_item_template,
     usable_by_class,
 )
@@ -447,8 +448,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
         events.extend(attach_events)
         return [], events
     if "spell_count" in template.params:
-        inscribed = instance.state.get("spells", ())
-        remaining = tuple(str(spell) for spell in inscribed) if isinstance(inscribed, tuple) else ()
+        remaining = _scroll_spells(instance)
         if not remaining:
             return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})], []
         definition = member.definition

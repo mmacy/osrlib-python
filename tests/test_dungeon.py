@@ -80,15 +80,21 @@ def duplicate_definition_adventure(kind: str) -> Adventure:
 
 
 def construct_session_without_validation(adventure: Adventure) -> GameSession:
-    """Call the direct constructor, which checks canonical refs but not all content."""
+    """Call the direct constructor, which checks canonical refs but not all content.
+
+    The constructor takes a party whose ids are assigned, so the helper assigns them as `GameSession.new` does.
+    """
     seed = 7
-    return GameSession(
+    session = GameSession(
         party=build_party(),
         adventure=adventure,
         ruleset=Ruleset(),
         streams=RngStreams(master_seed=seed),
         master_seed=seed,
     )
+    for member in session.party.members:
+        member.id = session.allocator.allocate("character")
+    return session
 
 
 class TestGeometry:
