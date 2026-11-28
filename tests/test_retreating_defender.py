@@ -18,8 +18,13 @@ defender's is 2.
 import pytest
 
 from crawl_fixtures import build_barrow_adventure
+from osrlib.core.combat import melee_modifier_for
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, has_condition
 from osrlib.core.events import AttackRolledEvent, Visibility
+from osrlib.core.items import MagicItemInstance
+from osrlib.core.spells import MemorizedSpell, SpellTemplate, memorize_spells
+from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -33,6 +38,7 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.events import GroupMovedEvent, MemberMovedEvent, MonsterFledEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
+from osrlib.data import load_spells
 from positions_fixtures import (
     HILD,
     TAM,
@@ -40,7 +46,9 @@ from positions_fixtures import (
     attacks_by,
     battle,
     character,
+    corridor,
     declare,
+    group_id,
     monster_attacks,
     named,
     play,
@@ -48,6 +56,43 @@ from positions_fixtures import (
 )
 
 RETREAT_BONUS = 2
+
+
+def _smite() -> SpellTemplate:
+    """An adventure's own cleric spell whose normal form is the touch attack of *cause light wounds*.
+
+    The built-in touch spells are all reversed forms, and neither a scroll nor an NPC adventurer casts a reversed form.
+    """
+    document = load_spells().get("cure_light_wounds").model_dump()
+    reversed_form = document["reversed_form"]
+    return SpellTemplate.model_validate(
+        {**document, "id": "smite", "name": "Smite", "modes": reversed_form["modes"], "reversed_form": None}
+    )
+
+
+SMITE_ADVENTURE = Adventure.model_validate({**corridor().model_dump(), "spells": [_smite().model_dump()]})
+"""The positions corridor, with `smite` bundled."""
+
+CONFUSED_STRIKES_ITS_FOES = EffectDefinition(
+    kind="confusion",
+    condition=Condition.CONFUSED,
+    permanent=True,
+    params={
+        "behaviour_dice": "1d6",
+        "behaviour_table": ("1-6:attack_caster_group",),
+        "resave_category": "spells",
+        "resave_hd_min_count": 99,
+    },
+)
+"""A confusion whose every behaviour roll attacks the nearest group, and which never lets its victim re-save."""
+
+
+def frighten(game: GameSession) -> None:
+    """Make every monster of the first group afraid, so the group runs."""
+    for index, monster_id in enumerate(game.encounter.groups[0].monster_ids):
+        game.combatant(monster_id).conditions = (
+            ActiveCondition(condition=Condition.AFRAID, effect_id=f"effect-990{index}"),
+        )
 
 
 class TestAGroupThatRunsIsARetreatingDefender:
@@ -77,10 +122,7 @@ class TestAGroupThatRunsIsARetreatingDefender:
         game = battle(roster=(TAM, HILD), distance=5, spells={TAM[0]: ("cure_light_wounds",)})
         group = game.encounter.groups[0]
         if runs:
-            for index, monster_id in enumerate(group.monster_ids):
-                game.combatant(monster_id).conditions = (
-                    ActiveCondition(condition=Condition.AFRAID, effect_id=f"effect-990{index}"),
-                )
+            frighten(game)
         tam = named(game, TAM[0])
         cast = declare(
             tam, "cast", spell_id="cure_light_wounds", spell_mode="harm", reversed=True, targets=(group.monster_ids[0],)
@@ -90,6 +132,70 @@ class TestAGroupThatRunsIsARetreatingDefender:
 
         (touch,) = attacks_by(events, tam)
         assert touch.attack_name == "cure_light_wounds"
+        assert touch.defender_retreating is runs
+        assert touch.modifier == (RETREAT_BONUS if runs else 0)
+
+    @pytest.mark.parametrize("runs", [True, False], ids=["afraid", "standing"])
+    @pytest.mark.parametrize("item_id", ["oil_flask", "holy_water"])
+    def test_a_thrown_flask_at_the_running_group_gets_the_bonus(self, item_id, runs):
+        """Hild throws a flask at goblins 20' away, and the party acts before they run (seed 0)."""
+        game = battle(distance=20)
+        hild = named(game, HILD[0])
+        assert game.execute(GrantItem(character_id=hild, item_id=item_id)).accepted
+        if runs:
+            frighten(game)
+
+        events = play(game, declare(hild, "use_item", item_id=item_id, target_group_id=group_id(game)))
+
+        (throw,) = attacks_by(events, hild)
+        assert throw.defender_retreating is runs
+        assert throw.modifier == (RETREAT_BONUS if runs else 0)
+
+    @pytest.mark.parametrize("runs", [True, False], ids=["afraid", "standing"])
+    def test_a_confused_members_blow_at_the_running_group_gets_the_bonus(self, runs):
+        """Hild, confused, attacks the goblins 5' away before they run (seed 0)."""
+        game = battle(distance=5)
+        hild = named(game, HILD[0])
+        attach(game, CONFUSED_STRIKES_ITS_FOES, hild)
+        if runs:
+            frighten(game)
+
+        events = play(game)
+
+        (blow,) = attacks_by(events, hild)
+        assert blow.attack_name == "unarmed"
+        assert blow.defender_retreating is runs
+        assert blow.modifier == (RETREAT_BONUS if runs else 0)
+
+    @pytest.mark.parametrize("runs", [True, False], ids=["afraid", "standing"])
+    def test_a_scrolls_touch_attack_on_the_running_group_gets_the_bonus(self, runs):
+        """Tam reads an adventure's touch spell off a scroll at a goblin 5' away. Reading needs light."""
+        game = battle(roster=(TAM, HILD), distance=5, adventure=SMITE_ADVENTURE, light=True)
+        tam = named(game, TAM[0])
+        scroll = MagicItemInstance(
+            instance_id="magic-item-9001",
+            template_id="spell_scroll_1",
+            state={"spell_list": "cleric", "spells": ("smite",)},
+            identified=True,
+        )
+        game.member(tam).inventory.items.append(scroll)
+        goblin_id = game.encounter.groups[0].monster_ids[0]
+        if runs:
+            frighten(game)
+        read = declare(
+            tam,
+            "use_item",
+            item_id=scroll.instance_id,
+            spell_id="smite",
+            spell_mode="harm",
+            targets=(goblin_id,),
+            target_group_id=group_id(game),
+        )
+
+        events = play(game, read)
+
+        (touch,) = attacks_by(events, tam)
+        assert touch.attack_name == "smite"
         assert touch.defender_retreating is runs
         assert touch.modifier == (RETREAT_BONUS if runs else 0)
 
@@ -194,6 +300,40 @@ class TestAMemberWhoRetreats:
         assert on_hild and on_others, "precondition: the other side struck Hild and another member"
         assert all(attack.defender_retreating for attack in on_hild)
         assert not any(attack.defender_retreating for attack in on_others)
+
+    def test_an_npc_adventurers_touch_spell_on_the_retreating_member_is_marked(self):
+        """An NPC cleric of 3rd level touches Hild with the adventure's `smite` before Hild moves off (seed 26)."""
+        game = battle(distance=5, npc_party=True, adventure=SMITE_ADVENTURE, first_seed=26)
+        group = game.encounter.groups[0]
+        npcs = [game.combatant(npc_id) for npc_id in group.monster_ids]
+        cleric = max((npc for npc in npcs if npc.class_id == "cleric"), key=lambda npc: npc.level)
+        assert cleric.level >= 2, "precondition: a cleric with a 1st-level slot"
+        assert memorize_spells(
+            cleric, cleric.definition, game.effective_spells, [MemorizedSpell(spell_id="smite")]
+        ).accepted
+        hild = named(game, HILD[0])
+        game.action_policies[group.id] = _CastSmiteAt(cleric.id, hild)
+
+        events = play(game, declare(hild, "move", move="retreat"))
+
+        (touch,) = [attack for attack in monster_attacks(game, events) if attack.attacker_id == cleric.id]
+        assert (touch.attack_name, touch.defender_id) == ("smite", hild)
+        assert touch.defender_retreating is True
+        assert touch.modifier == melee_modifier_for(cleric) + RETREAT_BONUS
+
+
+class _CastSmiteAt:
+    """A policy in which one NPC casts `smite` at one member and the others do nothing."""
+
+    def __init__(self, npc_id: str, target_id: str):
+        self.npc_id, self.target_id = npc_id, target_id
+
+    def choose(self, session, group, stream):
+        return [
+            MonsterAction(
+                monster_id=self.npc_id, kind="npc_cast", target_id=self.target_id, spell_id="smite", spell_mode="harm"
+            )
+        ]
 
 
 INVISIBLE = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE, permanent=True)
