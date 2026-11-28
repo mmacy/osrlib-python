@@ -3202,7 +3202,25 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return declaration
-    distance = placement.distance(member.id, group)
+    chosen = _default_weapon_id(member, placement.distance(member.id, group))
+    if chosen is None:
+        return declaration
+    return declaration.model_copy(update={"weapon_id": chosen})
+
+
+def _default_weapon_id(member, distance: int) -> str | None:
+    """The wielded weapon a member attacks with at `distance` when no weapon is named, or None for unarmed.
+
+    Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
+    the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
+    weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, like a
+    torch. Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
+    `_confused_party_overrides`) both choose this way. The call reads state and takes no draw.
+
+    Returns:
+        A magic weapon's instance id, a mundane weapon's catalog id, or None when the member wields nothing that suits
+        the attack.
+    """
     missile = distance > MELEE_RANGE_FEET
     wanted = WeaponQuality.MISSILE if missile else WeaponQuality.MELEE
     weapons, improvised = [], []
@@ -3215,15 +3233,13 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
             kind.append((held.instance_id if is_magic else held.template.id, facet))
     suitable = weapons + improvised
     if not suitable:
-        return declaration
-    chosen = suitable[0][0]
+        return None
     if missile:
         for weapon_id, facet in suitable:
             ranges = getattr(facet, "missile_ranges", None)
             if ranges is None or distance <= ranges.long.max_feet:
-                chosen = weapon_id
-                break
-    return declaration.model_copy(update={"weapon_id": chosen})
+                return weapon_id
+    return suitable[0][0]
 
 
 def _declaration_facet(weapon):
@@ -5084,8 +5100,6 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     if not pool:
         return []
     weapon = _find_wielded(member, declaration.weapon_id)
-    combat_facet = getattr(weapon, "combat", None)
-    attack = combat_facet if combat_facet is not None else weapon
     distance = _member_distance(session, member.id, group)
     missile = _is_missile_declaration(weapon, distance)
     events: list[Event] = []
@@ -5104,34 +5118,63 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
         )
-        result = resolve_attack(
-            member,
-            target,
-            attack,
-            context=context,
-            ruleset=session.ruleset,
-            stream=session.streams.get(COMBAT_STREAM),
-            clock=session.clock,
-        )
-        events.extend(result.events)
-        _note_fire(result.events, group, fire_damaged)
-        if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
-            events.extend(_on_hit_drain(session, weapon, target))
-        if not missile:
-            # Engaging in melee breaks the *protection from evil* ban against the
-            # creature actually fought (a RAW clause, and the modifiers persist).
-            engagements = state.melee_engagements.setdefault(member.id, [])
-            if target.id not in engagements:
-                engagements.append(target.id)
-            # Attacking a warded monster in melee breaks the whole circle (RAW).
-            events.extend(_break_party_wards(session, target))
+        blow = _party_blow(session, member, target, weapon, context, missile=missile)
+        events.extend(blow)
+        _note_fire(blow, group, fire_damaged)
+    events.extend(_after_party_attack(session, member, weapon, missile=missile, fired=fired))
+    return events
+
+
+def _party_blow(session, member, target, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
+    """Resolve one attack roll of a party member's weapon attack, with what the hit does beyond damage.
+
+    `weapon` is what `_find_wielded` returns: a mundane weapon or gear template, a magic instance, or None for
+    unarmed. A gear item attacks with its `combat` facet. A hit with a magic weapon applies its on-hit drain (see
+    `_on_hit_drain`).
+
+    A melee attack on a monster or an NPC adventurer engages it, which breaks the *protection from evil* ban against
+    it, and breaks the party's wards that name it. `_resolve_party_attack` calls this for each swing and
+    `_confused_party_overrides` for a confused member's blow. Call `_after_party_attack` once the attack's swings are
+    done.
+    """
+    combat_facet = getattr(weapon, "combat", None)
+    result = resolve_attack(
+        member,
+        target,
+        combat_facet if combat_facet is not None else weapon,
+        context=context,
+        ruleset=session.ruleset,
+        stream=session.streams.get(COMBAT_STREAM),
+        clock=session.clock,
+    )
+    events = list(result.events)
+    if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
+        events.extend(_on_hit_drain(session, weapon, target))
+    if not missile and target.id not in {other.id for other in session.party.members}:
+        # Engaging in melee breaks the *protection from evil* ban against the
+        # creature actually fought (a RAW clause, and the modifiers persist).
+        engagements = session.battle.melee_engagements.setdefault(member.id, [])
+        if target.id not in engagements:
+            engagements.append(target.id)
+        # Attacking a warded monster in melee breaks the whole circle (RAW).
+        events.extend(_break_party_wards(session, target))
+    return events
+
+
+def _after_party_attack(session, member, weapon, *, missile: bool, fired: list[str] | None = None) -> list[Event]:
+    """What a party member's weapon attack does once its swings are done.
+
+    The first attack roll with an enchanted weapon identifies it and reveals a curse, which sticks (see the
+    adaptations register). A shot with a reload-quality weapon joins `fired`. The attack ends the member's
+    invisibility, as the Invisibility page says: "If the subject attacks or casts a spell, the invisibility is
+    broken".
+    """
+    events: list[Event] = []
     if isinstance(weapon, MagicItemInstance):
         from osrlib.crawl import _magic_items
 
-        # The first attack roll with an enchanted arm identifies it, and reveals
-        # a curse, which sticks (see the adaptations register).
         events.extend(_magic_items._identify_item_events(session, member, weapon))
-    if missile and weapon is not None:
+    if missile and weapon is not None and fired is not None:
         facet = _declaration_facet(weapon)
         if WeaponQuality.RELOAD in getattr(facet, "qualities", ()):
             fired.append(member.id)
@@ -5657,6 +5700,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     `attack_caster_group` sends the member at the nearest monster group's front
     rank when engaged, picked uniformly on the combat stream, `attack_own_group`
     sends them at a fellow party member, and `no_action` leaves them babbling.
+
+    Either attack is one melee attack at 5' with the weapon `_default_weapon_id` chooses for 5', or unarmed when the
+    member wields no melee weapon. It resolves through `_party_blow` and `_after_party_attack`, as an ordinary
+    attack's swing does, but it's never a back-stab and *haste* doesn't double it, because confusion replaces the
+    declaration those come from.
     """
     events: list[Event] = []
     for member, declaration in by_member.values():
@@ -5700,17 +5748,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                             situational_modifier=stance_modifier,
                             defender_retreating=_group_runs(session, nearest),
                         )
-                        result = resolve_attack(
-                            member,
-                            target,
-                            None,
-                            context=context,
-                            ruleset=session.ruleset,
-                            stream=session.streams.get(COMBAT_STREAM),
-                            clock=session.clock,
-                        )
-                        events.extend(result.events)
-                        _note_fire(result.events, nearest, fire_damaged)
+                        weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                        blow = _party_blow(session, member, target, weapon, context, missile=False)
+                        events.extend(blow)
+                        _note_fire(blow, nearest, fire_damaged)
+                        events.extend(_after_party_attack(session, member, weapon, missile=False))
         elif outcome == "attack_own_group":
             fellows = [other for other in session.party.living_members() if other.id != member.id]
             if fellows:
@@ -5720,16 +5762,9 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     situational_modifier=stance_modifier,
                     defender_ally_ac_bonus=_ally_protection_bonus(session, target, _nearest_group(session, target.id)),
                 )
-                result = resolve_attack(
-                    member,
-                    target,
-                    None,
-                    context=context,
-                    ruleset=session.ruleset,
-                    stream=session.streams.get(COMBAT_STREAM),
-                    clock=session.clock,
-                )
-                events.extend(result.events)
+                weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                events.extend(_party_blow(session, member, target, weapon, context, missile=False))
+                events.extend(_after_party_attack(session, member, weapon, missile=False))
     return events
 
 

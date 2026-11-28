@@ -129,7 +129,12 @@ def session(
         gear = [*((ARMOUR[member.name],) if member.name in ARMOUR else ()), *WEAPONS.get(member.name, ())]
         for item_id in gear:
             assert game.execute(GrantItem(character_id=member.id, item_id=item_id)).accepted
-            assert game.execute(EquipItem(character_id=member.id, item_id=item_id)).accepted
+            # A magic item is equipped by its instance id, a mundane one by its catalog id.
+            instance_id = next(
+                (item.instance_id for item in member.inventory.items if getattr(item, "template_id", None) == item_id),
+                item_id,
+            )
+            assert game.execute(EquipItem(character_id=member.id, item_id=instance_id)).accepted
         if member.name == "Aelin":
             assert game.execute(GrantItem(character_id=member.id, item_id="arrows", quantity=40)).accepted
     if light:

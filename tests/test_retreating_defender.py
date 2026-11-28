@@ -153,7 +153,7 @@ class TestAGroupThatRunsIsARetreatingDefender:
 
     @pytest.mark.parametrize("runs", [True, False], ids=["afraid", "standing"])
     def test_a_confused_members_blow_at_the_running_group_gets_the_bonus(self, runs):
-        """Hild, confused, attacks the goblins 5' away before they run (seed 0)."""
+        """Hild, confused, attacks the goblins 5' away with her sword before they run (seed 0)."""
         game = battle(distance=5)
         hild = named(game, HILD[0])
         attach(game, CONFUSED_STRIKES_ITS_FOES, hild)
@@ -163,7 +163,7 @@ class TestAGroupThatRunsIsARetreatingDefender:
         events = play(game)
 
         (blow,) = attacks_by(events, hild)
-        assert blow.attack_name == "unarmed"
+        assert blow.attack_name == "Sword"
         assert blow.defender_retreating is runs
         assert blow.modifier == (RETREAT_BONUS if runs else 0)
 
