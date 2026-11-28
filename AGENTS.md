@@ -69,7 +69,7 @@ A crash is an exception other than a documented one raised from `GameSession.exe
 
 ## Releasing
 
-The version lives in `pyproject.toml` alone and the bump procedure is: edit the version, run `uv lock`, and nothing else. The golden comparisons normalize the `engine_version` stamp, so **regenerating a golden file for a version bump is a defect by definition**. The goldens keep the stamp of the engine that produced them. A PR that changes user-visible behavior adds its `CHANGELOG.md` bullet in the same PR. The full runbook (the annotated tag that drives `release.yml`, the local dry run, recovery, and the versioned-docs adoption trigger) is `.claude/skills/release/SKILL.md`.
+The version lives in `pyproject.toml` alone and the bump procedure is: edit the version, run `uv lock`, and nothing else. The golden comparisons normalize the `engine_version` stamp, so **regenerating a golden file for a version bump is a defect by definition**. The goldens keep the stamp of the engine that produced them. A PR that changes user-visible behavior adds its `CHANGELOG.md` bullet in the same PR. The full runbook (the annotated tag that drives `release.yml`, the local dry run, and recovery) is `.claude/skills/release/SKILL.md`.
 
 ## Licensing
 
