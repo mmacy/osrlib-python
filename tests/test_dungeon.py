@@ -4,6 +4,7 @@ import pytest
 
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.items import Coins
+from osrlib.core.monsters import IdAllocator
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
@@ -80,15 +81,24 @@ def duplicate_definition_adventure(kind: str) -> Adventure:
 
 
 def construct_session_without_validation(adventure: Adventure) -> GameSession:
-    """Call the direct constructor, which checks canonical refs but not all content."""
+    """Call the direct constructor, which checks canonical refs but not all content.
+
+    The constructor takes a party whose ids are assigned, so the helper assigns them as `GameSession.new` does.
+    """
     seed = 7
-    return GameSession(
-        party=build_party(),
+    party = build_party()
+    allocator = IdAllocator()
+    for member in party.members:
+        member.id = allocator.allocate("character")
+    session = GameSession(
+        party=party,
         adventure=adventure,
         ruleset=Ruleset(),
         streams=RngStreams(master_seed=seed),
         master_seed=seed,
     )
+    session.allocator = allocator
+    return session
 
 
 class TestGeometry:

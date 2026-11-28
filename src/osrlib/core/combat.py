@@ -138,7 +138,7 @@ from osrlib.core._params import _optional_whole_number_param, _whole_number_para
 from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
-from osrlib.core.dice import RollResult, roll
+from osrlib.core.dice import _MAX_COUNT, RollResult, roll
 from osrlib.core.effects import (
     Condition,
     EffectDefinition,
@@ -3378,6 +3378,11 @@ def natural_healing(target: Creature, stream: RngStream, *, ledger: EffectsLedge
     return apply_healing(target, amount, source="natural")
 
 
+_MAX_FALL_FEET = 10 * _MAX_COUNT + 9
+"""The longest fall `falling_damage` rolls, in feet: 9,999, which is 999d6, the most dice an expression rolls.
+`TrapEffect.fall_feet` is held to it."""
+
+
 def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
     """Roll falling damage: 1d6 for each full 10 feet fallen.
 
@@ -3395,6 +3400,10 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
         The damage roll, or `None` for a fall under 10 feet, for which the function rolls no
         dice and takes no draw.
 
+    Raises:
+        ValueError: If `feet` is more than 9,999, a fall of more than the 999 dice an expression can
+            roll. The call draws nothing.
+
     Examples:
         ```python
         from osrlib.core.combat import COMBAT_STREAM, falling_damage
@@ -3409,6 +3418,8 @@ def falling_damage(feet: int, stream: RngStream) -> RollResult | None:
         assert falling_damage(8, combat) is None
         ```
     """
+    if feet > _MAX_FALL_FEET:
+        raise ValueError(f"a fall of {feet} feet is longer than the {_MAX_FALL_FEET} feet falling damage rolls")
     dice = feet // 10
     if dice < 1:
         return None

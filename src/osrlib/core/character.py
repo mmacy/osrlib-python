@@ -634,7 +634,8 @@ class Character(_Model):
             template = magic_item_template(worn)
             if template.ac_set is not None and template.ac_set_ascending is not None:
                 base = template.ac_set_ascending if ascending else template.ac_set
-            elif worn.base_item_id is not None:
+            elif worn.base_item_id:
+                # An empty base reads as none, as every other reader of the base reads it.
                 mundane = load_equipment().get(worn.base_item_id)
                 if isinstance(mundane, ArmourTemplate) and mundane.ac is not None and mundane.ac_ascending is not None:
                     printed = mundane.ac_ascending if ascending else mundane.ac

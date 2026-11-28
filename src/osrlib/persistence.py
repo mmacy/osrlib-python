@@ -458,7 +458,20 @@ def _open_state_problems(session: GameSession) -> list[str]:
         problems.append(f"mode is {session.mode.value!r}, and the save has no open encounter")
     if session.mode is SessionMode.BATTLE and session.battle is None:
         problems.append("mode is 'battle', and the save has no open battle")
+    if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
+        problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.encounter is not None:
+        for group in session.encounter.groups:
+            for combatant_id in group.monster_ids:
+                if session.combatant(combatant_id) is None:
+                    problems.append(
+                        f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
+                    )
     return problems
+
+
+_DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE)
+"""The modes the session is in only while the party stands in a dungeon."""
 
 
 def load_game(document: Mapping[str, object]) -> GameSession:
@@ -508,7 +521,27 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             its `origin` and its cell, or a drop pile keyed by a cell reference that names no cell. The
             message identifies each such entry and its reference. It's raised too for a save whose
             `mode` is `encounter` with no open encounter, or `battle` without both an open encounter
-            and an open battle. A retry with the same document fails the same way.
+            and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
+            while the party's location is the town. It's raised for a save in which an encounter
+            group lists a monster or NPC adventurer that the save doesn't have, a party member has no
+            id, or `exploration.provisions_day` isn't the clock's day, since the session settles food
+            and water for each day the clock enters and the next command would settle every day
+            between them. A number that `int()` can't read, such as an infinity, is refused too. The
+            models also refuse other values that play couldn't use, and the call raises this error for
+            them: a [`MagicItemInstance`][osrlib.core.items.MagicItemInstance] whose template or base
+            item isn't in the built-in catalogs, a malformed
+            [`DungeonState`][osrlib.crawl.dungeon.DungeonState] key, and the params that
+            [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] and
+            [`ClassAbility`][osrlib.core.classes.ClassAbility] check. The saved adventure gets the
+            checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure
+            would make a command raise, and the call raises this error when one fails: a bundled
+            monster's or an area's treasure type letter that isn't a treasure type, an entrance off the
+            grid, a keyed encounter's or a wandering table's unknown monster, a keyed encounter's
+            alignment outside its monster's options, a feature's unknown item or magic item, or a
+            transition, or a trap's transition, that leads to a level that doesn't exist or to a cell
+            off its grid. A saved adventure that breaks only an authoring rule that play tolerates,
+            such as an area with no cell of its own, still loads. A retry with the same document fails
+            the same way.
         osrlib.errors.SaveVersionError: If the document's schema version is newer than this osrlib
             reads. Tell the player to upgrade osrlib. The file itself is fine.
 
@@ -610,6 +643,13 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         session.alerted_areas = list(exploration["alerted_areas"])
         session.heard_areas = list(exploration["heard_areas"])
         session._provisions_day = int(exploration["provisions_day"])
+        if session._provisions_day != session.clock.days:
+            # The session settles food and water for each day the clock enters, in the same call that moves the
+            # clock, so the two agree after every command. The next command would settle every day between them.
+            raise ContentValidationError(
+                f"save exploration failed validation: provisions_day is {session._provisions_day}, "
+                f"and the clock is on day {session.clock.days}"
+            )
         session.encounter = (
             EncounterState.model_validate(payload["encounter"]) if payload.get("encounter") is not None else None
         )
@@ -637,7 +677,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
-    except (KeyError, TypeError, ValueError) as error:
+    except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise
         raise ContentValidationError(f"save payload failed validation: {error}") from error

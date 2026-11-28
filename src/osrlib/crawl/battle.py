@@ -391,9 +391,11 @@ from osrlib.core.items import (
     MagicItemInstance,
     WeaponQuality,
     WeaponTemplate,
+    _drains_remaining,
     _enchanted_weapon,
     _item_name_fields,
     _ItemNameFields,
+    _scroll_spells,
     magic_item_template,
 )
 from osrlib.core.monsters import (
@@ -411,6 +413,8 @@ from osrlib.core.monsters import (
 )
 from osrlib.core.spells import (
     MAGIC_STREAM,
+    SpellCatalog,
+    SpellTemplate,
     cast_spell,
     disrupt_casting,
     pop_mirror_image,
@@ -1269,11 +1273,24 @@ class NpcPartyPolicy:
         return actions
 
 
+def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | None:
+    """Return the catalog's spell for a memorized copy, or None for a spell the catalog doesn't have.
+
+    A caster can hold a spell from another adventure memorized, as
+    [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells] describes, and an NPC
+    adventurer passes over such a copy when it picks a spell to cast.
+    """
+    try:
+        return catalog.get(spell_id)
+    except ValueError:
+        return None
+
+
 def _npc_cure_spell(npc, catalog):
     """The first memorized copy of a healing spell, with its healing mode."""
     for copy in getattr(npc, "memorized_spells", ()):
-        spell = catalog.get(copy.spell_id)
-        if copy.reversed:
+        spell = _memorized_spell(catalog, copy.spell_id)
+        if copy.reversed or spell is None:
             continue
         for mode in spell.modes:
             if not mode.manual and mode.effect is not None and mode.effect.kind == "heal":
@@ -1285,9 +1302,9 @@ def _npc_offensive_spell(npc, catalog):
     """The best memorized attack spell osrlib resolves without a referee: highest level first, ties by id."""
     best = None
     for copy in getattr(npc, "memorized_spells", ()):
-        if copy.reversed:
+        spell = _memorized_spell(catalog, copy.spell_id)
+        if copy.reversed or spell is None:
             continue
-        spell = catalog.get(copy.spell_id)
         for mode in spell.modes:
             if mode.manual or mode.effect is None or mode.effect.kind != "damage":
                 continue
@@ -3702,7 +3719,7 @@ def _validate_magic_item_declaration(
             return light_rejections
         if template.cursed or "spell_count" not in template.params:
             return []
-        remaining = tuple(str(spell) for spell in instance.state.get("spells", ()))
+        remaining = _scroll_spells(instance)
         if not remaining:
             return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
         definition = member.definition
@@ -3722,7 +3739,9 @@ def _validate_magic_item_declaration(
         spell_id = declaration.spell_id or remaining[0]
         if spell_id not in remaining:
             return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})]
-        spell = session.effective_spells.get(spell_id)
+        spell = _magic_items._scroll_spell(session, spell_id)
+        if spell is None:
+            return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})]
         mode = declaration.spell_mode or spell.modes[0].key
         targets, distance, rejections = _cast_targets(
             session, declaration.model_copy(update={"spell_id": spell_id, "spell_mode": mode}), spell, placement
@@ -4025,11 +4044,15 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     from osrlib.crawl import _magic_items
     from osrlib.crawl.events import ItemUsedEvent
 
-    remaining = tuple(str(spell) for spell in instance.state.get("spells", ()))
+    remaining = _scroll_spells(instance)
     if not remaining:
         return []
     spell_id = declaration.spell_id or remaining[0]
-    spell = session.effective_spells.get(spell_id)
+    spell = _magic_items._scroll_spell(session, spell_id)
+    if spell is None:
+        # The declaration was refused at the top of the round for a spell the catalog lacks, and the catalog never
+        # changes in a session, so nothing reaches here. A read that did would spend nothing.
+        return []
     mode = declaration.spell_mode or spell.modes[0].key
     # The declaration is judged again, with the checks it passed at the top of the round,
     # because the phases before this one can change what those checks read (see the
@@ -4998,7 +5021,7 @@ def _on_hit_drain(session, weapon: MagicItemInstance, target) -> list[Event]:
     template = magic_item_template(weapon)
     if template.effect is None or template.effect.kind != "on_hit_drain":
         return []
-    remaining = _int_param(weapon.state, "drains_remaining")
+    remaining = _drains_remaining(weapon)
     if remaining <= 0:
         return []
     weapon.state = {**weapon.state, "drains_remaining": remaining - 1}

@@ -308,11 +308,11 @@ class TestCarriedItemLookup:
     def test_a_spent_stack_is_not_carried(self):
         # Only a magic instance can hold zero units; an empty quiver is not an item
         # in hand, and nothing that finds one this way could take a unit from it.
-        empty = MagicItemInstance(instance_id="magic-item-0003", template_id="arrow_plus_1", quantity=0)
+        empty = MagicItemInstance(instance_id="magic-item-0003", template_id="arrows_plus_1", quantity=0)
         inventory = Inventory(items=[empty])
-        assert inventory.carried_item("arrow_plus_1") is None
+        assert inventory.carried_item("arrows_plus_1") is None
         empty.quantity = 1
-        assert inventory.carried_item("arrow_plus_1") is empty
+        assert inventory.carried_item("arrows_plus_1") is empty
 
     def test_it_answers_the_first_match_in_carried_order(self):
         first, second = instance("torch", 1), instance("torch", 6)

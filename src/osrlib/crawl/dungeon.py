@@ -80,6 +80,7 @@ from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_vali
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
 from osrlib.core.clock import TimeUnit
+from osrlib.core.combat import _MAX_FALL_FEET
 from osrlib.core.dice import _highest_total, parse
 from osrlib.core.effects import Condition
 from osrlib.core.frozen import FrozenMap, _Model
@@ -311,6 +312,34 @@ def edge_ref(dungeon_id: str, level_number: int, position: Position, direction: 
         ```
     """
     return f"{dungeon_id}:{level_number}:{edge_key(position, direction)}"
+
+
+def _level_key_parts(key: str) -> tuple[str, int]:
+    """Return the dungeon id and the level number of a `"{dungeon}:{level}"` key of the explored and seen maps.
+
+    Raises:
+        ValueError: If the key has no colon or its level isn't a whole number.
+    """
+    dungeon_id, separator, level_text = key.rpartition(":")
+    if not separator:
+        raise ValueError(f"the key {key!r} isn't of the form '{{dungeon}}:{{level}}'")
+    return dungeon_id, int(level_text)
+
+
+def _edge_ref_parts(ref: str) -> tuple[str, int, Position, str]:
+    """Return the dungeon id, level number, cell, and side of an [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
+
+    Raises:
+        ValueError: If the reference isn't of the form `"{dungeon}:{level}:{x},{y}:{side}"` with whole numbers.
+    """
+    parts = ref.rsplit(":", 3)
+    if len(parts) != 4:
+        raise ValueError(f"the door key {ref!r} isn't of the form '{{dungeon}}:{{level}}:{{x}},{{y}}:{{side}}'")
+    dungeon_id, level_text, cell_text, side = parts
+    coordinates = cell_text.split(",")
+    if len(coordinates) != 2:
+        raise ValueError(f"the door key {ref!r} isn't of the form '{{dungeon}}:{{level}}:{{x}},{{y}}:{{side}}'")
+    return dungeon_id, int(level_text), (int(coordinates[0]), int(coordinates[1])), side
 
 
 class EdgeKind(_StrEnum):
@@ -661,8 +690,9 @@ class TrapEffect(_Model):
     `condition_duration_dice` or `condition_duration_amount`. Leave the three duration fields unset
     for a condition that lasts until something removes it. The model raises `ValueError` when you
     construct it with a unit and no length, or a length and no unit."""
-    fall_feet: int | None = None
-    """How far the victim falls, in feet, or `None` for a trap with no fall, like a pit's depth. The
+    fall_feet: Annotated[int, Field(le=_MAX_FALL_FEET)] | None = None
+    """How far the victim falls, in feet, or `None` for a trap with no fall, like a pit's depth, at most 9,999 feet,
+    the longest fall the dice can roll. The
     fall deals 1d6 damage for each full 10 feet, the OSE SRD's falling rule, as
     [`falling_damage`][osrlib.core.combat.falling_damage] rolls it. That damage is separate from
     `damage_dice`, and a `"half"` save halves it too."""
@@ -1932,6 +1962,11 @@ class DungeonState(_Model):
       feature you wrote, like `"crypt:1:shrine"`.
     - [`cell_ref`][osrlib.crawl.dungeon.cell_ref] keys drop piles, like `"cell:crypt:1:2,3"`.
 
+    Constructing the state raises `pydantic.ValidationError` for an `explored` or `seen` key that isn't of the
+    `"{dungeon}:{level}"` form with a whole-number level, and for a `doors` key that isn't of the `edge_ref` form with
+    whole numbers, because the views and the session split these keys to read them. A key that is well formed but
+    refers to a dungeon or a level the adventure doesn't have still loads, and the views pass over it.
+
     `explored` and `seen` are both maps of cells, and they mean different things. `explored` contains
     the cells the party has walked into, and the session uses it for movement cost. `seen` contains the
     cells the party's light has shown it, and only the player view reads it, so a map can still show
@@ -2057,6 +2092,20 @@ class DungeonState(_Model):
     """Which thieves failed to pick each lock, keyed by [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
     Each value maps a character id to the thief's level at the time. A thief who failed a lock can
     try it again after gaining a level, so the session records the level."""
+
+    @field_validator("explored", "seen")
+    @classmethod
+    def _level_keys_parse(cls, value: dict[str, list[Position]]) -> dict[str, list[Position]]:
+        for key in value:
+            _level_key_parts(key)
+        return value
+
+    @field_validator("doors")
+    @classmethod
+    def _door_keys_parse(cls, value: dict[str, DoorState]) -> dict[str, DoorState]:
+        for ref in value:
+            _edge_ref_parts(ref)
+        return value
 
     def is_explored(self, dungeon_id: str, level_number: int, position: Position) -> bool:
         """Return whether the party has walked into a cell.

@@ -339,8 +339,9 @@ class MonsterHitDice(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    count: int = Field(default=0, ge=0)
-    """How many dice are rolled. 0 for a creature whose hit points are fixed."""
+    count: int = Field(default=0, ge=0, le=100)
+    """How many dice are rolled, at most 100. 0 for a creature whose hit points are fixed. Spawning the monster rolls
+    each die, so the bound keeps a bundled monster from making a spawn run without end."""
 
     die: int = 8
     """The size of each die: 8, or 4 for a creature with half a Hit Die, which rolls 1d4."""
@@ -387,8 +388,8 @@ class MonsterAttack(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    count: int = Field(default=1, ge=1)
-    """How many of this attack the monster makes in a round."""
+    count: int = Field(default=1, ge=1, le=100)
+    """How many of this attack the monster makes in a round, from 1 to 100. A battle resolves each one in turn."""
 
     name: str = Field(min_length=1)
     """The attack's name as the SRD prints it, like `"talon"`, `"bite"`, or `"weapon"`."""
@@ -710,10 +711,11 @@ class TreasureRef(_Model):
     extra_gp: int = Field(default=0, ge=0)
     """Gold pieces added to the lair hoard on top of the rolled treasure, like a cloud giant's 5,000."""
 
-    multiplier: int = Field(default=1, ge=1)
-    """How many times to generate every listed letter, as with a noble's `V × 3`.
+    multiplier: int = Field(default=1, ge=1, le=100)
+    """How many times to generate every listed letter, as with a noble's `V × 3`, from 1 to 100.
 
-    1 unless the SRD prints a multiplier.
+    1 unless the SRD prints a multiplier. Spawning the monster generates its treasure this many times, so the bound
+    keeps a bundled monster from making a spawn run without end.
     """
 
     special: tuple[str, ...] = ()

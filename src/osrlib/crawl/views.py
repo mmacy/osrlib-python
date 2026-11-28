@@ -131,6 +131,7 @@ from osrlib.core.items import (
     ValuableInstance,
     _masked_names,
     _player_item_names,
+    _scroll_spells,
     _with_article,
     magic_item_template,
 )
@@ -171,6 +172,7 @@ from osrlib.crawl.dungeon import (
     EdgeKind,
     PartyLocation,
     Position,
+    _level_key_parts,
     _pile_goods,
     cell_ref,
     edge_key,
@@ -2157,8 +2159,7 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
             "cursed": instance.cursed_revealed,
         }
         if _spell_scroll(template):
-            inscribed = instance.state.get("spells", ())
-            payload["spells"] = [str(spell) for spell in inscribed] if isinstance(inscribed, tuple) else []
+            payload["spells"] = list(_scroll_spells(instance))
     else:
         display = _with_article(_masked_names(instance)[0])
         if template.category in _MASKED_CATEGORY_NAMES and template.category is not MagicItemCategory.STAFF:
@@ -2765,20 +2766,16 @@ def _quest_views(session):
 def _visible_cell_refs(session) -> set[str]:
     refs: set[str] = set()
     for key, cells in session.dungeon_state.explored.items():
-        dungeon_id, level_number = key.rsplit(":", 1)
+        dungeon_id, level_number = _level_key_parts(key)
         for cell in cells:
-            refs.add(cell_ref(dungeon_id, int(level_number), cell))
+            refs.add(cell_ref(dungeon_id, level_number, cell))
     return refs
 
 
 def _entered_dungeons(session):
     entered_ids: set[str] = set()
     for key in session.dungeon_state.explored:
-        try:
-            dungeon_id, level_text = key.rsplit(":", 1)
-            int(level_text)
-        except TypeError, ValueError:
-            continue
+        dungeon_id, _ = _level_key_parts(key)
         entered_ids.add(dungeon_id)
     for dungeon in session.adventure.dungeons:
         if dungeon.id in entered_ids:
@@ -2931,8 +2928,7 @@ def _explored_levels(session):
     keys = list(dungeon_state.explored)
     keys.extend(key for key in dungeon_state.seen if key not in dungeon_state.explored)
     for key in keys:
-        dungeon_id, level_text = key.rsplit(":", 1)
-        level_number = int(level_text)
+        dungeon_id, level_number = _level_key_parts(key)
         try:
             level = session.adventure.dungeon(dungeon_id).level(level_number)
         except ValueError:

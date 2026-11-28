@@ -18,7 +18,16 @@ from osrlib.crawl._treasure import (
     _generate_carried_treasure,
     _generate_lair_hoard,
 )
-from osrlib.crawl.dungeon import AreaSpec, Direction, PartyLocation, Position, TrapSpec, edge_ref, step
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    PartyLocation,
+    Position,
+    TrapSpec,
+    _edge_ref_parts,
+    edge_ref,
+    step,
+)
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, LocationEnteredEvent, PartyMovedEvent, TrapEvent
 
 
@@ -474,13 +483,13 @@ def _swing_shut(session, *, leaving_level: bool = False) -> list[Event]:
     of them.
     """
     location = _location(session)
-    prefix = f"{location.dungeon_id}:{location.level_number}:"
     events: list[Event] = []
     for ref, state in session.dungeon_state.doors.items():
-        if not ref.startswith(prefix) or not state.open or state.wedged or not state.opened_by_party:
+        dungeon_id, level_number, (x, y), side = _edge_ref_parts(ref)
+        if (dungeon_id, level_number) != (location.dungeon_id, location.level_number):
             continue
-        cell_part, side = ref.removeprefix(prefix).split(":")
-        x, y = (int(value) for value in cell_part.split(","))
+        if not state.open or state.wedged or not state.opened_by_party:
+            continue
         # The canonical key identifies the edge from its south/east cell's north/west
         # side: the two adjoining cells are (x, y) and its north/west neighbour.
         neighbour = step((x, y), Direction.NORTH if side == "north" else Direction.WEST)

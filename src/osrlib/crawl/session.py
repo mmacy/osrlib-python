@@ -126,7 +126,14 @@ from osrlib.core.events import (
     Visibility,
 )
 from osrlib.core.frozen import _Model
-from osrlib.core.items import Coins, EquipmentCatalog, Inventory, ItemInstance, MagicItemInstance, _item_name_fields
+from osrlib.core.items import (
+    Coins,
+    EquipmentCatalog,
+    Inventory,
+    ItemInstance,
+    MagicItemInstance,
+    _item_name_fields,
+)
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
@@ -140,6 +147,7 @@ from osrlib.crawl.adventure import (
     _effective_equipment,
     _effective_monsters,
     _effective_spells,
+    _play_reference_problems,
     _validate_canonical_references,
     validate_adventure,
 )
@@ -172,10 +180,11 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, edge_ref
+from osrlib.crawl.dungeon import DungeonState, _level_key_parts, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
+    BattleEndedEvent,
     CharacterLeveledUpEvent,
     DiceRolledEvent,
     DoorEvent,
@@ -702,12 +711,35 @@ class GameSession:
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes.
-            ContentValidationError: If the adventure bundles monster, item, or spell ids that
-                collide with the built-in catalogs or with each other. This check still runs for
-                `load_game`, which doesn't validate the rest of a saved adventure.
+            ContentValidationError: If a party member has no id, or two members have the same id,
+                since the views and the commands address members by id, and
+                [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised
+                too if the adventure bundles monster, item, or spell ids that
+                collide with the built-in catalogs or with each other, or if it fails one of the
+                checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose
+                failure would make a command raise: a bundled monster's or an area's treasure type
+                letter that isn't a treasure type, an entrance off the grid, a keyed encounter's or a
+                wandering table's unknown monster, a keyed encounter's alignment outside its monster's
+                options, a feature's unknown item or magic item, or a transition, or a trap's
+                transition, that leads to a level that doesn't exist or to a cell off its grid. These
+                checks still run for `load_game`, which doesn't run the other checks on a saved
+                adventure.
         """
         if player_handle_key is not None and (not isinstance(player_handle_key, bytes) or len(player_handle_key) < 32):
             raise ValueError("player_handle_key must contain at least 32 bytes")
+        problems = [
+            f"party member {index} ({member.name!r}) has no id"
+            for index, member in enumerate(party.members)
+            if member.id is None
+        ]
+        ids = [member.id for member in party.members if member.id is not None]
+        problems.extend(
+            f"party member id {member_id!r} is given to more than one member"
+            for member_id in sorted({i for i in ids if ids.count(i) > 1})
+        )
+
+        if problems:
+            raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -734,6 +766,8 @@ class GameSession:
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
         self._spell_catalog = spells
+        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items()):
+            raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # effects of the spells that shoot missiles. Both depend on the catalog alone, which never changes in a
         # session, so `views._spell_mode_views` and `views._missile_counts` build each one once.
@@ -942,10 +976,12 @@ class GameSession:
             ContentValidationError: If the adventure refers to something that doesn't exist, like
                 an unknown monster or item id or a transition with no destination, or if it
                 bundles a monster, item, or spell whose id is already a built-in id or another
-                bundled entry's id. The message lists every problem found, and no member has been given
-                an id. Fix the adventure and call again. The same adventure fails the same way
-                every time.
-            ValueError: If `player_handle_key` is shorter than 32 bytes.
+                bundled entry's id. The message lists every problem found, and no member has been
+                given an id. Fix the adventure and call again. The same adventure fails the same way
+                every time. Also if two members of the party arrive with the same id. No member has
+                been given an id then either.
+            ValueError: If `player_handle_key` is shorter than 32 bytes. No member has been given an
+                id.
 
         Examples:
             ```python
@@ -977,17 +1013,32 @@ class GameSession:
             ```
         """
         validate_adventure(adventure, load_monsters(), load_equipment())
-        session = cls(
-            party=party,
-            adventure=adventure,
-            ruleset=ruleset if ruleset is not None else Ruleset(),
-            streams=RngStreams(master_seed=seed),
-            master_seed=seed,
-            player_handle_key=player_handle_key,
-        )
-        for member in party.members:
-            if member.id is None:
-                member.id = session.allocator.allocate("character")
+        # The constructor takes a party whose ids are assigned, so the ids come from the allocator the session then
+        # takes, in the order a new session would hand them out. A refused construction takes them back.
+        allocator = IdAllocator()
+        unassigned = [member for member in party.members if member.id is None]
+        taken = {member.id for member in party.members if member.id is not None}
+        for member in unassigned:
+            # A member can arrive with an id the allocator would hand out, so a taken id is skipped, as `AddMember`
+            # skips one. A party with no ids gets the same ids as before.
+            member.id = allocator.allocate("character")
+            while member.id in taken:
+                member.id = allocator.allocate("character")
+            taken.add(member.id)
+        try:
+            session = cls(
+                party=party,
+                adventure=adventure,
+                ruleset=ruleset if ruleset is not None else Ruleset(),
+                streams=RngStreams(master_seed=seed),
+                master_seed=seed,
+                player_handle_key=player_handle_key,
+            )
+        except BaseException:
+            for member in unassigned:
+                member.id = None
+            raise
+        session.allocator = allocator
         return session
 
     @property
@@ -1417,8 +1468,8 @@ class GameSession:
         key, cells = _light_reveal(self)
         if key is None or not cells:
             return
-        dungeon_id, level_text = key.rsplit(":", 1)
-        self.dungeon_state.mark_seen(dungeon_id, int(level_text), cells)
+        dungeon_id, level_number = _level_key_parts(key)
+        self.dungeon_state.mark_seen(dungeon_id, level_number, cells)
 
     def register_listener(self, listener: Listener) -> None:
         """Register a listener, which then runs after every accepted command.
@@ -2254,13 +2305,17 @@ class GameSession:
                 self.death_records[event.target_id] = DeathRecord(round=self.clock.rounds, cause=cause)
 
     def _felled_a_member(self, events: Sequence[Event]) -> bool:
-        """Whether these events killed or petrified a party member, which is when the session checks for a wipe.
+        """Whether these events felled a party member or ended a battle in defeat, when the session checks for a wipe.
 
         Monsters and NPC adventurers have ids that aren't members', so their deaths and statues never count.
         """
         member_ids = {member.id for member in self.party.members}
         return any(
-            (isinstance(event, DeathEvent) and event.target_id in member_ids)
+            # A battle the party enters with nobody standing ends in defeat at once, and no member falls in it. The
+            # defeat clears the battle and the encounter, so the session has to end there too, or it would be left
+            # in `battle` mode with neither open.
+            (isinstance(event, BattleEndedEvent) and event.code == "battle.ended.defeat")
+            or (isinstance(event, DeathEvent) and event.target_id in member_ids)
             or (
                 isinstance(event, ConditionGainedEvent)
                 and event.condition == Condition.PETRIFIED.value

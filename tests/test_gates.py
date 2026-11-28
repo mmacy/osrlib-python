@@ -179,10 +179,10 @@ class TestConditionEvaluation:
         """
         party = build_party()
         party.members[0].inventory.items.append(
-            MagicItemInstance(instance_id="magic-item-0009", template_id="arrow_plus_1", quantity=0)
+            MagicItemInstance(instance_id="magic-item-0009", template_id="arrows_plus_1", quantity=0)
         )
-        assert not hold(HasItemCondition(item_id="arrow_plus_1"), members=party.members)
-        assert first_holder(party.members, "arrow_plus_1") is None
+        assert not hold(HasItemCondition(item_id="arrows_plus_1"), members=party.members)
+        assert first_holder(party.members, "arrows_plus_1") is None
 
     def test_consumes_does_not_affect_evaluation(self):
         party = build_party()

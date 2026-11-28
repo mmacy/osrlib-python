@@ -613,7 +613,8 @@ class ClassDefinition(_Model):
         if not self.prime_requisites:
             raise ValueError("a class must have at least one prime requisite")
         levels = [row.level for row in self.progression]
-        if levels != list(range(1, self.max_level + 1)):
+        # The length comes first, so a huge max_level is refused without building its range.
+        if len(levels) != self.max_level or levels != list(range(1, self.max_level + 1)):
             raise ValueError(f"progression rows must cover levels 1-{self.max_level} in order")
         thresholds = [row.xp for row in self.progression]
         if thresholds != sorted(thresholds) or len(set(thresholds)) != len(thresholds):
