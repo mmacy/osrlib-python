@@ -18,7 +18,7 @@ defender's is 2.
 import pytest
 
 from crawl_fixtures import build_barrow_adventure
-from osrlib.core.effects import ActiveCondition, Condition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, has_condition
 from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.crawl.commands import (
     BattleDeclaration,
@@ -30,10 +30,22 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnMonsters,
 )
-from osrlib.crawl.events import GroupMovedEvent, MonsterFledEvent
+from osrlib.crawl.events import GroupMovedEvent, MemberMovedEvent, MonsterFledEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
-from positions_fixtures import HILD, TAM, attacks_by, battle, character, declare, monster_attacks, named, play, strike
+from positions_fixtures import (
+    HILD,
+    TAM,
+    attach,
+    attacks_by,
+    battle,
+    character,
+    declare,
+    monster_attacks,
+    named,
+    play,
+    strike,
+)
 
 RETREAT_BONUS = 2
 
@@ -182,3 +194,38 @@ class TestAMemberWhoRetreats:
         assert on_hild and on_others, "precondition: the other side struck Hild and another member"
         assert all(attack.defender_retreating for attack in on_hild)
         assert not any(attack.defender_retreating for attack in on_others)
+
+
+INVISIBLE = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE, permanent=True)
+
+MONSTERS_STRIKE_HILD_AND_OSRIC_SEED = 20
+"""A seed on which four goblins 5' away strike both Hild, who retreats, and another member in the first round."""
+
+
+class TestTheMarkerRevealsNothingNew:
+    """The field says only that the defender was retreating, which the players already know."""
+
+    def _retreat_round(self, *, invisible: bool) -> tuple[GameSession, str, list]:
+        game = battle(distance=5, count=4, first_seed=MONSTERS_STRIKE_HILD_AND_OSRIC_SEED)
+        if invisible:
+            for monster_id in game.encounter.groups[0].monster_ids:
+                attach(game, INVISIBLE, monster_id)
+                assert has_condition(game.combatant(monster_id), Condition.INVISIBLE), "precondition: unseen goblins"
+        hild = named(game, HILD[0])
+        return game, hild, play(game, declare(hild, "move", move="retreat"))
+
+    def test_an_invisible_attacker_changes_nothing_the_field_says(self):
+        """The marker follows the defender's declared retreat alone, whether or not the players can see the attacker."""
+        game, hild, events = self._retreat_round(invisible=True)
+        _, _, seen_events = self._retreat_round(invisible=False)
+        player_events = [event for event in events if event.visibility is Visibility.PLAYER]
+
+        attacks = monster_attacks(game, player_events)
+        assert {attack.defender_id == hild for attack in attacks} == {True, False}, "precondition: both kinds struck"
+        # The players declared Hild's retreat, and the same stream shows Hild's move.
+        assert any(isinstance(event, MemberMovedEvent) and event.character_id == hild for event in player_events)
+        assert all(attack.defender_retreating is (attack.defender_id == hild) for attack in attacks)
+        # The field is the same as when the players can see the goblins: it says nothing about the attacker.
+        marked = [(attack.defender_id, attack.defender_retreating) for attack in attacks]
+        seen = [(attack.defender_id, attack.defender_retreating) for attack in monster_attacks(game, seen_events)]
+        assert marked == seen
