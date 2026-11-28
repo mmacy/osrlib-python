@@ -31,7 +31,17 @@ from osrlib.core.events import Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import MemorizedSpell, SpellTemplate
 from osrlib.crawl.adventure import Adventure
-from osrlib.crawl.commands import AwardXP, Command, EnterDungeon, LearnSpell, PrepareSpells, Rest, SpawnMonsters
+from osrlib.crawl.commands import (
+    AddMember,
+    AwardXP,
+    Command,
+    EnterDungeon,
+    LearnSpell,
+    PrepareSpells,
+    RemoveMember,
+    Rest,
+    SpawnMonsters,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import MemberView, PlayerView
@@ -622,3 +632,115 @@ def test_the_views_guide_and_the_changelog_describe_the_lists():
         assert name in guide, name
         assert name in released, name
     assert "#326" in released
+
+
+# ---------------------------------------------------------------------- the session keeps the lists (issue #335)
+
+
+def _reloaded(game: GameSession) -> PlayerView:
+    """The player view of a copy of `game` loaded from its save, which has kept nothing from an earlier view."""
+    return _player_view(load_game(json.loads(json.dumps(save_game(game)))))
+
+
+def _matches_a_fresh_view(game: GameSession) -> PlayerView:
+    """Return `game`'s player view after checking that it's the view of a session that kept nothing."""
+    view = _player_view(game)
+    assert view.model_dump() == _reloaded(game).model_dump()
+    return view
+
+
+def test_the_lists_follow_a_level_gained_after_a_view():
+    """Wren is a 3rd-level magic-user with 5,000 XP. Two awards bring her to 20,000 XP and 5th level, whose one
+    3rd-level slot gives her book room for *fire ball*."""
+    game = casters()
+    wren = pf.named(game, "Wren")
+    assert "fire_ball" not in _sheet(_matches_a_fresh_view(game), "Wren").learnable_spells
+
+    assert game.execute(AwardXP(character_id=wren, amount=5000)).accepted
+    assert _sheet(_matches_a_fresh_view(game), "Wren").level == 4
+    assert game.execute(AwardXP(character_id=wren, amount=10000)).accepted
+    sheet = _sheet(_matches_a_fresh_view(game), "Wren")
+
+    assert (sheet.level, sheet.spell_slots[2]) == (5, 1)
+    assert "fire_ball" in sheet.learnable_spells
+
+
+def test_the_lists_follow_a_spell_learned_after_a_view():
+    game = casters()
+    wren = pf.named(game, "Wren")
+    assert "mire" in _sheet(_matches_a_fresh_view(game), "Wren").learnable_spells
+
+    assert game.execute(_learn(wren, "mire")).accepted
+    sheet = _sheet(_matches_a_fresh_view(game), "Wren")
+
+    assert "mire" in sheet.preparable_spells
+    assert "mire" not in sheet.learnable_spells
+
+
+def test_the_lists_follow_a_spell_taken_out_of_the_book_after_a_view():
+    """No command takes a spell out of a book, so the test sets the book as referee code would."""
+    game = casters()
+    wren = game.member(pf.named(game, "Wren"))
+    assert "magic_missile" in _sheet(_matches_a_fresh_view(game), "Wren").preparable_spells
+
+    wren.spell_book = ("light_mu",)
+    sheet = _sheet(_matches_a_fresh_view(game), "Wren")
+
+    assert sheet.preparable_spells == ("light_mu",)
+    assert "magic_missile" in sheet.learnable_spells
+
+
+def test_the_lists_follow_members_who_leave_and_join_after_a_view():
+    game = casters()
+    _matches_a_fresh_view(game)
+
+    assert game.execute(RemoveMember(character_id=pf.named(game, "Wren"))).accepted
+    assert "Wren" not in {sheet.name for sheet in _matches_a_fresh_view(game).party}
+    newcomer = member("Wren", "magic_user", 1, "sleep")
+    assert game.execute(AddMember(character=newcomer)).accepted
+    sheet = _sheet(_matches_a_fresh_view(game), "Wren")
+
+    assert (sheet.level, sheet.preparable_spells, sheet.learnable_spells) == (1, ("sleep",), ())
+
+
+def test_the_lists_follow_a_class_of_your_own_changed_after_a_view():
+    """Bryn's class casts from the warden's list. Given the same class casting from the witch's list, Bryn may
+    pray for *hex*, the adventure's witch spell, and for no warden spell."""
+    game = casters()
+    bryn = game.member(pf.named(game, "Bryn"))
+    assert _sheet(_matches_a_fresh_view(game), "Bryn").preparable_spells == ("mend_wounds",)
+
+    document = WARDEN.model_dump(mode="json")
+    document["abilities"] = [
+        {**ability, "params": {"spell_list": "witch"}} if ability["tag"] == "divine_magic" else ability
+        for ability in document["abilities"]
+    ]
+    bryn.custom_class = ClassDefinition.model_validate(document)
+    sheet = _sheet(_matches_a_fresh_view(game), "Bryn")
+
+    assert sheet.preparable_spells == ("hex",)
+
+
+def test_each_session_lists_from_its_own_catalog():
+    """Two sessions with the same party, one with the adventure's spells and one without, list different spells."""
+    with_spells = GameSession.new(party(), adventure(*SPELLS), seed=7)
+    without = GameSession.new(party(), adventure(), seed=7)
+
+    bundled_view, plain_view = _matches_a_fresh_view(with_spells), _matches_a_fresh_view(without)
+
+    assert "balm" in _sheet(bundled_view, "Oswin").preparable_spells
+    assert "balm" not in _sheet(plain_view, "Oswin").preparable_spells
+    assert _sheet(plain_view, "Bryn").preparable_spells == ()
+
+
+def test_a_loaded_save_lists_what_the_session_it_came_from_lists_after_more_play():
+    game = casters()
+    _matches_a_fresh_view(game)
+    loaded = load_game(json.loads(json.dumps(save_game(game))))
+    wren = pf.named(game, "Wren")
+
+    for session in (game, loaded):
+        assert session.execute(_learn(wren, "mire")).accepted
+        assert session.execute(AwardXP(character_id=wren, amount=5000)).accepted
+
+    assert _player_view(loaded).model_dump() == _matches_a_fresh_view(game).model_dump()

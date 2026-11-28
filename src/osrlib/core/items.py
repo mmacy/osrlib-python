@@ -2510,9 +2510,23 @@ def magic_item_template(instance: MagicItemInstance) -> MagicItemTemplate:
         # Ring of Protection
         ```
     """
+    global _templates_by_id
     from osrlib.data import load_magic_items
 
-    return load_magic_items().get(instance.template_id)
+    catalog = load_magic_items()
+    kept = _templates_by_id
+    if kept is None or kept[0] is not catalog:
+        kept = _templates_by_id = (catalog, {template.id: template for template in catalog.items})
+    template = kept[1].get(instance.template_id)
+    # An id the catalog lacks gets the catalog's own error.
+    return template if template is not None else catalog.get(instance.template_id)
+
+
+_templates_by_id: tuple[MagicItemCatalog, dict[str, MagicItemTemplate]] | None = None
+"""The compiled magic item catalog and its templates by id, which `magic_item_template` builds on its first call.
+
+The catalog is frozen, and the index is built again only if `load_magic_items` returns a different catalog.
+"""
 
 
 _MASKED_CATEGORY_NAMES = {

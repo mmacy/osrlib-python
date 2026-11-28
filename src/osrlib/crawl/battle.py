@@ -1537,7 +1537,17 @@ def _formation_width(session) -> int | None:
     from osrlib.crawl import _light
 
     level = _party_location._level(session)
-    frontage_feet = _frontage_cells(level, _party_location._position(session)) * _light._CELL_FEET
+    position = _party_location._position(session)
+    # The frontage depends only on the level and the cell, and a level is frozen. So the session stores the last
+    # frontage with the level and the cell it was measured on, because a player view and a battle round measure the
+    # same cell again.
+    kept = session._frontage
+    if kept is not None and kept[0] is level and kept[1] == position:
+        cells = kept[2]
+    else:
+        cells = _frontage_cells(level, position)
+        session._frontage = (level, position, cells)
+    frontage_feet = cells * _light._CELL_FEET
     return max(1, frontage_feet // FIGHTER_FRONTAGE_FEET)
 
 

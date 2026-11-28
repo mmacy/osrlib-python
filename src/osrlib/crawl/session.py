@@ -738,6 +738,14 @@ class GameSession:
         # session, so `views._spell_mode_views` and `views._missile_counts` build each one once.
         self._spell_mode_views: dict[tuple[str, bool], tuple[Any, ...]] = {}
         self._missile_effects: dict[str, tuple[Any, Any]] | None = None
+        # The catalog's spells by id, which `views._spell_names` builds once.
+        self._spells_by_id: dict[str, Any] | None = None
+        # Each party member's class, level, and spell book, and the `preparable_spells` and `learnable_spells` that
+        # `_spells._spell_lists` computed from them. It computes them again when one of the three differs. A save
+        # doesn't include them.
+        self._spell_lists: dict[str, tuple[Any, int, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
+        # The last level and cell `battle._formation_width` measured, and the frontage it found there, in cells.
+        self._frontage: tuple[Any, tuple[int, int], int] | None = None
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See

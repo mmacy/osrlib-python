@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 
 from osrlib.core.character import Character
 from osrlib.core.clock import TimeUnit
+from osrlib.core.combat import incapacitated
 from osrlib.core.creature import Creature
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
 from osrlib.core.events import Event, SavingThrowRolledEvent
@@ -83,9 +84,10 @@ def _prepare_now(session, member, profile: CasterProfile | None) -> tuple[bool, 
     """Return the member view's `can_prepare_now` and `needs_sleep_to_prepare`, with `profile` the member's.
 
     It computes `can_prepare_now` from the checks of `PrepareSpells` that don't read the selections, in the order the
-    session makes them: the mode, whether the member can act, the class, and the sleep rule.
+    session makes them: the mode, whether the member can act, the class, and the sleep rule. `member` is a party
+    member, so the check of whether the member can act is `_member_able`'s without its lookup of the id.
     """
-    able = session.mode in PrepareSpells.allowed_modes and not _member_able(session, member.id)[1]
+    able = session.mode in PrepareSpells.allowed_modes and not incapacitated(member)
     can_prepare_now = able and _prepare_refusal(session, member, profile) is None
     return can_prepare_now, profile is not None and _needs_sleep(session, member)
 
@@ -114,11 +116,41 @@ def _unknown_book_spell(catalog: SpellCatalog, member: Character) -> str | None:
     return next((spell_id for spell_id in member.spell_book if spell_id not in known), None)
 
 
+def _spell_lists(session, member: Character) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the member view's `preparable_spells` and `learnable_spells`, stored for each member.
+
+    `_preparable_spells` and `_learnable_spells` compute the lists. They depend only on the member's class, level,
+    and spell book, and on the session's catalog, which never changes in a session. The session stores each member's
+    lists in `GameSession._spell_lists` with the class, level, and book they came from, and computes them again when
+    any of the three differs from the stored value. So no code has to clear an entry when it changes a member. A
+    class definition is frozen, so the stored one is compared by identity before equality. When the map has more
+    entries than the party has members, it drops the entries of the members who have left.
+    """
+    definition = member.definition
+    kept = session._spell_lists.get(member.id)
+    if (
+        kept is not None
+        and (kept[0] is definition or kept[0] == definition)
+        and kept[1] == member.level
+        and kept[2] == member.spell_book
+    ):
+        return kept[3], kept[4]
+    preparable = _preparable_spells(session, member)
+    learnable = _learnable_spells(session, member)
+    lists = session._spell_lists
+    lists[member.id] = (definition, member.level, member.spell_book, preparable, learnable)
+    if len(lists) > len(session.party.members):
+        current = {party_member.id for party_member in session.party.members}
+        for member_id in [member_id for member_id in lists if member_id not in current]:
+            del lists[member_id]
+    return preparable, learnable
+
+
 def _preparable_spells(session, member: Character) -> tuple[str, ...]:
     """Return the ids of the spells a `PrepareSpells` accepts one normal-form copy of, in the catalog's order.
 
     The checks that belong to the moment don't apply: whether the party has slept, the session's mode, and whether
-    the member can act. It's the member view's `preparable_spells`.
+    the member can act. It's the member view's `preparable_spells`, which `_spell_lists` stores for each member.
     """
     return _preparable_spell_ids(member, member.definition, session.effective_spells)
 
@@ -127,7 +159,7 @@ def _learnable_spells(session, member: Character) -> tuple[str, ...]:
     """Return the ids of the spells a `LearnSpell` accepts, in the catalog's order.
 
     It makes the same checks as `_handle_learn_spell` after `_member_able`, which checks the moment, so it's the
-    member view's `learnable_spells`.
+    member view's `learnable_spells`, which `_spell_lists` stores for each member.
     """
     catalog = session.effective_spells
     if _unknown_book_spell(catalog, member) is not None:
