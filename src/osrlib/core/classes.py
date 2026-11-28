@@ -456,7 +456,57 @@ class ClassAbility(_Model):
 
     A `divine_magic` or `arcane_magic` ability has a `spell_list`, the id of the spell list the class casts from, like
     `"magic_user"`. [`ClassDefinition`][osrlib.core.classes.ClassDefinition] refuses a casting ability without one.
+
+    Constructing the ability raises `pydantic.ValidationError` when a param that play reads as a whole number isn't
+    one, so `model_validate` refuses a character, a party, or a save whose custom class has such a param. The check
+    reads the number with `int()`, as play does, so `"2"` passes. The whole-number params, by tag:
+
+    - `listening_at_doors`, `detect_secret_doors`, `detect_room_traps`, and `detect_construction_tricks`:
+      `chance_in_six`.
+    - `infravision`: `range_feet`.
+    - `initiative_bonus` and `missile_attack_bonus`: `bonus`.
+    - `back_stab`: `attack_bonus` and `damage_multiplier`.
+    - `defensive_bonus`: `ac_bonus`.
+    - `scroll_use`: `min_level` and `error_pct`.
+
+    Any other key, and every key of a tag the list leaves out, can have any value.
     """
+
+    @model_validator(mode="after")
+    def _whole_number_params_read(self) -> ClassAbility:
+        for key in _WHOLE_NUMBER_PARAMS.get(self.tag, ()):
+            if key in self.params:
+                _class_param(self.params, key, 0)
+        return self
+
+
+_WHOLE_NUMBER_PARAMS: dict[str, tuple[str, ...]] = {
+    "listening_at_doors": ("chance_in_six",),
+    "detect_secret_doors": ("chance_in_six",),
+    "detect_room_traps": ("chance_in_six",),
+    "detect_construction_tricks": ("chance_in_six",),
+    "infravision": ("range_feet",),
+    "initiative_bonus": ("bonus",),
+    "missile_attack_bonus": ("bonus",),
+    "back_stab": ("attack_bonus", "damage_multiplier"),
+    "defensive_bonus": ("ac_bonus",),
+    "scroll_use": ("min_level", "error_pct"),
+}
+"""The params that play reads from a class ability as whole numbers, by tag. Every reader reads them with
+`_class_param`."""
+
+
+def _class_param(params: Mapping[str, int | str], key: str, default: int) -> int:
+    """Return a class ability's whole-number param as `int()` reads it, or `default` when the params don't have it.
+
+    Raises:
+        ValueError: If `int()` can't read the value. The message names the key.
+    """
+    value = params.get(key, default)
+    try:
+        return int(value)
+    except ValueError:
+        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
 
 
 class ClassDefinition(_Model):
@@ -1133,7 +1183,7 @@ def detection_check(chance_in_six: int, *, stream: RngStream) -> DetectionResult
 def _ability_chance(definition: ClassDefinition, tag: str) -> int | None:
     for ability in definition.abilities:
         if ability.tag == tag:
-            return int(ability.params.get("chance_in_six", 0))
+            return _class_param(ability.params, "chance_in_six", 0)
     return None
 
 
