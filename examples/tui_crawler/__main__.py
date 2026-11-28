@@ -1,6 +1,6 @@
 """The crawler's loop: read a line, parse to a command, execute, render the events.
 
-Plain synchronous terminal I/O on the standard library alone — the library never
+Plain synchronous terminal I/O on the standard library alone. The library never
 renders or prompts; this loop owns both. `--seed N --script FILE` replays a text
 command transcript non-interactively (the integration test's path).
 """
@@ -50,9 +50,9 @@ _DIRECTIONS = {"n": "north", "s": "south", "e": "east", "w": "west"}
 def _run(session, command):
     """Execute one command and print every player-visible event it came back with.
 
-    The result envelope already carries the whole chain — everything a nested
+    The result envelope already carries the whole chain (everything a nested
     listener-issued command logged, the interpreter's reactions included, folds
-    into `result.events` in log order — so rendering is a plain iteration.
+    into `result.events` in log order), so rendering is a plain iteration.
     A rejection prints its code, and the authored refusal text when a gate wrote
     one.
     """
@@ -61,7 +61,7 @@ def _run(session, command):
         reasons = []
         for rejection in result.rejections:
             refusal = rejection.params.get("refusal")
-            reasons.append(f"{rejection.code} — {refusal}" if refusal else rejection.code)
+            reasons.append(f"{rejection.code}: {refusal}" if refusal else rejection.code)
         print("  (refused: " + ", ".join(reasons) + ")")
         return result
     for event in result.events:
@@ -168,7 +168,7 @@ def _status(session: GameSession) -> None:
     # by the journal.
     for quest in view.quests:
         objectives = ", ".join(f"{objective.name} {objective.state}" for objective in quest.objectives)
-        print(f"  Quest: {quest.name}" + (f" — {objectives}" if objectives else ""))
+        print(f"  Quest: {quest.name}" + (f" ({objectives})" if objectives else ""))
 
 
 def _journal(session: GameSession) -> None:
@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     session.register_listener(Interpreter(session))
     # --8<-- [end:register-interpreter]
 
-    print(f"— {adventure.name} —")
+    print(f"== {adventure.name} ==")
     print(adventure.description)
     for hook in adventure.hooks:
         print(f"Hook: {hook}")

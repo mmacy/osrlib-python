@@ -1,1 +1,1 @@
-"""Example games built on osrlib — game code only, no library changes."""
+"""Example games built on osrlib: game code only, no library changes."""
