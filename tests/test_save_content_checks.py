@@ -845,3 +845,11 @@ def test_a_party_or_character_document_with_a_number_int_cant_read_is_refused(va
     character["payload"]["xp"] = value
     with pytest.raises(ContentValidationError):
         Character.from_document(character)
+
+
+def test_a_battle_whose_hiding_names_no_party_member_is_refused():
+    """In 2.13.0 such a save loaded, and the next battle round raised `ValueError: no party member` (#451)."""
+    document = copy.deepcopy(_base("battle"))
+    document["payload"]["battle"]["hiding"]["zz_unknown"] = True
+    with pytest.raises(ContentValidationError, match="battle hiding names 'zz_unknown', which is no party member"):
+        load_game(document)

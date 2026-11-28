@@ -100,7 +100,7 @@ assert parse_any_event(event_payload) == moved.events[0]
 assert parse_any_event({"event_type": "some_future_event", "code": "x.y"}) is None
 ```
 
-If `command_type` or `event_type` (and event `code`) matches a known class, but required fields are missing or have invalid types, the parser raises [`ContentValidationError`][osrlib.errors.ContentValidationError]:
+If `command_type` or `event_type` (and event `code`) matches a known class, but required fields are missing or have invalid types, the parser raises [`ContentValidationError`][osrlib.errors.ContentValidationError]. It raises the same error when the value you pass isn't a mapping, such as a JSON array or number. A `command_type` or `event_type` that isn't a string names no class, so the parser returns `None` for it:
 
 ```{.python .no-run}
 # A malformed payload of a *known* type is a broken API contract: it raises, never rejects.
