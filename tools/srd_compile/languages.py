@@ -1,7 +1,7 @@
 """Parser for the SRD's Languages page → `languages.json`.
 
 Compiles Common plus the twenty Other Languages (21 ids referenced by class natives
-and INT-granted choices). Alignment tongues are not data entries — they derive from
+and INT-granted choices). Alignment tongues are not data entries. They derive from
 the alignment enum. `choosable` marks the Other Languages table's entries, available
 to characters with high INT.
 """

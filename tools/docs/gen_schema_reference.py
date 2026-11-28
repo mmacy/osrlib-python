@@ -59,7 +59,7 @@ with mkdocs_gen_files.open("reference/commands/index.md", "w") as index:
         "One page per command in the engine's registry, each carrying the model's JSON Schema "
         "and the session modes that accept it. The complete command surface as a single "
         "discriminated union (keyed on `command_type`) is downloadable as "
-        "[commands.json](commands.json) — load it as a tool definition or validate requests "
+        "[commands.json](commands.json). Load it as a tool definition or validate requests "
         "against it without scraping these pages.\n\n"
     )
     index.write("| Command | Wire type | Legal modes |\n|---|---|---|\n")
@@ -104,8 +104,8 @@ for group_title, members in (
 with mkdocs_gen_files.open("reference/events/index.md", "w") as index:
     index.write("# Event schemas\n\n")
     index.write(
-        "One page per event in the engine's registry — the kernel events the rules resolutions "
-        "emit, and the crawl events the session framework adds — each carrying the model's JSON "
+        "One page per event in the engine's registry (the kernel events the rules resolutions "
+        "emit, and the crawl events the session framework adds), each carrying the model's JSON "
         "Schema, its default visibility, and its message codes. The complete event surface as a "
         "single discriminated union (keyed on `event_type`) is downloadable as "
         "[events.json](events.json).\n\n"

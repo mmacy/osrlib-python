@@ -3,14 +3,14 @@
 Hazards handled here: class stat blocks are two-column key/value tables (the demihuman
 pages carry a `Demihuman Class` header row); progression tables have multi-row spanned
 headers (`Saving Throws`, `Spells`); HD entries above name level are flat bonuses with
-a footnote asterisk (`9d8+2*`) meaning CON no longer applies — the asterisk is data;
+a footnote asterisk (`9d8+2*`) meaning CON no longer applies (the asterisk is data);
 THAC0 is dual-format (`19 [0]`); numbers use commas.
 
 XP-modifier tiers: single-prime-requisite classes get the standard prime requisite
 table expressed as best-first tiers (the penalty rows only work under
 first-match-wins). The elf's and halfling's multi-prime-requisite tiers are prose, not
 tables, and are hand-authored in `overrides/classes.json` rather than brittle prose
-parsing — the parser emits no tiers for them.
+parsing, so the parser emits no tiers for them.
 
 Level titles come from the Advancement page's per-class lists.
 """

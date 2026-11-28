@@ -7,7 +7,7 @@ uv run python -m tools.srd_compile
 ```
 
 Output is deterministic and diff-reviewable: JSON with sorted keys, 2-space indent,
-LF line endings, a trailing newline, entries sorted by id, and no timestamps —
+LF line endings, a trailing newline, entries sorted by id, and no timestamps, so
 regenerating from an unchanged `srd/` is byte-identical. Every output validates
 through the same frozen osrlib models the shipped loaders use, so a bad parse fails
 the build instead of shipping.

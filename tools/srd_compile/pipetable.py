@@ -24,7 +24,7 @@ def strip_links(text: str) -> str:
 def clean_cell(text: str) -> str:
     """Normalize a table cell: strip links and collapse whitespace.
 
-    Emphasis markers are left alone — an asterisk can be data (`9d8+3*`).
+    Emphasis markers are left alone, because an asterisk can be data (`9d8+3*`).
     """
     return re.sub(r"\s+", " ", strip_links(text)).strip()
 
@@ -39,7 +39,7 @@ def parse_tables(markdown: str) -> list[list[list[str]]]:
 
     Returns:
         A list of tables; each table is a list of rows of cleaned cells, with
-        separator rows removed. Header rows are kept — the SRD's multi-row spanned
+        separator rows removed. Header rows are kept. The SRD's multi-row spanned
         headers are the caller's business.
     """
     tables: list[list[list[str]]] = []

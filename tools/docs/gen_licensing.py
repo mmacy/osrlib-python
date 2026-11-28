@@ -1,7 +1,7 @@
 """Generate the licensing page: the MIT/OGC split, the trademark disclaimer, and the OGL text.
 
-Runs under mkdocs-gen-files at build time. The Open Game License text — including the
-complete Section 15 copyright notice with the osrlib compilation entry — is read from the
+Runs under mkdocs-gen-files at build time. The Open Game License text, including the
+complete Section 15 copyright notice with the osrlib compilation entry, is read from the
 copy that ships inside the data package, so the site and the wheel can never disagree
 about the license the data carries.
 """
@@ -18,8 +18,8 @@ _PREAMBLE = """\
 osrlib contains two kinds of material under two licenses:
 
 - **Library code** is licensed under the [MIT license](https://github.com/mmacy/osrlib-python/blob/main/LICENSE).
-- **SRD-derived content** — the compiled game data that ships inside the package as `osrlib.data`, and the scraped
-  SRD text in the repository it is compiled from — is Open Game Content used under the Open Game License 1.0a,
+- **SRD-derived content** (the compiled game data that ships inside the package as `osrlib.data`, and the scraped
+  SRD text in the repository it is compiled from) is Open Game Content used under the Open Game License 1.0a,
   reproduced below with its complete Section 15 copyright notice. The data package ships its own copy of the
   license inside the built distribution.
 

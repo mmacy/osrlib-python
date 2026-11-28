@@ -1,12 +1,12 @@
 """Parser for the SRD equipment pages → `equipment.json`.
 
-Sources — beware the filenames: `Weapons.md` and `Armour_and_Shields.md` are the
+Sources: beware the filenames. `Weapons.md` and `Armour_and_Shields.md` are the
 *magic item* pages. Mundane weapon/armour tables live in `Weapons_and_Armour.md`, gear
 in `Adventuring_Gear.md`, and treasure weights in `Time%2C_Weight%2C_Movement.md` (the
 URL-encoded scrape filename).
 
 Torch, holy water, and burning oil appear in both the 22-row Weapon Combat Stats table
-and the 24-row Adventuring Gear list. Pinned: one entry per physical item — they
+and the 24-row Adventuring Gear list. Pinned: one entry per physical item. They
 compile as gear carrying an embedded combat facet, so the weapons list holds the 19
 pure weapons and no item ever has two ids.
 
@@ -14,7 +14,7 @@ Decided oddities: torch cost `1 (for 6)` normalizes to lot size 6; holy water an
 burning oil weight `-` means no tracked weight (gear is covered by the
 detailed-encumbrance flat 80 coins); sling stones cost `Free` compiles to cost 0, lot
 size 1; `Stakes (3) and mallet` is one kit item; the ammunition table has no weight
-column and compiles to weight 0 — per the SRD, missile weapon weights already include
+column and compiles to weight 0 because, per the SRD, missile weapon weights already include
 the ammunition and its container.
 
 Every entry gets the names a sentence uses for one unit and for two or more. The display name
@@ -77,7 +77,7 @@ _GEAR_LOT_SIZES = {"torch": 6, "iron_spikes": 12, "rations_iron": 7, "rations_st
 # 30' radius and burns for 1 hour (6 turns)"; lantern "burns one oil flask every four
 # hours (24 turns)"; tinder box "one round per attempt, 2-in-6 chance of success";
 # rations mark the daily consumable (the 7-day lot quantity already ships via
-# `_GEAR_LOT_SIZES`, so no duplicate day count — the standard/iron distinction rides
+# `_GEAR_LOT_SIZES`, so no duplicate day count; the standard/iron distinction rides
 # the ids). Flame brightness is the printed 1-in-6 wandering baseline; *continual
 # light* carries `"daylight"`.
 _GEAR_MECHANICS: dict[str, dict[str, int | str | bool]] = {
