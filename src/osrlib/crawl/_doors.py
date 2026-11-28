@@ -4,16 +4,19 @@ A door gets an entry in `DungeonState.doors` the first time a command or the ref
 helpers here read a default built from the door's authored spec, so reading a door never changes the state.
 """
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
 from osrlib.core.events import Event
 from osrlib.core.items import _item_name_fields
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _door_trap_check
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
-from osrlib.crawl._light import _requires_light
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _area_ref, _edge_ref, _level, _position
 from osrlib.crawl._party_members import _consume_item, _consumed_item_id, _find_item, _member_able
+from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import CloseDoor, ForceDoor, ListenAtDoor, OpenDoor, PickLock, WedgeDoor
 from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, step
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, ItemConsumedEvent, ListenedEvent
@@ -117,7 +120,7 @@ def _known_door(session, direction: Direction):
     edge = _level(session).edge(_position(session), direction)
     if edge.kind is not EdgeKind.DOOR:
         return None
-    state = _door_state(session, direction)
+    state = _read_door_state(session, edge, _edge_ref(session, direction))
     if edge.door.kind == "secret" and not state.discovered:
         return None
     return edge, state
@@ -261,20 +264,64 @@ def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], li
     ]
 
 
-def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejection], list[Event]]:
-    member, rejections = _member_able(session, command.character_id)
-    if rejections:
-        return rejections, []
-    known = _known_door(session, command.direction)
+def _door_reading(readings: _Readings, direction: Direction):
+    """`_known_door`'s answer for `direction`, and the door's reference, read once for the readings."""
+
+    def read():
+        known = _known_door(readings.session, direction)
+        return known, _edge_ref(readings.session, direction) if known is not None else None
+
+    return readings.once(("door", direction), read)
+
+
+def _listen_place(readings: _Readings, direction: Direction) -> tuple[tuple[Rejection, ...], Sequence[str]]:
+    """The door's part of the `ListenAtDoor` check: the rejection for no known door, and who has listened at it."""
+    known, ref = _door_reading(readings, direction)
     if known is None:
-        return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
-    light_rejections = _requires_light(session, member, infravision_suffices=True)
-    if light_rejections:
-        return light_rejections, []
-    ref = _edge_ref(session, command.direction)
-    attempts = session.dungeon_state.listen_attempts.setdefault(ref, [])
-    if member.id in attempts:
-        return [Rejection(code="exploration.listen.already_tried", params={"character": member.id})], []
+        return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), ()
+    return (), readings.session.dungeon_state.listen_attempts.get(ref, ())
+
+
+def _listen_rejections(readings: _Readings, direction: Direction) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
+    """Return, for each member, the member and the rejections that their `ListenAtDoor` toward `direction` gets now.
+
+    `_handle_listen_at_door` asks for its one member, and the player view's `EdgeView.listen_rejections` asks for the
+    whole party, so the view and the command can't disagree. The checks for each member run in this order: whether
+    the member can act, whether a door the party knows of faces `direction`, the party's light and the member's
+    infravision, and whether the member has listened at that door before. An undiscovered secret door gets the
+    rejection that blank wall gets. The door is read the first time a member passes the member check, and once for
+    all the members, so a command refused because its member can't act reads no door. The attempt is recorded for
+    the door, so a member who listened at it from one side is refused from the other. The call draws nothing and
+    changes nothing.
+
+    Args:
+        readings: The readings of the session, built for the listeners' ids.
+        direction: The side of the party's cell that the door is on.
+
+    Returns:
+        A pair for each id: the member, or `None` when the member check refuses, and the rejections, empty when the
+            handler would accept the command.
+    """
+    answers: dict[str, tuple[Any, tuple[Rejection, ...]]] = {}
+    for character_id, (member, rejections) in readings.able.items():
+        if rejections:
+            answers[character_id] = (member, rejections)
+            continue
+        no_door, attempts = readings.once(("listen", direction), lambda: _listen_place(readings, direction))
+        rejections = no_door or readings.light_rejections(member, infravision_suffices=True)
+        if not rejections and member.id in attempts:
+            rejections = (Rejection(code="exploration.listen.already_tried", params={"character": member.id}),)
+        answers[character_id] = (member, rejections)
+    return answers
+
+
+def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejection], list[Event]]:
+    member, rejections = _listen_rejections(_Readings(session, (command.character_id,)), command.direction)[
+        command.character_id
+    ]
+    if rejections:
+        return list(rejections), []
+    attempts = session.dungeon_state.listen_attempts.setdefault(_edge_ref(session, command.direction), [])
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     attempts.append(member.id)
@@ -303,28 +350,93 @@ def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejecti
     return [], events
 
 
-def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list[Event]]:
-    member, rejections = _member_able(session, command.character_id)
-    if rejections:
-        return rejections, []
-    definition = member.definition
-    if not definition.thief_skills:
-        return [Rejection(code="exploration.lock.not_a_thief", params={"character": member.id})], []
-    if _find_item(member, "thieves_tools") is None:
-        return [Rejection(code="exploration.lock.no_tools", params={"character": member.id})], []
-    known = _known_door(session, command.direction)
+def _pick_lock_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
+    """The first steps of the `PickLock` check, which read only the member.
+
+    They ask whether the member can act, is a thief, and carries thieves' tools.
+    """
+    member, rejections = readings.able[character_id]
+    if not rejections and not readings.thief(member):
+        rejections = (Rejection(code="exploration.lock.not_a_thief", params={"character": member.id}),)
+    if not rejections and _find_item(member, "thieves_tools") is None:
+        rejections = (Rejection(code="exploration.lock.no_tools", params={"character": member.id}),)
+    return member, rejections
+
+
+def _pick_lock_place(
+    readings: _Readings, direction: Direction, players_view: bool
+) -> tuple[tuple[Rejection, ...], Mapping[str, int]]:
+    """The door's part of the `PickLock` check: its rejection, if any, and the level at which each thief failed it."""
+    known, ref = _door_reading(readings, direction)
     if known is None:
-        return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
+        return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
     edge, state = known
-    if not edge.door.locked or state.unlocked:
-        return [Rejection(code="exploration.lock.not_locked")], []
-    light_rejections = _requires_light(session, member, infravision_suffices=False)
-    if light_rejections:
-        return light_rejections, []
+    # The players know a door has no lock while it stands open because they opened it: OpenDoor and ForceDoor
+    # refuse a locked door. A door that started open or that the referee opened tells them nothing.
+    lock_seen = state.open and state.opened_by_party
+    locked = edge.door.locked if not players_view or lock_seen else True
+    if not locked or state.unlocked:
+        return (Rejection(code="exploration.lock.not_locked"),), {}
+    return (), readings.session.dungeon_state.lock_failures.get(ref, {})
+
+
+def _pick_lock_rejections(
+    readings: _Readings, direction: Direction, *, players_view: bool = False
+) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
+    """Return, for each member, the member and the rejections that their `PickLock` toward `direction` gets now.
+
+    `_handle_pick_lock` asks for its one member, and the player view's `EdgeView.pick_lock_rejections` asks for the
+    whole party, so the view and the command can't disagree. The checks for each member run in this order: whether
+    the member can act, is a thief, and carries thieves' tools, whether a door the party knows of faces `direction`,
+    whether the door is locked, the party's light, and whether the thief failed at this lock at their current level
+    or higher. The steps that read only the member run once for each member, in `_pick_lock_member_rejections`. The
+    door and its lock are read the first time a member passes them, and once for all the members, so a command
+    refused on a member step reads no door. The call draws nothing and changes nothing.
+
+    Whether a door is locked is authored and hidden: the players learn it by trying the door. With `players_view`,
+    the lock check reads the door's authored lock only while the door stands open because the party opened it, with
+    an `OpenDoor` or a `ForceDoor`, which a locked door refuses. Every other door counts as locked unless its state
+    is `unlocked`, including a door that started open or that the referee opened, because the players haven't seen
+    its lock. The player view passes it, so the view never shows the players that a door has no lock before play
+    has shown them. A `PickLock` at such a door with no lock still gets `exploration.lock.not_locked`. A door the
+    party opened and then closed counts as locked again, because a referee's `SetDoorState` can lock a door again.
+
+    Args:
+        readings: The readings of the session, built for the thieves' ids.
+        direction: The side of the party's cell that the door is on.
+        players_view: Whether to leave the door's authored lock out of the check, as the player view does.
+
+    Returns:
+        A pair for each id: the member, or `None` when the member check refuses, and the rejections, empty when the
+            handler would accept the command.
+    """
+    answers: dict[str, tuple[Any, tuple[Rejection, ...]]] = {}
+    for character_id in readings.able:
+        member, rejections = readings.member_answer("pick_lock", character_id, _pick_lock_member_rejections)
+        if rejections:
+            answers[character_id] = (member, rejections)
+            continue
+        door_rejections, failures = readings.once(
+            ("pick_lock", direction, players_view), lambda: _pick_lock_place(readings, direction, players_view)
+        )
+        rejections = door_rejections
+        if not rejections:
+            rejections = readings.light_rejections(member, infravision_suffices=False)
+        failed_at = failures.get(member.id) if not rejections else None
+        if failed_at is not None and member.level <= failed_at:
+            rejections = (Rejection(code="exploration.lock.locked_out", params={"character": member.id}),)
+        answers[character_id] = (member, rejections)
+    return answers
+
+
+def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list[Event]]:
+    member, rejections = _pick_lock_rejections(_Readings(session, (command.character_id,)), command.direction)[
+        command.character_id
+    ]
+    if rejections:
+        return list(rejections), []
+    definition = member.definition
     ref = _edge_ref(session, command.direction)
-    failed_at = session.dungeon_state.lock_failures.get(ref, {}).get(member.id)
-    if failed_at is not None and member.level <= failed_at:
-        return [Rejection(code="exploration.lock.locked_out", params={"character": member.id})], []
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     result = thief_skill_check(member, definition, "open_locks", stream=session.streams.get(EXPLORATION_STREAM))

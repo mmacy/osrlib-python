@@ -29,12 +29,12 @@ from osrlib.crawl.commands import (
     MoveParty,
     SetFlag,
 )
-from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.dungeon import Direction, PartyLocation, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import TownEnteredPattern
-from osrlib.crawl.views import EncounterGroupView
+from osrlib.crawl.views import EdgeView, EncounterGroupView, MapFeatureView, PlayerView
 
 # "character-0005" is the id the first member an `AddMember` adds gets, so the fuzz can
 # address a member who joined during play.
@@ -382,7 +382,9 @@ def test_gated_content_only_ever_rejects_and_never_leaks_its_wiring(seed, comman
     for command in commands:
         session.execute(command)  # must never raise
     blob = session.view(Visibility.PLAYER).model_dump_json()
-    for wiring in ("requires", "condition_type", "has_item", "guidance", "sentinel", "ferryman"):
+    # A gate's wiring serializes under the `"requires"` key. The bare word also appears in the rejection code
+    # `exploration.action.requires_light`, which the view's attempt rejections carry, so the check looks for the key.
+    for wiring in ('"requires"', "condition_type", "has_item", "guidance", "sentinel", "ferryman"):
         assert wiring not in blob
 
 
@@ -419,7 +421,7 @@ def test_triggered_content_never_raises_and_never_leaks_its_wiring(seed, command
         "portcullis-rises",
         "guard-ambush",
         "Chain rattles",  # the fired beat is the referee's line
-        "requires",
+        '"requires"',  # the key, because `exploration.action.requires_light` is a rejection code the view carries
         "condition_type",
         "guidance",
     ):
@@ -467,6 +469,76 @@ def test_the_group_view_has_exactly_the_reviewed_keys():
     # The property test below reaches an encounter in only some of its examples, so this pins the model directly: a
     # field added to the group view fails here on every run until it is added to the reviewed set.
     assert set(EncounterGroupView.model_fields) == GROUP_VIEW_KEYS
+
+
+EDGE_VIEW_KEYS = {"kind", "door_open", "door_wedged", "trap_state", "listen_rejections", "pick_lock_rejections"}
+"""Every key an edge may have in the player view. A new key is a decision about what the players see."""
+
+MAP_FEATURE_VIEW_KEYS = {
+    "id",
+    "kind",
+    "description",
+    "cell",
+    "area_id",
+    "trap_state",
+    "emptied",
+    "inspect_rejections",
+    "remove_trap_rejections",
+}
+"""Every key a map feature may have in the player view. A new key is a decision about what the players see."""
+
+PLAYER_VIEW_KEYS = {
+    "adventure_name",
+    "adventure_description",
+    "town_name",
+    "town_description",
+    "town_services",
+    "town_healing_prices",
+    "town_healing_rejections",
+    "town_healing_caster_levels",
+    "town_healing_mode_rejections",
+    "town_healing_mode_names",
+    "town_healing_funds_gp",
+    "party",
+    "location",
+    "clock_rounds",
+    "mode",
+    "explored",
+    "dungeons",
+    "can_travel_to_town",
+    "features_here",
+    "search_rejections",
+    "piles",
+    "emptied_caches",
+    "effects",
+    "spell_names",
+    "reversed_spell_names",
+    "spell_levels",
+    "spell_ranges",
+    "reversed_spell_ranges",
+    "spell_range_texts",
+    "reversed_spell_range_texts",
+    "spell_modes",
+    "reversed_spell_modes",
+    "item_names",
+    "item_names_plural",
+    "valuable_names",
+    "valuable_phrases",
+    "fatigued",
+    "exhausted",
+    "deprivation",
+    "journal",
+    "quests",
+    "encounter",
+    "supplies",
+}
+"""Every top-level key of the player view. A new key is a decision about what the players see."""
+
+
+def test_the_edge_feature_and_player_views_have_exactly_the_reviewed_keys():
+    assert set(EdgeView.model_fields) == EDGE_VIEW_KEYS
+    assert set(MapFeatureView.model_fields) == MAP_FEATURE_VIEW_KEYS
+    assert set(PlayerView.model_fields) == PLAYER_VIEW_KEYS
 
 
 @settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -541,8 +613,9 @@ def test_the_player_view_never_leaks(seed, commands):
     assert "exploration.detection.rolled" not in blob
     # Gate wiring is content wiring, and content wiring is the game's secret: the
     # edge projection carries kind and door state only, never the condition that
-    # guards the door, its narrative block, or the guidance inside it.
-    for wiring in ("requires", "condition_type", "has_item", "guidance", "refusal"):
+    # guards the door, its narrative block, or the guidance inside it. `"requires"` is checked as a key, because the
+    # rejection code `exploration.action.requires_light` in the attempt rejections contains the bare word.
+    for wiring in ('"requires"', "condition_type", "has_item", "guidance", "refusal"):
         assert wiring not in blob
     # The view carries chosen beats as flat strings (a quest's offer under
     # `narrative`, nothing else) and never a narrative block: no field name of one
@@ -570,6 +643,30 @@ def test_the_player_view_never_leaks(seed, commands):
         assert [entry["id"] for entry in quest_view["objectives"]] == [
             objective_id for objective_id, objective in state.objectives.items() if objective.revealed
         ]
+    # The attempt rejections answer only for the party's cell: the doors on its sides and the caches the feature
+    # commands accept there. A door's lock is hidden until someone tries it, so `not_locked` appears only on a door
+    # the party has unlocked.
+    assert set(parsed) == PLAYER_VIEW_KEYS
+    location = session.dungeon_state.location
+    party_edges = (
+        {edge_key(location.position, direction) for direction in Direction} if location.position is not None else set()
+    )
+    for level_view in parsed["explored"]:
+        here = (level_view["dungeon_id"], level_view["level_number"]) == (location.dungeon_id, location.level_number)
+        for key_text, edge in level_view["edges"].items():
+            assert set(edge) == EDGE_VIEW_KEYS
+            if edge["listen_rejections"] or edge["pick_lock_rejections"]:
+                assert here and key_text in party_edges and edge["kind"] == "door", key_text
+            for rejections in edge["pick_lock_rejections"].values():
+                if any(rejection["code"] == "exploration.lock.not_locked" for rejection in rejections):
+                    door_ref = f"{level_view['dungeon_id']}:{level_view['level_number']}:{key_text}"
+                    assert session.dungeon_state.doors[door_ref].unlocked, door_ref
+        for feature_view in level_view["features"]:
+            assert set(feature_view) == MAP_FEATURE_VIEW_KEYS
+            if feature_view["inspect_rejections"] or feature_view["remove_trap_rejections"]:
+                assert here and feature_view["id"] in parsed["features_here"]
+    if parsed["search_rejections"]:
+        assert parsed["mode"] == "exploring"
 
 
 def test_odometer_never_drifts_from_the_closed_form():
