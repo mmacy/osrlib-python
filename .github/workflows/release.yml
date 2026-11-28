@@ -99,7 +99,7 @@ jobs:
             exit 1
           fi
 
-  # Build once; everything downstream — the smoke, the publish — consumes this
+  # Build once; everything downstream (the smoke, the publish) consumes this
   # exact artifact, so what publishes is byte-for-byte what was audited.
   build:
     needs: [test, docs, srd-data]
@@ -151,7 +151,7 @@ jobs:
 
   # OIDC trusted publishing: no credentials anywhere in the repository. The
   # pypi environment and the pending publisher on pypi.org are the one-time
-  # manual setup — see the release checklist in docs/phase-8-plan.md.
+  # manual setup. See the release checklist in docs/phase-8-plan.md.
   publish:
     needs: install-smoke
     runs-on: ubuntu-latest
@@ -172,7 +172,7 @@ jobs:
 
   # The GitHub Release carries the tagged version's changelog section verbatim.
   # If this job alone fails after a successful publish, recover by hand with
-  # `gh release create` — the publication stands.
+  # `gh release create`. The publication stands.
   release:
     needs: publish
     runs-on: ubuntu-latest

@@ -150,7 +150,7 @@ class MoveCounter:
 
 
 class FetchQuestListener:
-    """Recover an item and bring it home — a quest tracker as a listener."""
+    """Recover an item and bring it home: a quest tracker as a listener."""
 
     key = "fetch_quest"
 
@@ -233,7 +233,7 @@ assert session.view(Visibility.PLAYER).journal == tuple(session.journal)
 assert session.command_log[-1].source is None  # the note was the referee's own
 
 # The fetch quest, end to end: the idol lands in a pack, and the walk home
-# completes the errand — the flag and the XP both landing as ordinary commands.
+# completes the errand, with the flag and the XP both landing as ordinary commands.
 hero = session.party.members[0]
 granted = session.execute(GrantItem(character_id=hero.id, item_id="jade-idol"))
 assert granted.accepted

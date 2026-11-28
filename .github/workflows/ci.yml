@@ -90,8 +90,8 @@ jobs:
       - name: Regenerate SRD data
         run: uv run python -m tools.srd_compile
 
-      # Any drift — modified files or brand-new untracked outputs, which a plain
-      # git diff misses — fails the build: srd/, the compiler, and osrlib/data/
+      # Any drift (modified files or brand-new untracked outputs, which a plain
+      # git diff misses) fails the build: srd/, the compiler, and osrlib/data/
       # cannot silently diverge.
       - name: Fail on drift
         run: |
