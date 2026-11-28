@@ -8,8 +8,8 @@ unguarded-treasure bands).
 
 The entry grammar is fixed and shared (the unguarded bands and the treasure maps in
 `magic_items.py` reuse it): an optional `NN%: ` gate, then either a dice quantity
-with an optional `× K` multiplier and a glued coin suffix (`1d6 × 1,000cp`, `3d8cp`
-; `×` is U+00D7, thousands commas strip, and the multiplier folds into the dice
+with an optional `× K` multiplier and a glued coin suffix (`1d6 × 1,000cp`, `3d8cp`;
+`×` is U+00D7, thousands commas strip, and the multiplier folds into the dice
 expression's `×K`), a gem or jewellery count, or a structured magic-item clause.
 Magic clauses parse positionally, never by free comma-tokenizing: `3 magic items`
 (any), `1 magic sword, suit of armour, or weapon` (Type B's category pool),
