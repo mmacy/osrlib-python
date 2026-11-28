@@ -45,10 +45,11 @@ SECRET_DOOR = edge_key(HALL, Direction.SOUTH)
 WEST_EDGE = edge_key(HALL, Direction.WEST)
 
 
-def vault_adventure(*, secret_door: bool = True) -> Adventure:
+def vault_adventure(*, secret_door: bool = True, east_door: DoorSpec | None = None) -> Adventure:
     """The vault: the hall with three doors and two caches, and the cells around it.
 
-    Without `secret_door`, the hall's south side is blank wall.
+    Without `secret_door`, the hall's south side is blank wall. `east_door` replaces the east door's spec, a locked
+    door.
     """
     needle = TrapSpec(kind="treasure", trigger="open", effect=TrapEffect(manual="A needle pricks the thief."))
     coffer = FeatureSpec(
@@ -63,7 +64,7 @@ def vault_adventure(*, secret_door: bool = True) -> Adventure:
     hall = AreaSpec(id="hall", name="Hall", description="A square hall.", cells=(HALL,), features=(coffer, urn))
     edges = {
         NORTH_DOOR: Edge(kind=EdgeKind.DOOR, door=DoorSpec()),
-        EAST_DOOR: Edge(kind=EdgeKind.DOOR, door=DoorSpec(locked=True)),
+        EAST_DOOR: Edge(kind=EdgeKind.DOOR, door=east_door or DoorSpec(locked=True)),
         WEST_EDGE: Edge(kind=EdgeKind.OPEN),
     }
     if secret_door:

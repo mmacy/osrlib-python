@@ -697,20 +697,23 @@ class EdgeView(_Model):
 
     - `exploration.lock.locked_out`, for a thief who failed to pick this lock and hasn't gained an experience level
       since. The refusal lifts when the thief's level rises above the level they failed at.
-    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and on an open door that has
-      no lock.
+    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and on a door with no lock
+      that stands open because the party opened it.
     - `exploration.lock.not_a_thief`, for a member with no thief skills, and `exploration.lock.no_tools`, for a
       thief who carries no thieves' tools.
     - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
-    The players can't see whether a closed door has a lock until they try it, so the map never shows that a closed
-    door they haven't unlocked has none. It answers for such a door as for a locked one, and a `PickLock` there can
-    still get `exploration.lock.not_locked`. An [`OpenDoor`][osrlib.crawl.commands.OpenDoor] refused with
-    `exploration.door.locked` is how the player learns that the door is locked. A door that stands open, as
-    [`door_open`][osrlib.crawl.views.EdgeView.door_open] shows, gets the answer the command gives, in the command's
-    order, so a thief at an open door with no lock gets `exploration.lock.not_locked` even in the dark.
+    The players can't see whether a door has a lock until play shows them, so the map answers for a door as for a
+    locked one until the party has unlocked it, or until it stands open because the party opened it with an
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or a [`ForceDoor`][osrlib.crawl.commands.ForceDoor], which a
+    locked door refuses. A `PickLock` at any other door with no lock can still get `exploration.lock.not_locked`.
+    That includes a door that started open, one the referee opened, and one the party opened and then closed,
+    because a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can lock a door again. An `OpenDoor`
+    refused with `exploration.door.locked` is how the player learns that the door is locked. A door the party has
+    opened and that stands open gets the answer the command gives, in the command's order, so a thief there at a
+    door with no lock gets `exploration.lock.not_locked` even in the dark.
 
     The map has an entry for every party member, the dead included, on each door of the party's cell while the
     session is in the `exploring` mode, and it's empty on every other edge and in every other mode, as

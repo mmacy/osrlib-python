@@ -371,7 +371,10 @@ def _pick_lock_place(
     if known is None:
         return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
     edge, state = known
-    locked = edge.door.locked if not players_view or state.open else True
+    # The players know a door has no lock while it stands open because they opened it: OpenDoor and ForceDoor
+    # refuse a locked door. A door that started open or that the referee opened tells them nothing.
+    lock_seen = state.open and state.opened_by_party
+    locked = edge.door.locked if not players_view or lock_seen else True
     if not locked or state.unlocked:
         return (Rejection(code="exploration.lock.not_locked"),), {}
     return (), readings.session.dungeon_state.lock_failures.get(ref, {})
@@ -390,12 +393,13 @@ def _pick_lock_rejections(
     door and its lock are read the first time a member passes them, and once for all the members, so a command
     refused on a member step reads no door. The call draws nothing and changes nothing.
 
-    Whether a closed door is locked is authored and hidden: the players learn it by trying the door. With
-    `players_view`, the lock check of a closed door reads only what play has changed, whether the door's state is
-    `unlocked`, and treats every other closed door as locked. The player view passes it, so the view never shows the
-    players that a closed door they haven't unlocked has no lock. A `PickLock` at such a door with no lock still
-    gets `exploration.lock.not_locked`. An open door is checked as the command checks it, because the players can
-    see that it stands open.
+    Whether a door is locked is authored and hidden: the players learn it by trying the door. With `players_view`,
+    the lock check reads the door's authored lock only while the door stands open because the party opened it, with
+    an `OpenDoor` or a `ForceDoor`, which a locked door refuses. Every other door counts as locked unless its state
+    is `unlocked`, including a door that started open or that the referee opened, because the players haven't seen
+    its lock. The player view passes it, so the view never shows the players that a door has no lock before play
+    has shown them. A `PickLock` at such a door with no lock still gets `exploration.lock.not_locked`. A door the
+    party opened and then closed counts as locked again, because a referee's `SetDoorState` can lock a door again.
 
     Args:
         readings: The readings of the session, built for the thieves' ids.
