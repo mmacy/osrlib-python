@@ -5849,7 +5849,12 @@ def _monster_block(
 
 
 def _declare_npc_actions(session, state, pending_casters: dict, events: list[Event]) -> dict[str, list[MonsterAction]]:
-    """Choose NPC sides' actions at the top of the round and post their casts."""
+    """Choose NPC sides' actions at the top of the round and post their casts.
+
+    A side that is running, because it failed morale or because its living members are all turned or afraid,
+    chooses nothing. The monster block moves such a side away without asking its policy, so a cast it declared
+    would post and never resolve.
+    """
     from osrlib.crawl.session import MONSTER_ACTION_STREAM
 
     chosen: dict[str, list[MonsterAction]] = {}
@@ -5861,7 +5866,7 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
         first = session.combatant(group.monster_ids[0])
         if getattr(first, "definition", None) is None:
             continue
-        if not _living_monsters(session, group):
+        if not _living_monsters(session, group) or group.fleeing or _group_all_shaken(session, group):
             continue
         actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
         # An NPC declares only a cast the session can carry out now, so a cast it couldn't never posts. The

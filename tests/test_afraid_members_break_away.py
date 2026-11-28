@@ -11,7 +11,7 @@ on keep the original group.
 import pytest
 
 from osrlib.core.effects import ActiveCondition, Condition, has_condition
-from osrlib.core.events import AttackRolledEvent, ConditionGainedEvent, Visibility
+from osrlib.core.events import AttackRolledEvent, ConditionGainedEvent, SpellCastEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.tables import ReactionResult
@@ -292,6 +292,23 @@ class TestOutsideABattle:
         session.execute(Wait())
 
         assert [group.distance_feet for group in session.encounter.groups] == [40, 40 + 2 * PARTY_RATE]
+
+
+def test_a_wholly_afraid_npc_party_declares_no_spell():
+    """Seed 10: the wand frightens the lone NPC, a magic-user 50' away who would otherwise declare *magic missile*.
+
+    A running side never acts on its declarations, so it declares nothing and posts no `SpellDeclaredEvent`.
+    """
+    session = battle_session(npc=True, count=1, distance=50, seed=10)
+    give_wand(session)
+    party = session.encounter.groups[0]
+    assert frightened(play(session, use_wand(party))) == party.monster_ids, "precondition: the NPC is afraid"
+    assert session.mode is SessionMode.BATTLE
+
+    events = play(session)
+
+    assert not any(isinstance(event, SpellDeclaredEvent) for event in events)
+    assert not any(isinstance(event, SpellCastEvent) for event in events)
 
 
 def test_an_npc_still_afraid_beside_its_party_declares_no_spell():
