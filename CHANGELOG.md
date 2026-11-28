@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-11-28
+
 ### Added
 
 - [`AttackRolledEvent.defender_retreating`][osrlib.core.events.AttackRolledEvent.defender_retreating] says that the attack was made on a retreating defender, so a client can word it as a blow struck as the defender turned to run (#437). [`attack_roll`][osrlib.core.combat.attack_roll] sets it from [`AttackContext.defender_retreating`][osrlib.core.combat.AttackContext.defender_retreating], the same fact that gives the attack its +2 and takes away the shield. A session sets it on a member's attack on a monster group that runs and on a monster's or an NPC adventurer's attack on a member who declared a retreat. When a group runs before a member who stood within 5' of it strikes, the attack event still comes after the group's `GroupMovedEvent`, and the field is how a client tells that attack from a melee blow at the group's new distance. In 2.13.0 the event looked like any other attack. An event recorded by 2.13.0 validates with the field false, and no draw changes.
@@ -881,7 +883,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...HEAD
+[2.14.0]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/mmacy/osrlib-python/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/mmacy/osrlib-python/compare/v2.10.0...v2.11.0
