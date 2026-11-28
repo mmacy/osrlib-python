@@ -35,7 +35,8 @@ NOTHING_TO_DROP = "encounter.evade.nothing_to_drop"
 ALREADY_EVADING = Rejection(code="encounter.evade.already_evading")
 NOBODY_ABLE_TO_ACT = Rejection(code="encounter.evade.nobody_able_to_act")
 CANNOT_MOVE = "encounter.evade.cannot_move"
-OVERLOADED = (Rejection(code=CANNOT_MOVE, params={"reason": "overloaded"}),)
+OVERLOADED = (Rejection(code=CANNOT_MOVE, params={"character": "character-0001", "reason": "overloaded"}),)
+SECOND_OVERLOADED = (Rejection(code=CANNOT_MOVE, params={"character": "character-0002", "reason": "overloaded"}),)
 
 
 def encounter_session(*, stance: ReactionResult = ReactionResult.INDIFFERENT, distance: int = 40) -> GameSession:
@@ -104,6 +105,7 @@ STATES: dict[str, Callable[[GameSession], None]] = {
         *(grant_condition(game.party.members[index], Condition.ASLEEP, None) for index in range(3)),
     ),
     "overloaded_by_coins": lambda game: (overload(game, 0), food(game, 1)),
+    "two_members_overloaded": lambda game: (overload(game, 2), overload(game, 1), food(game, 0)),
     "coins_and_food": lambda game: (coins(game, 0), food(game, 1)),
 }
 
@@ -124,13 +126,15 @@ EXPECTED: dict[str, dict[str, tuple[Rejection, ...]]] = {
     "nobody_able_to_act": dict.fromkeys(DROPS, (NOBODY_ABLE_TO_ACT,)),
     # A member caught in a web can't be carried out of it, whatever the party would drop (#372).
     "one_member_entangled": dict.fromkeys(
-        DROPS, (Rejection(code=CANNOT_MOVE, params={"character": "character-0003"}),)
+        DROPS, (Rejection(code=CANNOT_MOVE, params={"character": "character-0003", "reason": "entangled"}),)
     ),
     "entangled_beside_the_asleep": dict.fromkeys(
-        DROPS, (Rejection(code=CANNOT_MOVE, params={"character": "character-0004"}),)
+        DROPS, (Rejection(code=CANNOT_MOVE, params={"character": "character-0004", "reason": "entangled"}),)
     ),
     # Scattering the coins lightens the load enough to run, and dropping a ration doesn't (#372).
     "overloaded_by_coins": {"none": OVERLOADED, "treasure": (), "food": OVERLOADED},
+    # The rejection names the first overloaded member in marching order, whichever was overloaded first (#411).
+    "two_members_overloaded": {"none": SECOND_OVERLOADED, "treasure": (), "food": SECOND_OVERLOADED},
     "coins_and_food": {"none": (), "treasure": (), "food": ()},
 }
 """For each state and drop, the rejections an `Evade` gets with indifferent wolves and no pursuit running."""

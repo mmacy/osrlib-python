@@ -985,7 +985,9 @@ def _evade_rejections(session, drop: str) -> list[Rejection]:
     entangled = _entangled_member(session)
     if entangled is not None:
         # The others can't carry a member out of a web, so the party can't run while one is caught in it.
-        return [Rejection(code="encounter.evade.cannot_move", params={"character": entangled.id})]
+        return [
+            Rejection(code="encounter.evade.cannot_move", params={"character": entangled.id, "reason": "entangled"})
+        ]
     if drop == "treasure" and not any(member.inventory.purse.total_coins for member in living):
         return [Rejection(code="encounter.evade.nothing_to_drop", params={"drop": "treasure"})]
     if drop == "food" and not any(
@@ -993,8 +995,12 @@ def _evade_rejections(session, drop: str) -> list[Rejection]:
         for member in living
     ):
         return [Rejection(code="encounter.evade.nothing_to_drop", params={"drop": "food"})]
-    if any(_overloaded_after_drop(session, member, drop) for member in living):
-        return [Rejection(code="encounter.evade.cannot_move", params={"reason": "overloaded"})]
+    overloaded = next((member for member in living if _overloaded_after_drop(session, member, drop)), None)
+    if overloaded is not None:
+        # The first overloaded member in marching order is named, so a client can say whose pack to lighten.
+        return [
+            Rejection(code="encounter.evade.cannot_move", params={"character": overloaded.id, "reason": "overloaded"})
+        ]
     return []
 
 
