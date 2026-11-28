@@ -1149,7 +1149,8 @@ class EffectDefinition(_Model):
     isn't a whole number: `per_round` and `delay_rounds` on a regeneration tick, which can't be negative either,
     `strength_set` on a `weakness_strength_set` expiry, which is required and has to be an ability score from 3 to
     18, and `healing_rest_days`, which has to be at least 1. It raises the same error when the `"splash_damage"`
-    expiry's `dice` can roll below 0, because the ledger deals the roll as damage.
+    expiry's `dice` can roll below 0, because the ledger deals the roll as damage, and when a regeneration tick's
+    `while_alive` isn't a flag, as the next paragraph describes flags.
 
     The crawl reads more params, by the effect's kind or condition, and constructing a definition raises
     `pydantic.ValidationError` for a value it can't use, so [`load_game`][osrlib.persistence.load_game] refuses a
@@ -1200,6 +1201,7 @@ class EffectDefinition(_Model):
                 parse(str(self.params["revive"]))
             _check_int_param(self.params, "per_round", minimum=0)
             _check_int_param(self.params, "delay_rounds", minimum=0)
+            _flag_param(self.params, "while_alive")
         if self.expiry == "weakness_strength_set":
             try:
                 _weakness_curse(self.params)
@@ -2016,7 +2018,7 @@ class EffectsLedger(_Model):
         params = definition.params
         per_round = _int_param(params, "per_round")
         delay = _int_param(params, "delay_rounds")
-        while_alive = bool(params.get("while_alive", False))
+        while_alive = _flag_param(params, "while_alive")
         revive_dice = params.get("revive")
         target_id = _entity_id(target)
         regenerable_max = target.max_hp - getattr(target, "nonregen_damage", 0)

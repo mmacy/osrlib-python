@@ -1402,7 +1402,7 @@ def _passing_over_statues(targets: list) -> list:
 def _attacks_others(monster: MonsterInstance) -> bool:
     """Whether the monster turns from the members it paralyses, as the ghoul's and the thoul's entries say."""
     ability = _hit_effect_ability(monster.template, "paralysis")
-    return ability is not None and bool(ability.params.get("attacks_others"))
+    return ability is not None and _flag_param(ability.params, "attacks_others")
 
 
 _PICKED_ROUTINE_USES = frozenset({RoutineUse.PRIMARY, RoutineUse.ALTERNATIVE})
@@ -6440,7 +6440,7 @@ def _surprise_gaze(monster) -> bool:
     """Whether characters the monster surprises meet its gaze, as the basilisk's `surprise` ability says."""
     template = getattr(monster, "template", None)
     ability = template.ability("surprise") if template is not None else None
-    return ability is not None and not ability.manual and bool(ability.params.get("meets_gaze"))
+    return ability is not None and not ability.manual and _flag_param(ability.params, "meets_gaze")
 
 
 def _resolve_gazes(session, group, *, free_round: bool, mirrored: Collection[str]) -> list[Event]:

@@ -66,6 +66,12 @@ READ_KEYS: dict[str, tuple[str, ...]] = {
 MALFORMED: tuple[object, ...] = ("ninety", "", ("a", "b"), -1, "9.5")
 """The values the sweep puts in each param: a word, an empty string, a list, a negative number, and a float."""
 
+FLAGS = {"attacks_others", "while_alive", "meets_gaze"}
+"""The params a battle reads as flags."""
+
+FLAG_VALUES: tuple[object, ...] = ("false", "TRUE", 1, 0, 2, "yes")
+"""More values for each flag: the strings and numbers that mean true or false, and some that mean neither."""
+
 COMPANIONS: dict[str, dict[str, object]] = {
     "radius_feet": {"shape": "sphere", "targeting": "area"},
     "side_feet": {"shape": "cube", "targeting": "area"},
@@ -192,7 +198,7 @@ def _substitutions(tag: str) -> Iterator[tuple[MonsterTemplate, dict[str, object
         if template.ability(tag) is None:
             continue
         for key in READ_KEYS[tag]:
-            for value in MALFORMED:
+            for value in (*MALFORMED, *(FLAG_VALUES if key in FLAGS else ())):
                 yield template, {**COMPANIONS.get(key, {}), key: value}
 
 
@@ -265,6 +271,9 @@ def test_params_that_play_reads_or_ignores_still_load(tag, template_id, patch):
         ("poison", "giant_rattler", {"onset_unit": "turn", "onset_amount": 1, "onset_dice": "1d4"}, "not both"),
         ("disease", "mummy", {"kind": ""}, "disease params"),
         ("regeneration", "troll", {"blocked_by": 5}, "blocked_by param has to be a list or a string"),
+        ("regeneration", "troll", {"while_alive": "yes"}, "while_alive param has to be true or false"),
+        ("paralysis", "ghoul", {"attacks_others": 2}, "attacks_others param has to be true or false"),
+        ("surprise", "basilisk", {"meets_gaze": "yes"}, "meets_gaze param has to be true or false"),
     ],
 )
 def test_a_param_play_cant_read_is_refused_with_the_tag_and_key(tag, template_id, patch, message):

@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- A flag in a spell effect's params, such as `permanent` or `undead_only`, or in an effect's params, such as `blocks_infravision`, is read by its meaning (#432). `true`, `1`, and the string `"true"` in any letter case are true, and `false`, `0`, and the string `"false"` in any letter case are false. `model_validate` raises `pydantic.ValidationError` for any other value, such as `"yes"`, `""`, or `2`. In 2.12.0 play read a flag for truth, so any non-empty string was true, and a `permanent` of `"false"` made *feeblemind* permanent. Every built-in spell gives its flags as booleans.
+- A flag is read by its meaning in a spell effect's params, such as `permanent` or `undead_only`, in an effect's params, such as `blocks_infravision` and a regeneration's `while_alive`, and in a monster ability's params, a paralysis's `attacks_others` and a surprise's `meets_gaze` (#432). `true`, `1`, and the string `"true"` in any letter case are true, and `false`, `0`, and the string `"false"` in any letter case are false. `model_validate` raises `pydantic.ValidationError` for any other value, such as `"yes"`, `""`, or `2`. In 2.12.0 play read a flag for truth, so any non-empty string was true, and a `permanent` of `"false"` made *feeblemind* permanent. Every built-in spell and monster gives its flags as booleans.
 
 ### Fixed
 
