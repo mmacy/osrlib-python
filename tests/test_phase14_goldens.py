@@ -8,7 +8,7 @@ raised grille, and an ambush trigger whose spawn joins the guardroom's own encou
 which is already open.
 
 It is where the milestone is checked: the scenario is authored data, and the same log
-replayed with no listeners at all reaches the same world — command and event logs
+replayed with no listeners at all reaches the same world: command and event logs
 byte-equal, every state block equal but the interpreter's provably empty listener slot.
 """
 

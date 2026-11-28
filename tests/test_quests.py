@@ -1,15 +1,15 @@
 """The quest document surface, the lifecycle commands, and the state they advance.
 
 `TestTriggerClause`, `TestObjectiveSpec`, and `TestQuestSpec` pin what an authored
-document may say — the clause reusing the trigger vocabulary, and the four things a
+document may say: the clause reusing the trigger vocabulary, and the four things a
 quest may never carry (a consuming condition, a reveal clause on a visible objective,
 no objectives at all, a hand-written `source` on a reward). `TestQuestValidation`
 walks `validate_adventure`'s quest checks, reference class by reference class.
 `TestSeeding` pins the block a session is born with. The lifecycle classes walk the
 four commands: every guard and its rejection, the journal beats they append, the
 events they emit, the victory transition and its stickiness, and the persistence of
-the whole block. `TestPlayerViewQuests` pins what the table is shown — active quests
-and revealed objectives — and everything behind them that it is not.
+the whole block. `TestPlayerViewQuests` pins what the table is shown (active quests
+and revealed objectives) and everything behind them that it is not.
 """
 
 import json
@@ -281,8 +281,8 @@ class TestQuestValidation:
         validate_adventure(adventure, load_monsters(), load_equipment())
 
     def test_a_clean_quest_document_validates(self):
-        # Every clause the fetch quest carries — activation, both completions, the
-        # reveal — and its reward resolve against the delve.
+        # Every clause the fetch quest carries (activation, both completions, the
+        # reveal) and its reward resolve against the delve.
         self.accept(with_quests(build_quest()))
 
     def test_duplicate_quest_ids_are_caught(self):
@@ -713,7 +713,7 @@ class TestEvents:
         from osrlib.messages import format_message
 
         # A schema-3 log written before the fields existed parses with the empty
-        # defaults, and the formatter falls back to the ids — the old wording.
+        # defaults, and the formatter falls back to the ids, the old wording.
         old = ObjectiveCompletedEvent.model_validate(
             {"event_type": "objective_completed", "quest_id": QUEST_ID, "objective_id": RECOVER}
         )

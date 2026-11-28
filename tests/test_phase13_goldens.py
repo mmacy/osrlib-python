@@ -4,7 +4,7 @@ Regenerate with `uv run python tests/generate_phase13_goldens.py` (and explain w
 the commit message). The golden records a short delve driven the way an authored
 trigger and quest layer drives one, with no listeners registered: a trigger marked,
 its flag written, its beat journalled, the same trigger marked again a turn later, a
-referee note, and a quest-stamped grant. It is where the milestone is checked —
+referee note, and a quest-stamped grant. It is where the milestone is checked:
 save/load and replay rebuild the journal and the fired-marks exactly, and every
 `source` stamp survives the command log through both.
 """

@@ -1,8 +1,8 @@
 """The phase 12 golden: the fume vault, where the session ends.
 
 Regenerate with `uv run python tests/generate_phase12_goldens.py` (and explain why
-in the commit message). The golden records a delve that lasts two commands — enter,
-step into the gas, die — plus the two referee commands a terminal session still
+in the commit message). The golden records a delve that lasts two commands (enter,
+step into the gas, die) plus the two referee commands a terminal session still
 executes among the corpses. It is the first golden whose session *ends*, so it is
 where the load-equals-replay guarantee is checked over a finished game.
 """

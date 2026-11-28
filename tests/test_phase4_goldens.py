@@ -10,7 +10,7 @@ the battle machine (an area *fire ball* under the footprint rule and a disrupted
 casting found by the machine), and the return to town.
 
 The golden asserts the full event stream and formatted transcript byte-for-byte,
-final stream states scoped per RNG stream, and — at each checkpoint —
+final stream states scoped per RNG stream, and, at each checkpoint,
 `load(save) == state` and `load(save)` continuing identically to the straight run.
 Regenerate with `uv run python tests/generate_phase4_goldens.py` and explain why
 in the commit message.
@@ -65,7 +65,7 @@ class TestPartyBuild:
         # The engine version stamp tracks the package version, so comparing it here
         # would force a golden regeneration on every release with zero behavior
         # change; the golden keeps the stamp of the engine that produced it. Strip
-        # the stamp from copies — the golden fixture is module-scoped and the
+        # the stamp from copies: the golden fixture is module-scoped and the
         # replayed fixture feeds golden["party_document"] into replay_game, so
         # popping the shared dict would plant test-order coupling.
         assert document["engine_version"] == engine_version()
