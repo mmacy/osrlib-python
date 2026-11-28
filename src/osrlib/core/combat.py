@@ -134,6 +134,7 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ConfigDict
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import _optional_whole_number_param
 from osrlib.core.classes import SavingThrows, _class_param
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
@@ -187,7 +188,6 @@ from osrlib.core.monsters import (
     _breath_damage_rolls,
     _energy_drain_terms,
     _hit_effect_ability,
-    _optional_whole_number_param,
     _regeneration_blocked_by,
 )
 from osrlib.core.rng import RngStream, StreamName

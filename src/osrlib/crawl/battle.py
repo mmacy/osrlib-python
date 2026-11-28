@@ -328,6 +328,7 @@ from typing import Any, Literal, NamedTuple, Protocol, cast
 
 from pydantic import ConfigDict
 
+from osrlib.core._params import _flag_param, _names_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core.character import ADVANCEMENT_STREAM
 from osrlib.core.classes import _class_param, thief_skill_check
 from osrlib.core.combat import (
@@ -356,9 +357,18 @@ from osrlib.core.combat import (
 from osrlib.core.creature import Creature
 from osrlib.core.dice import roll
 from osrlib.core.effects import (
+    _DEFAULT_INFRAVISION_FEET,
+    _WARD_BANDS,
     EFFECTS_STREAM,
     Condition,
     EffectDefinition,
+    _behaviour_bands,
+    _confusion_behaviour_dice,
+    _confusion_resave_category,
+    _confusion_resave_hd_min,
+    _infravision_range_feet,
+    _light_radius_feet,
+    _melee_bar_categories,
     grant_condition,
     has_condition,
     kill,
@@ -395,11 +405,9 @@ from osrlib.core.monsters import (
     _area_extent_feet,
     _disease_definition,
     _hit_effect_ability,
-    _optional_whole_number_param,
     _paralysis_definition,
     _poison_onset,
     _spares_elves,
-    _whole_number_param,
 )
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -1643,11 +1651,11 @@ def _reachable_targets(session, monster: MonsterInstance, pool: list) -> list:
     for member in pool:
         barred = False
         for effect in session.ledger.active_on(member.id):
-            bars = effect.definition.params.get("bars_melee_from")
+            bars = _melee_bar_categories(effect.definition.params)
             if not bars:
                 continue
             categories = set(_categories(monster))
-            if categories & {str(entry) for entry in bars} and alignments_differ(monster, member):
+            if categories & set(bars) and alignments_differ(monster, member):
                 if monster.id not in state.melee_engagements.get(member.id, []):
                     barred = True
                     break
@@ -1729,9 +1737,9 @@ def _encounter_rate(member_or_monster, session) -> int:
 def _haste_multiplier(session, entity_id: str, key: str) -> int:
     multiplier = 1
     for effect in session.ledger.active_on(entity_id):
-        value = effect.definition.params.get(key)
+        value = _optional_whole_number_param(effect.definition.params, key)
         if value is not None:
-            multiplier = max(multiplier, int(value))
+            multiplier = max(multiplier, value)
     return multiplier
 
 
@@ -2097,12 +2105,6 @@ def _hide_rejection(session, member, placement: _Placement) -> Rejection | None:
     return None
 
 
-_DEFAULT_INFRAVISION_FEET = 60
-"""How far infravision sees when its data gives no range. The Hazards and Challenges page: "Infravision works within a
-limited range (60' for monsters, unless specified otherwise in a monster's description)." The dwarf and the elf have
-"infravision to 60'"."""
-
-
 def _infravision_feet(session, member) -> int:
     """How far the member sees by infravision, in feet, or zero when they have none.
 
@@ -2116,7 +2118,7 @@ def _infravision_feet(session, member) -> int:
         if ability.tag == "infravision"
     ]
     ranges.extend(
-        int(effect.definition.params.get("range_feet", _DEFAULT_INFRAVISION_FEET))
+        _infravision_range_feet(effect.definition.params)
         for effect in session.ledger.active_on(member.id, "infravision")
     )
     return max(ranges, default=0)
@@ -2132,7 +2134,6 @@ def _group_lit(session, group, placement: _Placement) -> bool:
     lit, _ = session.party_light()
     if not lit:
         return False
-    from osrlib.crawl._light import _light_radius_feet
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
     for member in session.party.living_members():
@@ -5048,10 +5049,10 @@ def _ward_bars_monster(session, monster) -> bool:
         params = ward.definition.params
         if not _ward_matches(monster, params):
             continue
-        if params.get("all_affected"):
+        if _flag_param(params, "all_affected"):
             return True
         band_key = _hd_band(monster)
-        count = int(params.get(band_key, 0))
+        count = _whole_number_param(params, band_key)
         if count <= 0:
             continue
         matching_ids = [
@@ -5071,8 +5072,8 @@ def _ward_matches(creature, params) -> bool:
     osrlib's scrolls never bar one.
     """
     template_id = getattr(getattr(creature, "template", None), "id", None)
-    return template_id in params.get("bars_template_ids", ()) or bool(
-        set(_categories(creature)) & set(params.get("bars_categories", ()))
+    return template_id in _names_param(params, "bars_template_ids") or bool(
+        set(_categories(creature)) & set(_names_param(params, "bars_categories"))
     )
 
 
@@ -5086,7 +5087,8 @@ def _categories(creature) -> tuple[str, ...]:
 def _hd_band(creature) -> str:
     """The scroll's Hit Dice band the creature counts in. A character counts their level as their Hit Dice."""
     hd = creature.hit_dice_count if isinstance(creature, MonsterInstance) else creature.level
-    return "affected_1_3" if hd <= 3 else ("affected_4_5" if hd <= 5 else "affected_6_plus")
+    low, middle, high = _WARD_BANDS
+    return low if hd <= 3 else (middle if hd <= 5 else high)
 
 
 def _encounter_monsters(session) -> list[MonsterInstance]:
@@ -5517,7 +5519,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
         if _confusion_resaves(member, params):
             save = saving_throw(
                 member,
-                SaveCategory(str(params.get("resave_category", "spells"))),
+                _confusion_resave_category(params),
                 magical=True,
                 stream=session.streams.get(MAGIC_STREAM),
             )
@@ -5525,7 +5527,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
             if save.passed:
                 events.extend(session.ledger.release(effect.effect_id, session.registry()))
                 continue
-        behaviour = roll(str(params.get("behaviour_dice", "2d6")), session.streams.get(COMBAT_STREAM)).total
+        behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
         if outcome == "attack_caster_group":
             groups = [
@@ -6177,7 +6179,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
         if _confusion_resaves(monster, params):
             save = saving_throw(
                 monster,
-                SaveCategory(str(params.get("resave_category", "spells"))),
+                _confusion_resave_category(params),
                 magical=True,
                 stream=session.streams.get(MAGIC_STREAM),
             )
@@ -6185,7 +6187,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
             if save.passed:
                 events.extend(session.ledger.release(effect.effect_id, session.registry()))
                 continue
-        behaviour = roll(str(params.get("behaviour_dice", "2d6")), session.streams.get(COMBAT_STREAM)).total
+        behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
         if outcome == "attack_caster_group":
             if not _in_front_rank(session, monster, group):
@@ -6212,21 +6214,19 @@ def _confusion_resaves(confused, params: Mapping[str, Any]) -> bool:
     with a bonus to its Hit Dice qualifies too when the params say so. A character, a party member or an NPC
     adventurer, counts their level as their Hit Dice.
     """
-    resave_min = int(params.get("resave_hd_min_count", 3))
+    resave_min = _confusion_resave_hd_min(params)
     template = getattr(confused, "template", None)
     if template is None:
         return confused.level >= resave_min
     hd_count = confused.hit_dice_count
     return hd_count >= resave_min or (
-        bool(params.get("resave_at_hd_count_2_with_bonus")) and hd_count == 2 and template.hit_dice.modifier > 0
+        _flag_param(params, "resave_at_hd_count_2_with_bonus") and hd_count == 2 and template.hit_dice.modifier > 0
     )
 
 
 def _behaviour_outcome(params, total: int) -> str:
-    for entry in params.get("behaviour_table", ()):
-        band, _, outcome = str(entry).partition(":")
-        low, _, high = band.partition("-")
-        if int(low) <= total <= int(high or low):
+    for low, high, outcome in _behaviour_bands(params):
+        if low <= total <= high:
             return outcome
     return "no_action"
 

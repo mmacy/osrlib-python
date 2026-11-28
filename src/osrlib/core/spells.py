@@ -158,11 +158,19 @@ assert aldis.memorized_spells == ()  # the cast spent the copy
 # and turning therefore take their caster as the `Caster` protocol, which a character
 # satisfies, and character.py imports MemorizedSpell from here, never the reverse.
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from osrlib.core._params import (
+    _dice_param,
+    _flag_param,
+    _optional_whole_number_param,
+    _save_category_param,
+    _time_unit_param,
+    _whole_number_param,
+)
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.classes import ClassDefinition
@@ -216,6 +224,7 @@ from osrlib.core.rng import RngStream, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import turning_column
 from osrlib.core.validation import Rejection
+from osrlib.errors import ContentValidationError
 
 __all__ = [
     "CastContext",
@@ -690,6 +699,42 @@ class SpellEffect(_Model):
     They include damage dice, per-level scaling, which creatures are eligible, how long after death
     a spell can revive, and area sizes. The keys differ by spell and by kind, so read them for the
     mode you have rather than expecting a fixed set.
+
+    Constructing the [`SpellTemplate`][osrlib.core.spells.SpellTemplate] raises `pydantic.ValidationError` when a
+    param that play reads has a value play can't use, so `model_validate` refuses an adventure or a save whose
+    spell has one. A whole number is checked with `int()`, as play reads it, so `"3"` and `True` pass. A flag has
+    to be `True` or `False`, so a string such as `"false"` is refused rather than read as true. A dice expression
+    is checked with [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:
+
+    - Every kind: `excludes_undead`, `undead_only`, `person_gate`, `arcane_caster_only`, `hd_bonus_required`,
+      `excludes_hd_4_plus`, and `includes_caster` are flags. With `hd_bonus_required`, `hd_count` is a whole
+      number.
+    - `damage`: `destructive` and `touch_attack` are flags. With `missiles_base` or `touch_attack`, `dice` is
+      required and can't roll below 0, because each roll is dealt as damage. Otherwise `dice_per_level` is a dice
+      expression, or `dice` is required when there's no `dice_per_level`.
+    - `heal`: `dice` is required and can't roll below 0.
+    - `cure`: `magical_fear_save` is a [`SaveCategory`][osrlib.core.combat.SaveCategory] value, and with it
+      `save_bonus_per_level` is a whole number. `revives_poison_dead` is a flag, and with it
+      `revive_window_rounds` is a whole number.
+    - `condition`, `modifiers`, and `attach_only`: `permanent` and `indefinite` are flags. With `duration_dice` or
+      `duration_amount`, `duration_unit` is required and is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value,
+      `duration_dice` is a dice expression, and `duration_amount` is a whole number. `expiry` is a name that
+      [`EffectDefinition.expiry`][osrlib.core.effects.EffectDefinition.expiry] accepts, and `effect_kind` isn't
+      empty. With `escape_dice`, `escape_unit` is required and is a `TimeUnit` value, and
+      `augmented_strength_rounds` and `giant_strength_rounds`, when given, are whole numbers. A creature of a
+      strength tier whose rounds the params leave out escapes as a creature of normal strength. `images_dice` is a dice
+      expression. The params the cast copies onto the effect it attaches are checked as
+      [`EffectDefinition.params`][osrlib.core.effects.EffectDefinition.params] lists, for an effect whose kind is
+      the `effect_kind` param, or the spell's id when there's none.
+    - `kill`: `permanent` and `destroy_equipment` are flags.
+    - `dispel`: `survival_pct_per_level` is a whole number.
+    - `restore_life`: `days_per_level_above` and `weakness_days` are whole numbers.
+    - A missile mode, whose targeting is `up_to_n` and whose params have `missiles_base`: `missiles_base`,
+      `missiles_step`, and `missiles_per_levels` are whole numbers, and `missiles_per_levels` isn't 0, because
+      the missile count divides by it. This is checked on a manual mode too, because
+      [`validate_cast`][osrlib.core.spells.validate_cast] counts a manual mode's missiles.
+
+    Any other key can have any value, and casting reads nothing else from a manual mode.
     """
 
     @field_validator("kind")
@@ -971,7 +1016,8 @@ class SpellTemplate(_Model):
     effects a cast leaves on the ledger. Both refer to the template by id.
 
     Constructing one raises `pydantic.ValidationError` when two modes of the same form have the
-    same key.
+    same key, or when a param of a mode's effect has a value play can't use, as
+    [`SpellEffect.params`][osrlib.core.spells.SpellEffect.params] describes.
 
     Examples:
         ```python
@@ -1087,6 +1133,26 @@ class SpellTemplate(_Model):
             keys = [mode.key for mode in modes]
             if len(set(keys)) != len(keys):
                 raise ValueError(f"{self.id} mode keys must be unique within a form")
+        return self
+
+    @model_validator(mode="after")
+    def _effect_params_can_play(self) -> SpellTemplate:
+        forms = [("", self.modes)]
+        if self.reversed_form is not None:
+            forms.append(("reversed ", self.reversed_form.modes))
+        for form, modes in forms:
+            for mode in modes:
+                # Every error becomes a ValueError, so constructing the template always raises pydantic's
+                # ValidationError.
+                try:
+                    _check_mode_params(self.id, mode)
+                except ValidationError as error:
+                    first = error.errors()[0]
+                    field = ".".join(str(part) for part in first["loc"])
+                    detail = f"{field}: {first['msg']}" if field else first["msg"]
+                    raise ValueError(f"the {form}{mode.key} mode's params can't be played: {detail}") from None
+                except (ContentValidationError, TypeError, ValueError) as error:
+                    raise ValueError(f"the {form}{mode.key} mode's params can't be played: {error}") from None
         return self
 
     def range_spec_for(self, *, reversed: bool = False) -> RangeSpec:
@@ -2103,11 +2169,6 @@ _CANNOT_CAST_CONDITIONS = (
 )
 
 
-def _int_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
-    """Read an integer param from schema-validated data the type checker can't narrow by key."""
-    return int(params.get(key, default))
-
-
 def _mode_effect(mode: SpellMode) -> SpellEffect:
     """The mode's effect, model-validated as present on every automated mode."""
     if mode.effect is None:
@@ -2115,11 +2176,22 @@ def _mode_effect(mode: SpellMode) -> SpellEffect:
     return mode.effect
 
 
+def _missile_terms(params: Mapping[str, Any]) -> tuple[int, int, int]:
+    """Return a missile effect's `missiles_base`, `missiles_step`, and `missiles_per_levels`, as `_missile_count` uses.
+
+    Raises:
+        ValueError: If one isn't a whole number, or `missiles_per_levels` is 0, which the count divides by.
+    """
+    base = _whole_number_param(params, "missiles_base", 1)
+    step = _whole_number_param(params, "missiles_step", 0)
+    per = _whole_number_param(params, "missiles_per_levels", 1)
+    if per == 0:
+        raise ValueError("the missiles_per_levels param can't be 0, because the missile count divides by it")
+    return base, step, per
+
+
 def _missile_count(effect: SpellEffect, caster_level: int) -> int:
-    params = effect.params
-    base = _int_param(params, "missiles_base", 1)
-    step = _int_param(params, "missiles_step", 0)
-    per = _int_param(params, "missiles_per_levels", 1)
+    base, step, per = _missile_terms(effect.params)
     return base + step * ((caster_level - 1) // per)
 
 
@@ -3172,21 +3244,26 @@ def _eligible(target: Any, mode: SpellMode) -> bool:
     if isinstance(target, str):
         return True
     params = mode.effect.params if mode.effect is not None else {}
-    if params.get("excludes_undead") and _is_undead(target):
+    if _flag_param(params, "excludes_undead") and _is_undead(target):
         return False
-    if params.get("undead_only") and not _is_undead(target):
+    if _flag_param(params, "undead_only") and not _is_undead(target):
         return False
-    if params.get("person_gate") and not _is_person(target):
+    if _flag_param(params, "person_gate") and not _is_person(target):
         return False
-    if params.get("arcane_caster_only") and not _is_arcane_caster(target):
+    if _flag_param(params, "arcane_caster_only") and not _is_arcane_caster(target):
         return False
     hit_dice = _monster_hit_dice(target)
-    if params.get("hd_bonus_required"):
+    if _flag_param(params, "hd_bonus_required"):
         # *Sleep* mode 1 reads "a single creature with 4+1 Hit Dice" as a monster
         # whose HD count equals `hd_count` and whose HD modifier is positive.
-        if hit_dice is None or hit_dice.count != _int_param(params, "hd_count", 4) or hit_dice.modifier <= 0:
+        if hit_dice is None or hit_dice.count != _whole_number_param(params, "hd_count", 4) or hit_dice.modifier <= 0:
             return False
-    if params.get("excludes_hd_4_plus") and hit_dice is not None and hit_dice.count == 4 and hit_dice.modifier > 0:
+    if (
+        _flag_param(params, "excludes_hd_4_plus")
+        and hit_dice is not None
+        and hit_dice.count == 4
+        and hit_dice.modifier > 0
+    ):
         return False
     targeting = mode.targeting
     if targeting is not None:
@@ -3225,7 +3302,7 @@ def _select_cast_targets(
     # like *protection from evil 10' radius*, covers the caster too.
     if (
         mode.effect is not None
-        and mode.effect.params.get("includes_caster")
+        and _flag_param(mode.effect.params, "includes_caster")
         and all(target is not caster for target in eligible)
     ):
         return [caster, *eligible], []
@@ -3289,17 +3366,9 @@ def _resolved_duration(
     An effect param overrides all of that: `permanent`, `indefinite`, or an explicit
     `duration_dice`, `duration_amount`, and `duration_unit` (*cause disease*'s 2d12 days).
     """
-    if params.get("permanent"):
-        return {"permanent": True}
-    if params.get("indefinite"):
-        return {}
-    if "duration_dice" in params or "duration_amount" in params:
-        fields: dict[str, Any] = {"duration_unit": TimeUnit(str(params["duration_unit"]))}
-        if "duration_dice" in params:
-            fields["duration_dice"] = str(params["duration_dice"])
-        else:
-            fields["duration_amount"] = int(params["duration_amount"])
-        return fields
+    override = _duration_override(params)
+    if override is not None:
+        return override
     spec = spell.duration_spec
     if reversed and spell.reversed_form is not None and spell.reversed_form.duration_spec is not None:
         spec = spell.reversed_form.duration_spec
@@ -3315,6 +3384,27 @@ def _resolved_duration(
         suffix = f"{modifier:+d}" if modifier else ""
         return {"duration_unit": unit, "duration_dice": f"{parsed.count}d{parsed.sides}{suffix}"}
     return {"duration_unit": unit, "duration_amount": (spec.amount or 0) + bonus}
+
+
+def _duration_override(params: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return the duration fields an effect's params set in place of the spell's duration, or None for none.
+
+    Raises:
+        ValueError: If a flag isn't true or false, or a `duration_dice` or `duration_amount` has no `duration_unit`, or
+            one of the three can't be read.
+    """
+    if _flag_param(params, "permanent"):
+        return {"permanent": True}
+    if _flag_param(params, "indefinite"):
+        return {}
+    if "duration_dice" in params or "duration_amount" in params:
+        fields: dict[str, Any] = {"duration_unit": _time_unit_param(params, "duration_unit")}
+        if "duration_dice" in params:
+            fields["duration_dice"] = _dice_param(params, "duration_dice")
+        else:
+            fields["duration_amount"] = _whole_number_param(params, "duration_amount")
+        return fields
+    return None
 
 
 def _charm_interval_rounds(target: Any) -> int:
@@ -3373,50 +3463,174 @@ def _condition_definition(
 ) -> EffectDefinition:
     """Build the per-cast effect definition for a condition-attaching mode."""
     effect = _mode_effect(mode)
-    params: dict[str, Any] = dict(effect.params)
+    params = effect.params
     duration = _resolved_duration(spell, reversed, caster.level, params)
-    fields: dict[str, Any] = {
-        "kind": str(params.get("effect_kind", spell.id)),
-        "condition": effect.condition,
-        "modifiers": effect.modifiers,
-        "dispellable": True,
-        "params": _effect_params(params),
-        **duration,
-    }
+    fields: dict[str, Any] = {**_attachment_fields(spell.id, effect), **duration}
     if params.get("tick") == "charm_resave":
         fields["tick"] = "charm_resave"
         fields["tick_interval_rounds"] = _charm_interval_rounds(target)
-    if params.get("expiry"):
-        fields["expiry"] = str(params["expiry"])
     if "escape_dice" in params:
         if isinstance(target, str):
             # A web cast at a cell has the spell's duration, since the web
             # stays put, and stores the escape params on the effect. The crawl
             # layer's enter hook reads them and attaches the per-creature entangled
             # countdown when someone walks in.
-            fields["params"] = {
-                **fields["params"],
-                "escape_dice": str(params["escape_dice"]),
-                "escape_unit": str(params["escape_unit"]),
-            }
+            fields["params"] = {**fields["params"], **_cell_escape_params(params)}
             fields["condition"] = None
         else:
             # *Web*'s escape countdown goes by strength. For normal strength, this rolls
             # the escape dice. The augmented and giant tiers come from the caller's
             # context, not from the creature's items or effects.
             tier = context.strength_tiers.get(_target_ref(target))
-            if tier == "augmented":
-                fields.update(duration_unit=TimeUnit.ROUND, duration_amount=int(params["augmented_strength_rounds"]))
+            # A tier the params give no rounds for escapes as normal strength does.
+            unit, dice, augmented_rounds, giant_rounds = _escape_terms(params)
+            if tier == "augmented" and augmented_rounds is not None:
+                fields.update(duration_unit=TimeUnit.ROUND, duration_amount=augmented_rounds)
                 fields.pop("duration_dice", None)
-            elif tier == "giant":
-                fields.update(duration_unit=TimeUnit.ROUND, duration_amount=int(params["giant_strength_rounds"]))
+            elif tier == "giant" and giant_rounds is not None:
+                fields.update(duration_unit=TimeUnit.ROUND, duration_amount=giant_rounds)
                 fields.pop("duration_dice", None)
             else:
-                fields.update(
-                    duration_unit=TimeUnit(str(params["escape_unit"])), duration_dice=str(params["escape_dice"])
-                )
+                fields.update(duration_unit=unit, duration_dice=dice)
                 fields.pop("duration_amount", None)
     return EffectDefinition(**fields)
+
+
+def _attachment_fields(spell_id: str, effect: SpellEffect) -> dict[str, Any]:
+    """Return the fields of an attached effect's definition that don't depend on the caster, target, or duration.
+
+    They're the definition's kind, condition, modifiers, params, and expiry.
+    """
+    params = effect.params
+    fields: dict[str, Any] = {
+        "kind": str(params.get("effect_kind", spell_id)),
+        "condition": effect.condition,
+        "modifiers": effect.modifiers,
+        "dispellable": True,
+        "params": _effect_params(params),
+    }
+    if params.get("expiry"):
+        fields["expiry"] = str(params["expiry"])
+    return fields
+
+
+def _escape_terms(params: Mapping[str, Any]) -> tuple[TimeUnit, str, int | None, int | None]:
+    """Return how long *web* holds a creature, by the strength of the creature it holds.
+
+    That's the `escape_unit` and `escape_dice` for normal strength, and the `augmented_strength_rounds` and
+    `giant_strength_rounds` for the stronger tiers, each None when it's absent.
+
+    Raises:
+        ValueError: If `escape_unit` or `escape_dice` is missing, or one of the four can't be read.
+    """
+    return (
+        _time_unit_param(params, "escape_unit"),
+        _dice_param(params, "escape_dice"),
+        _optional_whole_number_param(params, "augmented_strength_rounds"),
+        _optional_whole_number_param(params, "giant_strength_rounds"),
+    )
+
+
+def _cell_escape_params(params: Mapping[str, Any]) -> dict[str, str]:
+    """Return the escape params a *web* cast at a cell stores on its effect, for the crawl's enter hook to read."""
+    return {"escape_dice": str(params["escape_dice"]), "escape_unit": str(params["escape_unit"])}
+
+
+def _check_mode_params(spell_id: str, mode: SpellMode) -> None:
+    """Check the params of a mode's effect that play reads, by the effect's kind, as `SpellTemplate` does.
+
+    `validate_cast` and the spell views count a missile mode's targets even when the mode is manual. Casting reads
+    nothing else from a manual mode.
+    """
+    effect = mode.effect
+    if effect is None:
+        return
+    params = effect.params
+    if mode.targeting is not None and mode.targeting.mode is TargetingMode.UP_TO_N and "missiles_base" in params:
+        _missile_terms(params)
+    if mode.manual:
+        return
+    _check_eligibility_params(params)
+    _SPELL_EFFECT_PARAM_CHECKS[effect.kind](spell_id, effect)
+
+
+def _check_eligibility_params(params: Mapping[str, Any]) -> None:
+    """Check the params that `_eligible` and `_select_cast_targets` read from an automated mode of any kind."""
+    for key in ("excludes_undead", "undead_only", "person_gate", "arcane_caster_only", "excludes_hd_4_plus"):
+        _flag_param(params, key)
+    if _flag_param(params, "hd_bonus_required"):
+        _whole_number_param(params, "hd_count", 4)
+    _flag_param(params, "includes_caster")
+
+
+def _check_damage_params(spell_id: str, effect: SpellEffect) -> None:
+    params = effect.params
+    _flag_param(params, "destructive")
+    if "missiles_base" in params or _flag_param(params, "touch_attack"):
+        _dice_param(params, "dice", minimum=0)
+    else:
+        parse(_damage_dice(params, 1))
+
+
+def _check_heal_params(spell_id: str, effect: SpellEffect) -> None:
+    _dice_param(effect.params, "dice", minimum=0)
+
+
+def _check_cure_params(spell_id: str, effect: SpellEffect) -> None:
+    params = effect.params
+    if "magical_fear_save" in params:
+        _save_category_param(params, "magical_fear_save")
+        _whole_number_param(params, "save_bonus_per_level")
+    if _flag_param(params, "revives_poison_dead"):
+        _whole_number_param(params, "revive_window_rounds", 10)
+
+
+def _check_attachment_params(spell_id: str, effect: SpellEffect) -> None:
+    """Build the definition a cast of the effect attaches, as `_condition_definition` does, for any caster and target.
+
+    The definition checks the params the crawl reads from the attached effect.
+    """
+    params = effect.params
+    fields = {**_attachment_fields(spell_id, effect), **(_duration_override(params) or {})}
+    if "escape_dice" in params:
+        _escape_terms(params)
+        fields["params"] = {**fields["params"], **_cell_escape_params(params)}
+    if "images_dice" in params:
+        _dice_param(params, "images_dice")
+    EffectDefinition(**fields)
+
+
+def _check_kill_params(spell_id: str, effect: SpellEffect) -> None:
+    _flag_param(effect.params, "permanent")
+    _flag_param(effect.params, "destroy_equipment")
+
+
+def _check_dispel_params(spell_id: str, effect: SpellEffect) -> None:
+    _whole_number_param(effect.params, "survival_pct_per_level", 5)
+
+
+def _check_restore_life_params(spell_id: str, effect: SpellEffect) -> None:
+    _whole_number_param(effect.params, "days_per_level_above", 7)
+    _whole_number_param(effect.params, "weakness_days", 14)
+
+
+_SPELL_EFFECT_PARAM_CHECKS: dict[str, Callable[[str, SpellEffect], None]] = {
+    "damage": _check_damage_params,
+    "heal": _check_heal_params,
+    "cure": _check_cure_params,
+    "condition": _check_attachment_params,
+    "modifiers": _check_attachment_params,
+    "attach_only": _check_attachment_params,
+    "kill": _check_kill_params,
+    "dispel": _check_dispel_params,
+    "restore_life": _check_restore_life_params,
+}
+"""The check of each effect kind's params, keyed by kind, for an automated mode.
+
+Each check calls the functions the readers call, so it accepts what play accepts. Every kind in
+[`EFFECT_KINDS`][osrlib.core.spells.EFFECT_KINDS] is here. A check takes the spell's id because an attached effect's
+kind is the spell's id unless the params give an `effect_kind`.
+"""
 
 
 def _resolve_effect(
@@ -3506,7 +3720,7 @@ def _resolve_damage(
         element=element,
         magical=True,
         kind="spell",
-        destructive=bool(params.get("destructive", False)),
+        destructive=_flag_param(params, "destructive"),
     )
     if "missiles_base" in params:
         # *Magic missile* takes one supplied target per missile, and repeating a
@@ -3517,7 +3731,7 @@ def _resolve_damage(
             if check_immunity(target, source, ruleset=ruleset, attacker=caster):
                 state.events.append(_absorbed(target, caster, source))
                 continue
-            result = roll(str(params["dice"]), stream)
+            result = roll(_dice_param(params, "dice", minimum=0), stream)
             state.events.extend(
                 deal_damage(
                     target,
@@ -3532,7 +3746,7 @@ def _resolve_damage(
             )
             state.affect(target)
         return
-    if params.get("touch_attack"):
+    if _flag_param(params, "touch_attack"):
         target = selected[0] if selected else None
         if target is None:
             return
@@ -3544,7 +3758,7 @@ def _resolve_damage(
         if check_immunity(target, source, ruleset=ruleset, attacker=caster):
             state.events.append(_absorbed(target, caster, source))
             return
-        result = roll(str(params["dice"]), stream)
+        result = roll(_dice_param(params, "dice", minimum=0), stream)
         state.events.extend(
             deal_damage(
                 target,
@@ -3570,12 +3784,7 @@ def _resolve_damage(
             state.events.extend(save_events)
             if passed and save.on_save == "negates":
                 continue
-        dice = (
-            _per_level_dice(str(params["dice_per_level"]), caster.level)
-            if "dice_per_level" in params
-            else str(params["dice"])
-        )
-        result = roll(dice, stream)
+        result = roll(_damage_dice(params, caster.level), stream)
         amount = result.total
         if passed and save is not None and save.on_save == "half":
             amount //= 2  # integer division, so a halved total rounds down
@@ -3596,9 +3805,19 @@ def _resolve_damage(
         state.affect(target)
 
 
+def _damage_dice(params: Mapping[str, Any], caster_level: int) -> str:
+    """Return the dice a damage effect without missiles or a touch attack rolls against each target.
+
+    That's its `dice_per_level` scaled to the caster level, or its `dice` when it has no `dice_per_level`.
+    """
+    if "dice_per_level" in params:
+        return _per_level_dice(_dice_param(params, "dice_per_level"), caster_level)
+    return _dice_param(params, "dice")
+
+
 def _resolve_heal(mode: SpellMode, selected: list[Any], state: _CastState, stream: RngStream) -> None:
     for target in selected:
-        result = roll(str(_mode_effect(mode).params["dice"]), stream)
+        result = roll(_dice_param(_mode_effect(mode).params, "dice", minimum=0), stream)
         events = apply_healing(target, result.total, source="magical")
         state.events.extend(events)
         if any(event.code == "combat.healing.applied" for event in events):
@@ -3628,8 +3847,8 @@ def _resolve_cure(
                 # per caster level to shake it. After a failed save, the fear stays.
                 result = saving_throw(
                     target,
-                    SaveCategory(str(params["magical_fear_save"])),
-                    modifier=_int_param(params, "save_bonus_per_level", 0) * caster.level,
+                    _save_category_param(params, "magical_fear_save"),
+                    modifier=_whole_number_param(params, "save_bonus_per_level") * caster.level,
                     magical=True,
                     stream=stream,
                 )
@@ -3696,11 +3915,11 @@ def _revives_poison_dead(effect: SpellEffect, target: Creature, context: CastCon
     """
     params = effect.params
     return (
-        bool(params.get("revives_poison_dead"))
+        _flag_param(params, "revives_poison_dead")
         and getattr(target, "definition", None) is not None
         and has_condition(target, Condition.DEAD)
         and context.rounds_since_death is not None
-        and context.rounds_since_death <= _int_param(params, "revive_window_rounds", 10)
+        and context.rounds_since_death <= _whole_number_param(params, "revive_window_rounds", 10)
     )
 
 
@@ -3713,7 +3932,7 @@ def _restores_life(effect: SpellEffect, caster_level: int, target: Creature, con
     """
     if getattr(target, "definition", None) is None or not has_condition(target, Condition.DEAD):
         return False
-    reach_days = 4 * max(0, caster_level - _int_param(effect.params, "days_per_level_above", 7))
+    reach_days = 4 * max(0, caster_level - _whole_number_param(effect.params, "days_per_level_above", 7))
     return context.days_since_death is not None and context.days_since_death <= reach_days
 
 
@@ -3759,7 +3978,7 @@ def _resolve_attachment(
         if "images_dice" in params:
             # *Mirror image*'s 1d4 images live in effect state. The count is rolled
             # as the effect attaches, so it comes from the effects stream.
-            effect.state["images"] = roll(str(params["images_dice"]), effects_stream).total
+            effect.state["images"] = roll(_dice_param(params, "images_dice"), effects_stream).total
         state.affect(target)
 
 
@@ -3780,11 +3999,11 @@ def _resolve_kill(
             state.events.extend(save_events)
             if passed:
                 continue
-        events = kill(target, permanent=bool(params.get("permanent", False)))
+        events = kill(target, permanent=_flag_param(params, "permanent"))
         if not events:
             continue
         state.events.extend(events)
-        if params.get("destroy_equipment"):
+        if _flag_param(params, "destroy_equipment"):
             spell_source = DamageSource(kind="spell", destructive=True)
             state.events.extend(destroy_equipment(target, source=spell_source, ruleset=ruleset, stream=stream))
         state.affect(target)
@@ -3806,7 +4025,7 @@ def _resolve_dispel(
     *not* being dispelled"). Only effects whose definition sets `dispellable` are considered at all,
     and that flag defaults to False.
     """
-    pct_per_level = _int_param(_mode_effect(mode).params, "survival_pct_per_level", 5)
+    pct_per_level = _whole_number_param(_mode_effect(mode).params, "survival_pct_per_level", 5)
     released: list[str] = []
     survived: list[str] = []
     for target in selected:
@@ -3869,7 +4088,7 @@ def _resolve_restore_life(
         kind="raise_dead_weakness",
         condition=Condition.WEAKENED,
         duration_unit=TimeUnit.DAY,
-        duration_amount=_int_param(params, "weakness_days", 14),
+        duration_amount=_whole_number_param(params, "weakness_days", 14),
         dispellable=True,
         params={"movement_multiplier_pct": 50, "cannot_carry_heavy": True},
     )

@@ -96,6 +96,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._params import _optional_whole_number_param, _whole_number_param
 from osrlib.core.alignment import Alignment
 from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import TimeUnit
@@ -830,24 +831,6 @@ def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility |
     [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
     """
     return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
-
-
-def _whole_number_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
-    """Return an ability param as `int()` reads it, or `default` when the params don't have the key.
-
-    Raises:
-        ValueError: If `int()` can't read the value. The message names the key.
-    """
-    value = params.get(key, default)
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
-
-
-def _optional_whole_number_param(params: Mapping[str, Any], key: str) -> int | None:
-    """Return an ability param as `int()` reads it, or None when the params don't have the key."""
-    return _whole_number_param(params, key) if key in params else None
 
 
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
