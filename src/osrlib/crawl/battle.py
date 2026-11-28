@@ -330,7 +330,7 @@ from pydantic import ConfigDict
 
 from osrlib.core._params import _flag_param, _names_param, _optional_whole_number_param, _whole_number_param
 from osrlib.core.character import ADVANCEMENT_STREAM
-from osrlib.core.classes import _class_param, thief_skill_check
+from osrlib.core.classes import thief_skill_check
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
@@ -2113,7 +2113,7 @@ def _infravision_feet(session, member) -> int:
     whether darkness or blindness stops it.
     """
     ranges = [
-        _class_param(ability.params, "range_feet", _DEFAULT_INFRAVISION_FEET)
+        _whole_number_param(ability.params, "range_feet", _DEFAULT_INFRAVISION_FEET)
         for ability in member.definition.abilities
         if ability.tag == "infravision"
     ]
@@ -3715,7 +3715,7 @@ def _validate_magic_item_declaration(
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})]
         elif profile is None or profile.kind != "arcane":
             thief_params = _magic_items._thief_scroll_use(definition)
-            if thief_params is None or member.level < _class_param(thief_params, "min_level", 10):
+            if thief_params is None or member.level < _whole_number_param(thief_params, "min_level", 10):
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})]
         # The reader's class is checked before the spell they name, as `_magic_items._use_scroll` does, so a member
         # who can't read the scroll gets the same refusal whatever spell they guess.
@@ -4064,7 +4064,7 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     profile = caster_profile(definition)
     if (profile is None or profile.kind != "arcane") and instance.state.get("spell_list") != "cleric":
         thief_params = _magic_items._thief_scroll_use(definition)
-        error_pct = _class_param(thief_params, "error_pct", 10) if thief_params else 10
+        error_pct = _whole_number_param(thief_params, "error_pct", 10) if thief_params else 10
         if session.streams.get(MAGIC_STREAM).randbelow(100) + 1 <= error_pct:
             return events
     result = cast_from_scroll(

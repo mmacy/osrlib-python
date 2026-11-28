@@ -103,7 +103,7 @@ assert ledger.effects == []
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal, cast
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import (
@@ -111,10 +111,12 @@ from osrlib.core._params import (
     _flag_param,
     _names_param,
     _optional_whole_number_param,
+    _required_param,
     _save_category_param,
     _time_unit_param,
     _whole_number_param,
 )
+from osrlib.core.abilities import _check_score
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.creature import Creature
 from osrlib.core.dice import parse, roll
@@ -663,7 +665,8 @@ class ModifierSpec(_Model):
     value: int = 0
     """The signed adjustment, like +1 for *bless*'s attack bonus or -1 for *protection from evil*'s penalty on
     attackers. For `ac_set` and `ac_set_vs_missile` it's the armour class to set, and for `strength_set` the
-    strength score. Leave it at 0 for a kind that uses `dice` or acts as a flag."""
+    strength score, from 3 to 18: constructing a `strength_set` modifier with any other value raises
+    `pydantic.ValidationError`. Leave it at 0 for a kind that uses `dice` or acts as a flag."""
 
     dice: str | None = None
     """A dice expression rolled instead of adding `value`, for a kind that grants dice, like *striking*'s `"1d6"`
@@ -700,6 +703,12 @@ class ModifierSpec(_Model):
         if value not in MODIFIER_KINDS:
             raise ValueError(f"modifier kind must be one of {sorted(MODIFIER_KINDS)}, got {value!r}")
         return value
+
+    @model_validator(mode="after")
+    def _set_score_must_be_a_score(self) -> ModifierSpec:
+        if self.kind == "strength_set":
+            _check_score(self.value)
+        return self
 
     @field_validator("dice")
     @classmethod
@@ -1138,12 +1147,15 @@ class EffectDefinition(_Model):
 
     Constructing a definition raises `pydantic.ValidationError` when one of these integer params is present and
     isn't a whole number: `per_round` and `delay_rounds` on a regeneration tick, which can't be negative either,
-    `strength_set` on a `weakness_strength_set` expiry, and `healing_rest_days`, which has to be at least 1.
+    `strength_set` on a `weakness_strength_set` expiry, which is required and has to be an ability score from 3 to
+    18, and `healing_rest_days`, which has to be at least 1. It raises the same error when the `"splash_damage"`
+    expiry's `dice` can roll below 0, because the ledger deals the roll as damage.
 
     The crawl reads more params, by the effect's kind or condition, and constructing a definition raises
     `pydantic.ValidationError` for a value it can't use, so [`load_game`][osrlib.persistence.load_game] refuses a
     save whose ledger holds one. A whole number is checked with `int()`, as play reads it, so `"60"` and `True` pass.
-    A flag has to be `True` or `False`. The checked params:
+    A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
+    `"false"` in any letter case are false, and any other value is refused. The checked params:
 
     - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `bars_melee_from` is a list
       of creature categories or one category as a string, and `healing_rest_days` is as above.
@@ -1182,14 +1194,17 @@ class EffectDefinition(_Model):
         if self.expiry == "splash_damage":
             if "dice" not in self.params:
                 raise ValueError("the splash_damage expiry needs a dice param")
-            parse(str(self.params["dice"]))
+            _splash_dice(self.params)
         if self.tick == "regeneration":
             if "revive" in self.params:
                 parse(str(self.params["revive"]))
             _check_int_param(self.params, "per_round", minimum=0)
             _check_int_param(self.params, "delay_rounds", minimum=0)
         if self.expiry == "weakness_strength_set":
-            _check_int_param(self.params, "strength_set")
+            try:
+                _weakness_curse(self.params)
+            except ValidationError as error:
+                raise ValueError(f"the strength_set param can't set strength: {error.errors()[0]['msg']}") from None
         # natural_healing divides the rest days by this, so it has to be a whole number of at least 1.
         _check_int_param(self.params, "healing_rest_days", minimum=1)
         return self
@@ -1207,6 +1222,31 @@ class EffectDefinition(_Model):
             # The readers' TypeErrors become ValueErrors, so constructing the definition raises ValidationError.
             raise ValueError(f"the {self.kind} params can't be played: {error}") from None
         return self
+
+
+def _splash_dice(params: Mapping[str, Any]) -> str:
+    """The second round of damage a `"splash_damage"` expiry deals: its `dice`, which can't roll below 0.
+
+    The ledger passes the roll to `deal_damage`, which refuses a negative amount.
+    """
+    return _dice_param(params, "dice", minimum=0)
+
+
+def _weakness_curse(params: Mapping[str, Any]) -> EffectDefinition:
+    """The Ring of Weakness curse a `"weakness_strength_set"` expiry attaches: STR set to its `strength_set` param.
+
+    Raises:
+        ValueError: If `strength_set` is missing or isn't a whole number.
+        pydantic.ValidationError: If `strength_set` isn't an ability score, 3 to 18.
+    """
+    _required_param(params, "strength_set")
+    return EffectDefinition(
+        kind="ring_of_weakness",
+        stacking="ignore",
+        modifiers=(
+            ModifierSpec(kind="strength_set", value=_whole_number_param(params, "strength_set"), from_item=True),
+        ),
+    )
 
 
 def _check_int_param(params: Mapping[str, Any], key: str, *, minimum: int | None = None) -> None:
@@ -1903,15 +1943,7 @@ class EffectsLedger(_Model):
             # The Ring of Weakness's onset ran out: the curse takes hold as an
             # indefinite item-kind effect setting STR to the printed value.
             # `advance` checked for the allocator before the clock moved.
-            follow_on = EffectDefinition(
-                kind="ring_of_weakness",
-                stacking="ignore",
-                modifiers=(
-                    ModifierSpec(
-                        kind="strength_set", value=_int_param(definition.params, "strength_set"), from_item=True
-                    ),
-                ),
-            )
+            follow_on = _weakness_curse(definition.params)
             clock_now = GameClock(rounds=current_round)
             _, attach_events = self.attach(
                 follow_on, effect.target_ref, clock=clock_now, allocator=allocator, registry=registry
@@ -1922,10 +1954,9 @@ class EffectsLedger(_Model):
             # module scope would create a cycle.
             from osrlib.core.combat import DamageSource, deal_damage
 
-            dice = definition.params.get("dice")
             keys = definition.params.get("keys", ())
             element = definition.params.get("element")
-            result = roll(str(dice), stream)
+            result = roll(_splash_dice(definition.params), stream)
             source = DamageSource(
                 keys=tuple(str(key) for key in keys) if isinstance(keys, tuple) else (),
                 element=str(element) if element is not None else None,

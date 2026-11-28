@@ -254,7 +254,12 @@ def test_a_definition_that_could_never_work_is_refused(fields):
         {"duration_unit": TimeUnit.TURN, "duration_amount": 6},
         {"duration_unit": TimeUnit.ROUND, "duration_dice": "2d6"},
         {"tick": "regeneration", "tick_interval_rounds": 1},
-        {"duration_unit": TimeUnit.ROUND, "duration_amount": 2, "expiry": "weakness_strength_set"},
+        {
+            "duration_unit": TimeUnit.ROUND,
+            "duration_amount": 2,
+            "expiry": "weakness_strength_set",
+            "params": {"strength_set": 3},
+        },
         {"tick": "regeneration", "params": {"per_round": 3, "delay_rounds": "3"}},
         {"params": {"healing_rest_days": 2}},
     ],

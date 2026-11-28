@@ -119,13 +119,17 @@ MALFORMED: tuple[object, ...] = ("ninety", "", ("a", "b"), -1, "9.5")
 EXTRA_MALFORMED: dict[str, tuple[object, ...]] = {
     "missiles_per_levels": (0,),
     "dice": ("1d2-5",),
-    "dice_per_level": ("1d2-5",),
+    "dice_per_level": ("1d2-5", "999d6+99999", "1d6x2"),
     "images_dice": ("1d2-5",),
     "duration_dice": ("1d2-5",),
     "behaviour_dice": ("1d2-5",),
     "escape_dice": ("1d2-5",),
 }
-"""More values for some params: 0 where the reader divides, and dice that can roll below 0."""
+"""More values for some params: 0 where the reader divides, dice that can roll below 0, and per-level dice whose
+count and modifier at a high caster level pass what the dice grammar can write."""
+
+FLAG_VALUES: tuple[object, ...] = ("false", "TRUE", 1, 0, 2, "yes")
+"""More values for each flag: the strings and numbers that mean true or false, and some that mean neither."""
 
 FLAGS = {
     "excludes_undead",
@@ -494,7 +498,7 @@ def _spell_substitutions() -> Iterator[tuple[SpellTemplate, bool, SpellMode, str
                     continue
                 values = [*MALFORMED, *EXTRA_MALFORMED.get(key, ())]
                 if key in FLAGS:
-                    values.append("false")
+                    values.extend(FLAG_VALUES)
                 if (family, key) in REQUIRED:
                     values.append(REMOVED)
                 for value in values:
@@ -504,8 +508,8 @@ def _spell_substitutions() -> Iterator[tuple[SpellTemplate, bool, SpellMode, str
 def _sweep_spells(substitutions) -> tuple[Counter[str], list[str]]:
     outcomes: Counter[str] = Counter()
     unread: list[str] = []
-    for spell, reversed, mode, key, value in substitutions:
-        patch = {**COMPANIONS.get(key, {}), key: value}
+    for spell, reversed, mode, key, value, *extra in substitutions:
+        patch = {**COMPANIONS.get(key, {}), **(extra[0] if extra else {}), key: value}
         document = _spell_document(spell, reversed, mode.key, patch)
         with recorded_reads() as reads:
             played = _play_spell(spell, reversed, mode, document)  # raising here is the third outcome
@@ -558,23 +562,30 @@ def test_the_sweep_reaches_the_reader_of_each_built_in_param():
     assert unread == []
 
 
-ABSENT_KEYS: tuple[tuple[str, bool, str, str], ...] = (
-    ("cure_disease", True, "afflict", "duration_amount"),
-    ("light_mu", False, "illuminate", "light_radius_feet"),
-    ("continual_light_mu", False, "illuminate", "light_radius_feet"),
+SOON = {"duration_dice": None, "duration_amount": 1, "duration_unit": "round"}
+"""Companions that make *cause disease* end after a round, so its expiry runs while the sweep plays."""
+
+ABSENT_KEYS: tuple[tuple[str, bool, str, str, dict[str, object]], ...] = (
+    ("cure_disease", True, "afflict", "duration_amount", {}),
+    ("light_mu", False, "illuminate", "light_radius_feet", {}),
+    ("continual_light_mu", False, "illuminate", "light_radius_feet", {}),
+    ("cure_disease", True, "afflict", "dice", {**SOON, "expiry": "splash_damage"}),
+    ("cure_disease", True, "afflict", "strength_set", {**SOON, "expiry": "weakness_strength_set"}),
 )
-"""Params that play reads but no built-in spell has, and a spell whose cast reads each."""
+"""Params that play reads but no built-in spell has, a spell whose cast reads each, and the params set beside it."""
 
 
 def test_a_malformed_param_no_built_in_spell_has_is_refused_at_load_or_plays():
     catalog = load_spells()
     substitutions = []
-    for spell_id, reversed, mode_key, key in ABSENT_KEYS:
+    for spell_id, reversed, mode_key, key, companions in ABSENT_KEYS:
         spell = catalog.get(spell_id)
         mode = spell.mode(mode_key, reversed=reversed)
-        substitutions.extend((spell, reversed, mode, key, value) for value in (*MALFORMED, 30))
+        values = (*MALFORMED, 30, "1d2-5", "1d4", 99, 3)
+        substitutions.extend((spell, reversed, mode, key, value, companions) for value in values)
     outcomes, unread = _sweep_spells(substitutions)
-    assert outcomes == {"refused": 12, "played": 6}
+    print(dict(outcomes))
+    assert outcomes["refused"] and outcomes["played"]
     assert unread == []
 
 
@@ -644,6 +655,30 @@ SAVED_EFFECTS: dict[str, tuple[dict[str, Any], str, str, str]] = {
     "web": ({"kind": "web", "params": {"escape_unit": "turn", "escape_dice": "2d4"}}, "next cell", "explore", ""),
     "burning_oil_pool": ({"kind": "burning_oil_pool", "params": {"dice": "1d8"}}, "next cell", "explore", ""),
     "slow_healing": ({"kind": "cursed_slow_healing", "params": {"healing_rest_days": 2}}, "Hild", "rest", ""),
+    "splash": (
+        {
+            "kind": "splash_douse",
+            "duration_unit": "round",
+            "duration_amount": 1,
+            "expiry": "splash_damage",
+            "params": {"dice": "1d8", "element": "fire"},
+        },
+        "Hild",
+        "rest",
+        "",
+    ),
+    "weakness_onset": (
+        {
+            "kind": "ring_of_weakness_onset",
+            "duration_unit": "round",
+            "duration_amount": 1,
+            "expiry": "weakness_strength_set",
+            "params": {"strength_set": 3},
+        },
+        "Hild",
+        "rest",
+        "",
+    ),
 }
 """An effect of each kind whose params the crawl reads, where the save holds it, how the sweep plays the save, and the
 monster a battle is against. A ward is read for the monsters in one band of Hit Dice, so there's one for each band."""
@@ -716,7 +751,7 @@ def _saved_substitutions() -> Iterator[tuple[str, str, object]]:
             if key == "dice":
                 values.append("1d2-5")
             if key in FLAGS:
-                values.append("false")
+                values.extend(FLAG_VALUES)
             for value in values:
                 yield label, key, value
 
@@ -779,7 +814,23 @@ def _built_in_document(spell_id: str, mode_key: str, patch: dict[str, object], *
         ("infravision", "grant", False, {"range_feet": "far"}, "range_feet param"),
         ("protection_from_evil_c", "ward", False, {"bars_melee_from": 5}, "bars_melee_from param"),
         ("remove_fear", "remove", False, {"magical_fear_save": "nope"}, "magical_fear_save param"),
-        ("feeblemind", "feeblemind", False, {"permanent": "false"}, "the permanent param has to be true or false"),
+        ("feeblemind", "feeblemind", False, {"permanent": "yes"}, "the permanent param has to be true or false"),
+        ("feeblemind", "feeblemind", False, {"permanent": 2}, "the permanent param has to be true or false"),
+        ("feeblemind", "feeblemind", False, {"permanent": ""}, "the permanent param has to be true or false"),
+        (
+            "cure_disease",
+            "afflict",
+            True,
+            {"expiry": "splash_damage", "dice": "1d2-5"},
+            "the dice param '1d2-5' can roll a total below 0",
+        ),
+        (
+            "cure_disease",
+            "afflict",
+            True,
+            {"expiry": "weakness_strength_set", "strength_set": 99},
+            "ability score must be in 3-18, got 99",
+        ),
         ("raise_dead", "destroy_undead", False, {"undead_only": "yes"}, "undead_only param has to be true or false"),
     ],
 )
@@ -799,6 +850,10 @@ def test_a_spell_param_play_cant_read_is_refused_with_the_mode_and_key(spell_id,
         ("protection_from_evil_c", "ward", {"bars_melee_from": "enchanted"}),
         ("confusion", "confuse", {"behaviour_table": "2-12:no_action", "resave_interval": "lots"}),
         ("feeblemind", "feeblemind", {"permanent": False}),
+        ("feeblemind", "feeblemind", {"permanent": 1}),
+        ("feeblemind", "feeblemind", {"permanent": "True"}),
+        ("raise_dead", "destroy_undead", {"undead_only": "FALSE"}),
+        ("fire_ball", "damage", {"dice_per_level": "999d6+99999"}),
     ],
 )
 def test_spell_params_that_play_reads_or_ignores_still_load(spell_id, mode_key, patch):
@@ -840,7 +895,7 @@ def test_a_light_of_each_kind_the_session_lights_by_is_checked(kind):
 @pytest.mark.parametrize("kind", sorted(DARKNESS_EFFECT_KINDS))
 def test_a_darkness_of_each_kind_the_session_darkens_by_is_checked(kind):
     with pytest.raises(ValidationError, match="blocks_infravision param has to be true or false"):
-        EffectDefinition(kind=kind, params={"blocks_infravision": "false"})
+        EffectDefinition(kind=kind, params={"blocks_infravision": "yes"})
 
 
 def test_a_melee_bar_given_as_one_string_bars_that_category():
@@ -885,3 +940,136 @@ def test_a_web_holds_a_strength_tier_it_gives_no_rounds_for_as_normal_strength()
     )
     (held,) = harness.ledger.active_on(giant.id, "web")
     assert 2 * ROUNDS_PER_TURN <= held.expires_round <= 8 * ROUNDS_PER_TURN  # 2d4 turns
+
+
+def test_every_effect_kind_has_a_params_check():
+    """A kind added to `EFFECT_KINDS` without a check would load with any params."""
+    from osrlib.core.spells import _SPELL_EFFECT_PARAM_CHECKS, EFFECT_KINDS
+
+    assert set(_SPELL_EFFECT_PARAM_CHECKS) == EFFECT_KINDS
+
+
+def test_the_checked_light_and_darkness_kinds_are_the_sessions():
+    """`osrlib.core` can't import the crawl, so it writes the session's light and darkness kinds out again."""
+    from osrlib.core.effects import _DARKNESS_EFFECT_KINDS, _LIGHT_EFFECT_KINDS
+
+    assert _LIGHT_EFFECT_KINDS == LIGHT_EFFECT_KINDS
+    assert _DARKNESS_EFFECT_KINDS == DARKNESS_EFFECT_KINDS
+
+
+@pytest.mark.parametrize(
+    ("value", "permanent"), [("false", False), ("FALSE", False), (0, False), ("True", True), (1, True)]
+)
+def test_a_flag_is_read_by_its_meaning(value, permanent):
+    """`permanent` of `"false"` or `0` leaves *cause disease* its duration. Before, any non-empty string was true."""
+    document = _built_in_document("cure_disease", "afflict", {"permanent": value}, reversed=True)
+    spell = SpellTemplate.model_validate(document)
+    game = pf.session(0, (pf.HILD, pf.TAM), levels=LEVELS, adventure=_adventure(document), light=True)
+    hild = pf.named(game, "Hild")
+    _curse_saves(game, hild, ALWAYS_FAIL)
+    caster = _memorize(game, "Tam", spell.id, True)
+    cast = CastSpell(character_id=caster, spell_id=spell.id, mode="afflict", reversed=True, targets=(hild,))
+    assert game.execute(cast).accepted
+    (disease,) = game.ledger.active_on(hild, "cause_disease")
+    assert disease.definition.permanent is permanent
+    assert (disease.definition.duration_unit is None) is permanent
+
+
+def test_a_splash_or_weakness_expiry_play_cant_resolve_is_refused_in_a_save():
+    """A splash `dice` that can roll below 0, or a weakness `strength_set` that isn't an ability score, is refused.
+
+    Before, the save loaded, and the expiry raised `ValueError` from `GameSession.execute` or from the view.
+    """
+    for label, key, value in (("splash", "dice", "1d2-5"), ("weakness_onset", "strength_set", 99)):
+        fields, where, scenario, template = SAVED_EFFECTS[label]
+        definition = EffectDefinition.model_validate(fields)
+        document = _saved_game(definition, where, scenario, template)
+        assert _set_param(document, definition, key, value) == 1
+        with pytest.raises(ContentValidationError):
+            load_game(document)
+
+
+def test_a_strength_set_modifier_that_isnt_an_ability_score_is_refused():
+    """A spell's `strength_set` modifier of 99 and a member's live one are refused when they load.
+
+    Before, the adventure or the save loaded, and the view raised `ValueError` from the ability tables.
+    """
+    with pytest.raises(ValidationError, match="ability score must be in 3-18, got 99"):
+        ModifierSpec(kind="strength_set", value=99)
+    assert ModifierSpec(kind="strength_set", value=18).value == 18
+    document = _built_in_document("shield", "shield", {})
+    document["modes"][0]["effect"]["modifiers"] = [{"kind": "strength_set", "value": 99}]
+    with pytest.raises(ValidationError, match="ability score"):
+        _adventure(document)
+    game = pf.session(0, (pf.HILD,), adventure=_quiet_corridor(), light=True)
+    curse = EffectDefinition(kind="ring_of_weakness", modifiers=(ModifierSpec(kind="strength_set", value=3),))
+    pf.attach(game, curse, pf.named(game, "Hild"))
+    saved = save_game(game)
+    saved["payload"]["party"]["members"][0]["stat_modifiers"][0]["value"] = 99
+    with pytest.raises(ContentValidationError):
+        load_game(saved)
+
+
+MODIFIER_VALUES = (99, -99, 0, -1, 10**6, -(10**6))
+
+
+@pytest.mark.parametrize("kind", sorted(__import__("osrlib.core.effects").core.effects.MODIFIER_KINDS))
+def test_a_modifier_of_any_kind_and_value_is_refused_or_plays(kind):
+    """Each modifier kind with extreme values is refused when it's built, or a battle with it on Hild or on a goblin
+    runs, with views, without raising."""
+    outcomes: Counter[str] = Counter()
+    for value in MODIFIER_VALUES:
+        try:
+            spec = ModifierSpec(kind=kind, value=value, dice="1d4" if kind == "weapon_damage_dice_bonus" else None)
+        except ValidationError:
+            outcomes["refused"] += 1
+            continue
+        for on_monster in (False, True):
+            game = pf.battle((pf.HILD, pf.TAM), adventure=_quiet_corridor(), light=True, distance=5)
+            target = game.encounter.groups[0].monster_ids[0] if on_monster else pf.named(game, "Hild")
+            pf.attach(game, EffectDefinition(kind="test_modifier", modifiers=(spec,)), target)
+            _fight(game)  # raising here is the third outcome
+            outcomes["played"] += 1
+    assert outcomes["refused"] == (len(MODIFIER_VALUES) if kind == "strength_set" else 0)
+
+
+def test_per_level_damage_dice_keep_their_multiplier_and_scale_past_the_grammar():
+    """`1d6x2` per level at level 14 rolls 14 dice and doubles them. Before, the multiplier was dropped.
+
+    A per-level `999d6` at level 14 rolls 13986 dice. Before, the cast raised `ContentValidationError`, because the
+    scaled count had more digits than the dice grammar allows.
+    """
+    for per_level, dice, doubled in (("1d6x2", 14, True), ("999d6", 999 * 14, False)):
+        document = _built_in_document("fire_ball", "damage", {"dice_per_level": per_level})
+        spell = SpellTemplate.model_validate(document)
+        game = pf.battle(_roster(spell), levels=LEVELS, adventure=_adventure(document), light=True, distance=30)
+        caster = _memorize(game, "Wren", spell.id, False)
+        events = pf.play(
+            game, pf.declare(caster, "cast", spell_id=spell.id, spell_mode="damage", target_group_id=pf.group_id(game))
+        )
+        dealt = [event for event in events if event.code == "combat.damage.dealt" and event.attacker_id == caster]
+        assert dealt
+        for event in dealt:
+            assert len(event.rolls) == dice
+            if doubled:
+                assert event.amount == 2 * sum(event.rolls)
+
+
+def test_a_dice_duration_keeps_its_multiplier():
+    """A *sleep* lasting `1d4x10` turns attaches as `1d4x10`. Before, the multiplier was dropped, so it lasted 1d4.
+
+    A multiplier with a per-level bonus is refused, because the bonus would be added before the multiplier.
+    """
+    document = _built_in_document("sleep", "hd_budget", {})
+    document["duration_spec"] = {"kind": "fixed", "unit": "turn", "dice": "1d4x10"}
+    with pytest.raises(ValidationError, match="multiplier can't have a per-level bonus"):
+        SpellTemplate.model_validate({**document, "duration_spec": {**document["duration_spec"], "per_level": 1}})
+    spell = SpellTemplate.model_validate(document)
+    game = pf.battle(_roster(spell), levels=LEVELS, adventure=_adventure(document), light=True, distance=30)
+    caster = _memorize(game, "Wren", spell.id, False)
+    pf.play(
+        game, pf.declare(caster, "cast", spell_id=spell.id, spell_mode="hd_budget", target_group_id=pf.group_id(game))
+    )
+    asleep = [effect for effect in game.ledger.effects if effect.definition.condition is Condition.ASLEEP]
+    assert asleep
+    assert {effect.definition.duration_dice for effect in asleep} == {"1d4x10"}

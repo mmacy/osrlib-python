@@ -134,8 +134,8 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ConfigDict
 
 from osrlib.core._descriptions import _StrEnum
-from osrlib.core._params import _optional_whole_number_param
-from osrlib.core.classes import SavingThrows, _class_param
+from osrlib.core._params import _optional_whole_number_param, _whole_number_param
+from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import GameClock, TimeUnit
 from osrlib.core.creature import Combatant, Creature
 from osrlib.core.dice import RollResult, roll
@@ -1369,7 +1369,7 @@ def _defender_descending_ac(defender: Any, context: AttackContext, *, missile: b
     if context.attacker_large:
         params = _class_ability_params(defender, "defensive_bonus")
         if params is not None:
-            ac -= _class_param(params, "ac_bonus", 0)
+            ac -= _whole_number_param(params, "ac_bonus", 0)
     # AC-set modifiers (*shield*): the effective AC is the better of the defender's
     # AC and the set value, never worse, which for descending AC is the minimum.
     set_kind = "ac_set_vs_missile" if missile else "ac_set"
@@ -1507,11 +1507,11 @@ def attack_roll(
         modifier += band if band is not None else 0
         halfling = _class_ability_params(attacker, "missile_attack_bonus")
         if halfling is not None:
-            modifier += _class_param(halfling, "bonus", 0)
+            modifier += _whole_number_param(halfling, "bonus", 0)
     else:
         modifier += melee_modifier_for(attacker)
     if back_stab is not None:
-        modifier += _class_param(back_stab, "attack_bonus", 0)
+        modifier += _whole_number_param(back_stab, "attack_bonus", 0)
     if context.defender_retreating:
         modifier += 2
     # An enchanted arm's bonus (versus-clauses swapping in their alternate).
@@ -1862,7 +1862,7 @@ def damage_roll(
     if context.behind_target and context.target_unaware:
         back_stab = _class_ability_params(attacker, "back_stab")
         if back_stab is not None:
-            multiplier *= _class_param(back_stab, "damage_multiplier", 1)
+            multiplier *= _whole_number_param(back_stab, "damage_multiplier", 1)
     total = (sum(rolls) + modifier) * multiplier
     return RollResult(rolls=rolls, modifier=modifier, multiplier=multiplier, total=max(1, total))
 
@@ -2623,7 +2623,7 @@ def participant_modifier(combatant: Combatant, *, monster_modifier: int = 0) -> 
     modifier = getattr(combatant, "initiative_modifier", 0)
     bonus = _class_ability_params(combatant, "initiative_bonus")
     if bonus is not None:
-        modifier += _class_param(bonus, "bonus", 0)
+        modifier += _whole_number_param(bonus, "bonus", 0)
     return modifier
 
 

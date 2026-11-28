@@ -192,7 +192,7 @@ from osrlib.core.combat import (
     select_targets,
 )
 from osrlib.core.creature import Caster, Creature
-from osrlib.core.dice import _lowest_total, parse, roll
+from osrlib.core.dice import DiceExpression, _lowest_total, parse, roll
 from osrlib.core.effects import (
     ActiveCondition,
     ActiveModifier,
@@ -316,7 +316,9 @@ class DurationSpec(_Model):
     `kind="special"` with no other field set.
 
     Constructing one raises `pydantic.ValidationError` when `dice` isn't a valid dice expression,
-    or when a `fixed` duration has no `unit`, or has no `amount`, `dice`, or `per_level`.
+    or when a `fixed` duration has no `unit`, or has no `amount`, `dice`, or `per_level`. It raises the same
+    error for `dice` with a multiplier, such as `"1d6×10"`, together with a `per_level` bonus, because casting
+    adds the bonus to the dice's modifier, before the multiplier.
 
     Examples:
         ```python
@@ -398,6 +400,9 @@ class DurationSpec(_Model):
                 raise ValueError("a fixed duration needs a unit")
             if self.amount is None and self.dice is None and self.per_level == 0:
                 raise ValueError("a fixed duration needs an amount, dice, or a per-level bonus")
+        if self.dice is not None and self.per_level != 0 and parse(self.dice).multiplier != 1:
+            # Casting adds the bonus to the dice's modifier, which the multiplier would multiply too.
+            raise ValueError("a dice duration with a multiplier can't have a per-level bonus")
         return self
 
 
@@ -702,9 +707,10 @@ class SpellEffect(_Model):
 
     Constructing the [`SpellTemplate`][osrlib.core.spells.SpellTemplate] raises `pydantic.ValidationError` when a
     param that play reads has a value play can't use, so `model_validate` refuses an adventure or a save whose
-    spell has one. A whole number is checked with `int()`, as play reads it, so `"3"` and `True` pass. A flag has
-    to be `True` or `False`, so a string such as `"false"` is refused rather than read as true. A dice expression
-    is checked with [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:
+    spell has one. A whole number is checked with `int()`, as play reads it, so `"3"` and `True` pass. A flag is
+    read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and `"false"` in
+    any letter case are false, and any other value is refused. A dice expression is checked with
+    [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:
 
     - Every kind: `excludes_undead`, `undead_only`, `person_gate`, `arcane_caster_only`, `hd_bonus_required`,
       `excludes_hd_4_plus`, and `includes_caster` are flags. With `hd_bonus_required`, `hd_count` is a whole
@@ -3344,13 +3350,20 @@ def _touch_attack(
     return result.hit, events
 
 
-def _per_level_dice(expression: str, caster_level: int) -> str:
-    """Scale a per-level dice expression: `1d6` per level at level 5 becomes `5d6`."""
+def _per_level_dice(expression: str, caster_level: int) -> DiceExpression:
+    """Scale a per-level dice expression: `1d6` per level at level 5 becomes `5d6`.
+
+    The dice and the modifier scale with the level, and the multiplier stays, so `1d6+1×2` per level at level 3 is
+    `(3d6+3)×2`, the sum of three rolls of `(1d6+1)×2`. The result is built from its parts, not from a string, so
+    no level makes a count or a modifier that the dice grammar can't write.
+    """
     parsed = parse(expression)
-    count = parsed.count * caster_level
-    modifier = parsed.modifier * caster_level
-    suffix = f"{modifier:+d}" if modifier else ""
-    return f"{count}d{parsed.sides}{suffix}"
+    return DiceExpression(
+        count=parsed.count * caster_level,
+        sides=parsed.sides,
+        modifier=parsed.modifier * caster_level,
+        multiplier=parsed.multiplier,
+    )
 
 
 def _resolved_duration(
@@ -3382,7 +3395,8 @@ def _resolved_duration(
         parsed = parse(spec.dice)
         modifier = parsed.modifier + bonus
         suffix = f"{modifier:+d}" if modifier else ""
-        return {"duration_unit": unit, "duration_dice": f"{parsed.count}d{parsed.sides}{suffix}"}
+        times = f"x{parsed.multiplier}" if parsed.multiplier != 1 else ""
+        return {"duration_unit": unit, "duration_dice": f"{parsed.count}d{parsed.sides}{suffix}{times}"}
     return {"duration_unit": unit, "duration_amount": (spec.amount or 0) + bonus}
 
 
@@ -3551,7 +3565,9 @@ def _check_mode_params(spell_id: str, mode: SpellMode) -> None:
     if mode.manual:
         return
     _check_eligibility_params(params)
-    _SPELL_EFFECT_PARAM_CHECKS[effect.kind](spell_id, effect)
+    check = _SPELL_EFFECT_PARAM_CHECKS.get(effect.kind)
+    if check is not None:
+        check(spell_id, effect)
 
 
 def _check_eligibility_params(params: Mapping[str, Any]) -> None:
@@ -3569,7 +3585,7 @@ def _check_damage_params(spell_id: str, effect: SpellEffect) -> None:
     if "missiles_base" in params or _flag_param(params, "touch_attack"):
         _dice_param(params, "dice", minimum=0)
     else:
-        parse(_damage_dice(params, 1))
+        _damage_dice(params, 1)
 
 
 def _check_heal_params(spell_id: str, effect: SpellEffect) -> None:
@@ -3628,8 +3644,8 @@ _SPELL_EFFECT_PARAM_CHECKS: dict[str, Callable[[str, SpellEffect], None]] = {
 """The check of each effect kind's params, keyed by kind, for an automated mode.
 
 Each check calls the functions the readers call, so it accepts what play accepts. Every kind in
-[`EFFECT_KINDS`][osrlib.core.spells.EFFECT_KINDS] is here. A check takes the spell's id because an attached effect's
-kind is the spell's id unless the params give an `effect_kind`.
+[`EFFECT_KINDS`][osrlib.core.spells.EFFECT_KINDS] is here, and a test keeps it so. A check takes the spell's id
+because an attached effect's kind is the spell's id unless the params give an `effect_kind`.
 """
 
 
@@ -3805,7 +3821,7 @@ def _resolve_damage(
         state.affect(target)
 
 
-def _damage_dice(params: Mapping[str, Any], caster_level: int) -> str:
+def _damage_dice(params: Mapping[str, Any], caster_level: int) -> str | DiceExpression:
     """Return the dice a damage effect without missiles or a touch attack rolls against each target.
 
     That's its `dice_per_level` scaled to the caster level, or its `dice` when it has no `dice_per_level`.

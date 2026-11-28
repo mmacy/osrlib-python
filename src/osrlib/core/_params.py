@@ -33,16 +33,22 @@ def _optional_whole_number_param(params: Mapping[str, Any], key: str) -> int | N
 
 
 def _flag_param(params: Mapping[str, Any], key: str) -> bool:
-    """Return a flag param, or False when the params don't have the key.
+    """Return a flag param by its meaning, or False when the params don't have the key.
+
+    `True`, `1`, and the string `"true"` in any letter case mean true. `False`, `0`, and `"false"` in any letter case
+    mean false.
 
     Raises:
-        ValueError: If the value isn't `True` or `False`. A string such as `"false"` is refused rather than read as
-            true.
+        ValueError: If the value is any other number or string, such as `2`, `"yes"`, or `""`, or a list.
     """
     value = params.get(key, False)
-    if not isinstance(value, bool):
-        raise ValueError(f"the {key} param has to be true or false, got {value!r}")
-    return value
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return value == 1
+    if isinstance(value, str) and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    raise ValueError(f"the {key} param has to be true or false, got {value!r}")
 
 
 def _required_param(params: Mapping[str, Any], key: str) -> Any:
