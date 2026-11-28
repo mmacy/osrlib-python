@@ -80,6 +80,7 @@ from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_vali
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
 from osrlib.core.clock import TimeUnit
+from osrlib.core.combat import _MAX_FALL_FEET
 from osrlib.core.dice import _highest_total, parse
 from osrlib.core.effects import Condition
 from osrlib.core.frozen import FrozenMap, _Model
@@ -689,8 +690,9 @@ class TrapEffect(_Model):
     `condition_duration_dice` or `condition_duration_amount`. Leave the three duration fields unset
     for a condition that lasts until something removes it. The model raises `ValueError` when you
     construct it with a unit and no length, or a length and no unit."""
-    fall_feet: int | None = None
-    """How far the victim falls, in feet, or `None` for a trap with no fall, like a pit's depth. The
+    fall_feet: Annotated[int, Field(le=_MAX_FALL_FEET)] | None = None
+    """How far the victim falls, in feet, or `None` for a trap with no fall, like a pit's depth, at most 9,999 feet,
+    the longest fall the dice can roll. The
     fall deals 1d6 damage for each full 10 feet, the OSE SRD's falling rule, as
     [`falling_damage`][osrlib.core.combat.falling_damage] rolls it. That damage is separate from
     `damage_dice`, and a `"half"` save halves it too."""

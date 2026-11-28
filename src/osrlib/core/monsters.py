@@ -339,8 +339,9 @@ class MonsterHitDice(_Model):
 
     model_config = ConfigDict(frozen=True)
 
-    count: int = Field(default=0, ge=0)
-    """How many dice are rolled. 0 for a creature whose hit points are fixed."""
+    count: int = Field(default=0, ge=0, le=100)
+    """How many dice are rolled, at most 100. 0 for a creature whose hit points are fixed. Spawning the monster rolls
+    each die, so the bound keeps a bundled monster from making a spawn run without end."""
 
     die: int = 8
     """The size of each die: 8, or 4 for a creature with half a Hit Die, which rolls 1d4."""

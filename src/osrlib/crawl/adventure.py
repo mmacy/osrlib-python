@@ -45,6 +45,7 @@ from typing import Annotated, NamedTuple
 
 from pydantic import ConfigDict, Field, model_validator
 
+from osrlib.core.clock import TURNS_PER_DAY
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import (
     AmmunitionTemplate,
@@ -58,6 +59,7 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl.commands import (
+    _ADVANCE_DAYS_LIMIT,
     AwardXP,
     ConsequenceCommand,
     GrantCoins,
@@ -107,6 +109,11 @@ __all__ = [
 ]
 
 
+_TRAVEL_TURNS_LIMIT = _ADVANCE_DAYS_LIMIT * TURNS_PER_DAY
+"""The longest trip between town and a dungeon, in turns: 28 days, the most one `AdvanceTime` moves the clock. The
+session advances a trip one turn at a time."""
+
+
 class TownSpec(_Model):
     """The base town: where the party is safe, buys gear, and comes back to.
 
@@ -123,8 +130,8 @@ class TownSpec(_Model):
         healing_prices: The town's temple prices, for the services it doesn't charge the standard price for.
 
     Raises:
-        ValueError: If a travel time in `travel_turns` is negative, or `healing_prices` has a
-            negative price or a name that isn't a temple service.
+        ValueError: If a travel time in `travel_turns` is negative or more than 4,032 turns (28
+            days), or `healing_prices` has a negative price or a name that isn't a temple service.
 
     Examples:
         ```python
@@ -152,14 +159,14 @@ class TownSpec(_Model):
     read them: the shop and temple commands work in any town. The session passes them to the player view as
     [`PlayerView.town_services`][osrlib.crawl.views.PlayerView.town_services], so you can list them on
     a town screen."""
-    travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0)]], FrozenMap] = FrozenMap()
+    travel_turns: Annotated[Mapping[str, Annotated[int, Field(ge=0, le=_TRAVEL_TURNS_LIMIT)]], FrozenMap] = FrozenMap()
     """How long the trip from town to each dungeon's entrance takes, in exploration turns, keyed by
     dungeon id. [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] and
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] each advance the clock by this many turns,
     so on the way to a distant dungeon and back, light sources burn down and the session uses up the
     party's rations at each day boundary. A trip to a dungeon with no entry here, or with 0, takes no
-    time. Each value is 0 or more, and the model raises `ValueError` when you construct it with a
-    negative one. Every key has to be the id of a dungeon in this adventure, and
+    time. Each value is from 0 to 4,032, which is 28 days, and the model raises `ValueError` when you
+    construct it with a value outside that range. Every key has to be the id of a dungeon in this adventure, and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one that isn't.
 
     You pass a dict, and the town stores a read-only [`FrozenMap`][osrlib.core.frozen.FrozenMap] of

@@ -74,6 +74,12 @@ takes any positive bound.
 # Canonical ASCII digits only, no leading zeros, bounded lengths. Whatever parse accepts
 # becomes part of the grammar, so this pattern rejects what \d would accept (Unicode digits,
 # 5000-digit numerals) before anyone comes to depend on it.
+_COUNT_DIGITS = 3
+"""The most digits the count of dice in an expression string can have."""
+
+_MAX_COUNT = 10**_COUNT_DIGITS - 1
+"""The most dice an expression string can roll: 999."""
+
 _MODIFIER_DIGITS = 6
 """The most digits a modifier in an expression string can have."""
 
@@ -82,7 +88,7 @@ _MAX_MODIFIER = 10**_MODIFIER_DIGITS - 1
 
 _EXPRESSION_PATTERN = re.compile(
     rf"""
-    (?P<count>[1-9][0-9]{{0,2}})?
+    (?P<count>[1-9][0-9]{{0,{_COUNT_DIGITS - 1}}})?
     d
     (?P<sides>%|[1-9][0-9]{{0,2}})
     (?P<modifier>[+-](?:0|[1-9][0-9]{{0,{_MODIFIER_DIGITS - 1}}}))?

@@ -711,8 +711,8 @@ class GameSession:
 
         Raises:
             ValueError: If `player_handle_key` is shorter than 32 bytes.
-            ContentValidationError: If a party member has no id, since the views and the
-                commands address members by id, and
+            ContentValidationError: If a party member has no id, or two members have the same id,
+                since the views and the commands address members by id, and
                 [`GameSession.new`][osrlib.crawl.session.GameSession.new] assigns them. It's raised
                 too if the adventure bundles monster, item, or spell ids that
                 collide with the built-in catalogs or with each other, or if it fails one of the
@@ -727,13 +727,19 @@ class GameSession:
         """
         if player_handle_key is not None and (not isinstance(player_handle_key, bytes) or len(player_handle_key) < 32):
             raise ValueError("player_handle_key must contain at least 32 bytes")
-        unassigned = [
+        problems = [
             f"party member {index} ({member.name!r}) has no id"
             for index, member in enumerate(party.members)
             if member.id is None
         ]
-        if unassigned:
-            raise ContentValidationError("party members need session ids:\n" + "\n".join(unassigned))
+        ids = [member.id for member in party.members if member.id is not None]
+        problems.extend(
+            f"party member id {member_id!r} is given to more than one member"
+            for member_id in sorted({i for i in ids if ids.count(i) > 1})
+        )
+
+        if problems:
+            raise ContentValidationError("party members need session ids:\n" + "\n".join(problems))
         _validate_canonical_references(adventure)
         self.party = party
         """The party, in marching order. The order determines who is in the front rank in a fight.
@@ -1010,8 +1016,14 @@ class GameSession:
         # takes, in the order a new session would hand them out. A refused construction takes them back.
         allocator = IdAllocator()
         unassigned = [member for member in party.members if member.id is None]
+        taken = {member.id for member in party.members if member.id is not None}
         for member in unassigned:
+            # A member can arrive with an id the allocator would hand out, so a taken id is skipped, as `AddMember`
+            # skips one. A party with no ids gets the same ids as before.
             member.id = allocator.allocate("character")
+            while member.id in taken:
+                member.id = allocator.allocate("character")
+            taken.add(member.id)
         try:
             session = cls(
                 party=party,
