@@ -1,10 +1,11 @@
-"""A battle candidate for a one-target-per-missile spell is judged at each target as if every missile went there (#420).
+"""A battle candidate for a one-target-per-missile spell is judged at each target without the count rejection (#420).
 
 `preview_battle_round` judges a `targets` candidate once for each target id. *Magic missile* needs exactly one target
 for each of the caster's missiles, and the OSE SRD's page says "Multiple missiles may be directed at a single target".
 Before the fix, the preview judged each id as the declaration's only target, so every entry for a caster with two or
-more missiles had `magic.cast.target_count`. Now the preview judges the declaration with the target named once for
-each missile, so an entry says whether the target can take a missile.
+more missiles had `magic.cast.target_count`. Now the preview judges each id as before and leaves that rejection out of
+the entry, because no other check depends on how many targets the declaration names. So an entry says whether the
+target can take a missile, whatever the caster's missile count.
 
 **The agreement property.** For every built-in spell usage a member can cast in a battle, and every target the
 preview judges, the entries agree with the declaration the player sends. A declaration made of accepted targets, in a
@@ -213,7 +214,7 @@ def _plan_rejections(game: GameSession, declaration: BattleDeclaration) -> tuple
 
 
 def _distinct(found) -> list[Rejection]:
-    """The rejections in order, each once. A target named once per missile gets a rejection for each copy."""
+    """The rejections in order, each once. A declaration that names a cell twice gets a rejection for each."""
     distinct: list[Rejection] = []
     for rejection in found:
         if rejection not in distinct:
@@ -277,8 +278,15 @@ def _check_usage(game: GameSession, member_id: str, spell_id: str, reversed_: bo
     label = (spell_id, reversed_, mode.key)
     accepted = [target_id for target_id in target_ids if not judgement.rejections[target_id]]
     refused = [target_id for target_id in target_ids if judgement.rejections[target_id]]
-    for found in judgement.rejections.values():
+    for target_id, found in judgement.rejections.items():
         assert TARGET_COUNT not in _codes(found), label
+        # The entry is the plan's judgement of the lone target, less the count for a missile usage.
+        alone = _plan_rejections(
+            game, cast.model_copy(update={field: (target_id,) if field == "targets" else target_id})
+        )
+        if missiles is not None:
+            alone = tuple(rejection for rejection in alone if rejection.code != TARGET_COUNT)
+        assert found == alone, (label, target_id)
     if sizes is None:
         for target_id in target_ids:
             declaration = cast.model_copy(update={"target_group_id": target_id})
@@ -424,10 +432,7 @@ def test_one_missile_judges_each_target_as_before():
 
 
 def test_a_cell_is_refused_once_for_a_spell_that_needs_a_creature():
-    """A cell named once per missile gets `magic.cast.target_must_be_creature` for each copy.
-
-    The entry lists the rejection once.
-    """
+    """A cell gets `magic.cast.target_must_be_creature`, once in the entry and once for each copy in the declaration."""
     game = _missile_battle()
     wren = pf.named(game, "Wren")
     here = _here(game)
@@ -524,3 +529,53 @@ def test_a_scroll_read_is_judged_at_the_scrolls_count(spell_id, missiles):
     assert _distinct(refused) == _distinct(judgement.rejections[far])
     if missiles > 1:
         assert _codes(_plan_rejections(game, read.model_copy(update={"targets": (near,)}))) == [TARGET_COUNT]
+
+
+# ---------------------------------------------------------------------- missile counts an adventure can give
+
+
+def _missile_variant(spell_id: str, **params) -> SpellTemplate:
+    """*Magic missile* under a new id, with its missile params changed."""
+    document = {**load_spells().get("magic_missile").model_dump(), "id": spell_id, "name": spell_id.title()}
+    (mode,) = document["modes"]
+    mode["effect"]["params"] = {**mode["effect"]["params"], **params}
+    return SpellTemplate.model_validate(document)
+
+
+@pytest.mark.parametrize(
+    ("params", "missiles"),
+    [
+        ({"missiles_base": 10**20}, 10**20 + 2),
+        ({"missiles_base": 0, "missiles_step": 0}, 0),
+        ({"missiles_base": -3, "missiles_step": 0}, -3),
+    ],
+    ids=["10^20 missiles", "no missiles", "a negative count"],
+)
+def test_any_missile_count_judges_each_target_without_the_count(params, missiles):
+    """The judgement never builds anything the size of the count, so a count of 10^20 answers at once.
+
+    In 2.13.0 every entry had `magic.cast.target_count` for these counts, and an earlier draft of this fix named the
+    target once per missile, which ran out of memory for the first count.
+    """
+    spell = _missile_variant("storm", **params)
+    adventure = _bundling(spell)
+    catalog = GameSession.new(Party(members=[pf.character("Hild", "fighter")]), adventure, seed=0).effective_spells
+    wren = _caster("Wren", "magic_user", 6, (MemorizedSpell(spell_id="storm"),), catalog)
+    game = _battle([pf.character("Hild", "fighter"), wren], adventure)
+    wren_id = pf.named(game, "Wren")
+    assert _missiles(game, wren_id, "storm") == missiles
+    near, _, far, *_ = _monster_targets(game)
+    cast = pf.declare(wren_id, "cast", spell_id="storm", spell_mode="missiles")
+    before = pf.state_without_logs(game)
+
+    judgement = _judge(game, BattleCandidate(declaration=cast, target_field="targets", target_ids=(near, far)))
+
+    assert pf.state_without_logs(game) == before
+    assert {target_id: _codes(found) for target_id, found in judgement.rejections.items()} == {
+        near: [],
+        far: [OUT_OF_RANGE],
+    }
+    # The declaration's count is still the plan's to judge.
+    sent = _plan_rejections(game, cast.model_copy(update={"targets": (near,)}))
+    assert _codes(sent) == [TARGET_COUNT]
+    assert sent[0].params["expected"] == missiles
