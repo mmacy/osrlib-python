@@ -270,3 +270,4 @@ CHANGELOG_READERS = " ".join(next(rule for rule in RULES if rule["paths"] == ["C
 )
 def test_representative_changes(paths: list[str], expected: dict[str, str]):
     assert _verdict(paths) == expected
+# CI probe.
