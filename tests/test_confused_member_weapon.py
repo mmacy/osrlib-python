@@ -12,7 +12,7 @@ import positions_fixtures
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.session import GameSession
-from positions_fixtures import AELIN, HILD, OSRIC, WREN, attach, attacks_by, battle, named, play
+from positions_fixtures import AELIN, HILD, OSRIC, WREN, attach, attacks_by, battle, named, play, strike
 
 
 def _confusion(outcome: str) -> EffectDefinition:
@@ -38,6 +38,20 @@ BRYN = ("Bryn", "fighter")
 
 
 INVISIBLE = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE)
+
+
+def mirror_images(game: GameSession, target_id: str):
+    """Give `target_id` two mirror images, and return the effect that holds them."""
+    images, _ = game.ledger.attach(
+        EffectDefinition(kind="mirror_image", params={}),
+        target_id,
+        clock=game.clock,
+        allocator=game.allocator,
+        registry=game.registry(),
+    )
+    assert images is not None
+    images.state["images"] = 2
+    return images
 
 
 def confused(game: GameSession, name: str, definition: EffectDefinition) -> str:
@@ -107,6 +121,33 @@ class TestWhatAConfusedMemberWithoutAMeleeWeaponDoes:
         assert blow.defender_id == named(game, HILD[0])
 
 
+class TestTheFellowAConfusedMemberAttacks:
+    def test_a_fellow_under_mirror_image_loses_an_image_instead(self):
+        game = battle(roster=(HILD, OSRIC), distance=30)
+        hild = confused(game, HILD[0], AT_THE_PARTY)
+        images = mirror_images(game, named(game, OSRIC[0]))
+
+        events = play(game)
+
+        assert attacks_by(events, hild) == []
+        assert images.state["images"] == 1
+
+    def test_an_invisible_fellow_is_never_the_target(self):
+        game = battle(roster=(HILD, OSRIC), distance=30)
+        hild = confused(game, HILD[0], AT_THE_PARTY)
+        attach(game, INVISIBLE, named(game, OSRIC[0]))
+
+        assert attacks_by(play(game), hild) == []
+
+    def test_a_confused_monster_never_attacks_an_invisible_fellow(self):
+        game = battle(roster=(HILD,), distance=30)
+        goblin, other = game.encounter.groups[0].monster_ids
+        attach(game, AT_THE_PARTY, goblin)
+        attach(game, INVISIBLE, other)
+
+        assert attacks_by(play(game), goblin) == []
+
+
 class TestWhatTheBlowDoesBeyondTheRoll:
     def test_an_invisible_member_who_strikes_becomes_visible(self):
         """The Invisibility page: "If the subject attacks or casts a spell, the invisibility is broken"."""
@@ -117,3 +158,15 @@ class TestWhatTheBlowDoesBeyondTheRoll:
         play(game)
 
         assert not has_condition(game.member(hild), Condition.INVISIBLE)
+
+    def test_an_ordinary_attack_on_an_npc_under_mirror_image_loses_an_image(self):
+        """The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images"."""
+        game = battle(roster=(HILD,), distance=5, npc_party=True)
+        hild = named(game, HILD[0])
+        npc = game.encounter.groups[0].monster_ids[0]
+        images = mirror_images(game, npc)
+
+        events = play(game, strike(game, hild))
+
+        assert attacks_by(events, hild) == []
+        assert images.state["images"] == 1

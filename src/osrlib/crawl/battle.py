@@ -3213,7 +3213,7 @@ def _default_weapon_id(member, distance: int) -> str | None:
 
     Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
     the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
-    weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, like a
+    weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, such as a
     torch. Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
     `_confused_party_overrides`) both choose this way. The call reads state and takes no draw.
 
@@ -5129,14 +5129,17 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
     """Resolve one attack roll of a party member's weapon attack, with what the hit does beyond damage.
 
     `weapon` is what `_find_wielded` returns: a mundane weapon or gear template, a magic instance, or None for
-    unarmed. A gear item attacks with its `combat` facet. A hit with a magic weapon applies its on-hit drain (see
-    `_on_hit_drain`).
+    unarmed. A gear item attacks with its `combat` facet. A target under *mirror image* loses one image instead, with
+    no attack roll, as the Mirror Image page's "Attacks on the caster: Destroy one of the mirror images (even if the
+    attack misses)" says. A hit with a magic weapon applies its on-hit drain (see `_on_hit_drain`).
 
     A melee attack on a monster or an NPC adventurer engages it, which breaks the *protection from evil* ban against
     it, and breaks the party's wards that name it. `_resolve_party_attack` calls this for each swing and
     `_confused_party_overrides` for a confused member's blow. Call `_after_party_attack` once the attack's swings are
     done.
     """
+    if session.ledger.active_on(target.id, "mirror_image"):
+        return pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
     combat_facet = getattr(weapon, "combat", None)
     result = resolve_attack(
         member,
@@ -5699,7 +5702,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     first on the magic stream, with a character counting their level. Then
     `attack_caster_group` sends the member at the nearest monster group's front
     rank when engaged, picked uniformly on the combat stream, `attack_own_group`
-    sends them at a fellow party member, and `no_action` leaves them babbling.
+    sends them at a fellow party member they can see, and `no_action` leaves them babbling.
 
     Either attack is one melee attack at 5' with the weapon `_default_weapon_id` chooses for 5', or unarmed when the
     member wields no melee weapon. It resolves through `_party_blow` and `_after_party_attack`, as an ordinary
@@ -5754,7 +5757,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                         _note_fire(blow, nearest, fire_damaged)
                         events.extend(_after_party_attack(session, member, weapon, missile=False))
         elif outcome == "attack_own_group":
-            fellows = [other for other in session.party.living_members() if other.id != member.id]
+            fellows = [
+                other
+                for other in session.party.living_members()
+                if other.id != member.id and not has_condition(other, Condition.INVISIBLE)
+            ]
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 context = AttackContext(
@@ -6430,8 +6437,9 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     A confused member who can't act makes no roll, as a confused party member makes none. Only a confused
     member in the group's front rank can attack the party (see `_in_front_rank`). One behind it that rolls
     an attack on the party makes no pick and attacks no one. An attack on another member of the group
-    needs no place in the front rank. The pick of a party member passes over a thief hiding unseen while it can
-    pick another member (see `_passing_over_hidden`), and an attack on a hiding member ends the attempt.
+    needs no place in the front rank, and it picks among the group's other living, visible members. The pick of a
+    party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
+    an attack on a hiding member ends the attempt.
     """
     events: list[Event] = []
     for monster in _living_monsters(session, group):
@@ -6469,7 +6477,11 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
                 _stop_hiding(session, target.id)
                 events.extend(_resolve_melee(session, monster, target, group, retreating=target.id in retreating))
         elif outcome == "attack_own_group":
-            fellows = [other for other in _living_monsters(session, group) if other.id != monster.id]
+            fellows = [
+                other
+                for other in _living_monsters(session, group)
+                if other.id != monster.id and not has_condition(other, Condition.INVISIBLE)
+            ]
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 events.extend(_resolve_melee(session, monster, target, group, retreating=False))
