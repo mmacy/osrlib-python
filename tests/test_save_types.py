@@ -292,6 +292,15 @@ def test_replaying_commands_that_arent_a_list_is_refused(commands):
         replay_game(1, party, _adventure(), Ruleset(), commands)
 
 
+@pytest.mark.parametrize(
+    "wrap", [tuple, iter, lambda log: (entry for entry in log)], ids=["tuple", "iterator", "generator"]
+)
+def test_replaying_commands_from_any_iterable_still_works(wrap):
+    party = party_to_document([pf.character("Hild", "fighter")])
+    game = replay_game(1, party, _adventure(), Ruleset(), wrap([]))
+    assert game.command_log == []
+
+
 @pytest.mark.parametrize("entry", [None, 7, "x", []])
 def test_replaying_a_command_that_isnt_a_mapping_is_refused(entry):
     party = party_to_document([pf.character("Hild", "fighter")])

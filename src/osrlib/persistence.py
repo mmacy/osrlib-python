@@ -104,7 +104,7 @@ print(session_state(replayed) == session_state(session))
 """
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import cast
 
@@ -841,7 +841,8 @@ def replay_game(
             versions.
         ContentValidationError: If `party_document` isn't a valid party document, if
             `adventure` fails the checks [`GameSession.new`][osrlib.crawl.session.GameSession.new]
-            runs, if `commands` isn't a list, if a logged command isn't a mapping, is of a type this
+            runs, if `commands` is a string, a mapping, or a value that can't be iterated, if a logged
+            command isn't a mapping, is of a type this
             osrlib doesn't define, or has fields that don't fit that type, or if the session rejects
             a logged command. The log contains
             only commands the original session accepted, so a rejection means the replay no
@@ -899,7 +900,8 @@ def replay_game(
         raise ReplayVersionError(
             f"command log recorded under engine {recorded_engine_version}, running {engine_version()}"
         )
-    if isinstance(commands, (str, bytes)) or not isinstance(commands, Sequence):
+    if isinstance(commands, (str, bytes, Mapping)) or not isinstance(commands, Iterable):
+        # A string or a mapping is iterable, and neither is a command log. Any other iterable replays, as it always has.
         raise ContentValidationError(f"replay commands must be a list, not {type(commands).__name__}")
     from osrlib.core.character import party_from_document
 
