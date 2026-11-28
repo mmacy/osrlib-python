@@ -928,3 +928,4 @@ See [the class id index][classes-index] and [the spell id index][spells-index] f
 - [Gates, triggers, and quests](gates-triggers-quests.md) - gating doors and matching triggers or quests on bundled item and monster IDs.
 - [Sessions, commands, and events](sessions-commands-events.md) - running custom-class characters and bundled content through `GameSession`.
 - [The API reference](../reference/api/index.md) - full reference for class, spell, monster, and item models.
+
