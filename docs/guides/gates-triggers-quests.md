@@ -289,7 +289,7 @@ assert session.journal[0].text.startswith("Find the brass key")
 session.execute(MoveParty(direction=Direction.EAST))
 session.execute(MoveParty(direction=Direction.EAST))
 
-# Keyless, the sentinel's door is an illegal command — and the refusal costs nothing.
+# Keyless, the sentinel's door is an illegal command, and the refusal costs nothing.
 refused = session.execute(OpenDoor(direction=Direction.EAST))
 assert not refused.accepted
 assert refused.rejections[0].code == "exploration.door.gate_refused"
