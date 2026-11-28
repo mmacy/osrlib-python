@@ -287,3 +287,17 @@ class TestMessages:
         assert format_message(morale) == "Morale check for trolls (ML 10): rolled 8+0, so they flee or surrender."
         initiative = sample_event(InitiativeRolledEvent, "combat.initiative.rolled")
         assert format_message(initiative) == "Initiative (side): party 4. Order: pc-1."
+
+    def test_an_attack_on_a_retreating_defender_says_so(self):
+        """#437: a hit or a miss on a defender who turned to run names it as retreating, a back-stab too."""
+        hit = sample_event(AttackRolledEvent, "combat.attack.hit").model_copy(update={"defender_retreating": True})
+        missed = hit.model_copy(update={"code": "combat.attack.missed", "total": 9, "roll": 8})
+        stab = missed.model_copy(update={"back_stab": True})
+
+        assert format_message(hit) == "pc-1 hits the retreating monster-0001 with sword: rolled 14+1 = 15, needing 13."
+        assert format_message(missed) == (
+            "pc-1 misses the retreating monster-0001 with sword: rolled 8+1 = 9, needing 13."
+        )
+        assert format_message(stab) == (
+            "pc-1 misses a back-stab on the retreating monster-0001 with sword: rolled 8+1 = 9, needing 13."
+        )
