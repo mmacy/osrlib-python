@@ -1,5 +1,6 @@
 """The party member or creature a command names, and the helpers that find, take, add, and remove a member's items."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from osrlib.core.combat import incapacitated
@@ -16,6 +17,15 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     if incapacitated(member):
         return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
     return member, []
+
+
+def _members_able(session, character_ids: Sequence[str]) -> dict[str, tuple[Any, list[Rejection]]]:
+    """Return `_member_able`'s answer for each id, keyed by the id.
+
+    The checks that answer for several members at once, such as `_listen_rejections`, take this map, so the player
+    view asks each member's state once however many checks it makes.
+    """
+    return {character_id: _member_able(session, character_id) for character_id in character_ids}
 
 
 def _actable_target(session, target_id: str) -> tuple[Any, Any]:

@@ -755,7 +755,9 @@ class TestSuccessBeats:
         session.execute(MoveParty(direction=Direction.EAST))
         session.execute(OpenDoor(direction=Direction.EAST))  # refused, but the edge is now in view
         blob = session.view(Visibility.PLAYER).model_dump_json()
-        for secret in ("requires", "condition_type", "brass_key", "guidance", "refusal", "sentinel"):
+        # `"requires"` is checked as a key, because the rejection code `exploration.action.requires_light` in the
+        # view's attempt rejections contains the bare word.
+        for secret in ('"requires"', "condition_type", "brass_key", "guidance", "refusal", "sentinel"):
             assert secret not in blob
         assert "requires" in session.view(Visibility.REFEREE).model_dump_json()
 

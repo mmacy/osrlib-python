@@ -492,7 +492,17 @@ class TestWorldKnownCaches:
         assert shared_cache_features(restored_victory) == reordered
         for feature in generated:
             payload = feature.model_dump(mode="json")
-            assert set(payload) == {"id", "kind", "description", "cell", "area_id", "trap_state", "emptied"}
+            assert set(payload) == {
+                "id",
+                "kind",
+                "description",
+                "cell",
+                "area_id",
+                "trap_state",
+                "emptied",
+                "inspect_rejections",
+                "remove_trap_rejections",
+            }
             assert all(
                 secret not in payload for secret in ("coins", "valuables", "magic_items", "item_ids", "treasure_types")
             )

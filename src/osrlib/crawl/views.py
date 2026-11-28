@@ -112,7 +112,7 @@ print([monster.current_hp for monster in referee.monsters])
 
 from collections.abc import Iterable
 from copy import deepcopy
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, get_args
 
 from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_validator
 
@@ -149,6 +149,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES
 from osrlib.core.validation import Rejection
+from osrlib.crawl._doors import _known_door, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _authored_feature_id,
     _cache_available,
@@ -159,11 +160,13 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._party_location import _can_travel_to_town
+from osrlib.crawl._party_members import _members_able
+from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import Command, Evade, PurchaseHealing, SessionMode
+from osrlib.crawl.commands import Command, Evade, PurchaseHealing, Search, SessionMode
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
@@ -661,6 +664,56 @@ class EdgeView(_Model):
     of the areas on both of its sides, `"sprung"` wins over `"found"`. The field never names or
     describes the area. It's `None` on every edge that isn't a door, including an undiscovered
     secret door, which the view shows as a wall."""
+    listen_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor] at this door now, for each
+    party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+
+    Read it to leave a member out of your listen menu, or to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `ListenAtDoor` by
+    that member toward this door gets, from the same check the command makes. An empty tuple means that the session
+    accepts it. The codes you'll meet are these:
+
+    - `exploration.listen.already_tried`, for a member who has listened at this door before. Each member listens at
+      a door once, and the refusal never lifts. A door on another cell is a new door.
+    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
+      infravision or a darkness effect stops it.
+
+    The map has an entry for every party member, the dead included, on each door of the party's cell while the
+    session is in the `exploring` mode. Find the door's direction from the party's cell and send it as
+    `ListenAtDoor.direction`. On every other edge, and in every other mode, the map is empty, because the command
+    acts only on the party's cell and only while exploring. A member's entry shows only whether that member has
+    listened here, which the player saw when they sent the command, and never what the member heard. A `PlayerView`
+    that osrlib 2.13.0 or earlier built validates with this map empty."""
+    pick_lock_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a [`PickLock`][osrlib.crawl.commands.PickLock] at this door now, for each party
+    member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+
+    Read it to leave a member out of your pick-lock menu, or to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `PickLock` by that
+    member toward this door gets, from the same check the command makes. An empty tuple means that the session lets
+    the member try. The codes you'll meet are these:
+
+    - `exploration.lock.locked_out`, for a thief who failed to pick this lock and hasn't gained an experience level
+      since. The refusal lifts when the thief's level rises above the level they failed at.
+    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked.
+    - `exploration.lock.not_a_thief`, for a member with no thief skills, and `exploration.lock.no_tools`, for a
+      thief who carries no thieves' tools.
+    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
+      a lock.
+
+    The players can't see whether a door has a lock until they try it, so the map never shows that a door they
+    haven't unlocked has none. It answers for such a door as for a locked one, and a `PickLock` there can still get
+    `exploration.lock.not_locked`. An [`OpenDoor`][osrlib.crawl.commands.OpenDoor] refused with
+    `exploration.door.locked` is how the player learns that the door is locked.
+
+    The map has an entry for every party member, the dead included, on each door of the party's cell while the
+    session is in the `exploring` mode, and it's empty on every other edge and in every other mode, as
+    [`listen_rejections`][osrlib.crawl.views.EdgeView.listen_rejections] is. A failed pick shows here only as
+    `locked_out` for the thief who tried, which the player can tell from the command's events, because a pick that
+    works reports `exploration.door.unlocked`. A `PlayerView` that osrlib 2.13.0 or earlier built validates with this
+    map empty."""
 
 
 class PileItemView(_Model):
@@ -791,6 +844,51 @@ class MapFeatureView(_Model):
     false for every other feature, and for a cache the party hasn't emptied, however little it
     holds. A generated cache is never marked emptied, because the session removes it when the
     party takes it, so it leaves the list."""
+    inspect_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse an [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] of this cache now,
+    for each party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+
+    Read it to leave a member out of your find-traps menu, or to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that an `InspectTreasure` by
+    that member with this `id` as its `feature_id` gets, from the same check the command makes. An empty tuple means
+    that the session lets the member try. The codes you'll meet are these:
+
+    - `exploration.search.already_tried`, for a thief who has inspected this cache before. Each thief inspects a
+      cache once, and the refusal never lifts.
+    - `exploration.trap.not_a_thief`, for a member with no thief skills.
+    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.action.requires_light`, for a thief when the party has no light.
+
+    The check doesn't read whether the cache is trapped, so the map is the same for a trapped cache and for one with
+    no trap. A thief's entry shows only that the thief has tried, never what the roll was. The map has an entry for
+    every party member, the dead included, on each cache whose `id` is in
+    [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here], and it's empty on every other feature,
+    because the command acts only on those caches and only while exploring. A `PlayerView` that osrlib 2.13.0 or
+    earlier built validates with this map empty."""
+    remove_trap_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] of this
+    cache's trap now, for each party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
+
+    Read it to leave a member out of your remove-trap menu, or to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `RemoveTreasureTrap`
+    by that member with this `id` as its `feature_id` gets, from the same check the command makes. An empty tuple
+    means that the session lets the member try. The codes you'll meet are these:
+
+    - `exploration.feature.unknown`, for every thief, while the party hasn't found a trap on the cache. A cache with
+      no trap gets the same rejection, so the map doesn't show the players whether a cache is trapped.
+    - `exploration.search.already_tried`, for a thief who has tried to remove this trap before. Each thief tries
+      once, and the refusal never lifts. It appears only when
+      [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off, because
+      with it on, a failed removal springs the trap.
+    - `exploration.trap.already_resolved`, for every thief, once the trap has been removed or has sprung.
+    - `exploration.trap.not_a_thief`, for a member with no thief skills.
+    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.action.requires_light`, for a thief when the party has no light.
+
+    The map has an entry for every party member, the dead included, on each cache whose `id` is in
+    [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here], and it's empty on every other feature,
+    as [`inspect_rejections`][osrlib.crawl.views.MapFeatureView.inspect_rejections] is. A `PlayerView` that osrlib
+    2.13.0 or earlier built validates with this map empty."""
 
 
 class TransitionView(_Model):
@@ -1679,6 +1777,28 @@ class PlayerView(_Model):
     [`trap_state`][osrlib.crawl.views.MapFeatureView.trap_state] is `"found"`. To take the goods
     dropped on the party's cell, send `"pile"`, when [`piles`][osrlib.crawl.views.PlayerView.piles]
     has an entry for the cell."""
+    search_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`Search`][osrlib.crawl.commands.Search] of the party's cell now, for each party
+    member and each kind of search, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id] and then by the
+    [`Search.kind`][osrlib.crawl.commands.Search.kind] value: `"secret_doors"`, `"room_traps"`, and `"construction"`.
+
+    Read it to leave a member out of your search menu for a kind, or to show the reason. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `Search` of that kind
+    by that member gets, from the same check the command makes. An empty tuple means that the session accepts it.
+    The codes you'll meet are these:
+
+    - `exploration.search.already_tried`, for a member who has searched this cell for this kind before. Each member
+      searches a cell once for each kind. The refusal lifts on another cell, and a member's `"room_traps"` search of
+      a cell comes back when the party discovers a secret door on one of the cell's sides.
+    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
+      infravision or a darkness effect stops it.
+
+    The check doesn't read what the cell hides, so a member's entry shows only that the member has searched here,
+    never whether the search found anything or whether there was anything to find. The map has an entry for every
+    party member, the dead included, and every kind while the session is in the `exploring` mode, and it's empty in
+    every other mode, because the session refuses every `Search` there with `session.command.wrong_mode`. A
+    `PlayerView` that osrlib 2.13.0 or earlier built validates with this map empty."""
     piles: dict[str, PileView]
     """The dropped piles the party knows about, keyed by the cell reference
     [`cell_ref`][osrlib.crawl.dungeon.cell_ref] returns. A pile in a cell the party has
@@ -2292,7 +2412,8 @@ def build_player_view(session) -> PlayerView:
         for effect in session.ledger.effects
         if effect.target_ref in member_ids
     )
-    explored = tuple(_explored_levels(session))
+    attempts = _attempt_rejections(session)
+    explored = tuple(_explored_levels(session, attempts))
     features_here = _features_here_view(session, explored)
     visible_refs = _visible_cell_refs(session)
     known_piles = {ref: pile for ref, pile in session.dungeon_state.piles.items() if ref in visible_refs}
@@ -2330,6 +2451,7 @@ def build_player_view(session) -> PlayerView:
         dungeons=tuple(_entered_dungeons(session)),
         can_travel_to_town=_can_travel_to_town(session),
         features_here=features_here,
+        search_rejections=attempts.searches,
         piles=piles,
         emptied_caches=tuple(session.dungeon_state.emptied_caches),
         effects=effects,
@@ -2354,6 +2476,66 @@ def build_player_view(session) -> PlayerView:
         encounter=_encounter_view(session),
         supplies=_supplies_view(session),
     )
+
+
+_SEARCH_KINDS: tuple[str, ...] = get_args(Search.model_fields["kind"].annotation)
+"""Every value [`Search.kind`][osrlib.crawl.commands.Search.kind] can take, in the order the command declares them."""
+
+
+class _AttemptRejections(NamedTuple):
+    """The attempt rejections of the party's cell, which `_explored_levels` puts on the map as it builds it."""
+
+    doors: dict[str, dict[str, Any]]
+    """For each door on a side of the party's cell, by its canonical edge key, the `EdgeView` fields to set."""
+    caches: dict[str, dict[str, Any]]
+    """For each cache handle the feature commands accept here, the `MapFeatureView` fields to set."""
+    searches: dict[str, dict[str, tuple[Rejection, ...]]]
+    """The view's `search_rejections`."""
+
+
+_NO_ATTEMPTS = _AttemptRejections(doors={}, caches={}, searches={})
+
+
+def _attempt_rejections(session) -> _AttemptRejections:
+    """The rejections of the commands the party can try where it stands, for each member.
+
+    Each answer comes from the check the command's handler makes: `_listen_rejections` and `_pick_lock_rejections`
+    for the doors of the party's cell, `_search_rejections` for the cell, and `_inspect_rejections` and
+    `_remove_trap_rejections` for the caches that `_current_cache_handles` gives, the ones `features_here` lists.
+    The pick-lock check gets `players_view`, so the view never shows the players that a door has no lock. The
+    function checks only the party's cell and its edges, so the cost doesn't grow with the map. An undiscovered
+    secret door, which the map shows as a wall, gets no entry, and `_explored_levels` sets the door fields only on
+    an edge it shows as a door. Outside the `exploring` mode there are no answers, because the commands are legal
+    only then. The call draws nothing and changes nothing.
+    """
+    location = session.dungeon_state.location
+    position = location.position
+    if session.mode is not SessionMode.EXPLORING or position is None:
+        return _NO_ATTEMPTS
+    able = _members_able(session, [member.id for member in session.party.members])
+    searches = {
+        member_id: {kind: tuple(rejections) for kind, (_, rejections) in by_kind.items()}
+        for member_id, by_kind in _search_rejections(session, able, _SEARCH_KINDS).items()
+    }
+    doors: dict[str, dict[str, Any]] = {}
+    for direction in Direction:
+        if _known_door(session, direction) is None:
+            continue
+        listens = _listen_rejections(session, able, direction)
+        picks = _pick_lock_rejections(session, able, direction, players_view=True)
+        doors[edge_key(position, direction)] = {
+            "listen_rejections": {member_id: tuple(answer[1]) for member_id, answer in listens.items()},
+            "pick_lock_rejections": {member_id: tuple(answer[1]) for member_id, answer in picks.items()},
+        }
+    caches: dict[str, dict[str, Any]] = {}
+    for handle in sorted(_current_cache_handles(session)):
+        inspects = _inspect_rejections(session, able, handle)
+        removals = _remove_trap_rejections(session, able, handle)
+        caches[handle] = {
+            "inspect_rejections": {member_id: tuple(answer[2]) for member_id, answer in inspects.items()},
+            "remove_trap_rejections": {member_id: tuple(answer[2]) for member_id, answer in removals.items()},
+        }
+    return _AttemptRejections(doors=doors, caches=caches, searches=searches)
 
 
 def _town_healing_offers(
@@ -2864,7 +3046,7 @@ def _features_here_view(session, explored) -> tuple[str, ...]:
     return ()
 
 
-def _authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids):
+def _authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches):
     features = []
     visible_features = [
         *((None, feature) for feature in level.features),
@@ -2882,21 +3064,23 @@ def _authored_feature_views(session, dungeon_id, level_number, level, known, ent
         ref = f"{dungeon_id}:{level_number}:{feature.id}"
         if feature.kind == "construction_trick" and ref not in session.dungeon_state.found_tricks:
             continue
+        handle = _authored_feature_id(session, dungeon_id, level_number, feature.id)
         features.append(
             MapFeatureView(
-                id=_authored_feature_id(session, dungeon_id, level_number, feature.id),
+                id=handle,
                 kind=feature.kind,
                 description=feature.description,
                 cell=feature.cell,
                 area_id=area.id if area is not None and area.id in entered_area_ids else None,
                 trap_state=_trap_state(session, ref, feature.trap is not None),
                 emptied=feature.kind == "treasure_cache" and ref in session.dungeon_state.emptied_caches,
+                **caches.get(handle, {}),
             )
         )
     return features
 
 
-def _generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids):
+def _generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches):
     features = []
     for cache_id, cache in session.dungeon_state.generated_caches.items():
         location = _parse_cell_location(session, cache.cell_ref)
@@ -2905,14 +3089,16 @@ def _generated_feature_views(session, dungeon_id, level_number, level, known, en
         if location[2] not in known or not _cache_available(session, cache):
             continue
         area = level.area_at(location[2])
+        handle = _generated_feature_id(session, dungeon_id, level_number, cache_id)
         features.append(
             MapFeatureView(
-                id=_generated_feature_id(session, dungeon_id, level_number, cache_id),
+                id=handle,
                 kind="generated_cache",
                 description="",
                 cell=location[2],
                 area_id=area.id if area is not None and area.id in entered_area_ids else None,
                 trap_state=None,
+                **caches.get(handle, {}),
             )
         )
     return sorted(features, key=lambda feature: feature.id)
@@ -2922,8 +3108,10 @@ _PLAIN_EDGE_VIEWS = {kind.value: EdgeView(kind=kind.value) for kind in EdgeKind}
 """The view of an edge that isn't a door, for each edge kind. `EdgeView` is frozen, so every level's map shares them."""
 
 
-def _explored_levels(session):
+def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
+    """Yield the map of each level the party knows, with `attempts` on the party's cell and the caches there."""
     reveal_key, reveal_cells = _light_reveal(session)
+    location = session.dungeon_state.location
     dungeon_state = session.dungeon_state
     keys = list(dungeon_state.explored)
     keys.extend(key for key in dungeon_state.seen if key not in dungeon_state.explored)
@@ -2972,9 +3160,12 @@ def _explored_levels(session):
                     trap_state=_trap_state(session, f"{dungeon_id}:{level_number}:{area.id}", area.trap is not None),
                 )
             )
+        current = (dungeon_id, level_number) == (location.dungeon_id, location.level_number)
+        caches = attempts.caches if current else {}
+        doors = attempts.doors if current else {}
         features = [
-            *_authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids),
-            *_generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids),
+            *_authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
+            *_generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
         ]
         transitions = tuple(
             TransitionView(position=transition.position, kind=transition.kind, side=transition.side)
@@ -3011,6 +3202,7 @@ def _explored_levels(session):
                         door_open=bool(state.open) if state is not None else edge.door.starts_open,
                         door_wedged=bool(state.wedged) if state is not None else False,
                         trap_state=_door_trap_state(door_traps, key_text, cell, direction),
+                        **doors.get(key_text, {}),
                     )
                 else:
                     edges[key_text] = _PLAIN_EDGE_VIEWS[edge.kind.value]

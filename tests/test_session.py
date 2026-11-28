@@ -905,6 +905,8 @@ class TestPlayerWorldKnowledge:
             "area_id",
             "trap_state",
             "emptied",
+            "inspect_rejections",
+            "remove_trap_rejections",
         }
         for name in ("EnteredAreaView", "DungeonNameView", "MapFeatureView", "TransitionView"):
             assert name in views.__all__
@@ -1224,6 +1226,8 @@ class TestPlayerWorldKnowledge:
                 "area_id",
                 "trap_state",
                 "emptied",
+                "inspect_rejections",
+                "remove_trap_rejections",
             }
             assert feature.id != "pile"
 

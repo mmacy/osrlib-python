@@ -162,8 +162,15 @@ def _light_reveal(session) -> tuple[str | None, set[Position]]:
     return f"{location.dungeon_id}:{location.level_number}", seen
 
 
-def _requires_light(session, member, *, infravision_suffices: bool) -> list[Rejection]:
-    lit, infravision_allowed = session.party_light()
+def _requires_light(
+    session, member, *, infravision_suffices: bool, light: tuple[bool, bool] | None = None
+) -> list[Rejection]:
+    """Return the rejection for an action that `member` can't do without light, or an empty list.
+
+    Pass `light` as the pair that [`party_light`][osrlib.crawl.session.GameSession.party_light] returns to skip
+    asking for it again, when one check runs for many members against the same state.
+    """
+    lit, infravision_allowed = light if light is not None else session.party_light()
     if lit:
         return []
     if infravision_suffices and infravision_allowed and session.member_has_infravision(member):
