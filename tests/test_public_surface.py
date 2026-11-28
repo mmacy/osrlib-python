@@ -3,7 +3,7 @@
 Every public module declares a complete `__all__`: the set of public top-level
 definitions (functions, classes, module constants) equals the declared exports,
 in both directions. Because the comparison counts only names *defined* in the
-module — never imported ones — it is also the no-re-export gate: one home per
+module (never imported ones), it is also the no-re-export gate: one home per
 symbol, no convenience aliases anywhere, the package root included.
 """
 

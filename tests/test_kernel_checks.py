@@ -53,7 +53,7 @@ class TestThiefSkillCheck:
         thief = character("thief", level=7)
         definition = load_classes().get("thief")
         result = thief_skill_check(thief, definition, "hear_noise", stream=stream(3))
-        assert result.chance == 4  # the level-7 row's 1–4
+        assert result.chance == 4  # the level-7 row's 1-4
         assert 1 <= result.roll <= 6
         assert result.passed is (result.roll <= 4)
 
@@ -112,7 +112,7 @@ class TestDetectionCheck:
 class TestDetectionChance:
     def test_listening_precedence_thief_row_over_class_tag_over_baseline(self):
         classes = load_classes()
-        # Thief: the hear_noise row wins (level 7 is 1–4).
+        # Thief: the hear_noise row wins (level 7 is 1-4).
         assert detection_chance(character("thief", level=7), classes.get("thief"), "listening") == 4
         # Demi-humans: the listening_at_doors tag (2-in-6).
         assert detection_chance(character("dwarf"), classes.get("dwarf"), "listening") == 2

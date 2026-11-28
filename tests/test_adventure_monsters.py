@@ -176,7 +176,7 @@ class TestValidation:
 
     def test_a_collision_reports_no_spurious_unknown_monster_echo(self):
         # room_a keys 'goblin'; the colliding bundle must produce exactly the
-        # collision line — keyed references resolve the dedup union's first
+        # collision line: keyed references resolve the dedup union's first
         # occurrence and stay quiet.
         adventure = bundled_adventure(monsters=(wretch("goblin"),))
         with pytest.raises(ContentValidationError) as excinfo:
@@ -277,7 +277,7 @@ class TestTheEngine:
 
     def test_a_bundled_monster_fights_to_xp_and_treasure(self):
         # The downstream-unchanged pin: keyed spawn, battle to victory, loot the
-        # drop pile, return to town — the award reads the embedded template's
+        # drop pile, return to town: the award reads the embedded template's
         # bespoke 7 XP and the type-R carried gold (2d6 gp, never empty).
         adventure = bundled_adventure(
             monsters=(wretch(),),

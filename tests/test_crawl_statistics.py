@@ -1,7 +1,7 @@
 """Statistical tests: reaction-roll bands and wandering-table distributions.
 
 Chi-square over large N with the generators themselves, so a bug that preserves
-types but skews distributions gets caught. Critical values are for alpha = 0.001 —
+types but skews distributions gets caught. Critical values are for alpha = 0.001:
 loose enough that a correct generator essentially never trips them, tight enough
 that a skew shows. The reaction and wandering thirds of the spec's statistical
 trio land here with their generators; treasure stays Phase 5.

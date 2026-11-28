@@ -1,6 +1,6 @@
 """Generate the phase 15 golden: the barrow errand, run and won as authored data.
 
-One golden file, `phase15_quest.json` — a scripted delve into a barrow whose quest is
+One golden file, `phase15_quest.json`: a scripted delve into a barrow whose quest is
 authored content and whose only actor besides the player is the registered
 interpreter:
 
@@ -18,7 +18,7 @@ interpreter:
   referee's grant is still accepted over the closed adventure.
 
 The milestone the file records: the quest authored as data, live with the interpreter
-registered, replays identically with no listeners — command and event logs byte-equal,
+registered, replays identically with no listeners: command and event logs byte-equal,
 every state block equal but the interpreter's provably empty listener slot.
 
 Run `uv run python tests/generate_phase15_goldens.py` and explain any golden change in
@@ -50,7 +50,7 @@ SEED = 20_260_815
 QUEST = "quest:the-idol"
 MOUTH = "trigger:barrow-mouth"
 
-# Each step is a command and the rejection code it must draw — `None` for the commands
+# Each step is a command and the rejection code it must draw: `None` for the commands
 # that must be accepted. The one refusal is the move after the ending: play is over,
 # and it leaves no trace in either log.
 SCRIPT: tuple[tuple[Command, str | None], ...] = (
@@ -155,7 +155,7 @@ def run_scenario(seed: int) -> tuple[GameSession, list[dict]]:
 
 
 def replay_scenario(seed: int, commands) -> GameSession:
-    """Replay the accepted-command log with no listeners at all — the milestone's proof."""
+    """Replay the accepted-command log with no listeners at all, the milestone's proof."""
     session = new_session(seed, listening=False)
     for entry in commands:
         command = entry if isinstance(entry, Command) else parse_command(entry)

@@ -3,10 +3,10 @@
 Three golden files, regenerated with `uv run python tests/generate_phase5_goldens.py`
 (explain why in the commit message):
 
-- the hoard golden — every treasure type A–V from one seed, both tiers, full
+- the hoard golden: every treasure type A to V from one seed, both tiers, full
   contents byte-asserted;
-- the NPC-party golden — one basic and one expert roster, byte-asserted;
-- the milestone golden — the example adventure's scripted playthrough (the same
+- the NPC-party golden: one basic and one expert roster, byte-asserted;
+- the milestone golden: the example adventure's scripted playthrough (the same
   seed and script `test_example_crawler.py` drives through the actual binary)
   resolved through `GameSession.execute`: creation, the delve with its generated
   lair hoard, the rival NPC party fought and looted, the first return with its
@@ -14,7 +14,7 @@ Three golden files, regenerated with `uv run python tests/generate_phase5_golden
   that completes the authored quest into victory. The full event stream and
   formatted transcript assert byte-for-byte, final stream states scope per RNG
   stream, and the checkpoints satisfy `load(save) == state == replay(seed,
-  commands)` — the replay listener-free, since the commands the interpreter issued
+  commands)`, the replay listener-free, since the commands the interpreter issued
   are in the log; its listener slot is empty and asserted separately.
 """
 
@@ -101,7 +101,7 @@ class TestMilestoneScriptedRun:
         # The engine version stamp tracks the package version, so comparing it here
         # would force a golden regeneration on every release with zero behavior
         # change; the golden keeps the stamp of the engine that produced it. Strip
-        # the stamp from copies — both fixtures are module-scoped, so popping the
+        # the stamp from copies: both fixtures are module-scoped, so popping the
         # shared dicts would plant test-order coupling.
         assert party_document["engine_version"] == engine_version()
         stripped = {key: value for key, value in party_document.items() if key != "engine_version"}
@@ -217,7 +217,7 @@ class TestMilestoneReplay:
     def test_the_reward_is_paid_on_delivery_and_earns_no_treasure_xp(self, golden):
         # The economy the two-trip script pins: the idol is mundane gear (worth no
         # treasure XP by RAW), and the coin reward lands in town after the second
-        # award has already fired — so the quest's own XP award is what carries the
+        # award has already fired, so the quest's own XP award is what carries the
         # temple's thanks.
         events = golden["event_log"]
         completed = next(index for index, event in enumerate(events) if event.get("code") == "session.quest.completed")

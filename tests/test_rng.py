@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.rng — the determinism contract.
+"""Tests for osrlib.core.rng: the determinism contract.
 
 Golden-vector provenance
 ------------------------
@@ -12,7 +12,7 @@ load-bearing:
   calls (seed constants from ``test-high/check-pcg64.c``, ``XX_SRANDOM_SEEDCONSTS``).
   https://github.com/imneme/pcg-c, retrieved 2026-07-03.
 - ``NUMPY_OUTPUT_VECTORS``: numpy's PCG64 handed raw ``(state, inc)`` pairs through its
-  ``.state`` property, outputs via ``random_raw()`` — canonical step/output vectors.
+  ``.state`` property, outputs via ``random_raw()``, giving canonical step/output vectors.
 - ``NUMPY_INIT_VECTORS``: numpy's real ``pcg64_srandom_r`` exercised through
   ``PCG64(SeedSequence(entropy))``, with the ``(initstate, initseq)`` pair recovered by
   calling ``SeedSequence.generate_state(4, uint64)`` ourselves and assembling
@@ -296,7 +296,7 @@ class TestRandbelow:
             stream.randbelow(bad_bound)
 
     def test_chi_square_uniformity(self):
-        # Fixed seed so CI never flakes — this catches masking bugs, not cosmic rays.
+        # Fixed seed so CI never flakes. This catches masking bugs, not cosmic rays.
         # Critical value for df=19 at p=0.001 is 43.82; the observed statistic for this
         # seed is ~13.1.
         stream = RngStream.from_seed_material(2025, "chi-square")

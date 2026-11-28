@@ -1,12 +1,12 @@
 """Generate the phase 14 golden: the lever, the portcullis, and the ambush that missed.
 
-One golden file, `phase14_triggers.json` — a scripted delve through a keep whose
+One golden file, `phase14_triggers.json`: a scripted delve through a keep whose
 wiring is authored data and whose only actor is the registered interpreter:
 
 - the portcullis wants a crank nobody has, so the party's probe is refused with the
   gate's authored text and costs nothing;
 - a game-issued `SetFlag` pulls the lever, and the trigger watching that key marks
-  itself, sets the door open, and writes its journal beat — all in the result of the
+  itself, sets the door open, and writes its journal beat, all in the result of the
   player's own command;
 - the party walks through the grille that now stands open;
 - stepping into the guardroom opens the room's own keyed encounter, and the
@@ -14,7 +14,7 @@ wiring is authored data and whose only actor is the registered interpreter:
   trigger's journal beat still lands.
 
 The milestone the file records: the scenario authored as data, live with the
-interpreter registered, replays identically with no listeners — command and event logs
+interpreter registered, replays identically with no listeners: command and event logs
 byte-equal, every state block equal but the interpreter's provably empty listener slot.
 
 Run `uv run python tests/generate_phase14_goldens.py` and explain any golden change in
@@ -38,7 +38,7 @@ SEED = 20_260_808
 PORTCULLIS = "trigger:portcullis-rises"
 AMBUSH = "trigger:guard-ambush"
 
-# Each step is a command and the rejection code it must draw — `None` for the commands
+# Each step is a command and the rejection code it must draw: `None` for the commands
 # that must be accepted. The one refusal is the probe: it leaves no trace in either log.
 SCRIPT: tuple[tuple[Command, str | None], ...] = (
     (EnterDungeon(dungeon_id="keep"), None),
@@ -126,7 +126,7 @@ def run_scenario(seed: int) -> tuple[GameSession, list[dict]]:
 
 
 def replay_scenario(seed: int, commands) -> GameSession:
-    """Replay the accepted-command log with no listeners at all — the milestone's proof."""
+    """Replay the accepted-command log with no listeners at all, the milestone's proof."""
     session = new_session(seed, listening=False)
     for entry in commands:
         command = entry if isinstance(entry, Command) else parse_command(entry)

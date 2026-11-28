@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.abilities — checks, and the adjustment step's rule table."""
+"""Tests for osrlib.core.abilities: checks, and the adjustment step's rule table."""
 
 import functools
 import itertools

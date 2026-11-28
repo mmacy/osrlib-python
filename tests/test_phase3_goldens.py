@@ -1,6 +1,6 @@
 """The Phase 3 milestone: cleric and magic-user play through combat using spells.
 
-From one master seed: (1) the spell battle — a leveled cleric and magic-user (built
+From one master seed: (1) the spell battle: a leveled cleric and magic-user (built
 deterministically via creation plus XP awards) against goblins, a wight, and a red
 dragon: preparation via `memorize_spells`, *bless* on the line, a declared *fire
 ball* disrupted by an arrow (the RAW trigger scripted by hand: initiative lost, hit
@@ -8,7 +8,7 @@ before acting), the reprepared *fire ball* resolved per-target with saves and th
 dragon's auto-save, *sleep* resolved by HD budget with the wight consuming nothing,
 *magic missile* auto-hitting, *hold person* paralysing on a failed save, a *cause
 light wounds* touch attack, and *cure light wounds* healing through the fight;
-(2) the turning golden — a failed attempt from a level-1 cleric against a wraith
+(2) the turning golden: a failed attempt from a level-1 cleric against a wraith
 (the row shows `—`), a level-2 cleric turning a mixed skeleton/zombie group (T and
 number cells, lowest-HD-first), a level-8 cleric destroying with permanent deaths,
 and the minimum-one effect against spectres when the HD pool rolls short. Both
@@ -292,11 +292,11 @@ def run_turning_scenario() -> dict[str, object]:
         events.extend(result.events)
         return result
 
-    # Scene 1: a level-1 cleric against a wraith — the printed cell is an em-dash.
+    # Scene 1: a level-1 cleric against a wraith. The printed cell is an em-dash.
     wraith = spawn_group("wraith")[0]
     failed = turn([wraith])
 
-    # Scene 2: level 2 against skeletons and zombies — T and number cells, affected
+    # Scene 2: level 2 against skeletons and zombies. T and number cells, affected
     # lowest-HD-first. Fresh groups per attempt until the zombies' threshold is met.
     _level_to(cleric, cleric_definition, 2, streams.get("advancement"))
     attempts = 0
@@ -309,12 +309,12 @@ def run_turning_scenario() -> dict[str, object]:
         if zombie_outcome.outcome == "turn" and mixed.affected_ids:
             break
 
-    # Scene 3: level 8 destroys — D results are permanent annihilation.
+    # Scene 3: level 8 destroys. D results are permanent annihilation.
     _level_to(cleric, cleric_definition, 8, streams.get("advancement"))
     destroy_group = spawn_group("skeleton", "zombie")
     destroyed = turn(destroy_group)
 
-    # Scene 4: the minimum-one effect — spectres cost 6, so a short pool still
+    # Scene 4: the minimum-one effect. Spectres cost 6, so a short pool still
     # affects the cheapest eligible monster.
     minimum_attempts = 0
     while True:

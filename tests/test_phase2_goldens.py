@@ -1,10 +1,10 @@
 """The Phase 2 milestone: two scripted golden battles resolved through kernel calls.
 
-From one master seed: (1) the Phase 1 seven-class party versus 1d8 trolls — spawn
+From one master seed: (1) the Phase 1 seven-class party versus 1d8 trolls: spawn
 count and HP rolled, side initiative each round, matrix attacks, troll regeneration
 ticking on the ledger clock, a burning-oil kill proving the non-regenerable path,
 first-death and half-side morale checks against the fear-of-fire alternate, and a
-troll revival event; (2) a wight fight — a mundane sword absorbed by the immunity
+troll revival event; (2) a wight fight: a mundane sword absorbed by the immunity
 gate, a silver dagger connecting, and a drained level with the HP roll and
 floored-halfway XP. Full event streams and formatted default-English transcripts are
 compared byte-for-byte against the committed goldens; regenerate with
@@ -49,7 +49,7 @@ from osrlib.messages import format_message
 from test_creation_goldens import MASTER_SEED, build_golden_party
 
 # The battles share Phase 1's master seed: "the Phase 1 seven-class party" is
-# literally that party — its creation draws come from the same character_creation
+# literally that party: its creation draws come from the same character_creation
 # stream, and per-stream scoping keeps the battle draws independent of it.
 TROLL_GOLDEN_PATH = Path(__file__).parent / "goldens" / "phase2_troll_battle.json"
 WIGHT_GOLDEN_PATH = Path(__file__).parent / "goldens" / "phase2_wight_battle.json"
@@ -236,7 +236,7 @@ def run_wight_battle() -> dict[str, object]:
     combat_stream = streams.get(COMBAT_STREAM)
     context = AttackContext()
 
-    # A mundane sword connects — and the immunity gate absorbs the hit.
+    # A mundane sword connects, and the immunity gate absorbs the hit.
     while True:
         result = resolve_attack(
             fighter, wight, equipment.get("sword"), context=context, ruleset=ruleset, stream=combat_stream

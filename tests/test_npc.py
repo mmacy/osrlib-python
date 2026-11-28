@@ -112,7 +112,7 @@ class TestGeneration:
 
     def test_group_treasure_is_u_plus_v(self):
         party = party_for(9)
-        assert party.treasure is not None  # rolled once, shared — possibly empty coins
+        assert party.treasure is not None  # rolled once, shared, possibly empty coins
 
     def test_defeat_xp_is_level_as_hd(self):
         assert npc_defeat_xp(1) == 10

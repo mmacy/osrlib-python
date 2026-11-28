@@ -1,7 +1,7 @@
 """Generate the Phase 4 milestone golden: the scripted delve.
 
-The driver plays the milestone adventure adaptively — retrying tinder, re-entering
-the pit hall until it springs, fighting whatever the wandering dice send — and the
+The driver plays the milestone adventure adaptively: retrying tinder, re-entering
+the pit hall until it springs, fighting whatever the wandering dice send. The
 recorded accepted-command log becomes the golden script. A master seed qualifies
 only when every milestone beat landed: town outfitting and travel, two levels
 explored with a forced door, a listen, a search finding the secret door, a torch
@@ -10,7 +10,7 @@ wandering encounters fought through the machine (an area *fire ball* under the
 footprint rule and a machine-detected disruption among them), the crypt's
 turn-undead declaration routing skeletons, a kennel flight with dropped treasure
 and a successful distraction, another kennel's 30-round exhaustion terminal, the
-night camp with re-preparation, and the return to town — with save checkpoints
+night camp with re-preparation, and the return to town, with save checkpoints
 mid-exploration, mid-battle, and at the end.
 
 Run `uv run python tests/generate_phase4_goldens.py` and explain any golden change
@@ -194,7 +194,7 @@ class Driver:
             self.require_alive()
         if session.mode is SessionMode.ENCOUNTER:
             # The monsters fled into a pursuit the party doesn't want: let them go
-            # is not an option — run the pursuit out.
+            # is not an option. Run the pursuit out.
             while session.mode is SessionMode.ENCOUNTER:
                 self.x(Wait(), expect=True)
         if wandering:
@@ -419,7 +419,7 @@ class Driver:
         self.move(Direction.EAST)
         self.x(UseStairs())
 
-        # Level 2: the crypt — the turn-undead declaration routs the skeletons.
+        # Level 2: the crypt. The turn-undead declaration routs the skeletons.
         self.move(Direction.EAST)
         self.light_up()
         self.x(OpenDoor(direction=Direction.SOUTH))

@@ -107,7 +107,7 @@ def toll_adventure(*, triggers: tuple = ()) -> Adventure:
 
     ```text
         x0     x1     x2           x3
-    y0  ENT————corr———[guardroom]——corr
+    y0  ENT----corr---[guardroom]--corr
     ```
 
     Two goblins keep the guardroom at (2, 0). They expect the party and are pinned

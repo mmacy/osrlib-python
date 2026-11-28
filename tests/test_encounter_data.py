@@ -1,7 +1,7 @@
 """Dungeon encounter tables and reaction table: census, fidelity, and lookup tests.
 
 The fidelity tables below are transcribed verbatim from `Dungeon_Encounters.md` and
-`Encounters.md` — these tests are the compiler's ground truth. Each row is
+`Encounters.md`. These tests are the compiler's ground truth. Each row is
 (printed cell name, printed count, expected entry), where the count is the
 parenthesized dice string or the plain integer 1, and the expected entry is built by
 the `monster`/`pool`/`hydra`/`npc` helpers. The two override-normalized names

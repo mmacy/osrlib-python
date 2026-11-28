@@ -202,8 +202,8 @@ class TestReplay:
 class TestMigrations:
     def test_version_1_save_migrates_forward(self):
         # The framework's first honest exercise (the synthetic-only test retired
-        # with it): a real version-1 save document — the version-1 envelope and
-        # the recovered-treasure ledger the version carried — loads through the
+        # with it): a real version-1 save document (the version-1 envelope and
+        # the recovered-treasure ledger the version carried) loads through the
         # whole shipped chain, starting with the 1 → 2 step that drops the ledger.
         session, _ = drive_session()
         document = save_game(session)
@@ -214,7 +214,7 @@ class TestMigrations:
         assert save_game(restored)["schema_version"] == SCHEMA_VERSION
 
     def test_version_2_dead_treasure_trigger_migrates_to_3(self):
-        # Schema 3 narrowed TrapSpec: treasure+enter — dead but legal before —
+        # Schema 3 narrowed TrapSpec: treasure+enter (dead but legal before)
         # is rewritten to "open" on load rather than bricking the save.
         session, _ = drive_session()
         document = save_game(session)

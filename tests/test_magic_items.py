@@ -1,4 +1,4 @@
-"""The wired magic item census, behavior by behavior — the Phase 5 item contract."""
+"""The wired magic item census, behavior by behavior: the Phase 5 item contract."""
 
 import pytest
 
@@ -329,7 +329,7 @@ class TestDeathSave:
 
     def test_cursed_items_save_at_their_penalty(self):
         # Same seed, same d20: the +1 sword saves whenever the −2 does, and rolls
-        # in between burn only the cursed one — the penalty is real, not masked
+        # in between burn only the cursed one: the penalty is real, not masked
         # by an unset bonus's zero.
         source = DamageSource(kind="breath", destructive=True)
         gap_seen = False
@@ -491,7 +491,7 @@ class TestScrollsInPlay:
             session, member = self.read_cursed_scroll(seed)
             if member.level == 1:
                 # The wight's policy, per the curse's own "halfway between"
-                # wording: the floored midpoint of the fighter thresholds 0–2,000.
+                # wording: the floored midpoint of the fighter thresholds 0 to 2,000.
                 assert member.xp == 1000
                 return
         raise AssertionError("no seed rolled the energy-drain curse")
@@ -659,7 +659,7 @@ class TestBattleScrollTargets:
 class TestDevicesInPlay:
     def test_a_rejected_use_mutates_nothing(self):
         # The rejection contract: no identification, no state, no draws, no
-        # time, no log entry — the healing target resolves before anything moves.
+        # time, no log entry: the healing target resolves before anything moves.
         session, member, staff = session_with_item("staff_of_healing")
         member.inventory.items.remove(staff)
         cleric = next(m for m in session.party.members if m.class_id == "cleric")

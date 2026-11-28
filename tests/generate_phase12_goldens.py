@@ -1,11 +1,11 @@
 """Generate the phase 12 golden: the session that ends.
 
-One golden file, `phase12_wipe.json` — a scripted delve that lasts two commands.
+One golden file, `phase12_wipe.json`: a scripted delve that lasts two commands.
 The party enters the fume vault, steps east into the gas, and the 2-in-6 spring die
 fires: a save-or-die trap with no save and `affects="party"` kills all four at once,
 and the session ends in `game_over` with a `GameOverEvent` closing the command.
 
-The seed is chosen so the spring fires on entry — the wipe is scripted, not lucky —
+The seed is chosen so the spring fires on entry (the wipe is scripted, not lucky)
 and the run continues past the ending with two referee probes, a `RollDice` and a
 `SetFlag`, which a terminal session still executes and still logs. Replaying the
 accepted-command log reaches the same state, and a save of the finished run loads
@@ -37,7 +37,7 @@ from osrlib.messages import format_message
 GOLDEN_PATH = Path(__file__).parent / "goldens" / "phase12_wipe.json"
 SEED = 20_260_806
 
-# Enter, step into the gas, die — then two referee commands among the corpses.
+# Enter, step into the gas, die, then two referee commands among the corpses.
 SCRIPT: tuple[Command, ...] = (
     EnterDungeon(dungeon_id="vault"),
     MoveParty(direction=Direction.EAST),
@@ -84,7 +84,7 @@ def run_scenario(seed: int) -> GameSession:
         if index == 1:
             codes = [getattr(event, "code", None) for event in result.events]
             if "exploration.trap.sprung" not in codes:
-                raise RuntimeError(f"seed {seed}: the spring die missed — pick a seed whose 2-in-6 fires on entry")
+                raise RuntimeError(f"seed {seed}: the spring die missed. Pick a seed whose 2-in-6 fires on entry")
             if codes[-1] != "session.game_over":
                 raise RuntimeError("the wipe must close the command that caused it")
     if session.mode is not SessionMode.GAME_OVER:
@@ -95,7 +95,7 @@ def run_scenario(seed: int) -> GameSession:
 
 
 def replay_scenario(seed: int, commands) -> GameSession:
-    """Replay the accepted-command log — the referee probes among the corpses included."""
+    """Replay the accepted-command log, the referee probes among the corpses included."""
     session = new_session(seed)
     for entry in commands:
         command = entry if isinstance(entry, Command) else parse_command(entry)

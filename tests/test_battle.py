@@ -477,7 +477,7 @@ class TestUseItemAction:
 
     def test_declaring_an_item_nobody_carries_rejects_the_same_way(self):
         session = battle_session(distance=20, seed=17)
-        # The flask is real gear with a combat facet — but this character has none.
+        # The flask is real gear with a combat facet, but this character has none.
         before = self.thrower(session).inventory.model_dump(mode="json")
         result = session.execute(ResolveBattleRound(declarations=self.flask_declaration(session, "oil_flask")))
         assert not result.accepted
@@ -537,7 +537,7 @@ class TestDisruption:
             if session.mode.value != "battle":
                 continue
             # Magic missile leaves the second goblin free to strike the caster
-            # after she acts — sleep would neutralize the negative case.
+            # after she acts. Sleep would neutralize the negative case.
             cast = BattleDeclaration(
                 character_id="character-0004",
                 action="cast",
@@ -579,7 +579,7 @@ class TestDisruption:
 
     def test_turn_undead_is_never_disruptable(self):
         # Across seeds, a declared turning resolves whether or not the cleric was
-        # hit first — turning is a class ability, not a spell.
+        # hit first: turning is a class ability, not a spell.
         order = ("character-0003", "character-0001", "character-0002", "character-0004")
         for seed in range(20):
             session = battle_session(template_id="skeleton", count=2, distance=5, seed=seed, order=order)
@@ -806,7 +806,7 @@ class TestFormationWidth:
         assert battle_module._formation_width(session) is None
 
     def test_frontage_is_thickness_and_not_how_far_the_space_runs(self):
-        """A one-cell passage holds two however long it runs — reach is the wrong measure."""
+        """A one-cell passage holds two however long it runs. Reach is the wrong measure."""
         level = build_adventure(wandering_chance=0).dungeons[0].levels[0]
         corridor = (2, 0)
         space = battle_module._fighting_space(level, corridor)
@@ -837,7 +837,7 @@ class TestDeclarationShape:
         assert session.view(Visibility.PLAYER).encounter.front_rank == ("character-0001", "character-0002")
         # Stand the party inside keyed room_a, where the formation is three wide.
         # A teleport is illegal with an encounter open, so the encounter is stashed
-        # across the move rather than re-rolled — the same monsters either way.
+        # across the move rather than re-rolled, the same monsters either way.
         encounter, mode = session.encounter, session.mode
         session.encounter = None
         session.mode = SessionMode("exploring")
@@ -1218,7 +1218,7 @@ class TestDefaultPolicy:
             )
             session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(attack,))))
             results.append(session.streams.get("combat").export_state())
-        # The party's own attack draws are unaffected by the monsters' brain — the
+        # The party's own attack draws are unaffected by the monsters' brain: the
         # goblins' attacks did shift combat, so compare the party-side prefix via
         # a fresh probe instead: both sessions consumed combat draws, but the
         # monster CHOICES never touched the combat stream (asserted above); here
@@ -1228,7 +1228,7 @@ class TestDefaultPolicy:
 
 class TestSilencedCellInBattle:
     def test_a_silenced_cell_mutes_battle_casts(self):
-        # The party's own cell is checked during battle — the battle's location
+        # The party's own cell is checked during battle: the battle's location
         # is the party's position (pinned).
         from osrlib.core.spells import MemorizedSpell, memorize_spells
         from osrlib.data import load_classes, load_spells

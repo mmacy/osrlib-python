@@ -115,7 +115,7 @@ class TestOdometer:
 
     def test_twelve_unexplored_cells_advance_one_turn(self):
         # Rate 120: the threshold is 360 units = 12 unexplored cells; ping-pong
-        # movement over explored ground costs 10, so 36 explored moves = 1 turn —
+        # movement over explored ground costs 10, so 36 explored moves = 1 turn,
         # the SRD's three-times-through-familiar-areas rule exactly.
         session = quiet_session()
         entered(session)
@@ -149,7 +149,7 @@ class TestTimeCostCensus:
         session.execute(MoveParty(direction=Direction.EAST))
         checks = [
             TurnParty(facing=Direction.NORTH),
-            OpenDoor(direction=Direction.SOUTH),  # rejected (stuck) — still zero
+            OpenDoor(direction=Direction.SOUTH),  # rejected (stuck), still zero
             ForceDoor(direction=Direction.SOUTH, character_id="character-0001"),
             WedgeDoor(direction=Direction.SOUTH),
             ListenAtDoor(direction=Direction.SOUTH, character_id="character-0002"),
@@ -251,7 +251,7 @@ class TestDoors:
         assert session.dungeon_state.doors["delve:1:2,1:north"].open
 
     def test_pick_lock_costs_a_turn_and_failure_locks_the_thief_out_until_level_gain(self):
-        # Deterministic seed scan: take the first seed whose opening d% fails —
+        # Deterministic seed scan: take the first seed whose opening d% fails:
         # a level-1 thief's 15% chance fails on most seeds.
         from osrlib.crawl.commands import AwardXP
 
@@ -325,7 +325,7 @@ class TestListening:
         for character_id in ("character-0001", "character-0002", "character-0003", "character-0004"):
             result = session.execute(ListenAtDoor(direction=Direction.EAST, character_id=character_id))
             if not result.accepted:
-                continue  # no door east on level 2 corridor — adjust below
+                continue  # no door east on level 2 corridor: adjust below
         # Level 2 has no door; assert the roll-regardless convention on level 1
         # against an empty corridor instead: rolls happen, silence reported.
         place(session, (2, 0), level_number=1)
@@ -363,7 +363,7 @@ class TestSearching:
         assert other_kind.accepted
 
     def test_search_rolls_regardless_of_contents(self):
-        # An empty corridor still consumes the referee die — no leak.
+        # An empty corridor still consumes the referee die: no leak.
         session = quiet_session()
         entered(session)
         before = session.streams.get(EXPLORATION_STREAM).export_state()
@@ -592,8 +592,8 @@ class TestTreasureDistribution:
         assert not session.dungeon_state.piles
 
     def test_an_item_that_will_not_fit_moves_on_without_disturbing_a_like_one(self):
-        # Detailed encumbrance weighs armour, and the fighter — the only member who
-        # may wear plate, so the first tried — is already too laden for a second
+        # Detailed encumbrance weighs armour, and the fighter (the only member who
+        # may wear plate, so the first tried) is already too laden for a second
         # suit, which falls back to the magic-user who merely hauls it. The suit the
         # fighter already owned must stay put: two like `ItemInstance`s compare
         # equal, so backing the offered one out by equality would take the wrong
@@ -888,8 +888,8 @@ class TestTrapResolutionCensus:
 class TestTrapSaveInteractions:
     """Save forms the authored surface permits beyond the SRD census.
 
-    A passed save always spares the victim from the binary components — the kill
-    (the `_resolve_kill` rule) and the condition (the `_resolve_attachment` rule) —
+    A passed save always spares the victim from the binary components: the kill
+    (the `_resolve_kill` rule) and the condition (the `_resolve_attachment` rule),
     while `on_save="half"` halves damage, rolled and falling alike.
     """
 
@@ -1111,7 +1111,7 @@ class TestTwoTrappedAreas:
 
     def test_a_party_wipe_ends_the_opening(self):
         # The far trap gasses everyone; the near trap has no living victim left,
-        # so its die never rolls — this crashed with IndexError before the guard.
+        # so its die never rolls, this crashed with IndexError before the guard.
         session = self.build(
             self.blade(TrapEffect(kills=True), affects="party"),
             self.blade(TrapEffect(damage_dice="1d4")),
@@ -1372,7 +1372,7 @@ class TestProvisions:
 
 
 class TestGiveItems:
-    """Handing goods and coins between members — the distribute-the-load move."""
+    """Handing goods and coins between members: the distribute-the-load move."""
 
     def test_give_moves_coins_and_a_mundane_item_between_members(self):
         session = quiet_session()
@@ -1425,7 +1425,7 @@ class TestGiveItems:
         session = quiet_session()
         entered(session)
         # 1,601 coins tops the 1,600-coin maximum load: movement drops to 0, and
-        # the party moves at the slowest living member's rate — everyone freezes.
+        # the party moves at the slowest living member's rate, so everyone freezes.
         session.member("character-0001").inventory.purse.gp = 1601
         assert session.member("character-0001").movement_rate(session.ruleset) == 0
         assert exploration.exploration_rate(session) == 0
@@ -1779,7 +1779,7 @@ class TestLightReveal:
 
     def test_undiscovered_secret_door_stays_a_wall_under_light(self):
         # A lit party beside an undiscovered secret door must see neither the
-        # cell behind it nor the door itself — it renders as solid rock.
+        # cell behind it nor the door itself. It renders as solid rock.
         session = quiet_session()
         session.execute(EnterDungeon(dungeon_id="delve"))
         place(session, (3, 1))  # room_a, west of the secret door on (3, 1)'s east edge
@@ -1805,8 +1805,8 @@ class TestLightReveal:
         )
         assert session.party_light()[0] is True
         cells = self._cells(session)
-        assert (1, 0) in cells  # one cell east — within a 15-foot reach
-        assert (2, 0) not in cells  # two cells east — a torch would show it, this light must not
+        assert (1, 0) in cells  # one cell east, within a 15-foot reach
+        assert (2, 0) not in cells  # two cells east: a torch would show it, this light must not
 
     def test_seeing_a_cell_by_light_does_not_change_movement_cost(self):
         # Sight is not exploration: a cell lit but never walked still costs the
@@ -1828,7 +1828,7 @@ class TestLightReveal:
         walked = {tuple(cell) for cell in session.dungeon_state.explored["delve:1"]}
         remembered = {tuple(cell) for cell in session.dungeon_state.seen["delve:1"]}
         # Off the party's current level, the projection is the walked footprint
-        # plus the persisted map memory — the live light reveal, now shining on
+        # plus the persisted map memory. The live light reveal, now shining on
         # level 2, never augments level 1.
         assert set(level1.cells) == walked | remembered
 
@@ -1853,14 +1853,14 @@ class TestSeenPersistence:
 
     def test_seen_cells_stay_projected_after_the_party_walks_away(self):
         # The issue scenario: the torch shows the corridor ahead, the party walks
-        # on, the light gutters out — and the automap still remembers the room.
+        # on, the light gutters out, and the automap still remembers the room.
         session = quiet_session()
         entered(session)  # at (0, 0), torch burning
         assert {(0, 0), (1, 0), (2, 0), (1, 1)} <= self._cells(session)
         session.execute(MoveParty(direction=Direction.EAST))  # to (1, 0)
         session.execute(MoveParty(direction=Direction.WEST))  # back to (0, 0)
         session.execute(ExtinguishSource(character_id="character-0001"))
-        # No light burns, so nothing is *seen right now* — yet the glimpsed
+        # No light burns, so nothing is *seen right now*, yet the glimpsed
         # cells stay on the map as memory, still unwalked.
         assert session.party_light()[0] is False
         assert {(2, 0), (1, 1)} <= self._cells(session)

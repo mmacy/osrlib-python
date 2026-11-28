@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.character — the model, creation steps, and derived values."""
+"""Tests for osrlib.core.character: the model, creation steps, and derived values."""
 
 import pytest
 from hypothesis import given, settings
@@ -164,7 +164,7 @@ class TestRollHitPoints:
 
     def test_reroll_draw_count_accounting(self):
         # The flag changes the number of draws consumed, and only the raw die
-        # (before CON) is consulted — verified by replaying the same seed.
+        # (before CON) is consulted, verified by replaying the same seed.
         fighter = load_classes().get("fighter")
         for seed in range(60):
             with_flag = roll_hit_points(fighter, 0, Ruleset(hp_reroll_at_first_level=True), stream(seed))
@@ -215,7 +215,7 @@ class TestStartingGold:
 
 class TestCreateCharacter:
     def test_draws_come_only_from_the_given_stream(self):
-        # Same master seed, fresh container: identical characters — and only the
+        # Same master seed, fresh container: identical characters, and only the
         # character_creation stream is consumed.
         results = []
         for _ in range(2):

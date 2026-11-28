@@ -1,6 +1,6 @@
 """The FastAPI example's suite: playthrough, concurrency, handshake, statuses, wire leaks.
 
-Every test drives the app through its HTTP surface with the TestClient — the same
+Every test drives the app through its HTTP surface with the TestClient, the same
 ASGI app `uvicorn examples.fastapi_crawler:app` serves. The wire-leak tests apply
 the leak property test's assertions to serialized responses: whatever the endpoints
 return is everything a player can ever see.
@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _import_example():
-    """Import the example lazily — it is repo content, not an installed package."""
+    """Import the example lazily. It is repo content, not an installed package."""
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from examples.fastapi_crawler import app
@@ -226,7 +226,7 @@ class TestScriptedPlaythrough:
         session_id = create_session(client)
         result = run(client, session_id, {"command_type": "enter_dungeon", "dungeon_id": "barrow"})
         assert result["accepted"], result
-        # The threshold activates the adventure's quest — authored data, played by
+        # The threshold activates the adventure's quest: authored data, played by
         # the interpreter the server registers, projected in the player's own view.
         activated = [event for event in result["events"] if event["code"] == "session.quest.activated"]
         assert activated and activated[0]["name"] == "The Jade Idol"
@@ -269,7 +269,7 @@ class TestScriptedPlaythrough:
         ]
         assert "jade-idol" in carried
         assert [objective["state"] for objective in view["quests"][0]["objectives"]] == ["complete", "incomplete"]
-        # Home: west to the entrance, then the town travel fires the award — and,
+        # Home: west to the entrance, then the town travel fires the award and,
         # behind it, the homecoming that completes the quest and ends the adventure.
         for _ in range(4):
             run(client, session_id, {"command_type": "move_party", "direction": "west"})
@@ -347,7 +347,7 @@ class TestConcurrency:
     def test_racing_threads_serialize_on_the_session_lock(self, client):
         """Commands race from many threads; the lock makes their effects a clean sum.
 
-        No cross-thread order is asserted — no lock promises one. What the lock
+        No cross-thread order is asserted. No lock promises one. What the lock
         does promise: every command lands whole (accepted or cleanly rejected),
         and the clock ends at exactly the accepted total, with no lost updates.
         """
@@ -503,7 +503,7 @@ class TestWireLeaks:
         # Unexplored geometry and monster HP ride the same guarantee: /view
         # returns session.view(Visibility.PLAYER) verbatim, whose projection the
         # leak property test (test_crawl_properties.test_the_player_view_never_leaks)
-        # fuzzes for exactly those two — this suite adds nothing to the projection,
+        # fuzzes for exactly those two. This suite adds nothing to the projection,
         # so its assertions compose with that one at the wire.
 
     def test_every_returned_event_is_player_visible(self, client):

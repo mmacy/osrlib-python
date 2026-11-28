@@ -1,21 +1,21 @@
 """Generate the phase 11 golden: the gated warren.
 
-One golden file, `phase11_gates.json` — a scripted delve through a dungeon whose
+One golden file, `phase11_gates.json`: a scripted delve through a dungeon whose
 doors and stairs want something, with refusal probes interleaved between the
 accepted commands:
 
 - the key-gated door refuses with its authored text, then opens once the key is
-  out of the niche and handed to the *last* member in marching order — any
-  member's pack satisfies the gate — with its success beat in the transcript;
+  out of the niche and handed to the *last* member in marching order (any
+  member's pack satisfies the gate), with its success beat in the transcript;
 - the reliquary's locked-and-gated door refuses on its lock first, then on its
   gate once a referee undoes the lock, then opens when the seal is in hand;
 - the ferryman's stair takes a token per crossing and refuses once the tokens run
-  out — the level-triggered rule, proved by the same command refusing later;
+  out: the level-triggered rule, proved by the same command refusing later;
 - the sanctum door refuses for everyone until a referee sets it open, admits the
   party while it stands open, and gates again the moment it is shut.
 
 Rejections join neither log, so the replay executes the accepted commands alone.
-The two runs reaching identical state — streams, clock, doors, inventories — is
+The two runs reaching identical state (streams, clock, doors, inventories) is
 the proof that a gate refusal consumes no draws, no time, and no items; the
 generator also asserts it probe by probe, comparing full state across each one.
 
@@ -48,7 +48,7 @@ from osrlib.messages import format_message
 GOLDEN_PATH = Path(__file__).parent / "goldens" / "phase11_gates.json"
 SEED = 20_260_805
 
-# Each step is a command and the rejection code it must draw — `None` for the
+# Each step is a command and the rejection code it must draw: `None` for the
 # commands that must be accepted. The refusals are the probes: they leave no
 # trace in either log, so the replay never sees them.
 SCRIPT: tuple[tuple[Command, str | None], ...] = (
@@ -158,7 +158,7 @@ def run_scenario(seed: int) -> tuple[GameSession, list[dict]]:
 
 
 def replay_scenario(seed: int, commands) -> GameSession:
-    """Replay the accepted-command log alone — the probes are not in it."""
+    """Replay the accepted-command log alone. The probes are not in it."""
     session = new_session(seed)
     for entry in commands:
         command = entry if isinstance(entry, Command) else parse_command(entry)

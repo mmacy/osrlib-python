@@ -1,12 +1,12 @@
 """Generate the phase 13 golden: the journal a trigger layer would write.
 
-One golden file, `phase13_journal.json` — a short delve driven the way an authored
+One golden file, `phase13_journal.json`: a short delve driven the way an authored
 trigger and quest layer drives one, with no listeners registered. The party steps to
 the east lever: the pull is a `MarkTriggerFired` and a `SetFlag` stamped with the
 trigger's own id, and the beat it leaves behind is an `AddJournalEntry` stamped the
-same way. A turn's breather later the party hauls the same lever again — the re-mark
+same way. A turn's breather later the party hauls the same lever again. The re-mark
 appends nothing to the fired-marks and still writes its second journal beat, stamped a
-turn further on — a `RecordNote` puts the referee's margin on the record, and a `GrantItem`
+turn further on. A `RecordNote` puts the referee's margin on the record, and a `GrantItem`
 stamped with a quest id shows "why did the party get this" sitting in the log.
 
 The milestone the file records: save/load and replay rebuild the journal and the
@@ -102,7 +102,7 @@ def run_scenario(seed: int) -> GameSession:
 
 
 def replay_scenario(seed: int, commands) -> GameSession:
-    """Replay the accepted-command log — the stamped commands included."""
+    """Replay the accepted-command log, the stamped commands included."""
     session = new_session(seed)
     for entry in commands:
         command = entry if isinstance(entry, Command) else parse_command(entry)

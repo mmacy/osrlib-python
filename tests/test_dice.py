@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.dice — the expression grammar and roll mechanics.
+"""Tests for osrlib.core.dice: the expression grammar and roll mechanics.
 
 The determinism goldens were generated from this implementation with master seed 42,
 key "dice", after the RNG layer was validated against its external anchors (see
@@ -117,7 +117,7 @@ class TestRoll:
             assert (result.rolls, result.total) == (rolls, total), expression
 
     def test_precedence_modifier_before_multiplier(self):
-        # 2d6+1×10 means (2d6 + 1) × 10, not 2d6 + 10 — pinned by the spec's grammar,
+        # 2d6+1×10 means (2d6 + 1) × 10, not 2d6 + 10, pinned by the spec's grammar,
         # not ordinary arithmetic precedence.
         stream = RngStream.from_seed_material(42, "precedence")
         result = roll("2d6+1×10", stream)

@@ -4,8 +4,8 @@ The delve dungeon, level 1 (5 × 4):
 
 ```text
     x0   x1   x2   x3   x4
-y0  ENT——corr——corr           (entrance at (0,0); corridor east to (2,0))
-y1       pit  [room_a  ]——sec——(4,1) stairs down
+y0  ENT--corr--corr           (entrance at (0,0); corridor east to (2,0))
+y1       pit  [room_a  ]--sec--(4,1) stairs down
 y2            [room_a  ]
 ```
 
@@ -102,7 +102,7 @@ __all__ = [
 
 
 QUEST_ID = "the-idol"
-"""The fetch quest's id — the one the fuzzer's `quest_id` strategy samples."""
+"""The fetch quest's id, the one the fuzzer's `quest_id` strategy samples."""
 
 QUEST_NAME = "The Jade Idol"
 
@@ -246,7 +246,7 @@ def build_fetch_quest(**overrides) -> QuestSpec:
 
     Every reference resolves against `build_adventure`'s delve, so it can be bolted
     onto that adventure with `model_copy(update={"quests": (build_fetch_quest(),)})`
-    — the way a test gives a session quests without touching the shared fixture the
+    which is the way a test gives a session quests without touching the shared fixture the
     goldens embed. Its ids are the ones the fuzzer's quest strategies sample.
     """
     quest = QuestSpec(
@@ -284,11 +284,11 @@ def build_blade_adventure() -> Adventure:
 
     ```text
         x0    x1    x2
-    y0  ENT———corr—D—[blade_room]   (normal door on (1,0)'s east edge)
+    y0  ENT---corr-D-[blade_room]   (normal door on (1,0)'s east edge)
     y1  [cellar] [vault]            (stuck door south of (0,0); secret door south of (1,0))
     ```
 
-    Every room trap here has `trigger="open"` — none of them springs on entry.
+    Every room trap here has `trigger="open"`. None of them springs on entry.
     The blade room exercises `OpenDoor`, the cellar's stuck door `ForceDoor`,
     and the vault's secret door the no-leak rule for searches.
     """
@@ -340,14 +340,14 @@ def build_gated_adventure() -> Adventure:
 
     ```text
         x0     x1        x2        x3          x4
-    y0  ENT——corr(niche)—D—corr————corr(stair)—D—[sanctum]
+    y0  ENT--corr(niche)-D-corr----corr(stair)-D-[sanctum]
     y1                  [reliquary]
     ```
 
     - `niche` at (1,0) is a cache holding the brass key and one ferryman's token.
     - The door east of (1,0) requires the brass key and consumes nothing.
     - The stair at (3,0) descends to level 2 and takes a token per crossing.
-    - The door east of (3,0) requires a sigil nothing in the dungeon holds — the
+    - The door east of (3,0) requires a sigil nothing in the dungeon holds, the
       door a referee opens by hand.
     - The door south of (2,0) into the reliquary is locked *and* requires the
       silver seal, which lies on level 2.
@@ -463,13 +463,13 @@ PORTCULLIS_CRANK = GearTemplate(id="portcullis_crank", name="Portcullis crank", 
 grille answers nothing but the lever's trigger."""
 
 LEVER_KEY = "keep.lever"
-"""The flag the lever writes — the portcullis trigger's pattern."""
+"""The flag the lever writes, the portcullis trigger's pattern."""
 
 PORTCULLIS_FIRED = "Chain rattles in the wall; the counterweight drops."
 """The portcullis trigger's referee beat."""
 
 PORTCULLIS_JOURNAL = "The east lever gives, and the portcullis grinds up into its slot."
-"""The portcullis trigger's journal form — the players' side of the same moment."""
+"""The portcullis trigger's journal form, the players' side of the same moment."""
 
 
 def build_portcullis_adventure() -> Adventure:
@@ -479,14 +479,14 @@ def build_portcullis_adventure() -> Adventure:
 
     ```text
         x0     x1     x2   ‖   x3     x4
-    y0  ENT————corr———corr—D—corr———[guardroom]
+    y0  ENT----corr---corr-D-corr---[guardroom]
     ```
 
     - The door east of (2,0) is the portcullis: it requires a crank nothing in the
       keep holds, so nobody opens it by hand.
     - `portcullis-rises` fires when the lever flag is written and sets that door
       open, with a referee beat and a journal form.
-    - `guard-ambush` fires when the party steps into `guardroom` at (4,0) — which
+    - `guard-ambush` fires when the party steps into `guardroom` at (4,0), which
       has two goblins of its own, so the trigger's spawn joins an encounter that
       is already open.
     """
@@ -550,7 +550,7 @@ BARROW_IDOL = GearTemplate(id="votive_idol", name="Votive idol of jade", cost_gp
 the quest's objective can match."""
 
 RITE_KEY = "barrow.rite"
-"""The flag the party's rite writes — the hidden objective's completion clause."""
+"""The flag the party's rite writes, the hidden objective's completion clause."""
 
 BARROW_MOUTH_FIRED = "The barrow-mouth exhales cold air over the threshold."
 BARROW_MOUTH_JOURNAL = "The barrow takes you in, and the daylight stops at the lintel."
@@ -563,7 +563,7 @@ def build_barrow_adventure() -> Adventure:
 
     ```text
         x0     x1     x2          x3
-    y0  ENT————corr———[shrine]———[crypt]
+    y0  ENT----corr---[shrine]---[crypt]
     ```
 
     - `barrow-mouth` is an ordinary trigger on the same crossing that activates the
@@ -696,8 +696,8 @@ def build_double_trap_adventure(inner_trap: TrapSpec, outer_trap: TrapSpec) -> A
     """Build the two-trapped-areas corner: one door joining two open-trigger traps.
 
     Level 1 (2 × 1): the party starts inside `outer` at (0,0); the only door
-    leads east into `inner` at (1,0). Both areas carry the caller's traps —
-    author them `kind="room"`, `trigger="open"` — and opening the door rolls the
+    leads east into `inner` at (1,0). Both areas carry the caller's traps:
+    author them `kind="room"`, `trigger="open"`, and opening the door rolls the
     far (inner) side first. Level 2 (1 × 1) is bare, a landing cell for
     chute-effect traps.
     """
@@ -731,7 +731,7 @@ def build_gas_trap_adventure() -> Adventure:
 
     ```text
         x0   x1
-    y0  ENT——[gas_room]
+    y0  ENT--[gas_room]
     ```
 
     `gas_room` at (1,0) carries an enter-trigger room trap whose effect is
@@ -776,8 +776,8 @@ def build_lethal_coffer_adventure() -> Adventure:
     """Build the one-cell dungeon whose only feature is a coffer that kills openers.
 
     Level 1 (1 × 1), entrance (0,0): the `coffer` cache holds coins, an authored
-    named valuable, and a magic item — instantiation the take path performs on the
-    treasure stream — behind a treasure trap whose effect is `kills=True`,
+    named valuable, and a magic item (instantiation the take path performs on the
+    treasure stream) behind a treasure trap whose effect is `kills=True`,
     `affects="party"`, and no save. `TakeTreasure` is the springing action.
     """
     coffer = FeatureSpec(
@@ -817,7 +817,7 @@ def build_chute_adventure() -> Adventure:
 
     Level 1 (2 × 1), entrance (0,0): stepping east into `chute_room` at (1,0)
     springs an enter-trigger trap that kills the whole party (no save) *and*
-    carries it down to level 2 (0,0) — the corpses genuinely move.
+    carries it down to level 2 (0,0). The corpses genuinely move.
 
     Level 2 (2 × 1): the `landing` area at (0,0) declares unguarded treasure and
     keeps two goblins, so an arrival that discovers or ambushes has something to
@@ -881,8 +881,8 @@ def build_sightline_adventure() -> Adventure:
 
     ```text
         x0   x1   x2  ...  x14
-    y0  [chamber———————]           (0,0)–(2,0): a sealed 30' chamber
-    y2  clo|door|corr————————————  (0,2) closet, door east, then (1,2)–(14,2)
+    y0  [chamber-------]           (0,0)-(2,0): a sealed 30' chamber
+    y2  clo|door|corr------------  (0,2) closet, door east, then (1,2)-(14,2)
     y4  seal                       (0,4): a sealed cell with no edges at all
     ```
 
@@ -936,7 +936,7 @@ def build_party(roster=STOCK_ROSTER) -> Party:
 
     Args:
         roster: `(name, class_id)` pairs in marching order. Pass a narrower roster to
-            exercise class-gated behavior — loot only one class can use, say.
+            exercise class-gated behavior: loot only one class can use, say.
     """
     return Party(members=[_member(name, class_id) for name, class_id in roster])
 
@@ -948,7 +948,7 @@ def build_milestone_adventure() -> Adventure:
     goblin guard room behind a stuck door with a 400 gp coffer; a secret door east
     of the guard room to the stairs down. Wandering chance 2 every 2 turns.
 
-    Level 2 (7 × 2, quiet): the skeleton crypt (aware, hostile — the turn-undead
+    Level 2 (7 × 2, quiet): the skeleton crypt (aware, hostile: the turn-undead
     declaration beat), and two goblin kennels (hostile, speed 60 = the armoured
     party's 60) for the flee-with-dropped-treasure distraction and the 30-round
     exhaustion terminal.
@@ -1080,9 +1080,9 @@ _MILESTONE_LEVELS = {"fighter": 3, "elf": 3, "thief": 3, "cleric": 3, "magic_use
 def build_milestone_party(master_seed: int) -> list:
     """Build the milestone party from the seed's creation and advancement streams.
 
-    Five members created via `create_character` (no purchases — the town shopping
+    Five members created via `create_character` (no purchases: the town shopping
     beat buys gear in-session), leveled by exact-threshold XP awards, with the
-    magic-user's book grown to (magic missile, sleep, web ×0 — web and fire ball
+    magic-user's book grown to (magic missile, sleep, web ×0: web and fire ball
     added at level 5 capacity) and everyone's spells memorized pre-session (the
     party arrives prepared; in-session re-preparation is the night-camp beat).
 
@@ -1093,7 +1093,7 @@ def build_milestone_party(master_seed: int) -> list:
         The created characters, in marching order (ids unassigned).
 
     Raises:
-        ValueError: If the rolled scores make a class choice illegal — the golden
+        ValueError: If the rolled scores make a class choice illegal. The golden
             generator rejects the seed and tries the next.
     """
     from osrlib.core.character import ADVANCEMENT_STREAM, CHARACTER_CREATION_STREAM, create_character

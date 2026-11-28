@@ -350,7 +350,7 @@ class TestRollDice:
 
     def test_malformed_expression_is_rejected_at_construction(self):
         # A bad expression fails validation before it can reach the session: no
-        # CommandResult, no draw, no log entry — the same way SpawnMonsters guards
+        # CommandResult, no draw, no log entry, the same way SpawnMonsters guards
         # its count_dice. Validation stays a pure pre-phase.
         session = make_session()
         before_streams = stream_states(session)
@@ -480,7 +480,7 @@ class TestListeners:
         result = session.execute(SetFlag(key="lever", value=True))
         codes = [event.code for event in result.events]
         assert codes == ["session.flag.set", "session.journal.entry_added"]
-        # Logged once, and the envelope is the log's tail — the nested command's
+        # Logged once, and the envelope is the log's tail: the nested command's
         # event is not duplicated by riding the result.
         assert [getattr(event, "code", None) for event in session.event_log] == codes
 
@@ -538,7 +538,7 @@ class TestListeners:
         session.register_listener(Counter())
         result = session.execute(SetFlag(key="lever", value=True))
         # Two dispatches reached the counter: the nested command's, then the outer
-        # one's — and the outer one carries no copy of the nested event.
+        # one's, and the outer one carries no copy of the nested event.
         assert seen == ["relayed", "lever"]
         assert [event.key for event in result.events] == ["lever", "relayed"]
         assert [event.key for event in session.event_log] == ["lever", "relayed"]

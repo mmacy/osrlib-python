@@ -388,7 +388,7 @@ class TestDamagePipeline:
             fighter, wight, load_equipment().get("sword"), context=AttackContext(), ruleset=Ruleset(), stream=stream
         )
         assert result.attack_roll.hit and result.absorbed and result.damage is None
-        assert stream.draws == 1  # the d20 only — no damage roll
+        assert stream.draws == 1  # the d20 only, no damage roll
         assert result.events[-1].code == "combat.damage.absorbed"
 
     def test_silver_passes_the_wight_gate(self, streams, allocator):
@@ -498,7 +498,7 @@ class TestDamagePipeline:
 
     def test_sleeping_defender_dies_to_a_blade(self, streams, allocator):
         # "A single attack with a bladed weapon can kill a creature enchanted by
-        # this spell" — the melee hit kills outright, no damage roll. Pinned:
+        # this spell". The melee hit kills outright, no damage roll. Pinned:
         # bladed means a melee-quality weapon without the blunt quality.
         attacker = make_character()
         sleeper = make_monster("troll", streams, allocator)
@@ -840,7 +840,7 @@ class TestBreathAndGaze:
         assert has_condition(victim, Condition.PETRIFIED)
         assert not has_condition(averter, Condition.PETRIFIED)
         petrification = ledger.active_on(victim.id, "petrification")[0]
-        assert petrification.expires_round is None  # permanent — recoverable, not dead
+        assert petrification.expires_round is None  # permanent: recoverable, not dead
 
 
 class TestTargeting:

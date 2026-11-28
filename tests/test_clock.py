@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.clock — units, the game clock, and boundary reporting."""
+"""Tests for osrlib.core.clock: units, the game clock, and boundary reporting."""
 
 import pytest
 

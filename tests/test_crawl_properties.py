@@ -74,7 +74,7 @@ def leaky_quest_adventure():
     """The shared delve with two quests: the fetch quest, and one the fuzz cannot reach.
 
     The fuzz's `quest_id` strategy samples the fetch quest's id alone, so the vigil
-    can never leave `inactive` — which is what makes "an inactive quest never reaches
+    can never leave `inactive`, which is what makes "an inactive quest never reaches
     the player view" a pin rather than a coincidence.
     """
     fetch = build_fetch_quest(
@@ -395,7 +395,7 @@ def test_triggered_content_never_raises_and_never_leaks_its_wiring(seed, command
 
     The interpreter reacts to whatever the fuzz produces by issuing its own commands,
     so this drives the firing path, the drop-and-note path, and the cascade bound
-    together — none of which may raise — and then reads the player view, which must
+    together (none of which may raise) and then reads the player view, which must
     show the journal beats and none of the wiring behind them.
     """
     from osrlib.crawl.interpreter import Interpreter
@@ -446,7 +446,7 @@ def test_randomly_driven_sessions_save_and_load_round_trip(seed, commands):
     commands=st.lists(command_strategy(), min_size=1, max_size=15),
 )
 def test_the_player_view_never_leaks(seed, commands):
-    """The leak property test — fuzzed sessions, not one fixture (pinned)."""
+    """The leak property test: fuzzed sessions, not one fixture (pinned)."""
     session = GameSession.new(build_party(), leaky_quest_adventure(), seed=seed)
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
@@ -455,7 +455,7 @@ def test_the_player_view_never_leaks(seed, commands):
     # activated, because the fuzz's quest ids reach only the fetch quest.
     session.execute(ActivateQuest(quest_id=QUEST_ID))
     # Unidentified magic items ride along under ids the fuzz never uses (the
-    # 8000s — ITEM_IDS carries only the 9000s), so these must stay masked
+    # 8000s, because ITEM_IDS carries only the 9000s), so these must stay masked
     # whatever the command sequence does.
     from osrlib.core.items import MagicItemInstance
 
@@ -476,7 +476,7 @@ def test_the_player_view_never_leaks(seed, commands):
     view = session.view(Visibility.PLAYER)
     blob = view.model_dump_json()
     # Unidentified items mask behind category display names: no true ids, no
-    # charges, no per-item state, no sentience — and no hoard not yet found.
+    # charges, no per-item state, no sentience, and no hoard not yet found.
     assert "potion_of_giant_strength" not in blob
     assert "wand_of_fire_balls" not in blob
     assert "charges" not in blob
@@ -489,7 +489,7 @@ def test_the_player_view_never_leaks(seed, commands):
     assert "flags" not in parsed_view
     # Unexplored geometry, trap specs, and secret doors stay hidden: every
     # projected cell is either walked (`explored`) or persisted map memory
-    # (`seen` — the live light reveal is folded into it after every accepted
+    # (`seen`: the live light reveal is folded into it after every accepted
     # command, so nothing the view shows escapes the two sets).
     mapped = {
         (dungeon_level, tuple(cell))
@@ -532,15 +532,15 @@ def test_the_player_view_never_leaks(seed, commands):
     # guards the door, its narrative block, or the guidance inside it.
     for wiring in ("requires", "condition_type", "has_item", "guidance", "refusal"):
         assert wiring not in blob
-    # The view carries chosen beats as flat strings — a quest's offer under
-    # `narrative`, nothing else — and never a narrative block: no field name of one
+    # The view carries chosen beats as flat strings (a quest's offer under
+    # `narrative`, nothing else) and never a narrative block: no field name of one
     # is ever a key here.
     for block_field in ('"refusal"', '"success"', '"fired"', '"offer"', '"progress"', '"completion"', '"guidance"'):
         assert block_field not in blob
     # Quest wiring is the game's secret exactly as trigger wiring is: no clause, no
     # pattern, no reward, and no quest the party has not been given. (A clause dump
     # always carries `pattern_type`, and a condition dump `condition_type` above, so
-    # the bare `conditions` key — which a member's own sheet owns — needs no pin.)
+    # the bare `conditions` key (which a member's own sheet owns) needs no pin.)
     for wiring in ("pattern_type", "reveal_when", "activation", "rewards", "concludes_adventure", "award_xp"):
         assert wiring not in blob
     assert VIGIL_ID not in blob and VIGIL_NAME not in blob, "an inactive quest is not the party's business"
@@ -549,7 +549,7 @@ def test_the_player_view_never_leaks(seed, commands):
     )
     assert QUEST_GUIDANCE not in blob, "steering for a narrator is never shown to the table"
     assert LEVEL_GUIDANCE not in blob, "a level's ambient guidance is referee-side by construction"
-    # Only active quests, only revealed objectives — whatever the fuzz did to the block.
+    # Only active quests, only revealed objectives, whatever the fuzz did to the block.
     assert {entry["id"] for entry in parsed["quests"]} == {
         quest_id for quest_id, state in session.quests.items() if state.status == "active"
     }
@@ -611,7 +611,7 @@ def test_weights_match_the_closed_form_with_valuables_and_magic_items_aboard(
 ):
     """The plan's closed form: treasure weight is purse + valuables + the five
     priced magic categories (all of it in the bag, at its loaded figure, when there is one), and
-    enchanted arms weigh as equipment — base weight, armour halved."""
+    enchanted arms weigh as equipment: base weight, armour halved."""
     from osrlib.core.items import (
         CoinPurse,
         Inventory,

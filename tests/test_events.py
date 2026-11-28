@@ -1,4 +1,4 @@
-"""Tests for osrlib.core.events and osrlib.versioning — the emission and stamping contracts."""
+"""Tests for osrlib.core.events and osrlib.versioning: the emission and stamping contracts."""
 
 import tomllib
 from importlib import metadata

@@ -10,7 +10,7 @@ illegal one dropped and noted, a play command refused over the closed adventure,
 referee's grant still accepted.
 
 It is where the milestone is checked: the quest is authored data, and the same log
-replayed with no listeners at all reaches the same world — command and event logs
+replayed with no listeners at all reaches the same world: command and event logs
 byte-equal, every state block equal but the interpreter's provably empty listener slot.
 """
 

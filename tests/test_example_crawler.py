@@ -4,7 +4,7 @@ The scripted playthrough runs through the example's actual terminal loop (a real
 subprocess of `python -m examples.tui_crawler`): creation, outfitting, the delve
 with a generated lair hoard, a rival NPC party fought and looted, the first return
 with its award and town business, the second trip for the MacGuffin, and the
-homecoming that completes the authored quest — the reward paid, the flag set, a
+homecoming that completes the authored quest: the reward paid, the flag set, a
 character at level 2, and the adventure closed in victory. Nothing in the example
 tracks the quest: it is adventure data, played by the library's interpreter. The
 same milestone runs as a golden through `GameSession.execute` in
@@ -42,7 +42,7 @@ class TestMilestonePlaythrough:
         # The rival party: a wandering NPC encounter fought and looted.
         assert "Encounter: 2 adventurers" in out
         assert "The battle is won." in out
-        # Two trips, two returns, two awards — the town business happens on the
+        # Two trips, two returns, two awards: the town business happens on the
         # first, while there is still an adventure to come back from.
         assert out.count("The adventure ends:") == 2
         assert "purchases cure_light_wounds at the temple" in out
@@ -78,7 +78,7 @@ class TestMilestonePlaythrough:
         result = run_crawler("--seed", str(MILESTONE_SEED), "--script", str(SCRIPT))
         out = result.stdout
         # The idol comes home on the second trip, so the completion lands after the
-        # town business — the town-only commands would be refused the other way round.
+        # town business: the town-only commands would be refused the other way round.
         completion = out.index("Quest complete: The Jade Idol.")
         assert out.index("sells 1 valuable(s)") < completion
         assert out.index("purchases cure_light_wounds at the temple") < completion
