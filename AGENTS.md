@@ -57,8 +57,8 @@ These are contracts, not suggestions. See the corresponding spec sections before
 
 - Table fidelity tests assert against SRD values directly; golden-seed scenario tests are scoped per RNG stream.
 - Run `pytest` before committing. A change that alters golden files must explain why in the commit message.
-- CI runs by what a change touches. A change to any code file runs every job. A change to published docs alone (`mkdocs.yml` and the site pages under `docs/`) runs only the docs build, which also runs the tests that read the docs. A change to unpublished docs alone (the `paths-ignore` list in `.github/workflows/ci.yml`: this file, `README.md`, `CHANGELOG.md`, `.claude/`, and the design documents under `docs/`) runs no CI at all, and a file in neither list counts as code.
-- Because a change to unpublished docs gets no CI, a test that reads one of those files (the README quickstart check in `tests/test_docs_gates.py`, the README examples in `tests/test_docs_examples.py`, and the `CHANGELOG.md` bullet checks) first runs on the next code change. Run those tests locally before you push such a change.
+- CI runs the checks a change needs and no others. `.github/ci-scope.toml` is the map: each prose file it names lists the test files and jobs that read it, and a change to such files alone runs only those (README and changelog edits run the tests that read them, a published page also runs the docs build, and `AGENTS.md`, `.claude/`, and the phase plans run nothing). Any file the map doesn't name is code, and code runs every job, except that the `docs` and `srd-data` jobs skip a change confined to paths that the map shows they never read.
+- When you add a test that reads a prose file, add the test file to that file's rule in the map. When you add a prose file that a test or check reads, give it a rule. `tests/test_ci_scope.py` fails until the map, the test sources, and the workflow's `paths-ignore` list agree.
 
 ## Crashes come first
 
