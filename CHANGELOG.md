@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-11-28
+
 ### Added
 
 - [`PurchaseHealing.spell_mode`][osrlib.crawl.commands.PurchaseHealing.spell_mode] names the usage of the service's spell that the temple cleric casts, by its [`SpellMode`][osrlib.core.spells.SpellMode] key (#368). `None`, the default, casts the spell's first usage, as every purchase did before. The temple sells *cure light wounds* in its `heal` and `cure_paralysis` usages, and every other service in its first usage alone. It refuses *cure disease*'s `kill_green_slime` and *neutralize poison*'s `items`, which are manual usages the session can't resolve, and *raise dead*'s `destroy_undead`, which works only on undead, with the new code `town.healing.mode_not_offered`. It refuses a key the spell doesn't have with `magic.cast.unknown_mode`. Both checks run before the caster level and funds checks. The price is the same for every usage of a service. `town.healing.no_effect` judges the usage the purchase names, and for `cure_paralysis` its `reason` is `dead` or `not_paralysed`. A command that osrlib 2.11.0 serialized validates with `spell_mode` set to `None`, and no draw changes.
@@ -27,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`GameSession.view`][osrlib.crawl.session.GameSession.view] has two `typing.overload` signatures, so a type checker reads `session.view(Visibility.PLAYER)` as a [`PlayerView`][osrlib.crawl.views.PlayerView] and `session.view(Visibility.REFEREE)` as a [`RefereeView`][osrlib.crawl.views.RefereeView] (#310). A call whose argument is declared as `Visibility`, such as a function parameter, still reads as `PlayerView | RefereeView`. Before, every call read as `PlayerView | RefereeView`, so code that read a field only one view has, such as `PlayerView.town_name`, had to narrow the result with `isinstance` first. What the method returns at run time doesn't change.
 - [`format_message`][osrlib.messages.format_message] names an identified item by its display name in the line for [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent], such as "magic-item-0001 is identified: ring of weakness." (#325). Before, the line showed the template id: "magic-item-0001 is identified: ring_of_weakness.". An event recorded before `display_name` existed still gets the template id.
 - The default line that [`format_message`][osrlib.messages.format_message] gives a `magic.cast.cast` or `magic.cast.no_effect` event names the mode by its label, such as "casts light_mu [Blind a creature]" (#347). Before, it named the mode by its key, such as "casts light_mu [blind]". For an event recorded before `mode_display_name` existed, the line still names the mode by its key.
+- A player view takes about a third to a half less time to build than in 2.11.0, and has the same fields and values as before (#335). [`LevelSpec.edge`][osrlib.crawl.dungeon.LevelSpec.edge] returns one shared wall for an edge the level doesn't list, where it built a new one on each call.
 
 ### Fixed
 
@@ -816,7 +819,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/mmacy/osrlib-python/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/mmacy/osrlib-python/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/mmacy/osrlib-python/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/mmacy/osrlib-python/compare/v2.8.0...v2.9.0
