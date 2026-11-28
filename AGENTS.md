@@ -57,6 +57,8 @@ These are contracts, not suggestions. See the corresponding spec sections before
 
 - Table fidelity tests assert against SRD values directly; golden-seed scenario tests are scoped per RNG stream.
 - Run `pytest` before committing. A change that alters golden files must explain why in the commit message.
+- CI runs by what a change touches. A change to any code file runs every job. A change to published docs alone (`mkdocs.yml` and the site pages under `docs/`) runs only the docs build, which also runs the tests that read the docs. A change to unpublished docs alone (the `paths-ignore` list in `.github/workflows/ci.yml`: this file, `README.md`, `CHANGELOG.md`, `.claude/`, and the design documents under `docs/`) runs no CI at all, and a file in neither list counts as code.
+- Because a change to unpublished docs gets no CI, a test that reads one of those files (the README quickstart check in `tests/test_docs_gates.py`, the README examples in `tests/test_docs_examples.py`, and the `CHANGELOG.md` bullet checks) first runs on the next code change. Run those tests locally before you push such a change.
 
 ## Crashes come first
 
