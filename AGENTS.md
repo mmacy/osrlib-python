@@ -58,6 +58,15 @@ These are contracts, not suggestions. See the corresponding spec sections before
 - Table fidelity tests assert against SRD values directly; golden-seed scenario tests are scoped per RNG stream.
 - Run `pytest` before committing. A change that alters golden files must explain why in the commit message.
 
+## Crashes come first
+
+A crash is an exception other than a documented one raised from `GameSession.execute`, `load_game`, a view build, or a kernel function called with valid arguments, including one caused by a document that passed validation. A hang or a process that dies is also a crash. A refusal that osrlib documents is not a crash: a rejected command, a validation error, or the `ValueError` a kernel function raises for a bad argument.
+
+- A crash is the highest priority. Fix it in the current work session, ahead of other planned work. A crash that a command, a loaded save, or a loaded adventure document can cause comes before every other crash.
+- A crash found while working on something else is fixed in the same session. Do not leave it, and do not defer it to an issue. If the fix needs a decision only the maintainer can make, stop and ask at once.
+- A crash fix includes a test that reproduces the crash.
+- A release waits until the work already in flight is complete. When no other work is in flight or planned for the session, fix the crash and release at once, following the runbook in `.claude/skills/release/SKILL.md`.
+
 ## Releasing
 
 The version lives in `pyproject.toml` alone and the bump procedure is: edit the version, run `uv lock`, and nothing else. The golden comparisons normalize the `engine_version` stamp, so **regenerating a golden file for a version bump is a defect by definition**. The goldens keep the stamp of the engine that produced them. A PR that changes user-visible behavior adds its `CHANGELOG.md` bullet in the same PR. The full runbook (the annotated tag that drives `release.yml`, the local dry run, recovery, and the versioned-docs adoption trigger) is `.claude/skills/release/SKILL.md`.
