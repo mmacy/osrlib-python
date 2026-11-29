@@ -70,6 +70,28 @@ class TestPipelineDeterminism:
             assert meta["source_pages"], filename
             assert "OGL" in meta["license"]
 
+    def test_no_string_keeps_srd_link_markup(self):
+        # A string a client displays carries a link's text, never the link (#463).
+        def strings(value: object, path: str):
+            if isinstance(value, str):
+                yield path, value
+            elif isinstance(value, dict):
+                for key, item in value.items():
+                    yield from strings(item, f"{path}.{key}")
+            elif isinstance(value, list):
+                for index, item in enumerate(value):
+                    yield from strings(item, f"{path}[{index}]")
+
+        data_files = sorted(DATA_DIR.glob("*.json"))
+        assert {path.name for path in data_files} >= set(DATA_FILES)
+        linked = [
+            path
+            for data_file in data_files
+            for path, text in strings(json.loads(data_file.read_text(encoding="utf-8")), data_file.name)
+            if "](/srd/" in text
+        ]
+        assert linked == []
+
 
 class TestLoaders:
     def test_every_file_validates(self):

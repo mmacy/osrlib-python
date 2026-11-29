@@ -1169,18 +1169,21 @@ def _abilities_and_defenses(
             _apply_defense_bullet(defenses, label, prose, breath_elements)
             if label == "Undead":
                 undead = True
+        # A few labels link a word to another SRD page (`**[Infravision](/srd/...):**`). The name contains only the
+        # link text. The tag is slugified from the label as printed, so each tag matches the one earlier releases had.
+        name = strip_links(label)
         pinned = _ABILITY_PARAMS.get((filename, heading, label)) or _ABILITY_PARAMS.get((filename, None, label))
         if filename == "Dragon.md" and label == "Breath weapon" and heading in _DRAGON_BREATH:
             abilities.append(_dragon_breath_ability(heading, prose))
         elif filename == "Hellhound.md" and label == "Fire breath":
             tag, params, manual = _ABILITY_PARAMS[(filename, None, label)]
             params = dict(params, damage=f"{hd}d6")
-            abilities.append({"tag": tag, "name": label, "prose": prose, "manual": manual, "params": params})
+            abilities.append({"tag": tag, "name": name, "prose": prose, "manual": manual, "params": params})
         elif pinned:
             tag, params, manual = pinned
-            abilities.append({"tag": tag, "name": label, "prose": prose, "manual": manual, "params": dict(params)})
+            abilities.append({"tag": tag, "name": name, "prose": prose, "manual": manual, "params": dict(params)})
         else:
-            abilities.append({"tag": slugify(label), "name": label, "prose": prose, "manual": True, "params": {}})
+            abilities.append({"tag": slugify(label), "name": name, "prose": prose, "manual": True, "params": {}})
     if uses_fire:
         abilities.append(
             {
