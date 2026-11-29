@@ -119,10 +119,12 @@ def test_a_cast_the_rules_refuse_when_it_comes_up_fizzles_and_spends_the_copy():
 
 @pytest.mark.parametrize(("kind", "distance"), [("basic", 30), ("expert", 30), ("expert", 200)])
 def test_every_cast_the_default_policy_declares_resolves(kind, distance):
-    """Over a few rounds against each party kind, every NPC cast that's declared is cast or disrupted.
+    """Over a few rounds against each party kind, every NPC cast the default policy chooses is declared and settles.
 
-    The party holds, so nothing it does changes a check between the declaration and the cast. A cast whose
-    target died earlier in the round is the one that doesn't come up.
+    A declared cast settles when the NPC casts it or the round disrupts or fizzles it. The party holds, so only the
+    NPCs' own actions can change a check between the declaration and the cast. A fizzle can then only be at a target
+    that died earlier in the round, with `magic.cast.unknown_target`. None of these seeds produces one, and
+    `test_npc_stale_targets.py` covers that case.
     """
     played = 0
     for seed in pf.SEEDS:
@@ -140,13 +142,10 @@ def test_every_cast_the_default_policy_declares_resolves(kind, distance):
             declared = {e.caster_id for e in events if isinstance(e, SpellDeclaredEvent)}
             settled = {e.caster_id for e in events if isinstance(e, (SpellCastEvent, SpellDisruptedEvent))}
             fizzled = [e for e in events if isinstance(e, SpellDisruptedEvent) and e.code == "magic.cast.fizzled"]
-            assert fizzled == [], (seed, fizzled)
+            assert {e.reason for e in fizzled} <= {"magic.cast.unknown_target"}, (seed, fizzled)
             for action in policy.chosen:
-                if action.kind != "npc_cast" or action.monster_id in settled:
-                    continue
-                assert action.monster_id in declared, (seed, action)
-                target = game.registry().get(action.target_id) if action.target_id else None
-                assert target is not None and target.current_hp <= 0, (seed, action)
+                if action.kind == "npc_cast":
+                    assert action.monster_id in declared and action.monster_id in settled, (seed, action)
         if played == 4:
             return
     raise AssertionError(f"precondition: only {played} seeds opened a battle")
