@@ -307,7 +307,8 @@
         "unlocked": false,
         "wedged": false,
         "wizard_lock_caster_id": null,
-        "wizard_lock_level": null
+        "wizard_lock_level": null,
+        "wizard_lock_pick_failures": {}
       }
     },
     "fired_triggers": [

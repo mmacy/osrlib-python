@@ -758,3 +758,42 @@ def test_a_bundled_hold_lasts_its_own_duration():
     )
     assert result.accepted, result.rejections
     assert door(session, Direction.NORTH).held_until_round == clock + (3 + 4) * ROUNDS_PER_TURN
+
+
+def test_a_party_lock_doesnt_take_over_a_stronger_one():
+    weaker, plain = game(north=DoorSpec(wizard_lock_level=20)), game()
+    for session in (weaker, plain):
+        result = cast(session, "wizard_lock", Direction.NORTH)
+        assert [event.code for event in door_events(result)] == ["exploration.door.wizard_locked"]
+    state = door(weaker, Direction.NORTH)
+    assert (state.wizard_lock_level, state.wizard_lock_caster_id) == (20, None)
+    refused = weaker.execute(OpenDoor(direction=Direction.NORTH))
+    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    # A stronger new lock replaces a weaker one.
+    stronger = game(north=DoorSpec(wizard_lock_level=2))
+    cast(stronger, "wizard_lock", Direction.NORTH)
+    assert door(stronger, Direction.NORTH).wizard_lock_level == 4
+
+
+def test_a_masked_pick_is_given_back_when_a_known_wizard_lock_is_lifted():
+    session = game(east=DoorSpec(locked=True, wizard_lock_level=20))
+    tam = member(session, "Tam")
+    assert (
+        codes(session.execute(PickLock(character_id=tam, direction=Direction.EAST)))[0]
+        == "exploration.door.pick_failed"
+    )
+    # The party learns of the lock by casting its own over it, and the referee then lifts it.
+    cast(session, "wizard_lock", Direction.EAST)
+    assert edge_view(session).pick_lock_rejections[tam][0].code == "exploration.lock.wizard_locked"
+    lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.EAST, wizard_lock_level=0)
+    assert session.execute(lift).accepted
+    assert edge_view(session).pick_lock_rejections[tam] == (), "the attempt at the wizard lock is given back"
+
+
+def test_a_masked_pick_stays_used_when_an_unknown_wizard_lock_is_lifted():
+    session = game(east=DoorSpec(locked=True, wizard_lock_level=20))
+    tam = member(session, "Tam")
+    session.execute(PickLock(character_id=tam, direction=Direction.EAST))
+    lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.EAST, wizard_lock_level=0)
+    assert session.execute(lift).accepted
+    assert edge_view(session).pick_lock_rejections[tam][0].code == "exploration.lock.locked_out"

@@ -436,7 +436,8 @@
         "unlocked": false,
         "wedged": false,
         "wizard_lock_caster_id": null,
-        "wizard_lock_level": null
+        "wizard_lock_level": null,
+        "wizard_lock_pick_failures": {}
       },
       "warren:1:2,1:north": {
         "discovered": false,
@@ -450,7 +451,8 @@
         "unlocked": true,
         "wedged": false,
         "wizard_lock_caster_id": null,
-        "wizard_lock_level": null
+        "wizard_lock_level": null,
+        "wizard_lock_pick_failures": {}
       },
       "warren:1:4,0:west": {
         "discovered": false,
@@ -464,7 +466,8 @@
         "unlocked": false,
         "wedged": false,
         "wizard_lock_caster_id": null,
-        "wizard_lock_level": null
+        "wizard_lock_level": null,
+        "wizard_lock_pick_failures": {}
       }
     },
     "inventories": {

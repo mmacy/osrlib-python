@@ -213,6 +213,29 @@ def _expire_holds(session) -> list[Event]:
     return events
 
 
+def _lift_wizard_lock(session, ref: str, state: DoorState) -> bool:
+    """Lift the door's *wizard lock*, and return whether the party knew of it.
+
+    A pick at the lock while the party didn't know of it was recorded as a failed pick, which locks the thief out of
+    the door. When the party knows of the lock as it's lifted, those attempts are given back, because the players
+    already know they were made against the wizard lock, so the refund tells them nothing new. When the party doesn't
+    know of it, the attempts stay used: a refund would show that something about the door had changed.
+    """
+    known = state.known_wizard_locked
+    if known:
+        failures = session.dungeon_state.lock_failures.get(ref, {})
+        for member_id, level in state.wizard_lock_pick_failures.items():
+            if failures.get(member_id) == level:
+                del failures[member_id]
+        if not failures:
+            session.dungeon_state.lock_failures.pop(ref, None)
+    state.wizard_lock_level = None
+    state.wizard_lock_caster_id = None
+    state.known_wizard_locked = False
+    state.wizard_lock_pick_failures = {}
+    return known
+
+
 def _wizard_lock_passer(session, state: DoorState):
     """The first living member in marching order who passes the door's *wizard lock*, or `None`.
 
@@ -653,6 +676,7 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
         session.dungeon_state.lock_failures.setdefault(_edge_ref(session, command.direction), {})[member.id] = (
             member.level
         )
+        _materialize_door(session, command.direction).wizard_lock_pick_failures[member.id] = member.level
         events: list[Event] = [
             DoorEvent(
                 code="exploration.door.pick_failed",
@@ -876,8 +900,11 @@ def _door_spell_outcome(
         stored.known_held = True
         code = "exploration.door.held"
     else:
-        stored.wizard_lock_level = caster_level
-        stored.wizard_lock_caster_id = caster_id
+        # A lock already on the door at the new caster's level or higher stays, with its caster, so a party can't
+        # take a stronger lock over. A higher new lock replaces it. The cast's events are the same either way.
+        if stored.wizard_lock_level is None or caster_level > stored.wizard_lock_level:
+            stored.wizard_lock_level = caster_level
+            stored.wizard_lock_caster_id = caster_id
         stored.known_wizard_locked = True
         code = "exploration.door.wizard_locked"
     events.append(DoorEvent(code=code, x=x, y=y, direction=direction.value, character_id=caster_id))

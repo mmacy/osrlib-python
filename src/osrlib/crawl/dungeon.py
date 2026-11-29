@@ -2001,6 +2001,7 @@ class DoorState(_Model):
         wizard_lock_level: The level of the caster of a *wizard lock* on the door.
         wizard_lock_caster_id: The party member who cast the *wizard lock*.
         known_wizard_locked: Whether the party knows of the *wizard lock*.
+        wizard_lock_pick_failures: The thieves whose pick failed at the *wizard lock* while the party didn't know of it.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -2081,6 +2082,13 @@ class DoorState(_Model):
     wizard-locked and this is true, [`EdgeView.door_wizard_locked`][osrlib.crawl.views.EdgeView.door_wizard_locked]
     is true and [`EdgeView.pick_lock_rejections`][osrlib.crawl.views.EdgeView.pick_lock_rejections] contains
     `exploration.lock.wizard_locked` for every thief."""
+
+    wizard_lock_pick_failures: dict[str, int] = {}
+    """The thieves whose [`PickLock`][osrlib.crawl.commands.PickLock] failed at the *wizard lock* while the party didn't
+    know of it, each with the thief's level at the time, keyed by member id. Such a pick is recorded as a failed pick
+    in [`DungeonState.lock_failures`][osrlib.crawl.dungeon.DungeonState.lock_failures]. When the lock is lifted while
+    the party knows of it, the session gives those attempts back, so the thieves can pick the ordinary lock that
+    remains. Lifting the lock clears it. A save from osrlib 2.16.0 or earlier loads with it empty."""
 
     # `DungeonState.door` sets this hook on a state it returns for a door with no entry. Setting a field
     # calls the hook, which stores the state in `DungeonState.doors`. Reading the state never adds an entry.

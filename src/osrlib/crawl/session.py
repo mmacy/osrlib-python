@@ -3295,9 +3295,8 @@ def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorStat
         state.wizard_lock_caster_id = None
         events.append(event("exploration.door.wizard_locked"))
     elif command.wizard_lock_level == 0 and state.wizard_lock_level is not None:
-        state.wizard_lock_level = None
-        state.wizard_lock_caster_id = None
-        state.known_wizard_locked = False
+        ref = edge_ref(command.dungeon_id, command.level_number, (command.x, command.y), command.direction)
+        _doors._lift_wizard_lock(session, ref, state)
         events.append(event("exploration.door.wizard_lock_lifted"))
     return events
 
