@@ -16,9 +16,11 @@ import pytest
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl import battle as battle_module
 from osrlib.crawl.battle import BattleRoundPreview, preview_battle_round
 from osrlib.crawl.commands import EngageBattle, EnterDungeon, ResolveBattleRound, SessionMode, SpawnMonsters
 from osrlib.crawl.events import (
+    BattleStartedEvent,
     GroupMovedEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
@@ -222,15 +224,23 @@ class Board:
     It reads the view once, before the round, and from then on changes only what an event states.
     """
 
-    def __init__(self, view: EncounterView):
-        self.advance_feet = dict(view.advance_feet)
-        self.distance_feet = {group.id: group.distance_feet for group in view.groups}
-        self.ranks = view.ranks
-        self.front_rank = view.front_rank
-        self.group_front_rank = {group.id: group.front_rank for group in view.groups}
-        self.members = {group.id: tuple(member.id for member in group.members) for group in view.groups}
+    def __init__(self, view: EncounterView | None = None):
+        """Read the view before a round, or start empty to build the board from a `BattleStartedEvent`."""
+        groups = view.groups if view is not None else ()
+        self.advance_feet = dict(view.advance_feet) if view is not None else {}
+        self.distance_feet = {group.id: group.distance_feet for group in groups}
+        self.ranks = view.ranks if view is not None else ()
+        self.front_rank = view.front_rank if view is not None else ()
+        self.group_front_rank = {group.id: group.front_rank for group in groups}
+        self.members = {group.id: tuple(member.id for member in group.members) for group in groups}
 
     def apply(self, event) -> None:
+        if isinstance(event, BattleStartedEvent):
+            self.advance_feet = dict(event.advance_feet)
+            self.distance_feet = dict(event.group_distance_feet)
+            self.members = {group: tuple(ids) for group, ids in event.group_member_ids.items()}
+            self.ranks, self.front_rank, self.group_front_rank = (), (), {}
+            return
         split = isinstance(event, MonstersLeftBehindEvent) or (
             isinstance(event, MonsterFledEvent) and event.source_group_id is not None
         )
@@ -618,18 +628,32 @@ SWEEP_ROUNDS = 4
 
 
 def sweep_battle(seed: int):
-    """Four members with few hit points against goblins, in the hall or the corridor, or None when no battle opens."""
+    """Four members with few hit points against goblins, in the hall or the corridor, and the opening's events.
+
+    The spawn opens the encounter, and when the monsters don't attack at once, an `EngageBattle` starts the battle.
+    Returns None when no battle opens.
+    """
     members = [character(name, class_id, level=1, hp=3 + seed % 4) for name, class_id in (HILD, OSRIC, NIM, WREN)]
     game = GameSession.new(Party(members=members), hall() if seed % 2 else corridor(), seed=seed)
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     result = game.execute(
-        SpawnMonsters(template_id="goblin", count_fixed=2 + seed % 3, distance_feet=10 + seed % 4 * 10)
+        SpawnMonsters(template_id="goblin", count_fixed=2 + seed % 3, distance_feet=5 + seed % 4 * 10)
     )
     if not result.accepted:
         return None
+    events = list(result.events)
     if game.mode is SessionMode.ENCOUNTER:
-        game.execute(EngageBattle())
-    return game if game.mode is SessionMode.BATTLE else None
+        events.extend(game.execute(EngageBattle()).events)
+    return (game, events) if game.mode is SessionMode.BATTLE else None
+
+
+def built_from(events) -> Board:
+    """A board built from a command's events alone, starting at its `BattleStartedEvent`."""
+    start = next(index for index, event in enumerate(events) if isinstance(event, BattleStartedEvent))
+    board = Board()
+    for event in events[start:]:
+        board.apply(event)
+    return board
 
 
 def sweep_plan(game, seed: int, round_number: int) -> list:
@@ -649,15 +673,68 @@ def sweep_plan(game, seed: int, round_number: int) -> list:
     return plan
 
 
+def opening(kind: str):
+    """The first sweep battle whose opening is `kind`: the monsters' free round inside the spawn, the party's free
+    round after an `EngageBattle`, or a plain `EngageBattle`."""
+    for seed in range(200):
+        opened = sweep_battle(seed)
+        if opened is None:
+            continue
+        game, events = opened
+        free_round = game.battle.round == 1
+        held = game.battle.monsters_hold_rounds > 0
+        if (kind, free_round, held) in (("monsters", True, False), ("party", False, True), ("plain", False, False)):
+            return game, events
+    raise AssertionError(f"precondition: no seed opened a battle with the {kind} opening")
+
+
+class TestABattleIsPlayedBackFromItsOpening:
+    @pytest.mark.parametrize("kind", ["monsters", "party", "plain"])
+    def test_a_board_built_from_the_opening_commands_events_equals_the_view(self, kind):
+        game, events = opening(kind)
+
+        board = built_from(events)
+
+        start = next(index for index, event in enumerate(events) if isinstance(event, BattleStartedEvent))
+        assert isinstance(events[start + 1], PartyRanksChangedEvent), "the ranks follow the battle's start"
+        assert as_board(board) == as_view(encounter(game))
+
+    def test_a_battle_start_from_2_15_0_parses_with_the_positions_empty(self):
+        event = parse_any_event({"event_type": "battle_started", "code": "battle.started", "visibility": "player"})
+
+        assert event.advance_feet == {} and event.group_distance_feet == {} and event.group_member_ids == {}
+
+
 class TestTheEventsStateEveryChangeOfRankAndDistance:
-    def test_a_board_built_from_each_rounds_events_equals_the_view_after_it(self):
-        """Default-policy battles with deaths on both sides: after every round, the board matches the view."""
+    def test_a_board_built_from_each_rounds_events_equals_the_view_after_it(self, monkeypatch):
+        """Default-policy battles with deaths on both sides: from the opening, and after every round, the board built
+        from the events matches the view.
+
+        Every rank check also records the fingerprint it compared and the rank fields of the battle at that moment.
+        Two checks with the same fingerprint must find the same rank fields, so the fingerprint covers everything the
+        fields read."""
+        seen: dict = {}
+
+        def checked(session):
+            fingerprint = battle_module._rank_fingerprint(session) if session.battle is not None else None
+            if fingerprint is not None:
+                fields = battle_module._current_rank_fields(session)
+                assert seen.setdefault(fingerprint, fields) == fields, "equal fingerprints with different rank fields"
+            return real_check(session)
+
+        real_check = battle_module._ranks_check
+        monkeypatch.setattr(battle_module, "_ranks_check", checked)
         rounds = 0
         changes = 0
+        openings = 0
         for seed in SWEEP_SEEDS:
-            game = sweep_battle(seed)
-            if game is None:
+            opened = sweep_battle(seed)
+            if opened is None:
                 continue
+            game, opening = opened
+            if game.battle is not None:
+                assert as_board(built_from(opening)) == as_view(encounter(game)), (seed, "opening")
+                openings += 1
             for round_number in range(SWEEP_ROUNDS):
                 if game.battle is None:
                     break
@@ -673,5 +750,6 @@ class TestTheEventsStateEveryChangeOfRankAndDistance:
                 changes += sum(isinstance(event, PartyRanksChangedEvent) for event in result.events)
                 assert as_board(board) == as_view(encounter(game)), (seed, round_number)
                 rounds += 1
-        assert rounds >= 40, "precondition: the sweep played enough rounds"
+        assert rounds >= 40 and openings >= 20, "precondition: the sweep played enough battles and rounds"
         assert changes > 0, "precondition: some rounds changed the ranks without a move"
+        assert len(seen) > 100, "precondition: the checks saw many arrangements"

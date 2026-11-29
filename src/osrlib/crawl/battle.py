@@ -82,7 +82,9 @@ There's no command to end a battle. A round ends it in one of three ways:
 
 You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.events]:
 
-- [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] when the battle opens.
+- [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] when the battle opens, with every
+  member's advance and each group's distance and members, followed by a `PartyRanksChangedEvent`
+  with the opening ranks.
 - [`BattleRoundEvent`][osrlib.crawl.events.BattleRoundEvent] at the start of each round.
 - [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] for each spell declared that
   round.
@@ -2208,38 +2210,80 @@ def _current_rank_fields(session) -> dict:
     }
 
 
+def _rank_fingerprint(session) -> tuple:
+    """Everything the rank fields read, in a form that's cheap to build and compare.
+
+    It's the living members in marching order with each one's advance and arrival round, the formation width, and
+    each group's id, fled flag, distance, and whether it has a living member, in the encounter's order. Equal
+    fingerprints mean equal rank fields, so `_ranks_check` builds the fields again only when the fingerprint
+    changes. The fields can stay equal when it changes, as when a group moves without reaching anyone. The call
+    reads state and takes no draw.
+    """
+    state = session.battle
+    advance_feet = state.advance_feet if state is not None else {}
+    arrived_round = state.arrived_round if state is not None else {}
+    combatant = session.combatant
+    members = tuple(
+        (member.id, advance_feet.get(member.id, 0), arrived_round.get(member.id, 0))
+        for member in session.party.living_members()
+    )
+    groups = tuple(
+        (
+            group.id,
+            group.fled,
+            group.distance_feet,
+            any(not has_condition(combatant(monster_id), Condition.DEAD) for monster_id in group.monster_ids),
+        )
+        for group in session.encounter.groups
+    )
+    return (members, _formation_width(session), groups)
+
+
 def _rank_fields(session) -> dict:
     """The rank fields a movement event includes, read after the move, and recorded as stated to the players.
 
     `_ranks_check` compares the battle against the values recorded here. The call takes no draw.
     """
     fields = _current_rank_fields(session)
-    session._ranks_stated = fields
+    session._ranks_stated = (_rank_fingerprint(session), fields)
     return fields
 
 
 def _state_ranks(session) -> None:
-    """Record the rank fields as the players know them when a battle command starts, from the player view."""
-    session._ranks_stated = _current_rank_fields(session)
+    """Record the rank fields as the players know them when a battle round starts, from the player view.
+
+    When the fingerprint is the one recorded at the last statement, the recorded fields are still the view's, so
+    they stay.
+    """
+    fingerprint = _rank_fingerprint(session)
+    stated = session._ranks_stated
+    if stated is None or stated[0] != fingerprint:
+        session._ranks_stated = (fingerprint, _current_rank_fields(session))
 
 
 def _ranks_check(session) -> list[Event]:
     """Report a change of the rank fields that no movement event stated, as a `PartyRanksChangedEvent`.
 
-    The session calls this after each step of a battle command that can change who stands where: each party
-    member's attack, cast, turning, or device use, each monster group's turn and each of its actions, a group
-    split, each slow attack, and the end of the round. It compares the rank fields with the values last stated to
-    the players, by the player view before the command, a movement event, or an earlier one of these events, and
-    returns an event when they differ. So a death, a group wiped out or escaped, or a split shows up right after
-    the events of the step that caused it, whatever the cause. Outside a battle, it returns nothing. The call
-    takes no draw and changes no game state.
+    The session calls this after each step of a battle command that can change who stands where, so the event
+    comes right after the events of the step that caused the change. It compares the battle with the rank fields
+    last stated to the players: by the player view before the round, by `BattleStartedEvent` and the event that
+    follows it when a battle starts, by a movement event, or by an earlier one of these events. It builds the
+    fields again only when `_rank_fingerprint` has changed since that statement, and returns an event when they
+    differ. The loops over the party's members and over a group's actions skip the check after a turn that added
+    no event, because such a turn did nothing. Outside a battle, it returns nothing. The call takes no draw and
+    changes no game state.
     """
-    if session.battle is None or session.encounter is None or session._ranks_stated is None:
+    stated = session._ranks_stated
+    if session.battle is None or session.encounter is None or stated is None:
+        return []
+    fingerprint = _rank_fingerprint(session)
+    stated_fingerprint, stated_fields = stated
+    if fingerprint == stated_fingerprint:
         return []
     fields = _current_rank_fields(session)
-    if fields == session._ranks_stated:
+    session._ranks_stated = (fingerprint, fields)
+    if fields == stated_fields:
         return []
-    session._ranks_stated = fields
     return [PartyRanksChangedEvent(**fields)]
 
 
@@ -2709,7 +2753,7 @@ class BattleRoundPreview(_Model):
     The nearest group is measured after the moves too. A formation move takes every group back by the
     same distance, so it doesn't change the rows. A trade of marching-order places that a planned
     fall-back makes is in the order within each row. Nothing the monsters do is in it, because the
-    session decides that after it rolls initiative. A preview built by osrlib 2.14.1 or earlier parses
+    session decides that after it rolls initiative. A preview built by osrlib 2.15.0 or earlier parses
     with it empty."""
     can_hide: tuple[str, ...] = ()
     """The declarers who could declare `hide` in this round beside the other planned declarations, in
@@ -3137,7 +3181,9 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
             this call, before the party declares anything.
 
     Returns:
-        The opening events: the [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent], a
+        The opening events: the [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent], the
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] that states the ranks as
+        the battle opens, a
         [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] followed by a
         [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] for each group that ran at
         once, the events of the monsters' free round, including the clock advancing one round, and a
@@ -3186,7 +3232,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
 
         # The goblins were surprised, so the party gets the first round free.
         events = start_battle(session, party_free_round=True)
-        assert [event.code for event in events] == ["battle.started"]
+        assert [event.code for event in events] == ["battle.started", "battle.ranks.changed"]
         assert session.mode is SessionMode.BATTLE
         assert session.battle.round == 0
         assert session.battle.monsters_hold_rounds == 1
@@ -3199,8 +3245,18 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
     session.battle = state
     session.mode = SessionMode.BATTLE
-    _state_ranks(session)
-    events: list[Event] = [BattleStartedEvent()]
+    living = session.party.living_members()
+    groups = session.encounter.groups
+    events: list[Event] = [
+        BattleStartedEvent(
+            advance_feet={member.id: 0 for member in living},
+            group_distance_feet={group.id: group.distance_feet for group in groups},
+            group_member_ids={group.id: tuple(group.monster_ids) for group in groups},
+        )
+    ]
+    # Nothing about the ranks is stated yet, so the check states them right after the battle starts.
+    session._ranks_stated = (None, None)
+    events.extend(_ranks_check(session))
     for group in session.encounter.groups:
         events.extend(_flee_if_unwilling(session, group))
     events.extend(_split_off_shaken(session))
@@ -5161,9 +5217,13 @@ def _party_attacks(
     `_melee_fizzle`) and gets the move silently roll that decides whether it's a back-stab (see `_attack_comes_up`).
     """
     events: list[Event] = []
+    checked = 0
     for member, declaration in by_member.values():
-        # A change of ranks that the previous member's attack caused comes right after that attack's events.
-        events.extend(_ranks_check(session))
+        # A change of ranks that the previous member's attack caused comes right after that attack's events. A
+        # member whose turn added no event did nothing, so there's nothing new to compare.
+        if len(events) > checked:
+            events.extend(_ranks_check(session))
+            checked = len(events)
         staff = _strike_staff(member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
@@ -5772,9 +5832,12 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
     disrupted.
     """
     events: list[Event] = []
+    checked = 0
     for member, declaration in by_member.values():
         # A change of ranks that the previous member's magic caused comes right after that magic's events.
-        events.extend(_ranks_check(session))
+        if len(events) > checked:
+            events.extend(_ranks_check(session))
+            checked = len(events)
         if declaration.action not in ("cast", "turn_undead", "use_item", "give_item"):
             continue
         if incapacitated(member) or has_condition(member, Condition.CONFUSED):
@@ -5958,8 +6021,11 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     declaration those come from.
     """
     events: list[Event] = []
+    checked = 0
     for member, declaration in by_member.values():
-        events.extend(_ranks_check(session))
+        if len(events) > checked:
+            events.extend(_ranks_check(session))
+            checked = len(events)
         if incapacitated(member) or not has_condition(member, Condition.CONFUSED):
             continue
         stance_modifier = _gaze_stance_modifier(member, declaration)
@@ -6279,9 +6345,12 @@ def _monster_block(
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
     events = _split_off_shaken(session)
+    checked = 0
     for group in list(session.encounter.groups):
         # A change of ranks that the previous group's turn caused comes right after that turn's events.
-        events.extend(_ranks_check(session))
+        if len(events) > checked:
+            events.extend(_ranks_check(session))
+            checked = len(events)
         if group.fled or not _living_monsters(session, group):
             continue
         if not free_round:
@@ -6310,8 +6379,11 @@ def _monster_block(
         events.extend(_confused_overrides(session, group, retreating=retreating))
         _note_damage(session, events)
         moved = False
-        for action in actions:
+        # The group's gazes and confused members' actions come first.
+        if len(events) > checked:
             events.extend(_ranks_check(session))
+            checked = len(events)
+        for action in actions:
             ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
             if ready is None:
                 continue
@@ -6347,6 +6419,11 @@ def _monster_block(
                 potion = ready.target
                 events.extend(_magic_items._use_potion(session, actor, actor, potion, magic_item_template(potion)))
             _note_damage(session, events)
+            # An action that didn't come up, or that added no event, changed nothing, so it needs no check.
+            if len(events) > checked:
+                events.extend(_ranks_check(session))
+                checked = len(events)
+
     events.extend(_ranks_check(session))
     return events
 

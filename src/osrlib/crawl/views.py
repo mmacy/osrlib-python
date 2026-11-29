@@ -1443,7 +1443,7 @@ class EncounterView(_Model):
 
     During a round, each movement event, such as
     [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent], includes the same field as the move
-    leaves it. A view built by osrlib 2.14.1 or earlier validates with it empty."""
+    leaves it. A view built by osrlib 2.15.0 or earlier validates with it empty."""
     advance_feet: dict[str, int] = {}
     """Each living member's place on the range track, keyed by member id, in feet forward of the party
     line. Empty outside a battle.

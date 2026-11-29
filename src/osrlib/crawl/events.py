@@ -1413,6 +1413,13 @@ class BattleStartedEvent(Event):
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] is the only play
     command the session accepts. In battle, the session doesn't place monsters on cells. Each
     monster group has a distance from the party, and closing in or pulling back changes it.
+
+    The event states where everyone stands as the battle opens, so a battle screen can build its
+    board from the battle's own events, even when the command that opened the encounter also starts
+    the battle and runs the monsters' free round. A
+    [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] with the party's ranks
+    and each group's front rank comes right after this event, and the command's later events change
+    the board from there.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.started"})
@@ -1424,6 +1431,24 @@ class BattleStartedEvent(Event):
     """The message code, always `battle.started`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the party is in it."""
+    advance_feet: Annotated[Mapping[str, int], FrozenMap] = FrozenMap()
+    """Each living member's advance as the battle opens, keyed by member id, which is zero: every
+    member starts on the party line. It's what
+    [`EncounterView.advance_feet`][osrlib.crawl.views.EncounterView.advance_feet] would show at that
+    moment. An event written by osrlib 2.15.0 or earlier parses with it empty."""
+    group_distance_feet: Annotated[Mapping[str, int], FrozenMap] = FrozenMap()
+    """For every group in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], keyed by
+    group id in the order the view lists the groups, its distance from the party line as the battle
+    opens, in feet. Each value is what that group's
+    [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] would
+    show at that moment. An event written by osrlib 2.15.0 or earlier parses with it empty."""
+    group_member_ids: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
+    """For every group, keyed by group id as in `group_distance_feet`, the ids of its members in the
+    group's order, the dead included. They're the ids that
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] lists. The groups'
+    labels are on the [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent], in the
+    same order, and on each [`EncounterGroupJoinedEvent`][osrlib.crawl.events.EncounterGroupJoinedEvent].
+    An event written by osrlib 2.15.0 or earlier parses with it empty."""
 
 
 class BattleRoundEvent(Event):
@@ -1526,11 +1551,11 @@ class GroupMovedEvent(Event):
     """The party's ranks toward the nearest group once the group has moved, nearest row first, each row in
     marching order. It's what [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] would
     show at that moment, from the same code, so set the view's `ranks` to it as you play the round
-    back. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    back. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     front_rank: tuple[str, ...] = ()
     """The first row of `ranks`, or empty when `ranks` is empty. It's what
     [`EncounterView.front_rank`][osrlib.crawl.views.EncounterView.front_rank] would show at that
-    moment. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    moment. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     group_front_ranks: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
     """For every group in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], keyed by
     group id, the members in its front rank within 5' of it once the group has moved, in marching order. Each
@@ -1538,7 +1563,7 @@ class GroupMovedEvent(Event):
     [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] would show at
     that moment, from the same code, so a group whose value is empty has nobody in melee with it.
     The keys are the groups the player view lists, and the values are party member ids, so the field
-    contains no monster id. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    contains no monster id. An event written by osrlib 2.15.0 or earlier parses with it empty."""
 
 
 class MemberMovedEvent(Event):
@@ -1614,11 +1639,11 @@ class MemberMovedEvent(Event):
     """The party's ranks toward the nearest group once the member has moved, nearest row first, each row in
     marching order. It's what [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] would
     show at that moment, from the same code, so set the view's `ranks` to it as you play the round
-    back. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    back. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     front_rank: tuple[str, ...] = ()
     """The first row of `ranks`, or empty when `ranks` is empty. It's what
     [`EncounterView.front_rank`][osrlib.crawl.views.EncounterView.front_rank] would show at that
-    moment. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    moment. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     group_front_ranks: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
     """For every group in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], keyed by
     group id, the members in its front rank within 5' of it once the member has moved, in marching order. Each
@@ -1626,7 +1651,7 @@ class MemberMovedEvent(Event):
     [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] would show at
     that moment, from the same code, so a group whose value is empty has nobody in melee with it.
     The keys are the groups the player view lists, and the values are party member ids, so the field
-    contains no monster id. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    contains no monster id. An event written by osrlib 2.15.0 or earlier parses with it empty."""
 
 
 class MemberWithdrewEvent(Event):
@@ -1671,11 +1696,11 @@ class MemberWithdrewEvent(Event):
     """The party's ranks toward the nearest group once the two have traded places, nearest row first, each row in
     marching order. It's what [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] would
     show at that moment, from the same code, so set the view's `ranks` to it as you play the round
-    back. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    back. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     front_rank: tuple[str, ...] = ()
     """The first row of `ranks`, or empty when `ranks` is empty. It's what
     [`EncounterView.front_rank`][osrlib.crawl.views.EncounterView.front_rank] would show at that
-    moment. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    moment. An event written by osrlib 2.15.0 or earlier parses with it empty."""
     group_front_ranks: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
     """For every group in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], keyed by
     group id, the members in its front rank within 5' of it once the two have traded places, in marching order. Each
@@ -1683,7 +1708,7 @@ class MemberWithdrewEvent(Event):
     [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] would show at
     that moment, from the same code, so a group whose value is empty has nobody in melee with it.
     The keys are the groups the player view lists, and the values are party member ids, so the field
-    contains no monster id. An event written by osrlib 2.14.1 or earlier parses with it empty."""
+    contains no monster id. An event written by osrlib 2.15.0 or earlier parses with it empty."""
 
 
 class PartyLineMovedEvent(Event):
@@ -1742,16 +1767,18 @@ class PartyRanksChangedEvent(Event):
     takes the place. A group that is wiped out or gets away can make another group the nearest one,
     which the rows measure toward. A group that splits adds a group with a front rank of its own.
 
-    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and by
-    [`EngageBattle`][osrlib.crawl.commands.EngageBattle] when the monsters get a free round. The
-    session compares the ranks with the values it last stated to the players, by the player view
-    before the command, by a movement event, or by an earlier one of these events. It checks after
-    each step that can change them: each party member's attack, cast, turning, or device use, each
-    monster group's turn and each of its actions, each slow attack, and the end of the round. When
-    the values differ, this event comes right after the events of the step that changed them. So a
-    battle screen that starts from the player view before the round and applies the movement events,
-    the [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent]s, and these events in order
-    ends with the ranks and distances of the player view after the round. No event comes once the
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and by any command
+    that starts a battle: [`EngageBattle`][osrlib.crawl.commands.EngageBattle], or the command that
+    opens or continues an encounter when the monsters attack, such as a
+    [`MoveParty`][osrlib.crawl.commands.MoveParty] into a room or a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]. When a battle starts, one comes right
+    after the [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent] and states the ranks as
+    the battle opens. After that, the session compares the ranks with the values it last stated to
+    the players, and the event comes right after the events of the step that changed them, whatever
+    the step was. So a battle screen that starts from the player view before the round, or from the
+    `BattleStartedEvent`, and applies the movement events, the
+    [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent]s, and these events in order
+    ends with the ranks and distances of the player view after the command. No event comes once the
     battle has ended, because the positions end with it.
     """
 
@@ -1854,18 +1881,18 @@ class MonsterFledEvent(Event):
     """Which group broke, as its encounter group id."""
     source_group_id: str | None = None
     """For a split, the group the turned or afraid members left, which keeps its id and fights on.
-    `None` when a whole group broke. An event written by osrlib 2.14.1 or earlier parses with it
+    `None` when a whole group broke. An event written by osrlib 2.15.0 or earlier parses with it
     `None`."""
     monster_ids: tuple[str, ...] = ()
     """For a split, the ids of the members who left `source_group_id` and make up the new group
     `group_id`, in the order the new group lists them. They're the ids that
     [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] lists, so move
     them from the source group's entry to a new entry. Empty when a whole group broke. An event
-    written by osrlib 2.14.1 or earlier parses with it empty."""
+    written by osrlib 2.15.0 or earlier parses with it empty."""
     distance_feet: int | None = None
     """For a split, the new group's distance from the party line, in feet, which is the source
     group's distance. The new group has the source group's label too. `None` when a whole group
-    broke. An event written by osrlib 2.14.1 or earlier parses with it `None`."""
+    broke. An event written by osrlib 2.15.0 or earlier parses with it `None`."""
 
 
 class MonsterEscapedEvent(Event):
@@ -1948,11 +1975,11 @@ class MonstersLeftBehindEvent(Event):
     """The ids of the members left behind, which make up the new group `group_id`, in the order it
     lists them. They're the ids that
     [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] lists, so move
-    them from the source group's entry to a new entry. An event written by osrlib 2.14.1 or earlier
+    them from the source group's entry to a new entry. An event written by osrlib 2.15.0 or earlier
     parses with it empty."""
     distance_feet: int | None = None
     """The new group's distance from the party line, in feet, which is where the source group stood
-    when it ran. The new group has the source group's label. An event written by osrlib 2.14.1 or
+    when it ran. The new group has the source group's label. An event written by osrlib 2.15.0 or
     earlier parses with it `None`."""
 
 

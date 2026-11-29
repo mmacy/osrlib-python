@@ -2116,8 +2116,53 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0,
+        "character-0005": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0001": 10
+      },
+      "group_member_ids": {
+        "group-0001": [
+          "monster-0001",
+          "monster-0002",
+          "monster-0003",
+          "monster-0004",
+          "monster-0005",
+          "monster-0006"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ],
+        [
+          "character-0005"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -3014,8 +3059,55 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0,
+        "character-0005": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0002": 10
+      },
+      "group_member_ids": {
+        "group-0002": [
+          "monster-0007",
+          "monster-0008",
+          "monster-0009",
+          "monster-0010",
+          "monster-0011",
+          "monster-0012",
+          "monster-0013",
+          "monster-0014"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0002": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ],
+        [
+          "character-0005"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -4013,8 +4105,51 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0,
+        "character-0005": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0003": 10
+      },
+      "group_member_ids": {
+        "group-0003": [
+          "monster-0015",
+          "monster-0016",
+          "monster-0017",
+          "monster-0018"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0005",
+        "character-0001"
+      ],
+      "group_front_ranks": {
+        "group-0003": []
+      },
+      "ranks": [
+        [
+          "character-0005",
+          "character-0001"
+        ],
+        [
+          "character-0002",
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -6755,6 +6890,7 @@
     "Reaction roll: 8+0 = 8 (uncertain).",
     "The monsters' bearing: uncertain.",
     "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 3, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, character-0005, group-0001.",
     "character-0001 closes to 5' from group-0001.",
@@ -6808,6 +6944,7 @@
     "Reaction roll: 7+0 = 7 (uncertain).",
     "The monsters' bearing: uncertain.",
     "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "character-0005 begins casting fire_ball.",
     "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, group-0002.",
@@ -6893,6 +7030,7 @@
     "Encounter: 4 skeletons at 10'; the party is surprised.",
     "The monsters' bearing: hostile.",
     "Battle is joined!",
+    "The party's front rank is now character-0005, character-0001.",
     "group-0003 is now 5' away.",
     "monster-0015 misses character-0001 with weapon: rolled 13+0 = 13, needing 16.",
     "monster-0016 misses character-0001 with weapon: rolled 8+0 = 8, needing 16.",
