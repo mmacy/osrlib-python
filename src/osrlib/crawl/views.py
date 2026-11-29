@@ -170,7 +170,7 @@ from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import Command, Evade, PurchaseHealing, Search, SessionMode
+from osrlib.crawl.commands import BattleDeclaration, Command, Evade, PurchaseHealing, Search, SessionMode, TurnUndead
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
@@ -186,7 +186,14 @@ from osrlib.crawl.dungeon import (
     edge_ref,
     step,
 )
-from osrlib.crawl.encounter import _EVADE_DROPS, EncounterState, _chase_pursuers, _evade_rejections, _group_kind
+from osrlib.crawl.encounter import (
+    _EVADE_DROPS,
+    EncounterState,
+    _chase_pursuers,
+    _evade_rejections,
+    _group_kind,
+    _turn_undead_rejections,
+)
 from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
@@ -1147,7 +1154,8 @@ class EncounterGroupView(_Model):
 
     Use it to offer what works only against one kind of creature. Turning and holy water affect a group
     with `"undead"`, and *hold person* affects a group with `"person"`. The players see these categories,
-    as they see `family_id`."""
+    as they see `family_id`. Which members can turn is the other half of offering a turning, and
+    [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives it."""
     count: int
     """How many of the group are still alive."""
     distance_feet: int
@@ -1522,6 +1530,42 @@ class EncounterView(_Model):
     The map has an entry for every value while the session is in the `encounter` mode. In a battle, the map is empty,
     because the session refuses every `Evade` there with `session.command.wrong_mode`. An `EncounterView` that osrlib
     2.10.0 built, such as one in a stored feed entry, has no `evade_rejections`, and it validates with the map empty."""
+    turn_undead_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a turning by each member now, keyed by member id, in marching order.
+
+    Read it to offer a Turn choice only to the members who can turn, and to show the reason to the others. Each value is
+    a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that the turning
+    gets. An empty tuple means that the session accepts it. The map answers for the way a turning is sent in the
+    current mode:
+
+    - In the `encounter` mode, a [`TurnUndead`][osrlib.crawl.commands.TurnUndead] command. Every member has an entry,
+      the dead included.
+    - In a battle, a `turn_undead` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]. Each member in
+      `declarers` has an entry, and nobody else, because a round that has a declaration from any other member is
+      refused with `battle.declaration.roster_mismatch`. Each value is what the round lists for that declaration, and
+      every rejection has the member's id as its `character` param.
+
+    The codes you'll meet are these:
+
+    - `encounter.turning.mid_pursuit`, for every member, while a pursuit is running, as `pursuit_gap_feet` shows.
+    - `magic.turning.not_a_turner`, whose `class` param is the member's class id, for a living member whose class
+      can't turn undead, whether or not they can act.
+    - `session.command.member_incapacitated`, in the `encounter` mode, for a member who is dead and for a member of a
+      class that turns undead who is paralysed, petrified, or asleep.
+    - `magic.turning.caster_incapacitated`, whose `condition` param is `"weakened"`, for a member of a class that
+      turns undead who can act but is weakened, as *raise dead* leaves a character.
+    - `battle.declaration.no_target`, in a battle, when no living monster is left in a group that hasn't fled.
+
+    The map reads the member and the moment, and never the monsters. A turning reaches every living monster in a group
+    that hasn't fled, undead or not, and the roll then affects only the undead, so the session accepts a turning in
+    front of goblins, and it turns nothing. The map is the same in front of skeletons as in front of goblins, so it
+    never tells the players which monsters are undead. To decide whether to offer the choice at all, read each group's
+    [`categories`][osrlib.crawl.views.EncounterGroupView.categories] for `"undead"`.
+
+    The map is empty in every other mode, such as once play has ended. Outside an encounter, the player view has no
+    `EncounterView`, and the session refuses a `TurnUndead` with `session.command.wrong_mode`. An `EncounterView` that
+    osrlib 2.15.0 built, such as one in a stored feed entry, has no `turn_undead_rejections`, and it validates with the
+    map empty."""
 
 
 class ObjectiveView(_Model):
@@ -3510,6 +3554,7 @@ def _encounter_view(session) -> EncounterView | None:
         _group_front_ranks,
         _group_lit,
         _hide_rejection,
+        _judge_declaration,
         _members_seeing,
         _placement,
         _ranks_toward_nearest,
@@ -3589,6 +3634,21 @@ def _encounter_view(session) -> EncounterView | None:
         # The player view lists who is hiding. How each roll went stays in `BattleState.hiding`, for the referee.
         hiding = tuple(member.id for member in session.party.members if member.id in battle.hiding)
         can_back_stab = _back_stabbers(session, declarers)
+    # Each answer comes from the check the command or the round runs, and neither reads what the monsters are.
+    turnings: dict[str, tuple[Rejection, ...]] = {}
+    if session.mode in TurnUndead.allowed_modes:
+        turnings = {
+            member.id: tuple(_turn_undead_rejections(session, member.id)[1]) for member in session.party.members
+        }
+    elif battle is not None and session.mode is SessionMode.BATTLE:
+        turnings = {
+            member.id: tuple(
+                _judge_declaration(
+                    session, BattleDeclaration(character_id=member.id, action="turn_undead"), member, placement
+                ).rejections
+            )
+            for member in declarers
+        }
     return EncounterView(
         groups=tuple(groups),
         stance=state.stance,
@@ -3614,6 +3674,7 @@ def _encounter_view(session) -> EncounterView | None:
             if session.mode in Evade.allowed_modes
             else {}
         ),
+        turn_undead_rejections=turnings,
     )
 
 
