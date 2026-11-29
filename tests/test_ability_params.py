@@ -46,6 +46,7 @@ READ_KEYS: dict[str, tuple[str, ...]] = {
         "per_round_chance_in_six",
         "uses_per_day",
         "length_feet",
+        "range_feet",
         "radius_feet",
         "side_feet",
         "diameter_feet",
@@ -260,6 +261,7 @@ def test_params_that_play_reads_or_ignores_still_load(tag, template_id, patch):
     [
         ("breath_weapon", "red_dragon", {"uses_per_day": "three"}, "uses_per_day param has to be a whole number"),
         ("breath_weapon", "red_dragon", {"length_feet": ("a", "b")}, "length_feet param has to be a whole number"),
+        ("breath_weapon", "sea_dragon", {"range_feet": "far"}, "range_feet param has to be a whole number"),
         ("breath_weapon", "red_dragon", {"shape": "sphere", "radius_feet": "ten"}, "radius_feet param"),
         ("breath_weapon", "red_dragon", {"shape": "cube", "side_feet": "ten"}, "side_feet param"),
         ("breath_weapon", "hellhound_3", {"per_round_chance_in_six": "two"}, "per_round_chance_in_six param"),

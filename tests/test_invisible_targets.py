@@ -1,9 +1,9 @@
 """A spell, a scroll, or a staff of healing can't be aimed at an invisible monster the party meets (issue #321).
 
 In a battle, an invisible combatant can't be targeted. A battle's `cast` and scroll declarations refuse any target
-that has the `invisible` condition with `battle.declaration.invisible_target`: a monster, an NPC adventurer, another
-member, or the caster named by id. A battle's staff of healing refuses a touch on another creature that's invisible,
-members included, with `items.use.invisible_target`.
+that has the `invisible` condition with `battle.declaration.invisible_target`: a monster, an NPC adventurer, or
+another member. A caster can name themself while invisible (`test_invisible_caster.py`). A battle's staff of
+healing refuses a touch on another creature that's invisible, members included, with `items.use.invisible_target`.
 
 Outside a battle, a scroll read with `UseItem` refuses an invisible monster or NPC adventurer of the open encounter
 with `magic.cast.invisible_target`, and a staff of healing refuses one with `items.use.invisible_target`. An
@@ -159,11 +159,10 @@ def test_a_scroll_read_in_an_encounter_refuses_an_invisible_npc_adventurer():
     assert refusal(game, use) == [("magic.cast.invisible_target", {"target": adventurer})]
 
 
-@pytest.mark.parametrize("name", ["Hild", "Tam"], ids=["another_member", "the_caster"])
-def test_a_battle_cast_still_refuses_an_invisible_member(name):
-    """In a battle, an invisible combatant can't be targeted, a member or the caster named by id included."""
+def test_a_battle_cast_still_refuses_an_invisible_member():
+    """In a battle, an invisible combatant can't be targeted. The caster naming themself is the exception (#523)."""
     game = pf.battle(ROSTER, spells={"Tam": ("cure_light_wounds",)})
-    member_id = pf.named(game, name)
+    member_id = pf.named(game, "Hild")
     tam = pf.named(game, "Tam")
     pf.attach(game, INVISIBLE, member_id)
     declaration = pf.declare(tam, "cast", spell_id="cure_light_wounds", spell_mode="heal", targets=(member_id,))

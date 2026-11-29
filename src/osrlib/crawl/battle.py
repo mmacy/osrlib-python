@@ -168,6 +168,10 @@ During a round, the session also applies these rules without a command for them:
   [`DeclarationFizzledEvent`][osrlib.core.events.DeclarationFizzledEvent] at
   `battle.melee.fizzled`. That happens when its group has no living monster left to strike, or when
   the member stands out of reach or out of the group's front rank.
+- A declared shot, thrown weapon, or thrown flask whose group has nobody left to hit when it comes
+  up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
+  `battle.missile.fizzled`. The member spends no
+  ammunition and keeps the flask.
 - Each monster group checks morale when the OSE SRD calls for it.
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
   chose, so at most as many monsters of a group as the formation width attack in melee in a
@@ -878,8 +882,10 @@ class ScriptedPolicy:
     the monster group to choose for, and the stream of random numbers the session passes in, and it
     returns a list of [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s.
 
-    A monster with a breath weapon uses it while the nearest member the group can see is within the
-    breath's length:
+    A monster with a breath weapon uses it while the nearest member the group can see is within the breath's length and
+    its range, such as the sea dragon's 100', and the breath would reach someone. A breath that hits one target, like
+    the hellhound's, reaches no one while every member of the first row toward the group is invisible, and then the
+    monster takes its next action:
 
     - When the breath weapon has a number of uses per day, the monster breathes if it hasn't
       breathed yet that day. After that, it breathes or attacks with equal chance while uses remain,
@@ -1034,7 +1040,11 @@ class ScriptedPolicy:
             if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
                 continue  # the round handler resolves confusion, not the policy
             breath = monster.template.ability("breath_weapon")
-            if breath is not None and _breath_usable(monster, nearest):
+            if (
+                breath is not None
+                and _breath_usable(monster, nearest)
+                and _breath_reaches(session, breath.params, group, placement)
+            ):
                 chance_in_six = _optional_whole_number_param(breath.params, "per_round_chance_in_six")
                 uses_per_day = _optional_whole_number_param(breath.params, "uses_per_day")
                 if chance_in_six is not None:
@@ -1083,7 +1093,8 @@ class NpcPartyPolicy:
     1. A caster with a memorized healing spell heals the NPC group's most wounded member who is
        below half their hit points: the one with the lowest ratio of current to maximum hit points.
        Of two with the same ratio, it heals the one that comes first in the group's order. It passes
-       over an invisible member, itself included, because an invisible combatant can't be targeted. A caster
+       over another member who is invisible, because an invisible combatant can't be targeted, but it can heal
+       itself while invisible. A caster
        who can't cast it, for example because they're silenced, takes the next action that applies.
     2. An NPC below half their hit points, in a group where no caster casts a healing spell this
        round under the first rule, drinks a healing potion they carry. This is the only item these tactics use.
@@ -1128,14 +1139,16 @@ class NpcPartyPolicy:
     NPCs declare their spells at the start of the round. An attack that hits or a failed saving throw can disrupt an
     NPC's spell, as it can a player character's, because the OSE SRD's rule applies to both sides. When an NPC's spell
     comes up, the session checks it again with `validate_cast`. A spell that something earlier in the round made
-    illegal, such as a *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
-    memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at `magic.cast.fizzled` states
-    the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, and one
-    whose target has turned invisible gives `battle.declaration.invisible_target`, the codes a player character's cast
-    fizzles with. The session skips a shot or a melee attack at a member who has turned invisible, and the skip takes no
-    draw. A policy of your own that declares a cast the rules refuse gets the same fizzle. NPCs choose all their actions
-    then, so an NPC whom the party puts to sleep, paralyses, or turns to stone before the NPCs act does nothing that
-    round. Every random choice comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
+    illegal, such as a target member's retreat out of the spell's range, fizzles as a player character's does: the NPC
+    loses the memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at
+    `magic.cast.fizzled` states the rejection code in its `reason`. A spell whose target has died since gives
+    `magic.cast.unknown_target`, and one whose target has turned invisible gives `battle.declaration.invisible_target`,
+    the codes a player character's cast fizzles with. The session skips a shot or a melee attack at a member who has
+    turned invisible, and the skip takes no draw. The session declares a cast that a policy of your own chooses only
+    when the rules allow it as the round starts, so a cast the rules refuse then isn't declared, and the NPC keeps the
+    copy. NPCs choose all their actions then, so an NPC whom the party puts to sleep, paralyses, or turns to stone
+    before the NPCs act does nothing that round. Every random choice comes from the
+    [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
     Examples:
         ```python
@@ -1309,7 +1322,8 @@ def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | No
     """Return the cure an NPC adventurer casts this round, or None when it casts none.
 
     The NPC casts its first healing spell at the group's most wounded member below half their hit points that the
-    cast can name, so it passes over an invisible member, itself included (see `_npc_target_rejection`). It casts
+    cast can name, so it passes over another member who is invisible but can heal itself while invisible (see
+    `_npc_target_rejection`). It casts
     when it can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
     asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
     sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
@@ -1320,7 +1334,7 @@ def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | No
     wounded = [
         member
         for member in living
-        if member.current_hp * 2 < member.max_hp and _npc_target_rejection(session, member) is None
+        if member.current_hp * 2 < member.max_hp and _npc_target_rejection(session, npc, member) is None
     ]
     if cure is None or not wounded:
         return None
@@ -1486,6 +1500,19 @@ def _pick_routine(monster: MonsterInstance, stream) -> int | None:
     return candidates[stream.randbelow(len(candidates))]
 
 
+def _breath_reaches(session, params: Mapping[str, Any], group, placement: _Placement) -> bool:
+    """Whether a breath with these `breath_weapon` params would reach anyone, as `_resolve_breath` picks its targets.
+
+    A breath that hits one target reaches someone while the first row toward the group has a member the monsters can
+    see (see `_first_row_seen`). An area breath reaches the rows its footprint covers (see `_area_rows`), and its
+    shape always has a size, because a template whose area breath has none is refused when it's built. The call reads
+    state and takes no draw.
+    """
+    if str(params.get("targeting")) == "single":
+        return bool(_first_row_seen(session, group, placement))
+    return bool(_area_rows(group, placement, str(params.get("shape", "cone")), params))
+
+
 def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
     if validate_breath(monster):
         return False
@@ -1493,7 +1520,18 @@ def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
     if ability is None:  # unreachable: validate_breath rejected the tagless monster
         return False
     length_feet = _optional_whole_number_param(ability.params, "length_feet")
-    return length_feet is None or distance_feet < length_feet
+    return (length_feet is None or distance_feet < length_feet) and _breath_in_range(ability.params, distance_feet)
+
+
+def _breath_in_range(params: Mapping[str, Any], distance_feet: int) -> bool:
+    """Whether a breath with these `breath_weapon` params reaches `distance_feet`, by its `range_feet`.
+
+    The sea dragon's is "Poison spittle, 100' range, 20' diameter", so it can't spit at a member farther than 100'
+    away. A breath with no `range_feet` has no range limit here. The distance is the nearest member the group can
+    see (see `_nearest_seen_distance`). The call reads state and takes no draw.
+    """
+    range_feet = _optional_whole_number_param(params, "range_feet")
+    return range_feet is None or distance_feet <= range_feet
 
 
 def _living_monsters(session, group) -> list:
@@ -3737,7 +3775,9 @@ def _cast_targets(
     targets: list = []
     distance: int | None = None
     for target_ref in declaration.targets:
-        entity, group, refused = _party_members._named_spell_target(session, target_ref, in_battle=True)
+        entity, group, refused = _party_members._named_spell_target(
+            session, target_ref, in_battle=True, caster_id=declaration.character_id
+        )
         if refused is not None:
             return [], None, [refused]
         targets.append(entity)
@@ -4673,12 +4713,15 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             if incapacitated(member):
                 continue
             # A slow melee attack faces the melee step's check again, where the member stands now. So does a
-            # staff's charged strike, the one `use_item` declaration that comes here.
+            # staff's charged strike, the one `use_item` declaration that comes here, and a slow shot faces the
+            # missile step's check.
             strike = declaration.action == "use_item"
             group = _group_by_id(session, declaration.target_group_id)
             fizzled = (
-                None
-                if missile or group is None
+                _missile_fizzle(
+                    session, declaration.character_id, group, attack=_find_wielded(member, declaration.weapon_id)
+                )
+                if missile
                 else _melee_fizzle(
                     session,
                     declaration.character_id,
@@ -4993,8 +5036,14 @@ def _party_attacks(
     in the round, to a member whose close fell short because the group ran first, and to a member the
     pre-phase expected to step into a front rank that someone who couldn't move still holds.
 
+    A shot, a thrown weapon, or a thrown flask resolves only if the group hasn't run out of the battle, still has a
+    living, visible monster in its reachable rank, and stands within the weapon's long range (see
+    `_missile_fizzle`). Otherwise the member makes no attack and spends no ammunition or flask, and a player-visible
+    `DeclarationFizzledEvent` at `battle.missile.fizzled` says why, with the group's id and the rejection code as its
+    reason.
+
     A slow attack passes these checks here and goes into `slow_attacks` with whether it's a missile attack.
-    At the end of the round, a slow melee attack faces the same checks again where the member then stands.
+    At the end of the round, a slow attack faces the same checks again where the member and the group then stand.
     An attack is slow when the weapon underneath it is, so a magic staff or an enchanted battle axe is as slow as
     the mundane one, as it is for initiative.
 
@@ -5019,7 +5068,17 @@ def _party_attacks(
             if member.inventory.magic_item(declaration.item_id or "") is not None:
                 continue  # magic items resolve in the magic phase (see the adaptations register)
             _stop_hiding(session, member.id)
-            events.extend(_resolve_use_item(session, member, declaration, fire_damaged))
+            flask = _party_members._find_item(member, declaration.item_id or "")
+            thrown = _missile_fizzle(
+                session,
+                member.id,
+                _group_by_id(session, declaration.target_group_id),
+                attack=flask.template if flask is not None else None,
+                item_id=declaration.item_id,
+            )
+            events.extend(
+                [thrown] if thrown is not None else _resolve_use_item(session, member, declaration, fire_damaged)
+            )
             continue
         group = _group_by_id(session, declaration.target_group_id)
         if group is None:
@@ -5031,7 +5090,7 @@ def _party_attacks(
         if is_missile != missile:
             continue
         fizzled = (
-            None
+            _missile_fizzle(session, member.id, group, attack=weapon)
             if is_missile
             else _melee_fizzle(
                 session,
@@ -5051,6 +5110,48 @@ def _party_attacks(
             continue
         events.extend(_attack_comes_up(session, member, declaration, from_hiding, fired, fire_damaged))
     return events
+
+
+def _missile_fizzle(
+    session, member_id: str, group, *, attack=None, item_id: str | None = None
+) -> DeclarationFizzledEvent | None:
+    """Return the fizzle of a declared shot or throw that can't reach anyone in its group now, or None.
+
+    The fizzle is a player-visible `DeclarationFizzledEvent` at `battle.missile.fizzled`, with the group's id and a
+    reason, as a melee attack's is (see `_melee_fizzle`):
+
+    - `battle.declaration.unknown_group` when the group ran out of the battle, the code a wand aimed at such a group
+      fizzles with.
+    - `battle.declaration.no_target` when the group has no living, visible monster left in its reachable rank, the
+      test the pre-phase refuses a shot with.
+    - `combat.attack.out_of_range` when the group now stands beyond the long range of `attack`, the weapon or the
+      flask, for example because it ran from the party earlier in the round. `validate_attack` refuses a shot past
+      long range with the same code before the round.
+
+    With `item_id`, the declaration throws a flask of oil or holy water, and the event has the flask as `item_id`, so
+    a client can tell the player that the member still has it. The member spends no ammunition and no flask. The
+    call reads state and takes no draw.
+    """
+    if group is None or group.fled:
+        reason = "battle.declaration.unknown_group"
+    elif not _monster_pool(session, group):
+        reason = "battle.declaration.no_target"
+    elif (
+        attack is not None
+        and _range_band_modifier(attack, AttackContext(distance_feet=_member_distance(session, member_id, group)))
+        is None
+    ):
+        reason = "combat.attack.out_of_range"
+    else:
+        return None
+    return DeclarationFizzledEvent(
+        code="battle.missile.fizzled",
+        actor_id=member_id,
+        item_id=item_id,
+        reason=reason,
+        group_id=group.id if group is not None else None,
+        **_fizzled_item_names(session, member_id, item_id),
+    )
 
 
 def _melee_fizzle(
@@ -5899,7 +6000,9 @@ def _ready(
       confused, turned, or afraid. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
-    - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
+    - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`), whose state
+      allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack. A breath with
+      a `range_feet` needs the nearest member the group can see within that range (see `_breath_in_range`).
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
       `_cannot_attack`). Its target isn't invisible, because an invisible combatant can't be targeted.
     - A `melee` has a `target_id` that's a living, visible party member in the group's reach (see
@@ -5933,7 +6036,13 @@ def _ready(
     if action.kind == "close":
         return None if moved or cannot_move(actor) else _Ready(actor)
     if action.kind == "breath":
-        return _Ready(actor) if monster and not validate_breath(actor) else None
+        if not monster or validate_breath(actor) or _cannot_attack(session, actor):
+            return None
+        breath = actor.template.ability("breath_weapon")
+        nearest = _nearest_seen_distance(session, group, _placement(session))
+        if breath is None or not _breath_in_range(breath.params, nearest):
+            return None
+        return _Ready(actor)
     if action.kind == "melee":
         target = _visible_member(session, action.target_id)
         if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
@@ -6146,11 +6255,9 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
         if not _living_monsters(session, group) or group.fleeing or _group_all_shaken(session, group):
             continue
         actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
-        # An NPC declares a cast only when `_ready` accepts it and its target can be named now (see
-        # `_npc_target_rejection`), so a cast at a target already dead or invisible never posts. The rest of
-        # `validate_cast`, such as range and silence, is the policy's to check: a cast that a policy of your own
-        # declares and the rules refuse is declared and fizzles when it comes up. The monster block checks each
-        # declared cast again then, so a cast whose target dies or turns invisible after the declaration fizzles too.
+        # An NPC declares a cast only when the rules allow it as the round starts (see `_declarable`), as a party
+        # member's cast is refused before the round. The monster block checks each declared cast again when it comes
+        # up, so a cast that something later in the round makes illegal fizzles then.
         chosen[group.id] = [
             action for action in actions if action.kind != "npc_cast" or _declarable(session, group, action)
         ]
@@ -6164,11 +6271,17 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
 def _declarable(session, group, action: MonsterAction) -> bool:
     """Whether an NPC adventurer's `npc_cast` is declared at the start of the round.
 
-    That's a cast `_ready` accepts at a target, if it has one, that `_npc_target_rejection` accepts. The call reads
-    state and takes no draw.
+    That's a cast `_ready` accepts and the rules allow where everything stands then, as `_npc_cast_rejections`
+    judges it: the target can be named, and `validate_cast` accepts the caster's state, its memorized copy, the
+    targets, and the range. So a cast by a weakened or silenced NPC, or at a target already dead, invisible, or out
+    of range, is never declared, and the NPC keeps the copy, as a party member's cast that the rules refuse is
+    refused before the round. `NpcPartyPolicy` picks only such casts, so the screen changes nothing it chooses. The
+    call reads state and takes no draw.
     """
     ready = _ready(session, group, action)
-    return ready is not None and _npc_target_rejection(session, ready.target) is None
+    if ready is None:
+        return False
+    return not _npc_cast_rejections(session, ready.actor, group, ready.spell, ready.mode, ready.target)
 
 
 def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreating: bool) -> list[Event]:
@@ -6269,7 +6382,7 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     """
     from osrlib.core.spells import CastContext, caster_profile
 
-    refused = _npc_target_rejection(session, target)
+    refused = _npc_target_rejection(session, npc, target)
     if refused is not None:
         return [refused]
     targets, distance = _npc_cast_targets(session, npc, group, mode, target)
@@ -6284,16 +6397,16 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     )
 
 
-def _npc_target_rejection(session, target) -> Rejection | None:
-    """Return why an NPC adventurer's cast can't name `target` now, or None when it can.
+def _npc_target_rejection(session, npc, target) -> Rejection | None:
+    """Return why `npc`'s cast can't name `target` now, or None when it can.
 
     These are the checks a party member's cast declaration takes in a battle (see
     `_party_members._named_spell_target`), from the NPC's side, where the party members are the enemy:
 
     - A dead target gets `magic.cast.unknown_target`, as a dead monster does on the party's side. So does a creature
       of the encounter whose group has fled.
-    - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on, the NPC itself
-      included.
+    - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on. The NPC can name
+      itself while invisible, as a party member can.
 
     The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
     call reads state and takes no draw.
@@ -6302,7 +6415,7 @@ def _npc_target_rejection(session, target) -> Rejection | None:
         return None
     if has_condition(target, Condition.DEAD):
         return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    return _party_members._named_spell_target(session, target.id, in_battle=True)[2]
+    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id)[2]
 
 
 def _resolve_npc_cast(
@@ -6315,9 +6428,9 @@ def _resolve_npc_cast(
     against. A touch spell's attack on a member in `retreating` gets the retreat's +2, as every attack on that member
     does.
 
-    The policy declared the cast only when `_npc_cast_rejections` accepted it, but something earlier in the round can
-    change what the checks read, such as a *silence 15' radius* on the NPC, a target member who stepped out of range,
-    died, or turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
+    The session declared the cast only when `_npc_cast_rejections` accepted it (see `_declarable`), but something
+    earlier in the round can change what the checks read, such as a target member who stepped out of range, died, or
+    turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
     magic phase: the NPC loses the memorized copy, and a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first
     rejection code in `reason`.
     """
@@ -6330,7 +6443,7 @@ def _resolve_npc_cast(
     context = CastContext(
         in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
     )
-    refused = _npc_target_rejection(session, target)
+    refused = _npc_target_rejection(session, npc, target)
     rejections = (
         [refused]
         if refused is not None

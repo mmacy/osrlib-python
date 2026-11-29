@@ -3046,7 +3046,8 @@ class BattleDeclaration(_Model):
     [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes. When
     you set both fields, the session uses this one.
 
-    The session refuses an invisible target with `battle.declaration.invisible_target`. It checks
+    The session refuses an invisible target with `battle.declaration.invisible_target`, except the
+    caster, who can name themself while invisible. It checks
     a spell's range against the distance from the caster to each target: to the group of a
     targeted monster, or to a targeted member, where that member stands once the round's moves
     are made. A touch spell, like *cure light wounds*, reaches 5', so the session refuses it at a
@@ -3579,9 +3580,11 @@ class ResolveBattleRound(Command):
         [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent],
         [`DeclarationFizzledEvent`][osrlib.core.events.DeclarationFizzledEvent] when a
         device use, a potion given to another member, a hand-over, or a turning fails the
-        check the session makes just before it resolves, and at `battle.melee.fizzled` when
+        check the session makes just before it resolves, at `battle.melee.fizzled` when
         a melee attack can't resolve when it comes up, because its group has no monster left
-        to strike or because of where the member stands,
+        to strike or because of where the member stands, and at `battle.missile.fizzled` when
+        a shot or a throw comes up and its group has nobody left to hit or stands beyond
+        the weapon's long range,
         [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent],
         [`UndeadTurnedEvent`][osrlib.core.events.UndeadTurnedEvent], and the effects
         a spell leaves behind

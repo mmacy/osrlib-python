@@ -1235,6 +1235,12 @@ class DeclarationFizzledEvent(Event):
     flee is an exception to the position check: a member who stood within 5' of it when the round was accepted still
     gets the attack, if the group has a monster left to strike and hasn't run out of the battle.
 
+    A shot, a thrown weapon, and a thrown flask of oil or holy water fizzle with the code `battle.missile.fizzled` when
+    the party's missile step comes and the group has nobody left to hit: no living monster the member can see is left
+    in its reachable rank, the group ran out of the battle, or it now stands beyond the weapon's long range, with the
+    reason `combat.attack.out_of_range`. A slow missile weapon, such as a crossbow, gets the same
+    check when its shot comes up after both sides have acted.
+
     A staff's strike for a charge, with the staff of power, striking, or wizardry, is a melee attack with a slow
     weapon. So it doesn't resolve in the magic phase. It comes up after both sides have acted, as a slow attack
     does, and it fizzles where a slow melee attack does. The session checks it when the party's melee step comes
@@ -1248,9 +1254,10 @@ class DeclarationFizzledEvent(Event):
     was aimed at, and `reason` is the rejection code of the check that failed.
 
     A fizzled declaration spends nothing and draws nothing. The device wasn't used, so it keeps its charge and isn't
-    identified. Tell the player the action failed, and that the device still has its charge. A potion that fizzles
-    stays with the member who carries it and isn't identified, and an item that wasn't handed over stays with the
-    giver. A fizzled melee attack makes no attack roll, so tell the player why the member didn't swing. When a cast
+    identified. Tell the player the action failed, and that the device still has its charge. A potion that fizzles stays
+    with the member who carries it and isn't identified, and an item that wasn't handed over stays with the giver. A
+    fizzled melee attack makes no attack roll, so tell the player why the member didn't swing. A fizzled shot or throw
+    makes no attack roll either, and the member spends no ammunition and keeps a flask they meant to throw. When a cast
     or a scroll read fizzles, the session reports a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent]
     instead, because the spell is lost.
     """
@@ -1262,32 +1269,36 @@ class DeclarationFizzledEvent(Event):
             "magic.turning.fizzled",
             "battle.give.fizzled",
             "battle.melee.fizzled",
+            "battle.missile.fizzled",
         }
     )
-    """The five codes: `magic.device.fizzled` for a wand, staff, or rod use, `magic.potion.fizzled` for a potion
-    given to another member, `magic.turning.fizzled` for a turning, `battle.give.fizzled` for a hand-over, and
-    `battle.melee.fizzled` for a melee attack."""
+    """The codes: `magic.device.fizzled` for a wand, staff, or rod use, `magic.potion.fizzled` for a potion given to
+    another member, `magic.turning.fizzled` for a turning, `battle.give.fizzled` for a hand-over,
+    `battle.melee.fizzled` for a melee attack, and `battle.missile.fizzled` for a shot, a thrown weapon, or a thrown
+    flask."""
 
     event_type: Literal["declaration_fizzled"] = "declaration_fizzled"
     """The fixed string that identifies this event class in a serialized event."""
 
     code: str
     """Which declaration fizzled: `magic.device.fizzled`, `magic.potion.fizzled`, `magic.turning.fizzled`,
-    `battle.give.fizzled`, or `battle.melee.fizzled`."""
+    `battle.give.fizzled`, `battle.melee.fizzled`, or `battle.missile.fizzled`."""
 
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: everyone sees the action fail."""
 
     actor_id: str
-    """The entity id of the member who declared the device use, the potion, the hand-over, the turning, or the
-    melee attack."""
+    """The entity id of the member who declared the device use, the potion, the hand-over, the turning, the melee
+    attack, or the shot or throw."""
 
     item_id: str | None = None
     """The item the declaration's `item_id` gave, on a `magic.device.fizzled`, a `magic.potion.fizzled`, or a
-    `battle.give.fizzled` event: a device's or a potion's instance id, or the id of the item a hand-over moves.
+    `battle.give.fizzled` event, and on a `battle.missile.fizzled` event for a thrown flask: a device's or a potion's
+    instance id, the id of the item a hand-over moves, or the flask's catalog id, such as `oil_flask`.
 
     The player already used this id, so it reveals nothing about an item that isn't identified. It's `None` on a
-    `magic.turning.fizzled` or a `battle.melee.fizzled` event."""
+    `magic.turning.fizzled` or a `battle.melee.fizzled` event, and on a `battle.missile.fizzled` event for a shot or
+    a thrown weapon."""
 
     target_id: str | None = None
     """On a `magic.potion.fizzled` or a `battle.give.fizzled` event, the id of the member the potion or the item
@@ -1295,8 +1306,8 @@ class DeclarationFizzledEvent(Event):
     written before the field existed."""
 
     group_id: str | None = None
-    """On a `battle.melee.fizzled` event, the id of the group the melee attack was aimed at, as the declaration's
-    `target_group_id` gave it. It's `None` on the other codes."""
+    """On a `battle.melee.fizzled` or a `battle.missile.fizzled` event, the id of the group the attack was aimed at,
+    as the declaration's `target_group_id` gave it. It's `None` on the other codes."""
 
     reason: str
     """Why the declaration fizzled: the code of the first check that failed when the session checked it again.
@@ -1310,11 +1321,12 @@ class DeclarationFizzledEvent(Event):
     - `battle.declaration.not_in_front_rank`: the member who declared a melee attack is within 5' of its group
       but not in its front rank when the attack comes up. A melee attack gets this code only when the member is
       within 5', and `combat.attack.out_of_reach` otherwise.
-    - `battle.declaration.unknown_group`: the group a wand was aimed at left the battle.
-    - `battle.declaration.no_target`: no living monster is left in the battle for a turning, or no living monster
-      the member can see is left in the group a melee attack was aimed at, for example because the party's missiles
-      or spells killed them earlier in the round. A melee attack gets this code wherever the member stands, whether
-      or not the member closed, because the session checks for a target before it checks the member's position.
+    - `battle.declaration.unknown_group`: the group a wand, a shot, or a throw was aimed at left the battle.
+    - `battle.declaration.no_target`: no living monster is left in the battle for a turning, or no living monster the
+      member can see is left in the group a melee attack, a shot, or a throw was aimed at, for example because the
+      party's missiles or spells killed them earlier in the round. A melee attack gets this code wherever the member
+      stands, whether or not the member closed, because the session checks for a target before it checks the member's
+      position.
     - `items.use.target_cannot_drink`: the member a potion was for died or turned to stone earlier in the round.
     - `session.command.member_incapacitated`: the member a hand-over was for can no longer act, for example
       because the member died or fell asleep earlier in the round.
@@ -1331,7 +1343,8 @@ class DeclarationFizzledEvent(Event):
     name that [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has for that id, so an
     unidentified magic item has its masked name, such as `"potion"` or `"shield with a faint aura"`, and never its
     true name. A fizzled declaration identifies nothing, so an unidentified item keeps its masked name. It's empty
-    on a `magic.turning.fizzled` or a `battle.melee.fizzled` event, which has no item, and on a
+    on a `magic.turning.fizzled` or a `battle.melee.fizzled` event, which has no item, on a `battle.missile.fizzled`
+    event for a shot or a thrown weapon, and on a
     `battle.give.fizzled` event whose item has left the party. A client that replays an event log, or that didn't
     keep a view, can name the items from the event. It's also empty on an event from a log written before the field
     existed."""

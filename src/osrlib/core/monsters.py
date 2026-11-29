@@ -783,12 +783,13 @@ class MonsterAbility(_Model):
     `True`, `1`, and `"true"` in any letter case are true, `False`, `0`, and `"false"` in any letter case are false,
     and any other value is refused. The checked params, by tag:
 
-    - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless
-      `outcome` is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, and `length_feet`
-      are whole numbers. Unless `targeting` is `"single"`, the param that sizes the area for its `shape` is a
-      whole number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and `length_feet` for a
-      `"cone"`, which is also the shape when `shape` is absent. For any other shape, it's the first of
-      `length_feet`, `side_feet`, and `diameter_feet` that the params have.
+    - `breath_weapon`: `damage` is `"current_hp"` or a dice expression, such as a hellhound's `"3d6"`, unless `outcome`
+      is `"death"`, as the sea dragon's is. `per_round_chance_in_six`, `uses_per_day`, `length_feet`, and `range_feet`
+      are whole numbers. Unless `targeting` is `"single"`, the param that sizes the area for its `shape` is a whole
+      number: `radius_feet` for a `"sphere"`, `side_feet` for a `"cube"`, and `length_feet` for a `"cone"`, which is
+      also the shape when `shape` is absent. For any other shape, it's the first of `length_feet`, `side_feet`, and
+      `diameter_feet` that the params have. That param is 1 or more, because an area of no size covers nobody, so a
+      shape with none of its params, such as a `"cloud"` with only a `width_feet`, is refused.
     - `energy_drain`: `levels` is a whole number of at least 1, and `xp_policy` is `"halfway"` or
       `"level_minimum"`.
     - `paralysis`: `unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value, `duration` is a dice expression,
@@ -891,8 +892,20 @@ def _check_breath_weapon(params: Mapping[str, Any]) -> None:
     _optional_whole_number_param(params, "per_round_chance_in_six")
     _optional_whole_number_param(params, "uses_per_day")
     _optional_whole_number_param(params, "length_feet")
+    _optional_whole_number_param(params, "range_feet")
     if str(params.get("targeting")) != "single":
-        _area_extent_feet(str(params.get("shape", "cone")), params)
+        shape = str(params.get("shape", "cone"))
+        if _area_extent_feet(shape, params) < 1:
+            raise ValueError(
+                f"the {shape} area covers nobody: it needs {_AREA_SIZE_KEYS.get(shape, _OTHER_AREA_SIZE)} of 1 or more"
+            )
+
+
+_AREA_SIZE_KEYS = {"sphere": "a radius_feet", "cube": "a side_feet", "cone": "a length_feet"}
+"""The param that sizes each shape's area, as `_area_extent_feet` reads it."""
+
+_OTHER_AREA_SIZE = "a length_feet, a side_feet, or a diameter_feet"
+"""What sizes any other shape's area, such as a line's or a cloud's, read in that order."""
 
 
 def _energy_drain_terms(params: Mapping[str, Any]) -> tuple[int, str]:
