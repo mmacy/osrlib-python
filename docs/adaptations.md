@@ -813,7 +813,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `PurchaseEquipment` | None, because time in town is abstract. |
 | Every referee command | None |
 | `CastSpell` and `TurnUndead` outside battle | One round |
-| `LightSource` | One round, whether it lights or not. Each command makes at most one tinder attempt, RAW |
+| `LightSource` | One round, whether it lights or not. A command makes one tinder attempt, RAW, unless it sets `until_lit`, which makes one attempt a round until the source lights, a round has events, or one turn of rounds has passed |
 | `Search`, `InspectTreasure`, `Rest(turn)` | One turn |
 | `RemoveTreasureTrap` | One turn, osrlib's choice of a symmetric cost, where RAW is silent |
 | `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work. A pick at a door with no lock takes no time and no roll, osrlib's reading where RAW is silent |
@@ -933,6 +933,7 @@ Light sources:
 - Lighting a torch or a flask of oil uses up one, and putting it out forfeits what's left. osrlib doesn't track part-burned items, so relighting starts a fresh one.
 - When a light effect expires, the session adds `exploration.light.expired` for the players, because the ledger's expiry event is visible only to the referee.
 - When the party has no open flame, which is an active `brightness="flame"` effect, lighting needs the tinder box, which works on 2-in-6 each round, RAW.
+- `LightSource` with `until_lit` keeps striking as one command. The SRD's tinder box entry says "Using a tinder box takes one round. There is a 2-in-6 chance of success per round." Each strike is still one round and one draw from the `exploration` stream, so the run makes the strikes, the draws, the clock, and the state that the same strikes sent one command at a time make. The run stops when the source lights, after a round that passes with any event, such as a light burning out, an effect expiring, or the day's food and water, and after one turn of rounds, `ROUNDS_PER_TURN`, with no flame. The SRD gives no limit on tries, so the bound of one turn is osrlib's, taken from the unit that exploration time is counted in. No round of `LightSource` makes a wandering-monster check, in either form. The closing `LightEvent` reports the strikes in `tries` and the rounds in `rounds`, and an unlit stop's `stopped_by` says whether the limit or an event ended it. The command stays illegal in an encounter and a battle, so the field never stands for a member's action in a round. Locked by `test_light_until_lit.py`.
 
 Darkness:
 

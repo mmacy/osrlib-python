@@ -984,6 +984,23 @@ class LightEvent(Event):
     source: str
     """What is burning: `"torch"`, `"lantern"`, `"oil"` for a lit pool, `"sword"` for a blade that
     glows, or the effect kind for a light cast as a spell."""
+    tries: int | None = None
+    """The strikes of the tinder box that a [`LightSource`][osrlib.crawl.commands.LightSource] with `until_lit`
+    made, on the `exploration.light.lit` or `exploration.light.failed` event that closes the run, counting the strike
+    that lit. It's 0 when the source lit from a flame already burning in the party. It's `None` on every other event,
+    including the event of a `LightSource` without `until_lit`, which makes at most one strike, and on an event from a
+    log that osrlib 2.16.0 or earlier wrote."""
+    rounds: int | None = None
+    """The rounds the run of a `LightSource` with `until_lit` took, on the same event as `tries`, and `None` where
+    `tries` is. A strike takes a round, and lighting from a burning flame takes one too, so it's `tries`, or 1 when
+    `tries` is 0. Write "Wren lights a torch after 4 rounds" from it."""
+    stopped_by: Literal["limit", "interrupted"] | None = None
+    """Why a `LightSource` with `until_lit` stopped with no flame, on its closing `exploration.light.failed` event:
+
+    - `"limit"`: the strikes reached one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN].
+    - `"interrupted"`: the last strike's round passed with events, which follow this event in the result.
+
+    It's `None` on every other event."""
 
 
 class RestedEvent(Event):

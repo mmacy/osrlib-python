@@ -206,12 +206,34 @@ def _handle_light_source(session, command: LightSource) -> tuple[list[Rejection]
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     events: list[Event] = []
+    # Each try is one strike and one round, as one command without `until_lit` makes it. With `until_lit`, the next
+    # try runs here only when the failed try's round passed with no event. The session's work after a command and
+    # the next command's checks then see the state they would see between single commands, so the tries and their
+    # draws are the ones that a run of single commands makes. A round with events stops the run, so the players and
+    # the session's bookkeeping get that round's events at the moment a single command would return them.
+    tries = 0
     if needs_tinder:
-        tinder_roll = session.streams.get(EXPLORATION_STREAM).randbelow(6) + 1
-        if tinder_roll > 2:
-            events.append(LightEvent(code="exploration.light.failed", character_id=member.id, source=command.item_id))
-            events.extend(session.advance_rounds(1))
-            return [], events
+        stream = session.streams.get(EXPLORATION_STREAM)
+        while True:
+            tries += 1
+            if stream.randbelow(6) + 1 <= 2:
+                break
+            round_events = session.advance_rounds(1)
+            if not command.until_lit:
+                return [], [
+                    LightEvent(code="exploration.light.failed", character_id=member.id, source=command.item_id),
+                    *round_events,
+                ]
+            if round_events or tries == _UNTIL_LIT_TRIES:
+                failed = LightEvent(
+                    code="exploration.light.failed",
+                    character_id=member.id,
+                    source=command.item_id,
+                    tries=tries,
+                    rounds=tries,
+                    stopped_by="interrupted" if round_events else "limit",
+                )
+                return [], [failed, *round_events]
     if command.item_id == "torch":
         _consume_item(member, "torch")
         definition = _light_definition("torch", getattr(load_equipment().get("torch"), "params", {}))
@@ -244,10 +266,16 @@ def _handle_light_source(session, command: LightSource) -> tuple[list[Rejection]
             code="exploration.light.lit",
             character_id=member.id,
             source="oil" if command.item_id == "oil_flask" else command.item_id,
+            tries=tries if command.until_lit else None,
+            rounds=max(tries, 1) if command.until_lit else None,
         )
     )
     events.extend(session.advance_rounds(1))
     return [], events
+
+
+_UNTIL_LIT_TRIES = ROUNDS_PER_TURN
+"""The most tries one [`LightSource`][osrlib.crawl.commands.LightSource] with `until_lit` makes: one turn of rounds."""
 
 
 _LIGHTING_ITEMS = ("torch", "lantern", "oil_flask", "tinder_box")

@@ -480,9 +480,18 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.item.taken": lambda event: (
         f"{event.recipient_id} takes " + _goods(event) + f" from {event.character_id}."
     ),
-    "exploration.light.lit": lambda event: f"{event.character_id} lights a {event.source}.",
+    "exploration.light.lit": lambda event: (
+        f"{event.character_id} lights a {event.source}"
+        + (f" after {event.tries} tries" if event.tries is not None and event.tries > 1 else "")
+        + "."
+    ),
     "exploration.light.extinguished": lambda event: f"{event.character_id} extinguishes the {event.source}.",
-    "exploration.light.failed": lambda event: f"{event.character_id} fumbles with the tinder box and gets no flame.",
+    "exploration.light.failed": lambda event: (
+        f"{event.character_id} fumbles with the tinder box and gets no flame"
+        + (f" after {event.tries} tries" if event.tries is not None else "")
+        + (", and stops" if event.stopped_by == "interrupted" else "")
+        + "."
+    ),
     "exploration.light.expired": lambda event: (
         f"The {event.source}" + (f" carried by {event.character_id}" if event.character_id else "") + " gutters out."
     ),

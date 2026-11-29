@@ -188,43 +188,50 @@
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "command_type": "move_party",
@@ -1170,7 +1177,8 @@
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "command_type": "move_party",
@@ -1355,7 +1363,8 @@
       "character_id": "character-0001",
       "command_type": "light_source",
       "item_id": "torch",
-      "source": null
+      "source": null,
+      "until_lit": false
     },
     {
       "command_type": "move_party",
@@ -1729,42 +1738,60 @@
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
       "character_id": "character-0001",
       "code": "exploration.light.failed",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -1780,7 +1807,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.lit",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -5489,7 +5519,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.expired",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -5505,7 +5538,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.lit",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -5950,7 +5986,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.expired",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -6335,7 +6374,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.lit",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {
@@ -6485,7 +6527,10 @@
       "character_id": "character-0001",
       "code": "exploration.light.expired",
       "event_type": "light",
+      "rounds": null,
       "source": "torch",
+      "stopped_by": null,
+      "tries": null,
       "visibility": "player"
     },
     {

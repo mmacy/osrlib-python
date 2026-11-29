@@ -1481,6 +1481,13 @@ class LightSource(Command):
     Lighting `oil_flask` sets fire to a flask already dropped on the party's cell, which
     makes a pool of burning oil there.
 
+    A command makes one strike unless it sets `until_lit`. With `until_lit`, the member keeps
+    striking, a round for each strike, until the source lights, until a round passes with an
+    event, or until the strikes reach one turn of rounds,
+    [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN]. The strikes, the draws, the clock,
+    and the state afterwards are the ones that sending the command once for each strike, and
+    stopping at the same strike, would give.
+
     Modes:
         `town`, `exploring`
 
@@ -1501,7 +1508,21 @@ class LightSource(Command):
         An [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent] for the light's
         burn time, then a [`LightEvent`][osrlib.crawl.events.LightEvent] with code
         `exploration.light.lit`. A strike that doesn't light produces only a `LightEvent` with
-        code `exploration.light.failed`. One round passes either way.
+        code `exploration.light.failed`. One round passes either way, and the events of that
+        round follow. With `until_lit`, the strikes that failed before the last one produce no
+        events, and the `LightEvent` of the last strike states the strikes and the rounds in
+        `tries` and `rounds`. A run that stops unlit closes with an
+        `exploration.light.failed` event whose `stopped_by` says why, followed by the events of
+        the round that stopped it.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import LightSource
+
+        command = LightSource(character_id="character-0001", item_id="torch", until_lit=True)
+        print(command.model_dump(mode="json")["until_lit"])
+        # True
+        ```
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -1518,6 +1539,25 @@ class LightSource(Command):
     the party's cell, not one in the pack, so drop it with
     [`DropItems`][osrlib.crawl.commands.DropItems] first. The session refuses any other id with
     `exploration.light.not_a_source`."""
+    until_lit: bool = False
+    """Whether to keep striking the tinder box until the source lights, as one command. The default makes one strike,
+    as a command did before the field existed.
+
+    Each strike takes a round, and the member stops at the first of these:
+
+    - The source lights. The `exploration.light.lit` event has the strikes in `tries`.
+    - A round passes with an event, such as a light elsewhere burning out, an effect expiring, or the day's food and
+      water. The `exploration.light.failed` event has `stopped_by="interrupted"`, and the round's events follow it,
+      so you can show what happened before you offer the command again.
+    - The strikes reach one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN], with no
+      flame. The `exploration.light.failed` event has `stopped_by="limit"`. The chance of that is (4/6) to the
+      power of the turn's rounds.
+
+    No round of a `LightSource` makes a wandering-monster check, so no encounter opens during the run. While a
+    living member has a flame burning, the source lights at once with no strike, and the event has `tries` 0 and
+    `rounds` 1. An encounter or a battle refuses the command with `session.command.wrong_mode`, with or without
+    this field, because a member lights a source only outside them. A listener receives the run's events once,
+    after the run, where single commands would give it the event of each failed strike in turn."""
 
 
 class ExtinguishSource(Command):
