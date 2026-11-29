@@ -166,7 +166,7 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._items import _take_rejections
-from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
+from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._party_members import _member_movement_rate, _movement_pct
@@ -3220,7 +3220,10 @@ def _supplies_view(session) -> SuppliesView:
         if not usable and not incapacitated(member):
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
-                _light_carry_rejection(member.id, source, carried, open_flame=open_flame) is None
+                _light_carry_rejection(
+                    member.id, source, carried, open_flame=open_flame, lantern_free=_lantern_free(session, member)
+                )
+                is None
                 for source in ("torch", "lantern")
             )
     reserve = totals["torch"] * _burn_rounds("torch")

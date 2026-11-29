@@ -73,6 +73,7 @@
   "exploration.item.nothing_named": "A `GiveItems`, `TakeItems`, or `DropItems` named no item and no coins, so it would move nothing. The `character` param names the member whose goods would move: the giver, the member taken from, or the member who drops. The session refuses it before anything happens, so in an encounter it takes no round.",
   "exploration.item.not_carried": "The character or party doesn't currently have the referenced item, coin amount, or dropped item in their possession at this location.",
   "exploration.item.not_equipped": "The character tried to unequip an item that isn't currently worn or wielded.",
+  "exploration.light.already_burning": "A character tried to light a lantern, and every lantern they carry is already burning. A lantern burns one oil flask at a time, so it can't be lit again until it goes out. The `character` param names the member. A second torch is a second item, so lighting one while another burns is accepted.",
   "exploration.light.no_flame": "The party has no open flame currently burning to light this from, and the character isn't carrying a tinder box to strike a new one.",
   "exploration.light.not_a_source": "The party tried to light an item that isn't a light source. Only a torch, a lantern, or a flask of oil can be lit.",
   "exploration.light.not_burning": "The character tried to extinguish a torch or lantern, but has none currently lit.",

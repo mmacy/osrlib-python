@@ -1669,6 +1669,9 @@ class LightSource(Command):
         - `exploration.item.not_carried` - the member doesn't carry the torch or the
           lantern, or carries a lantern and no oil flask. For `oil_flask`, no dropped
           flask is on the cell, which is always so in town.
+        - `exploration.light.already_burning` - `item_id` is `lantern`, and every lantern
+          the member carries is burning. A torch is used up when it's lit, so a member can light
+          a second torch while one burns.
         - `exploration.light.no_flame` - no flame is burning in the party, and the member
           has no tinder box.
 

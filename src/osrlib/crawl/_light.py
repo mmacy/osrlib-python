@@ -207,7 +207,9 @@ def _light_checks(session, command: LightSource) -> tuple[Any, list[Rejection], 
             return None, [Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})], False
     needs_tinder = not _party_open_flame(session)
     carried = {item_id for item_id in _LIGHTING_ITEMS if _find_item(member, item_id) is not None}
-    rejection = _light_carry_rejection(member.id, command.item_id, carried, open_flame=not needs_tinder)
+    rejection = _light_carry_rejection(
+        member.id, command.item_id, carried, open_flame=not needs_tinder, lantern_free=_lantern_free(session, member)
+    )
     if rejection is not None:
         return None, [rejection], False
     return member, [], needs_tinder
@@ -303,12 +305,16 @@ _LIGHTING_ITEMS = ("torch", "lantern", "oil_flask", "tinder_box")
 """The catalog ids that `_light_carry_rejection` asks about."""
 
 
-def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame: bool) -> Rejection | None:
+def _light_carry_rejection(
+    member_id: str, item_id: str, carried, *, open_flame: bool, lantern_free: bool = True
+) -> Rejection | None:
     """The carrying checks `LightSource` applies to one member, or `None` when they pass.
 
     The command handler and the player view's supplies summary both decide with this function, so the view's
     `light_reserve_usable` can't disagree with the command. A torch needs a torch. A lantern needs a lantern and an
-    oil flask on the same member. When no living member has a flame burning, the member also needs a tinder box.
+    oil flask on the same member, and a lantern of theirs that isn't burning: a lantern burns one flask at a time, so
+    a member whose lanterns all burn can't light another. When no living member has a flame burning, the member also
+    needs a tinder box.
     Lighting a dropped `oil_flask` checks the pile on the party's cell instead of the member's pack, so the handler
     checks the pile before this function and this function asks only for the tinder box.
 
@@ -317,6 +323,7 @@ def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame:
         item_id: `"torch"`, `"lantern"`, or `"oil_flask"`.
         carried: The ids from `_LIGHTING_ITEMS` that the member carries, as `_find_item` finds them.
         open_flame: Whether a living member already has a flame burning, as `_party_open_flame` reports it.
+        lantern_free: Whether the member carries a lantern that isn't burning, as `_lantern_free` reports it.
 
     Returns:
         The rejection the command reports, or `None` when the member passes every carrying check.
@@ -325,6 +332,8 @@ def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame:
         return Rejection(code="exploration.item.not_carried", params={"item": item_id})
     if item_id == "lantern" and "oil_flask" not in carried:
         return Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})
+    if item_id == "lantern" and not lantern_free:
+        return Rejection(code="exploration.light.already_burning", params={"character": member_id})
     if not open_flame and "tinder_box" not in carried:
         return Rejection(code="exploration.light.no_flame", params={"character": member_id})
     return None
@@ -425,6 +434,11 @@ def _excess_lanterns(session, member) -> list:
     burning = _burning_lanterns(session, member.id)
     spare = len(burning) - _lanterns_carried(member)
     return burning[len(burning) - spare :] if spare > 0 else []
+
+
+def _lantern_free(session, member) -> bool:
+    """Whether the member carries a lantern that isn't burning: more lanterns than burning lantern lights."""
+    return _lanterns_carried(member) > len(_burning_lanterns(session, member.id))
 
 
 def _carry_lantern_lights(session, giver, recipient) -> None:

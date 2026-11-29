@@ -135,6 +135,37 @@ def test_an_unlit_lantern_moves_no_light():
     assert [effect.model_dump() for effect in game.ledger.effects] == before
 
 
+@pytest.mark.parametrize("until_lit", [False, True])
+def test_a_burning_lantern_cant_be_lit_again(game, until_lit):
+    wren = pf.named(game, "Wren")
+    assert game.execute(GrantItem(character_id=wren, item_id="oil_flask")).accepted
+    before = json.dumps(save_game(game), sort_keys=True)
+    result = game.execute(LightSource(character_id=wren, item_id="lantern", until_lit=until_lit))
+    assert [(rejection.code, dict(rejection.params)) for rejection in result.rejections] == [
+        ("exploration.light.already_burning", {"character": wren})
+    ]
+    assert json.dumps(save_game(game), sort_keys=True) == before
+    assert not game.view(Visibility.PLAYER).supplies.light_reserve_usable, "the view agrees with the command"
+
+
+def test_a_second_lantern_can_be_lit_beside_a_burning_one(game):
+    wren = pf.named(game, "Wren")
+    assert game.execute(GrantItem(character_id=wren, item_id="lantern")).accepted
+    assert game.execute(GrantItem(character_id=wren, item_id="oil_flask")).accepted
+    assert game.view(Visibility.PLAYER).supplies.light_reserve_usable
+    assert game.execute(LightSource(character_id=wren, item_id="lantern")).accepted
+    assert len(lanterns_burning(game, wren)) == 2
+
+
+def test_a_second_torch_lights_beside_a_burning_one():
+    """A torch is used up when it's lit, so each burning torch is its own light."""
+    game = pf.session(1, light=True)
+    first = game.party.members[0].id
+    assert game.execute(LightSource(character_id=first, item_id="torch")).accepted
+    torches = [e for e in game.ledger.active_on(first, "light") if e.definition.params.get("source") == "torch"]
+    assert len(torches) == 2
+
+
 # ---------------------------------------------------------------------- conservation
 
 LIGHT_CHANGES = {"exploration.light.lit": 1, "exploration.light.extinguished": -1, "exploration.light.expired": -1}
@@ -168,8 +199,6 @@ def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
         actor, other = rng.sample(members, 2)
         choice = rng.choice(["light", "give", "take", "drop", "kill", "sleep", "remove", "wait"])
         if choice == "light":
-            if len(lanterns_burning(game, actor)) >= lanterns_carried(game, actor):
-                continue  # Relighting a lantern that already burns waits on a decision (see the report on #564).
             command = LightSource(character_id=actor, item_id="lantern", until_lit=True)
         elif choice == "give":
             command = GiveItems(character_id=actor, recipient_id=other, item_ids=("lantern",))
