@@ -1124,16 +1124,16 @@ class NpcPartyPolicy:
     attacks, and the party's melee reaches only them. Every NPC can heal, drink, cast, or shoot from
     wherever it stands, as the party's back ranks can.
 
-    NPCs declare their spells at the start of the round. An attack that hits or a failed saving
-    throw can disrupt an NPC's spell, as it can a player character's, because the OSE SRD's rule
-    applies to both sides. When an NPC's spell comes up, the session checks it again with
-    `validate_cast`. A spell that something earlier in the round made illegal, such as a
-    *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
-    memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at
-    `magic.cast.fizzled` states the rejection code in its `reason`. A policy of your own that declares a cast the rules
-    refuse gets the same fizzle. NPCs choose all their actions then, so an NPC whom the party puts to sleep,
-    paralyses, or turns to stone before the NPCs act does nothing that round. Every random choice
-    comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
+    NPCs declare their spells at the start of the round. An attack that hits or a failed saving throw can disrupt an
+    NPC's spell, as it can a player character's, because the OSE SRD's rule applies to both sides. When an NPC's spell
+    comes up, the session checks it again with `validate_cast`. A spell that something earlier in the round made
+    illegal, such as a *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
+    memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at `magic.cast.fizzled` states
+    the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, the code
+    a player character's cast fizzles with. A policy of your own that declares a cast the rules refuse gets the same
+    fizzle. NPCs choose all their actions then, so an NPC whom the party puts to sleep, paralyses, or turns to stone
+    before the NPCs act does nothing that round. Every random choice comes from the
+    [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
     Examples:
         ```python
@@ -5892,13 +5892,13 @@ def _ready(
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
       `_cannot_attack`).
-    - A `melee` has a `target_id` that's a living party member in the group's reach (see `_reachable_front_rank`)
-      or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see `_in_front_rank`), no
-      ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a monster's `routine` is
-      one it can make (see `_routine`). An NPC adventurer ignores `routine`.
+    - A `melee` has a `target_id` that's a living party member in the group's reach (see
+      `_reachable_front_rank`) or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see
+      `_in_front_rank`), no ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a
+      monster's `routine` is one it can make (see `_routine`). An NPC adventurer ignores `routine`.
     - An `npc_shoot`, an `npc_cast`, or an `npc_drink` is by an NPC adventurer, not a monster.
-    - An `npc_shoot` has a `target_id` that's a living party member, and the NPC wields a missile weapon whose long
-      range reaches that member.
+    - An `npc_shoot` has a `target_id` that's a living party member, and the NPC wields a missile weapon whose
+      long range reaches that member.
     - An `npc_drink` has an `item_id` that's a potion the NPC carries.
     - An `npc_cast` meets the conditions in `_npc_cast_ready`.
 
@@ -5958,8 +5958,10 @@ def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
 
     The NPC has a memorized copy of the action's `spell_id` in its normal form, because a disrupted cast spends a
     memorized copy (see `disrupt_casting`). The `spell_mode` is a mode of that form, and the NPC's class casts
-    spells. When the mode isn't an area mode, the `target_id`, if the action has one, is a living creature.
-    `_resolve_npc_cast` checks whether the rules allow the cast, with `validate_cast`.
+    spells. When the mode isn't an area mode, the `target_id`, if the action has one, names a creature the session
+    knows. `_resolve_npc_cast` checks whether the rules allow the cast at that creature as it stands when the cast
+    comes up (see `_npc_cast_rejections`), so a declared cast at a target that has died since
+    fizzles there.
     """
     from osrlib.core.spells import caster_profile
 
@@ -5975,7 +5977,7 @@ def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
     if action.target_id is None or (mode.targeting is not None and mode.targeting.mode is TargetingMode.AREA):
         return _Ready(npc, None, spell, mode, profile)
     target = session.registry().get(action.target_id)
-    if target is None or has_condition(target, Condition.DEAD):
+    if target is None:
         return None
     return _Ready(npc, target, spell, mode, profile)
 
@@ -6229,10 +6231,14 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     """Return why the rules refuse an NPC adventurer's cast with the targets and distance it resolves with.
 
     `NpcPartyPolicy` picks a spell only when this is empty, so it never declares a cast that can't be made, and
-    `_resolve_npc_cast` checks the same thing when the cast comes up. The call reads state and takes no draw.
+    `_resolve_npc_cast` checks the same thing when the cast comes up. The target's own check comes first (see
+    `_npc_target_rejection`), and then `validate_cast`. The call reads state and takes no draw.
     """
     from osrlib.core.spells import CastContext, caster_profile
 
+    refused = _npc_target_rejection(session, target)
+    if refused is not None:
+        return [refused]
     targets, distance = _npc_cast_targets(session, npc, group, mode, target)
     return validate_cast(
         npc,
@@ -6245,6 +6251,25 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     )
 
 
+def _npc_target_rejection(session, target) -> Rejection | None:
+    """Return why an NPC adventurer's cast can't name `target` now, or None when it can.
+
+    A dead target gets `magic.cast.unknown_target`, as a dead monster does on the party's side of a battle (see
+    `_party_members._spell_target`), where the NPC's enemies are the party members. So does a creature of the encounter
+    whose group has fled.
+
+    The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
+    call reads state and takes no draw.
+    """
+    if target is None:
+        return None
+    if has_condition(target, Condition.DEAD):
+        return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
+    if _party_members._spell_target(session, target.id)[0] is None:
+        return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
+    return None
+
+
 def _resolve_npc_cast(
     session, npc, group, ready: _Ready, disrupted: set, *, retreating: Collection[str] = frozenset()
 ) -> list[Event]:
@@ -6255,10 +6280,11 @@ def _resolve_npc_cast(
     against. A touch spell's attack on a member in `retreating` gets the retreat's +2, as every attack on that member
     does.
 
-    The policy declared the cast only when `validate_cast` accepted it, but something earlier in the round can
-    change what the checks read, such as a *silence 15' radius* on the NPC, or a target member who stepped out of
-    range. Then the cast fizzles, as a party member's does in the magic phase: the NPC loses the memorized copy, and
-    a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first rejection code in `reason`.
+    The policy declared the cast only when `_npc_cast_rejections` accepted it, but something earlier in the round can
+    change what the checks read, such as a *silence 15' radius* on the NPC, a target member who stepped out of range
+    or died, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
+    magic phase: the NPC loses the memorized copy, and a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first
+    rejection code in `reason`.
     """
     from osrlib.core.spells import CastContext, cast_spell
 
@@ -6269,8 +6295,13 @@ def _resolve_npc_cast(
     context = CastContext(
         in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
     )
-    rejections = validate_cast(
-        npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger
+    refused = _npc_target_rejection(session, target)
+    rejections = (
+        [refused]
+        if refused is not None
+        else validate_cast(
+            npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger
+        )
     )
     if rejections:
         disrupt_casting(npc, spell.id, reversed=False)
