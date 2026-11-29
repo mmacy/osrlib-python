@@ -14,7 +14,7 @@ import pytest
 
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import COMBAT_STREAM, AttackContext, attack_roll, validate_attack
-from osrlib.core.effects import Condition, EffectDefinition, ModifierSpec, has_condition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition, ModifierSpec, has_condition
 from osrlib.core.events import AttackRolledEvent, DamageDealtEvent
 from osrlib.core.monsters import MissileSupply, MonsterAttack, spawn_monster
 from osrlib.core.rng import RngStreams
@@ -165,6 +165,21 @@ class ShootPolicy:
         target = session.party.living_members()[self.target_index]
         return [
             MonsterAction(monster_id=monster_id, kind="shoot", target_id=target.id, routine=self.routine)
+            for monster_id in group.monster_ids
+            if not has_condition(session.combatant(monster_id), Condition.DEAD)
+        ]
+
+
+class MeleePolicy:
+    """A game's own policy: every living monster melees the first member with one routine."""
+
+    def __init__(self, routine: int) -> None:
+        self.routine = routine
+
+    def choose(self, session, group, stream):
+        target = session.party.living_members()[0]
+        return [
+            MonsterAction(monster_id=monster_id, kind="melee", target_id=target.id, routine=self.routine)
             for monster_id in group.monster_ids
             if not has_condition(session.combatant(monster_id), Condition.DEAD)
         ]
@@ -502,3 +517,60 @@ class TestTheAttackEventSaysMissile:
             event for event in result.events if isinstance(event, AttackRolledEvent) and event.attacker_id == member_id
         ]
         assert rolls and all((event.attack_name, event.missile) == expected for event in rolls)
+
+
+class TestWithin5FeetARangedAttackIsABlow:
+    """Missile attacks "Are possible when opponents are more than 5’ from one another", so within 5' a ranged
+    attack is a blow in melee, as a thrown dagger is."""
+
+    def test_the_cobras_spit_at_5_feet_hits_a_sleeping_member_automatically(self):
+        session = _default("spitting_cobra", distance=5)
+        session.action_policies[session.encounter.groups[0].id] = MeleePolicy(0)
+        member = session.party.living_members()[0]
+        _attach(session, member.id, EffectDefinition(kind="test_asleep", condition=Condition.ASLEEP))
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert [(event.attack_name, event.code, event.missile) for event in rolls] == [
+            ("spit", "combat.attack.auto_hit", False)
+        ]
+
+    def test_a_spit_at_5_feet_reads_as_a_blow(self):
+        session = _default("spitting_cobra", distance=5, seed=2)
+        session.action_policies[session.encounter.groups[0].id] = MeleePolicy(0)
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert rolls and all(not event.missile and " at range " not in format_message(event) for event in rolls)
+
+    def test_a_shoot_at_5_feet_is_skipped(self):
+        session = _shooting("stone_giant", distance=5)
+
+        assert _monster_rolls(session, _hold(session)) == []
+
+    def test_spikes_thrown_in_melee_are_no_small_missiles(self):
+        ward = EffectDefinition(kind="test_ward", modifiers=(ModifierSpec(kind="missile_immunity_nonmagical"),))
+        for seed in range(20):
+            session = _default("manticore", distance=5, seed=seed)
+            session.action_policies[session.encounter.groups[0].id] = MeleePolicy(1)
+            member = session.party.living_members()[0]
+            _attach(session, member.id, ward)
+            events = _hold(session)
+            if any(event.code in HIT_CODES for event in _monster_rolls(session, events)):
+                break
+        else:
+            pytest.fail("precondition: no spike hit in 20 seeds")
+        assert [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == member.id]
+
+    def test_the_kernel_reads_a_boulder_at_5_feet_as_melee(self):
+        giant, orc, boulder = TestTheKernel._giant_and_boulder()
+        orc.conditions = (*orc.conditions, ActiveCondition(condition=Condition.ASLEEP, effect_id="effect-9901"))
+        rolled = attack_roll(
+            giant,
+            orc,
+            boulder,
+            context=AttackContext(distance_feet=5),
+            ruleset=Ruleset(),
+            stream=RngStreams(4).get(COMBAT_STREAM),
+        )
+        assert rolled.auto and not rolled.events[0].missile

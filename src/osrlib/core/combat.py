@@ -380,9 +380,9 @@ class AttackContext(_Model):
     range, 0 at medium, and −1 at long.
 
     A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet],
-    such as a giant's boulder, is a missile at any distance. The OSE SRD gives such an attack one
-    limit and no bands, so it takes no range modifier, and `validate_attack` rejects it past
-    the limit.
+    such as a giant's boulder, is a missile past 5' and a blow in melee within 5', as a thrown
+    dagger is. The OSE SRD gives such an attack one limit and no bands, so a missile takes no
+    range modifier, and `validate_attack` rejects it past the limit.
     """
 
     situational_modifier: int = 0
@@ -1136,11 +1136,16 @@ def _missile_ranges(attack: Attack) -> MissileRanges | None:
 def _is_missile_use(attack: Attack, context: AttackContext) -> bool:
     """Return whether the attack is a missile: a missile weapon, or a melee-and-missile weapon past 5'.
 
-    A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet] is a missile at any
-    distance, because the monster throws, shoots, or spits it.
+    A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet] is a missile only past
+    5', as a thrown dagger is, because the OSE SRD's missile attacks "Are possible when opponents are more than 5’
+    from one another". Within 5', or with no distance, it's a blow in melee.
     """
     if isinstance(attack, MonsterAttack):
-        return attack.range_feet is not None
+        return (
+            attack.range_feet is not None
+            and context.distance_feet is not None
+            and context.distance_feet > MELEE_REACH_FEET
+        )
     qualities = _qualities(attack)
     if WeaponQuality.MISSILE not in qualities:
         return False

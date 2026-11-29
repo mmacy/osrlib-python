@@ -717,8 +717,8 @@ class MonsterAction(_Model):
       tail spikes. Any monster of the group can shoot, not only its front rank. The attack resolves at the
       target's own distance to the group, with no range bonus or penalty. The session skips a `"shoot"` by an
       NPC adventurer, one by a monster that's weakened or blind, one whose routine has an attack without a
-      range, one at a target beyond the routine's range, and one with a supply of missiles, like the
-      manticore's, that has none left today.
+      range, one at a target within 5' of the group or beyond the routine's range, and one with a supply of
+      missiles, such as the manticore's, that has none left today.
     - `"hold"` does nothing.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
@@ -7508,9 +7508,9 @@ def _resolve_routine(
 ) -> list[Event]:
     """Resolve each attack of one routine against one target at `distance_feet`, with what each hit does.
 
-    An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. An attack with a `range_feet` is a missile, so it
-    takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
-    `small_missile` is stopped by *protection from normal missiles*. An attack with a `supply` spends one missile
+    An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile,
+    so it takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one
+    with `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a `supply` spends one missile
     for each attack it makes, an attack on a mirror image included, and makes no more once the supply is out. The
     attacks stop when the target dies.
     """
@@ -7537,7 +7537,7 @@ def _resolve_routine(
                 situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster, group),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
-                monster_missile=attack.small_missile,
+                monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
             )
             result = resolve_attack(
                 monster,
@@ -7576,16 +7576,20 @@ def _ranged_routine(chosen: AttackRoutine | None) -> bool:
 def _shot_rejected(session, monster, target, group, routine: int | None) -> bool:
     """Whether the session refuses a monster's `shoot` with this routine at this target, as the action comes up.
 
-    The routine is one `_routine` resolves and `_ranged_routine` accepts, and each attack in it passes
-    `validate_attack` at the target's distance to the group: the monster isn't weakened or blind, and the target
-    stands within the attack's `range_feet`. An attack with a `supply` needs a missile left today. The call reads
-    state and takes no draw.
+    The routine is one `_routine` resolves and `_ranged_routine` accepts, the target stands farther than 5' from the
+    group, and each attack in it passes `validate_attack` at that distance: the monster isn't weakened or blind, and
+    the target stands within the attack's `range_feet`. An attack with a `supply` needs a missile left today. A shot
+    can come up within 5' when another monster's close moved the group first, and the session skips it then, because
+    an attack within 5' is a blow in melee. The call reads state and takes no draw.
     """
     chosen = _routine(monster, routine)
     if not _ranged_routine(chosen):
         return True
     assert chosen is not None
-    context = AttackContext(distance_feet=_member_distance(session, target.id, group))
+    distance = _member_distance(session, target.id, group)
+    if distance <= MELEE_RANGE_FEET:
+        return True
+    context = AttackContext(distance_feet=distance)
     for attack in chosen.attacks:
         if validate_attack(monster, target, attack, context, ruleset=session.ruleset):
             return True
