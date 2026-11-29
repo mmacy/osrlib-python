@@ -710,7 +710,8 @@ def _digest(game: GameSession) -> str:
     leaves out the movement events' `ranks`, `front_rank`, and `group_front_ranks`, `BattleStartedEvent`'s
     `advance_feet`, `group_distance_feet`, and `group_member_ids`, every `PartyLineMovedEvent`, and every
     `PartyRanksChangedEvent` (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492). It leaves out
-    the group events' labels and living counts (#562).
+    the group events' labels and living counts (#562), and the condition events' `target_dead` and
+    `target_petrified` (#541).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -750,6 +751,10 @@ def _digest(game: GameSession) -> str:
         # no draw, so they are left out whatever their values, as the rank fields are.
         for key in _GROUP_FIELDS.get(event["event_type"], ()):
             event.pop(key, None)
+        # The condition events' flags restate the creature's conditions, which the same log states, and take no draw.
+        if event["event_type"] in ("condition_gained", "condition_removed"):
+            del event["target_dead"]
+            del event["target_petrified"]
     record = {"events": events, "streams": _streams(game)}
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 

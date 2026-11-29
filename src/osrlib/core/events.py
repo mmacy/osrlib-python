@@ -656,6 +656,17 @@ class ConditionGainedEvent(Event):
     """The id of the effect that gave the condition and takes it away when it ends, or `None` for a condition
     that doesn't come from an effect. In the core rules, that's `dead`."""
 
+    target_dead: bool = False
+    """Whether the creature is dead once it has the condition, so a client doesn't word a body as acting. It's
+    `True` on the event for the `dead` condition itself. A player has seen the death, because the
+    [`DeathEvent`][osrlib.core.events.DeathEvent] and the player view's member status say it. `False` on an event
+    written by osrlib 2.18.0 or earlier."""
+
+    target_petrified: bool = False
+    """Whether the creature is turned to stone once it has the condition, which the condition's own
+    `effects.condition.gained` event for `petrified` told the players. `False` on an event written by osrlib 2.18.0
+    or earlier."""
+
 
 class ConditionRemovedEvent(Event):
     """A creature has lost a condition: it's awake again, no longer stone, no longer entangled.
@@ -685,6 +696,21 @@ class ConditionRemovedEvent(Event):
 
     effect_id: str | None = None
     """The id of the effect that gave the condition, or `None` for a condition that didn't come from an effect."""
+
+    target_dead: bool = False
+    """Whether the creature is dead when it loses the condition, so a client doesn't word a body as acting.
+
+    A condition from an effect lasts until the effect ends, whether or not its creature has died, so the session
+    reports a dead member's *web* or *sleep* ending like a living member's. Word the line from this field, such as
+    "The web no longer holds Wren's body." rather than "Wren breaks free.". It's `False` on the event that takes
+    away the `dead` condition itself, because the creature is alive again. A player has seen the death, because the
+    [`DeathEvent`][osrlib.core.events.DeathEvent] and the player view's member status say it. `False` on an event
+    written by osrlib 2.18.0 or earlier."""
+
+    target_petrified: bool = False
+    """Whether the creature is turned to stone when it loses the condition, which the
+    `effects.condition.gained` event for `petrified` told the players. It's `False` on the event that takes away
+    `petrified` itself. `False` on an event written by osrlib 2.18.0 or earlier."""
 
 
 class EffectAttachedEvent(Event):

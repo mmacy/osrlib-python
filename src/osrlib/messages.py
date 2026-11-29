@@ -435,6 +435,20 @@ def _fizzled_group(event: Any) -> str:
     return _group(event, "group_")[0] if event.group_id else "the group"
 
 
+def _condition_line(event: Any, verb: str) -> str:
+    """The line for a condition gained or lost, which names a dead creature's body and a creature turned to stone.
+
+    The line reads like `"character-0002's body is no longer entangled."` for a dead creature, so it never words a
+    corpse as acting. The event for the `dead` or `petrified` condition itself reads as the plain line.
+    """
+    subject = event.target_id
+    if event.target_dead and event.condition != "dead":
+        subject = f"{event.target_id}'s body"
+    elif event.target_petrified and event.condition != "petrified":
+        subject = f"{event.target_id}, turned to stone,"
+    return f"{subject} {verb} {event.condition}."
+
+
 def _turning(event: UndeadTurnedEvent, outcome: str) -> str:
     pool = f", {event.hd_pool} HD affected" if event.hd_pool is not None else ""
     return f"{event.caster_id} presents the holy symbol (rolled {event.roll}{pool}): {outcome}."
@@ -461,8 +475,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "encounter.reaction.rolled": lambda event: (
         f"Reaction roll: {event.roll}{event.modifier:+d} = {event.total} ({event.result})."
     ),
-    "effects.condition.gained": lambda event: f"{event.target_id} is {event.condition}.",
-    "effects.condition.removed": lambda event: f"{event.target_id} is no longer {event.condition}.",
+    "effects.condition.gained": lambda event: _condition_line(event, "is"),
+    "effects.condition.removed": lambda event: _condition_line(event, "is no longer"),
     "effects.effect.attached": lambda event: f"Effect {event.effect_id} ({event.kind}) attached to {event.target_ref}.",
     "effects.effect.ticked": lambda event: f"Effect {event.effect_id} ({event.kind}) ticks on {event.target_ref}.",
     "effects.effect.expired": lambda event: f"Effect {event.effect_id} ({event.kind}) on {event.target_ref} expires.",

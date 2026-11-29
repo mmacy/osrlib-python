@@ -83,7 +83,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -106,7 +108,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -129,7 +133,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -152,7 +158,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {

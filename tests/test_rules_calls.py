@@ -680,8 +680,14 @@ class TestMeleeHitsAPetrifiedCreature:
         assert paralysed.events[0].code == "combat.attack.auto_hit"
         assert any(event.code == "combat.damage.dealt" for event in paralysed.events)
         assert petrified_stream == paralysed_stream
-        assert [event.model_dump(mode="json") for event in petrified.events] == [
-            event.model_dump(mode="json") for event in paralysed.events
+
+        def without_stone(events):
+            # The condition events state whether the creature is stone (#541), the one fact the two creatures differ in.
+            return [{**event.model_dump(mode="json"), "target_petrified": None} for event in events]
+
+        assert without_stone(petrified.events) == without_stone(paralysed.events)
+        assert [event.target_petrified for event in petrified.events if event.code == "effects.condition.gained"] == [
+            True
         ]
 
     @pytest.mark.parametrize("condition", [Condition.ASLEEP, Condition.PARALYSED])

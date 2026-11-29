@@ -2488,7 +2488,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3491,7 +3493,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0007",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3552,7 +3556,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0008",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3613,7 +3619,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0009",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3674,7 +3682,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0010",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3735,7 +3745,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0011",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3796,7 +3808,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0012",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3857,7 +3871,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0013",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3918,7 +3934,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0014",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4553,7 +4571,9 @@
       "condition": "turned",
       "effect_id": "effect-0002",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0015",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4570,7 +4590,9 @@
       "condition": "turned",
       "effect_id": "effect-0003",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0016",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4587,7 +4609,9 @@
       "condition": "turned",
       "effect_id": "effect-0004",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0017",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4604,7 +4628,9 @@
       "condition": "turned",
       "effect_id": "effect-0005",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0018",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5443,7 +5469,9 @@
       "condition": "turned",
       "effect_id": "effect-0002",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0015",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5459,7 +5487,9 @@
       "condition": "turned",
       "effect_id": "effect-0003",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0016",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5475,7 +5505,9 @@
       "condition": "turned",
       "effect_id": "effect-0004",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0017",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5491,7 +5523,9 @@
       "condition": "turned",
       "effect_id": "effect-0005",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0018",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6047,7 +6081,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0007",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0005",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6064,7 +6100,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0008",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6081,7 +6119,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0009",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6098,7 +6138,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0010",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6115,7 +6157,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0011",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6369,7 +6413,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0007",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0005",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6385,7 +6431,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0008",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6401,7 +6449,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0009",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6417,7 +6467,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0010",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6433,7 +6485,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0011",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
