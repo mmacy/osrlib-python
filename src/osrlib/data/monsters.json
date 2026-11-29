@@ -214,6 +214,7 @@
       "id": "acolyte",
       "intelligent": null,
       "intro": "1st level clerics on a quest for their deity.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -351,6 +352,7 @@
       "id": "air_elemental_greater",
       "intelligent": null,
       "intro": "Huge vortexes of whirling air.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -374,7 +376,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -488,6 +491,7 @@
       "id": "air_elemental_intermediate",
       "intelligent": null,
       "intro": "Huge vortexes of whirling air.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -511,7 +515,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -625,6 +630,7 @@
       "id": "air_elemental_lesser",
       "intelligent": null,
       "intro": "Huge vortexes of whirling air.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -648,7 +654,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -799,6 +806,7 @@
       "id": "amber_golem",
       "intelligent": null,
       "intro": "Constructed in the form of giant cats (e.g. lions or tigers).",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -930,6 +938,7 @@
       "id": "ape_white",
       "intelligent": null,
       "intro": "Albino, herbivorous, gorilla-like apes that live in caves and emerge at night to forage.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -1059,6 +1068,7 @@
       "id": "bandit",
       "intelligent": null,
       "intro": "NPC thieves who live by robbery.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -1225,6 +1235,7 @@
       "id": "basilisk",
       "intelligent": false,
       "intro": "10’ long, serpentine lizards. Unintelligent, but highly magical. Dwell in caverns and twisted brambles.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -1248,7 +1259,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Basilisk.md",
       "saves": {
@@ -1348,6 +1360,7 @@
       "id": "berserker",
       "intelligent": null,
       "intro": "Fighters who enter a rage in battle. They never take prisoners.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -1490,6 +1503,7 @@
       "id": "black_bear",
       "intelligent": null,
       "intro": "‎6’ tall; favour eating berries and roots.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -1713,6 +1727,7 @@
       "id": "black_dragon",
       "intelligent": null,
       "intro": "Dwell in swamps and marshes.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -1740,7 +1755,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "7",
@@ -1860,6 +1877,7 @@
       "id": "black_pudding",
       "intelligent": false,
       "intro": "Huge (5’–30’ across), mindless blobs of amorphous black jelly. Driven by ravenous hunger.",
+      "large": true,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -1883,7 +1901,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Black_Pudding.md",
       "saves": {
@@ -1985,6 +2004,7 @@
       "id": "black_widow",
       "intelligent": null,
       "intro": "6’ long, black spiders with a red hourglass pattern on their abdomens. Dwell in web-filled lairs and sometimes prey on humans.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -2116,6 +2136,7 @@
       "id": "blink_dog",
       "intelligent": true,
       "intro": "Highly intelligent, dingo-like dogs that live in packs. Have the innate ability to blink in and out of existence.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -2341,6 +2362,7 @@
       "id": "blue_dragon",
       "intelligent": null,
       "intro": "Favour open plains and deserts.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -2368,7 +2390,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "9",
@@ -2450,6 +2474,7 @@
       "id": "boar",
       "intelligent": null,
       "intro": "Omnivorous wild boars that dwell primarily in forests. Can be irascible and dangerous, if disturbed.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -2646,6 +2671,7 @@
       "id": "bone_golem",
       "intelligent": null,
       "intro": "6’ tall constructs of human bone, crafted into a humanoid shape. Have four arms, attached at different places on the torso.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -2800,6 +2826,7 @@
       "id": "brigand",
       "intelligent": null,
       "intro": "Outlaws and mercenaries who make a living by raiding settlements and attacking travellers.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -2966,6 +2993,7 @@
       "id": "bronze_golem",
       "intelligent": null,
       "intro": "Bronze constructs that resemble fire giants, possessing a great internal heat.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -3121,6 +3149,7 @@
       "id": "buccaneer",
       "intelligent": null,
       "intro": "Sailors who make a living by raiding coastal settlements and robbing other ships. Typically ply rivers, lakes, and coastal waters; occasionally oceans.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -3235,6 +3264,7 @@
       "id": "bugbear",
       "intelligent": null,
       "intro": "Large, hairy goblins with an ungainly gait. Favour attacking by surprise.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -3257,7 +3287,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Bugbear.md",
       "saves": {
         "save_as": "3",
@@ -3382,6 +3414,7 @@
       "id": "bull_shark",
       "intelligent": null,
       "intro": "8’ long; brown colouration. Attack by ramming, then biting the stunned prey.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -3404,7 +3437,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Shark.md",
       "saves": {
         "save_as": "1",
@@ -3492,6 +3527,7 @@
       "id": "caecilia",
       "intelligent": null,
       "intro": "Gigantic (30’ long), grey, worm-like amphibians, with huge, toothed maws.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -3514,7 +3550,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Caecilia.md",
       "saves": {
         "save_as": "3",
@@ -3646,6 +3684,7 @@
       "id": "camel",
       "intelligent": null,
       "intro": "Irascible animals that are adapted to life in dry climates. Often used for transportation in deserts.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -3768,6 +3807,7 @@
       "id": "carcass_crawler",
       "intelligent": null,
       "intro": "9’ long, 3’ high, many-legged, segmented worms with a ring of 2’ long tentacles around their mouths.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -3790,7 +3830,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Carcass_Crawler.md",
       "saves": {
         "save_as": "2",
@@ -3901,6 +3943,7 @@
       "id": "cave_bear",
       "intelligent": null,
       "intro": "Ferocious, 15’ tall grizzly bears found in caves and Lost World settings. Omnivorous, but prefer meat, including humans.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -3923,7 +3966,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Bear.md",
       "saves": {
         "save_as": "3",
@@ -4083,6 +4128,7 @@
       "id": "cave_locust",
       "intelligent": null,
       "intro": "2–3’ long, herbivorous, giant crickets that dwell in caverns.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -4229,6 +4275,7 @@
       "id": "centaur",
       "intelligent": null,
       "intro": "Fantastic creatures with the legs and body of a horse, and the upper body and head of a human. Live in small family or tribal groups, in wild meadows and isolated forests.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -4343,6 +4390,7 @@
       "id": "centipede_giant",
       "intelligent": null,
       "intro": "1’ long centipedes that dwell in dark, damp locations.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -4538,6 +4586,7 @@
       "id": "chimera",
       "intelligent": null,
       "intro": "Horrific, hybrid monstrosities with the forequarters of a lion, the hindquarters of a goat, the wings of a dragon, and three heads: goat, lion, and dragon. Dwell in wild, hilly areas, or sometimes in dungeons.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -4702,6 +4751,7 @@
       "id": "cloud_giant",
       "intelligent": null,
       "intro": "Aggressive, 20’ tall humanoids with skin and hair ranging from grey to white. Dress in pale robes.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -4725,7 +4775,8 @@
         }
       },
       "overrides_applied": [
-        "attacks.1.attacks.0.range_feet"
+        "attacks.1.attacks.0.range_feet",
+        "large"
       ],
       "page": "Giant.md",
       "saves": {
@@ -4820,6 +4871,7 @@
       "id": "cockatrice",
       "intelligent": null,
       "intro": "Small, magical, bird / reptile hybrids with long serpent tails and the head, legs, and wings of a cockerel. Live in all environments.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -4937,6 +4989,7 @@
       "id": "crab_giant",
       "intelligent": false,
       "intro": "Unintelligent crustaceans that lurk in coastal waters and creep along beaches. Cannot swim.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -5077,6 +5130,7 @@
       "id": "crab_spider",
       "intelligent": null,
       "intro": "5’ long hunting spiders that can change their colour to match their surroundings.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -5207,6 +5261,7 @@
       "id": "crystal_living_statue",
       "intelligent": null,
       "intro": "Formed of crystals. Often human in form.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -5361,6 +5416,7 @@
       "id": "cyclops",
       "intelligent": null,
       "intro": "20’ tall humanoids with a single, central eye. Dwell in caves, alone or in small groups. Cultivate grapes and raise sheep.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -5386,7 +5442,8 @@
       "overrides_applied": [
         "abilities.0.manual",
         "abilities.0.params",
-        "attacks.1.attacks.0.range_feet"
+        "attacks.1.attacks.0.range_feet",
+        "large"
       ],
       "page": "Cyclops.md",
       "saves": {
@@ -5520,6 +5577,7 @@
       "id": "dervish",
       "intelligent": null,
       "intro": "Fanatically religious, nomadic people who wander steppes and desert regions, living in tents.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -5765,6 +5823,7 @@
       "id": "devil_swine",
       "intelligent": null,
       "intro": "Corpulent humans who can change into huge swine. Love to eat human flesh. Lurk in isolated human settlements close to forests or marshes.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -5889,6 +5948,7 @@
       "id": "dire_wolf",
       "intelligent": null,
       "intro": "Large, savage, semi-intelligent wolves. Dwell in caves, mountains, and forests.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -5911,7 +5971,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Wolf.md",
       "saves": {
         "save_as": "2",
@@ -6038,6 +6100,7 @@
       "id": "djinni_lesser",
       "intelligent": true,
       "intro": "Highly magical, free-willed, intelligent beings from the elemental plane of air. Tall humanoids wreathed in clouds.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -6180,6 +6243,7 @@
       "id": "doppelganger",
       "intelligent": true,
       "intro": "Intelligent, human-sized shape-shifters of wicked character and highly magical nature.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -6286,6 +6350,7 @@
       "id": "draco",
       "intelligent": null,
       "intro": "6’ long, carnivorous lizards with skin flaps between legs that enable gliding. Usually dwell above ground, but sometimes shelter in caves. Sometimes attack humans.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -6397,6 +6462,7 @@
       "id": "draft_horse",
       "intelligent": null,
       "intro": "Bred for great strength and endurance. Used to pull vehicles and ploughs or as beasts of burden.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -6571,6 +6637,7 @@
       "id": "dragon_turtle",
       "intelligent": null,
       "intro": "Gargantuan sea monsters with the body and hard shell of a turtle and the head, tail, and legs of a dragon. Lurk in huge caves in the depths of the ocean, only rarely coming to the surface.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -6598,7 +6665,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon_Turtle.md",
       "saves": {
         "save_as": "15",
@@ -6702,6 +6771,7 @@
       "id": "driver_ant",
       "intelligent": null,
       "intro": "Giant (6’ long), omnivorous, black ants.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [
         {
@@ -6851,6 +6921,7 @@
       "id": "dryad",
       "intelligent": null,
       "intro": "Shy, peaceful, yet wary tree spirits that can manifest as beautiful female humanoids. Live in deep forests.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -6973,6 +7044,7 @@
       "id": "dwarf_monster",
       "intelligent": null,
       "intro": "Short, stocky, bearded demihumans who dwell in mountains and subterranean realms.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [
         {
@@ -7115,6 +7187,7 @@
       "id": "earth_elemental_greater",
       "intelligent": null,
       "intro": "Huge, humanoid figures of earth or stone.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -7138,7 +7211,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -7252,6 +7326,7 @@
       "id": "earth_elemental_intermediate",
       "intelligent": null,
       "intro": "Huge, humanoid figures of earth or stone.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -7275,7 +7350,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -7389,6 +7465,7 @@
       "id": "earth_elemental_lesser",
       "intelligent": null,
       "intro": "Huge, humanoid figures of earth or stone.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -7412,7 +7489,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -7554,6 +7632,7 @@
       "id": "efreeti_lesser",
       "intelligent": true,
       "intro": "Highly magical, free-willed, intelligent beings from the elemental plane of fire. Manifest as giant men with demonic faces and an aura of heat and smoke. Solidify out of billowing smoke clouds.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -7705,6 +7784,7 @@
       "id": "elephant",
       "intelligent": null,
       "intro": "Massive, tusked animals that dwell near subtropical forests. Wandering individuals or whole herds may be encountered.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -7727,7 +7807,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Elephant.md",
       "saves": {
         "save_as": "5",
@@ -7826,6 +7908,7 @@
       "id": "elf_monster",
       "intelligent": null,
       "intro": "Slender, fey demihumans with pointed ears. Live in harmony with nature, in beautiful natural settings.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [
         {
@@ -7943,6 +8026,7 @@
       "id": "ferret_giant",
       "intelligent": null,
       "intro": "3’ long ferrets that hunt giant rats in their burrows. Sometimes kept by humans for this aptitude.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -8053,6 +8137,7 @@
       "id": "fire_beetle",
       "intelligent": null,
       "intro": "2½’ long. Commonly found underground.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -8195,6 +8280,7 @@
       "id": "fire_elemental_greater",
       "intelligent": null,
       "intro": "Whirling columns of fire",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -8218,7 +8304,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -8339,6 +8426,7 @@
       "id": "fire_elemental_intermediate",
       "intelligent": null,
       "intro": "Whirling columns of fire",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -8362,7 +8450,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -8483,6 +8572,7 @@
       "id": "fire_elemental_lesser",
       "intelligent": null,
       "intro": "Whirling columns of fire",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -8506,7 +8596,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -8647,6 +8738,7 @@
       "id": "fire_giant",
       "intelligent": null,
       "intro": "16’ tall humanoids with black hair and red skin. Dress in armour fashioned from golden metals (brass, bronze, copper). Dwell in places of extreme heat (e.g. near volcanoes).",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -8670,7 +8762,8 @@
         }
       },
       "overrides_applied": [
-        "attacks.1.attacks.0.range_feet"
+        "attacks.1.attacks.0.range_feet",
+        "large"
       ],
       "page": "Giant.md",
       "saves": {
@@ -8824,6 +8917,7 @@
       "id": "flame_salamander",
       "intelligent": true,
       "intro": "12’–16’ long, intelligent serpents with lizard-like heads and legs. Bright orange/yellow/red scales. Natives of the plane of elemental fire, but also live in volcanoes and scorching deserts.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -8847,7 +8941,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Salamander.md",
       "saves": {
@@ -8980,6 +9075,7 @@
       "id": "freshwater_termite",
       "intelligent": null,
       "intro": "Giant (1’–5’ long), wood-eating, aquatic insects with a sack to take in and jet out water. Prone to feeding on passing ships. Only attack creatures if cornered.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -9137,6 +9233,7 @@
       "id": "frost_giant",
       "intelligent": null,
       "intro": "18’ tall humanoids with pale skin and pale, yellow or blue hair. Dress in furs or iron armour. Males have long beards.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -9160,7 +9257,8 @@
         }
       },
       "overrides_applied": [
-        "attacks.1.attacks.0.range_feet"
+        "attacks.1.attacks.0.range_feet",
+        "large"
       ],
       "page": "Giant.md",
       "saves": {
@@ -9307,6 +9405,7 @@
       "id": "frost_salamander",
       "intelligent": null,
       "intro": "Giant, 6-legged lizards with blue/white scales. Dwell in icy, wilderness regions.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -9475,6 +9574,7 @@
       "id": "gargoyle",
       "intelligent": null,
       "intro": "Magical monsters that look like hideous, horned, winged statues. Semi-intelligent and possessed of a great cunning.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -9594,6 +9694,7 @@
       "id": "gecko",
       "intelligent": null,
       "intro": "5’ long, carnivorous, nocturnal lizards. Light blue scales with orange spots.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -9741,6 +9842,7 @@
       "id": "gelatinous_cube",
       "intelligent": null,
       "intro": "10’ cubes of transparent jelly. Move through dungeons, absorbing debris and living creatures they come across.",
+      "large": true,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -9763,7 +9865,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Gelatinous_Cube.md",
       "saves": {
         "save_as": "2",
@@ -9892,6 +9996,7 @@
       "id": "ghoul",
       "intelligent": null,
       "intro": "Grotesque, animalistic, undead humans that crave the flesh of the living.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -9996,6 +10101,7 @@
       "id": "giant_bass",
       "intelligent": null,
       "intro": "Shy; only attack when seeing a bite-size (halfling-size or smaller) morsel close by.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10106,6 +10212,7 @@
       "id": "giant_bat",
       "intelligent": null,
       "intro": "Carnivorous bats that may attack adventurers, if hungry. 1-in-20 groups of giant bats are vampiric (see Giant Vampire Bat).",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10227,6 +10334,7 @@
       "id": "giant_catfish",
       "intelligent": null,
       "intro": "15’ long, pale white. Four feelers beside the mouth. Lurk in the mud at the bottom of rivers and lakes. Will attack creatures on the bottom or swimming above.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10249,7 +10357,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Fish%2C_Giant.md",
       "saves": {
         "save_as": "4",
@@ -10337,6 +10447,7 @@
       "id": "giant_crocodile",
       "intelligent": null,
       "intro": "More than 50’ long. Usually encountered in Lost World regions. Will attack small ships.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -10364,7 +10475,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Crocodile.md",
       "saves": {
         "save_as": "8",
@@ -10466,6 +10579,7 @@
       "id": "giant_hawk",
       "intelligent": null,
       "intro": "As big as a great dog. If hungry, may attack humans or similar-sized creatures.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10583,6 +10697,7 @@
       "id": "giant_piranha",
       "intelligent": null,
       "intro": "5’ long piranhas with black and green scales. Live in rivers (occasionally lakes) and attack anything in the water.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -10709,6 +10824,7 @@
       "id": "giant_rat",
       "intelligent": null,
       "intro": "3’ long (or larger), with black or grey fur. Often live in dark, dungeon areas and close to undead monsters.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10846,6 +10962,7 @@
       "id": "giant_rattler",
       "intelligent": null,
       "intro": "10’ long snakes with brown and white diamond patterns on their scales, and a rattle of rasping scales on their tails.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -10868,7 +10985,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Snake.md",
       "saves": {
         "save_as": "2",
@@ -10993,6 +11112,7 @@
       "id": "giant_roc",
       "intelligent": null,
       "intro": "Gigantic birds of prey that nest in the highest peaks of isolated mountain ranges. Will attack intruders, if approached carelessly.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [
         {
@@ -11025,7 +11145,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Roc.md",
       "saves": {
         "save_as": "18",
@@ -11133,6 +11255,7 @@
       "id": "giant_rockfish",
       "intelligent": null,
       "intro": "Spiny fish with lumpy, rock-like skin. Live in saltwater shallows. Normally passive, but highly aggressive if disturbed.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -11243,6 +11366,7 @@
       "id": "giant_sturgeon",
       "intelligent": null,
       "intro": "Huge (nearly 30’ long), aggressive fish with armour plating.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -11265,7 +11389,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Fish%2C_Giant.md",
       "saves": {
         "save_as": "5",
@@ -11369,6 +11495,7 @@
       "id": "giant_vampire_bat",
       "intelligent": null,
       "intro": "Nocturnal, flying mammals that roost in caves or ruins.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -11486,6 +11613,7 @@
       "id": "gnoll",
       "intelligent": null,
       "intro": "Lazy, humanoid hyenas of low intelligence that live by intimidation and theft. Legends say that gnolls were magically created by a wizard who crossbred gnomes and trolls.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -11641,6 +11769,7 @@
       "id": "gnome",
       "intelligent": null,
       "intro": "Short demihumans with long noses and beards. Smaller cousins of dwarves, whom they get along with. Prefer to live in burrows in non-mountainous country.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [
         {
@@ -11808,6 +11937,7 @@
       "id": "goblin",
       "intelligent": null,
       "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [
         {
@@ -12067,6 +12197,7 @@
       "id": "gold_dragon",
       "intelligent": null,
       "intro": "May be encountered in any terrain, often in the guise of a person or animal.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -12094,7 +12225,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "11",
@@ -12214,6 +12347,7 @@
       "id": "gorgon",
       "intelligent": null,
       "intro": "Magical monsters that resemble iron-scaled bulls. Dwell in plains or foothills.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -12333,6 +12467,7 @@
       "id": "great_white_shark",
       "intelligent": null,
       "intro": "30’ long (or bigger!); grey colouration with white belly. Sometimes attack small boats.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -12355,7 +12490,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Shark.md",
       "saves": {
         "save_as": "4",
@@ -12555,6 +12692,7 @@
       "id": "green_dragon",
       "intelligent": null,
       "intro": "Lair in jungles and forests.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -12582,7 +12720,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "8",
@@ -12705,6 +12845,7 @@
       "id": "green_slime",
       "intelligent": null,
       "intro": "Dripping, green slime that clings to walls and ceilings.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -12838,6 +12979,7 @@
       "id": "grey_ooze",
       "intelligent": null,
       "intro": "Slimy horrors that lurk on stone surfaces or among boulders.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -12976,6 +13118,7 @@
       "id": "griffon",
       "intelligent": null,
       "intro": "Large, rapacious predators combining the features of an eagle (head, wings, front claws) and a lion. Prey on horses.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -13003,7 +13146,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Griffon.md",
       "saves": {
         "save_as": "4",
@@ -13107,6 +13252,7 @@
       "id": "grizzly_bear",
       "intelligent": null,
       "intro": "Aggressive, 9’ tall. Silver-tipped fur, brown or reddish brown in colour. Live in forests and mountains. Favour eating meat.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -13129,7 +13275,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Bear.md",
       "saves": {
         "save_as": "2",
@@ -13228,6 +13376,7 @@
       "id": "halfling_monster",
       "intelligent": null,
       "intro": "Diminutive, furry-footed demihumans who dwell in small villages (30–300 inhabitants).",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -13384,6 +13533,7 @@
       "id": "harpy",
       "intelligent": null,
       "intro": "Hideous hags with the wings and lower bodies of giant eagles. Use their song to lure victims to their doom.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -13560,6 +13710,7 @@
       "id": "hellhound_3",
       "intelligent": true,
       "intro": "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -13733,6 +13884,7 @@
       "id": "hellhound_4",
       "intelligent": true,
       "intro": "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -13906,6 +14058,7 @@
       "id": "hellhound_5",
       "intelligent": true,
       "intro": "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -14079,6 +14232,7 @@
       "id": "hellhound_6",
       "intelligent": true,
       "intro": "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -14252,6 +14406,7 @@
       "id": "hellhound_7",
       "intelligent": true,
       "intro": "Monstrous, cunning, and very intelligent hounds, the size of a small pony. Breathe fire and love heat. Dwell in dungeons or near volcanoes.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -14366,6 +14521,7 @@
       "id": "hill_giant",
       "intelligent": null,
       "intro": "Hairy, brutish, 12’ tall humanoids of low intelligence. Dwell in foothills. Known to attack human settlements to steal food.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -14388,7 +14544,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Giant.md",
       "saves": {
         "save_as": "8",
@@ -14506,6 +14664,7 @@
       "id": "hippogriff",
       "intelligent": null,
       "intro": "Fantastic creatures combining the features of a giant eagle (head and forequarters) and a horse. Nest among craggy rocks.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -14623,6 +14782,7 @@
       "id": "hobgoblin",
       "intelligent": null,
       "intro": "Larger and nastier relatives of goblins. Dwell underground, but commonly seek prey above ground.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [
         {
@@ -14793,6 +14953,7 @@
       "id": "horned_chameleon",
       "intelligent": null,
       "intro": "7’ long lizards whose scales change colour as camouflage.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -14815,7 +14976,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Lizard%2C_Giant.md",
       "saves": {
         "save_as": "3",
@@ -14919,6 +15082,7 @@
       "id": "hydra_10",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -14941,7 +15105,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "10",
@@ -15045,6 +15211,7 @@
       "id": "hydra_11",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15067,7 +15234,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "11",
@@ -15171,6 +15340,7 @@
       "id": "hydra_12",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15193,7 +15363,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "12",
@@ -15297,6 +15469,7 @@
       "id": "hydra_5",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15319,7 +15492,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "5",
@@ -15423,6 +15598,7 @@
       "id": "hydra_6",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15445,7 +15621,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "6",
@@ -15549,6 +15727,7 @@
       "id": "hydra_7",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15571,7 +15750,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "7",
@@ -15675,6 +15856,7 @@
       "id": "hydra_8",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15697,7 +15879,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "8",
@@ -15801,6 +15985,7 @@
       "id": "hydra_9",
       "intelligent": null,
       "intro": "Large, dragon-like creatures with multiple, serpentine heads. Sea hydras (adapted to water, with fins) also exist.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -15823,7 +16008,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Hydra.md",
       "saves": {
         "save_as": "9",
@@ -15968,6 +16155,7 @@
       "id": "insect_swarm_2",
       "intelligent": null,
       "intro": "Swarms of many tiny insects that may be encountered protecting their nest. May also be drawn to light or unusual smells.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -16138,6 +16326,7 @@
       "id": "insect_swarm_3",
       "intelligent": null,
       "intro": "Swarms of many tiny insects that may be encountered protecting their nest. May also be drawn to light or unusual smells.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -16308,6 +16497,7 @@
       "id": "insect_swarm_4",
       "intelligent": null,
       "intro": "Swarms of many tiny insects that may be encountered protecting their nest. May also be drawn to light or unusual smells.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -16439,6 +16629,7 @@
       "id": "invisible_stalker_monster",
       "intelligent": true,
       "intro": "Highly intelligent, magical creatures summoned from another plane of existence to perform tasks for powerful magic-users.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -16577,6 +16768,7 @@
       "id": "iron_living_statue",
       "intelligent": null,
       "intro": "Animated statues of any size and material (three types described below; others may be invented by the referee).",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -16736,6 +16928,7 @@
       "id": "killer_bee",
       "intelligent": null,
       "intro": "Giant (1’ long) bees of aggressive temperament. Build hives underground.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -16857,6 +17050,7 @@
       "id": "killer_whale",
       "intelligent": null,
       "intro": "25’ long, carnivorous whales. Dwell in cold waters and hunt sea creatures (including other whales).",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -16879,7 +17073,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Whale.md",
       "saves": {
         "save_as": "3",
@@ -16999,6 +17195,7 @@
       "id": "kobold",
       "intelligent": null,
       "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [
         {
@@ -17127,6 +17324,7 @@
       "id": "large_crocodile",
       "intelligent": null,
       "intro": "20’ or more long. May attack small watercraft (canoes, rafts).",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -17154,7 +17352,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Crocodile.md",
       "saves": {
         "save_as": "3",
@@ -17256,6 +17456,7 @@
       "id": "large_herd_animal",
       "intelligent": null,
       "intro": "For example: elk or moose.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -17401,6 +17602,7 @@
       "id": "large_roc",
       "intelligent": null,
       "intro": "Gigantic birds of prey that nest in the highest peaks of isolated mountain ranges. Will attack intruders, if approached carelessly.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [
         {
@@ -17433,7 +17635,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Roc.md",
       "saves": {
         "save_as": "6",
@@ -17539,6 +17743,7 @@
       "id": "leech_giant",
       "intelligent": null,
       "intro": "Horrid, 3–4’ long, slug-like creatures with sucker mouths. Lurk in swamps.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -17677,6 +17882,7 @@
       "id": "lion",
       "intelligent": null,
       "intro": "Hunt in groups called “prides”. Live in hot regions, typically in savannah or scrublands close to deserts.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -17798,6 +18004,7 @@
       "id": "lizard_man",
       "intelligent": null,
       "intro": "Semi-intelligent, tribal, aquatic humanoids with reptilian heads and tails. Often encountered in swamps and dungeons, or along rivers and coastlines.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -17929,6 +18136,7 @@
       "id": "mako_shark",
       "intelligent": null,
       "intro": "15’ long; bluish-grey or tan colouration.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -17951,7 +18159,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Shark.md",
       "saves": {
         "save_as": "2",
@@ -18082,6 +18292,7 @@
       "id": "manticore",
       "intelligent": null,
       "intro": "Monstrosities with the face of a man, the body of a lion, bat-like wings, and a tail bristling with spikes. Love eating humans. Dwell in wild, mountainous regions.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -18236,6 +18447,7 @@
       "id": "mastodon",
       "intelligent": null,
       "intro": "Shaggy elephants with large tusks. Live in icy or Lost World regions.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -18378,6 +18590,7 @@
       "id": "medium",
       "intelligent": null,
       "intro": "1st level NPC magic-users.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -18504,6 +18717,7 @@
       "id": "medium_herd_animal",
       "intelligent": null,
       "intro": "For example: caribou or oxen.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -18657,6 +18871,7 @@
       "id": "medusa",
       "intelligent": null,
       "intro": "Deadly creatures of a magical nature that look like women with writhing snakes in place of hair.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -18820,6 +19035,7 @@
       "id": "merchant",
       "intelligent": null,
       "intro": "Organized traders who travel between settlements in well-armed caravans, buying and selling trade goods (e.g. gold, jewels, silk, spices, wine, etc.).",
+      "large": false,
       "morale": null,
       "morale_alternates": [],
       "movement": [
@@ -18955,6 +19171,7 @@
       "id": "merman",
       "intelligent": null,
       "intro": "Aquatic humanoids with fish tails in place of legs. Live in coastal waters, farming seaweed and hunting fish.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -19116,6 +19333,7 @@
       "id": "minotaur",
       "intelligent": null,
       "intro": "Large, brutish, bull-headed men with a craving for human flesh. Dwell in mazes and labyrinths.",
+      "large": true,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -19140,7 +19358,8 @@
       },
       "overrides_applied": [
         "always_attacks",
-        "attacks"
+        "attacks",
+        "large"
       ],
       "page": "Minotaur.md",
       "saves": {
@@ -19259,6 +19478,7 @@
       "id": "mountain_lion",
       "intelligent": null,
       "intro": "Have yellow-brown fur and favour mountains, deserts, and forests. Will occasionally venture into dungeons.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -19404,6 +19624,7 @@
       "id": "mule",
       "intelligent": null,
       "intro": "Stubborn horse/donkey cross-breeds used as beasts of burden.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -19553,6 +19774,7 @@
       "id": "mummy",
       "intelligent": null,
       "intro": "Undead humanoids wrapped in funerary bandages. Haunt ruins and tombs.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -19679,6 +19901,7 @@
       "id": "narwhal",
       "intelligent": true,
       "intro": "15’ long, intelligent, magical whales with grey to white skin and an 8’ long, spiralling horn on their nose. Live independent and secretive lives in arctic waters.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -19702,7 +19925,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Whale.md",
       "saves": {
@@ -19816,6 +20040,7 @@
       "id": "neanderthal_caveman",
       "intelligent": null,
       "intro": "Squat, powerful, primitive demihumans with ape-like faces. Dwell in caverns and hunt cave bears. Shy of contact with humans (with whom they are related), but friendly with dwarves and gnomes.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -19979,6 +20204,7 @@
       "id": "nixie",
       "intelligent": null,
       "intro": "3’ tall sprites that appear as attractive women with blueish, greenish, or greyish skin. Lair in the deepest parts of rivers and lakes.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -20102,6 +20328,7 @@
       "id": "noble",
       "intelligent": null,
       "intro": "Powerful humans with noble titles (e.g. Count, Duke, Knight, etc.). Dwell in castles.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -20273,6 +20500,7 @@
       "id": "nomad",
       "intelligent": null,
       "intro": "Superstitious tribes who wander steppes and desert regions, living in tents or temporary huts. Demeanour depends on the tribe: some are warlike, others peaceful.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -20408,6 +20636,7 @@
       "id": "normal_bat",
       "intelligent": null,
       "intro": "Nocturnal, flying mammals that roost in caves or ruins.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -20523,6 +20752,7 @@
       "id": "normal_crocodile",
       "intelligent": null,
       "intro": "Large reptiles that are ungainly on land and live primarily in water, lurking just beneath the surface of subtropical swamps and lazy rivers. If hungry, attack any creatures that venture into the water.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -20550,7 +20780,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Crocodile.md",
       "saves": {
         "save_as": "1",
@@ -20645,6 +20877,7 @@
       "id": "normal_hawk",
       "intelligent": null,
       "intro": "Small birds of prey. Will only attack humans if they appear defenceless.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -20759,6 +20992,7 @@
       "id": "normal_human",
       "intelligent": null,
       "intro": "Non-adventuring humans without a character class. Artists, beggars, children, craftspeople, farmers, fishermen, housewives, scholars, slaves.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -20901,6 +21135,7 @@
       "id": "normal_rat",
       "intelligent": null,
       "intro": "Swarming packs of 6” to 2’ long individuals, with brown or grey fur.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -21044,6 +21279,7 @@
       "id": "normal_rhinoceros",
       "intelligent": null,
       "intro": "Dim, armoured, herbivorous mammals.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -21161,6 +21397,7 @@
       "id": "normal_wolf",
       "intelligent": null,
       "intro": "Dwell primarily in wild lands, but occasionally lair in caves.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [
         {
@@ -21300,6 +21537,7 @@
       "id": "ochre_jelly",
       "intelligent": null,
       "intro": "Giant, ochre amoeboids.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -21440,6 +21678,7 @@
       "id": "octopus_giant",
       "intelligent": null,
       "intro": "Giant, eight-armed cephalopods. Lurk in coastal waters, close to settlements.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -21559,6 +21798,7 @@
       "id": "ogre",
       "intelligent": null,
       "intro": "Frightful humanoids, 8–10’ tall, dressed in animal hides. Often dwell in caves.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -21581,7 +21821,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Ogre.md",
       "saves": {
         "save_as": "4",
@@ -21687,6 +21929,7 @@
       "id": "oil_beetle",
       "intelligent": null,
       "intro": "3’ long, burrowing beetles sometimes encountered below ground.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -21850,6 +22093,7 @@
       "id": "orc",
       "intelligent": null,
       "intro": "Ugly, bad-tempered, animalistic humanoids who live underground and are active at night. Sadistic bullies who hate other living creatures and delight in killing.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [
         {
@@ -21990,6 +22234,7 @@
       "id": "owl_bear",
       "intelligent": null,
       "intro": "Huge (8’ tall, 1,500 pounds), ill-tempered, carnivorous bear-like creature with the face of an owl. Owl bears are found in dense forests and underground.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -22012,7 +22257,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Owl_Bear.md",
       "saves": {
         "save_as": "3",
@@ -22130,6 +22377,7 @@
       "id": "panther",
       "intelligent": null,
       "intro": "High-speed hunters that live in plains and forests.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -22256,6 +22504,7 @@
       "id": "pegasus",
       "intelligent": null,
       "intro": "Semi-intelligent winged horses that are wilful and timid.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -22428,6 +22677,7 @@
       "id": "pirate",
       "intelligent": null,
       "intro": "Sailors who make a living by raiding coastal settlements, robbing other ships, and illegal slaving. Typically ply the open seas. Renowned for their ruthless and evil ways.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -22560,6 +22810,7 @@
       "id": "pit_viper",
       "intelligent": null,
       "intro": "5’ long snakes with grey/green scales.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -22689,6 +22940,7 @@
       "id": "pixie",
       "intelligent": null,
       "intro": "1–2’ tall humanoids with insectoid wings. Distant relatives of elves.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -22835,6 +23087,7 @@
       "id": "polar_bear",
       "intelligent": null,
       "intro": "Aggressive, white-furred bears that stand 11’ tall and live in cold regions. Favours eating fish.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -22857,7 +23110,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Bear.md",
       "saves": {
         "save_as": "3",
@@ -22939,6 +23194,7 @@
       "id": "pteranodon",
       "intelligent": null,
       "intro": "Wingspan of up to 50’. Highly aggressive; often prey on humanoids.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -22961,7 +23217,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Pterosaur.md",
       "saves": {
         "save_as": "3",
@@ -23043,6 +23301,7 @@
       "id": "pterodactyl",
       "intelligent": null,
       "intro": "8–10’ wingspan. Prey on small to medium animals, but will attack humanoids, if very hungry.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -23065,7 +23324,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Pterosaur.md",
       "saves": {
         "save_as": "1",
@@ -23185,6 +23446,7 @@
       "id": "purple_worm",
       "intelligent": null,
       "intro": "Gigantic, slimy worms with bodies 100’ long and 8–10’ thick. Bore tunnels through the earth and come to the surface to eat other creatures.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -23207,7 +23469,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Purple_Worm.md",
       "saves": {
         "save_as": "8",
@@ -23416,6 +23680,7 @@
       "id": "red_dragon",
       "intelligent": null,
       "intro": "Dwell in hills and mountains.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -23443,7 +23708,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "10",
@@ -23563,6 +23830,7 @@
       "id": "rhagodessa",
       "intelligent": null,
       "intro": "Huge, hairy, nocturnal arachnid carnivores with large heads and mandibles and 10 legs. Yellow head and abdomen, dark brown thorax. Dwell in caves, hunt voraciously.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -23585,7 +23853,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Rhagodessa.md",
       "saves": {
         "save_as": "2",
@@ -23682,6 +23952,7 @@
       "id": "riding_horse",
       "intelligent": null,
       "intro": "Lightly built horses adapted to run at high speed. Can survive purely on grass, wherever available.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -23806,6 +24077,7 @@
       "id": "robber_fly",
       "intelligent": null,
       "intro": "3’ long, carnivorous flies with yellow and black stripes. Look similar to killer bees, which they hunt. May attack humans.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -23937,6 +24209,7 @@
       "id": "rock_baboon",
       "intelligent": null,
       "intro": "Large, ferocious, semi-intelligent baboons that live in packs led by a powerful male. Communicate with screams. Omnivorous, but prefer flesh.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -23959,7 +24232,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Rock_Baboon.md",
       "saves": {
         "save_as": "2",
@@ -24060,6 +24335,7 @@
       "id": "rock_living_statue",
       "intelligent": null,
       "intro": "Stony crust filled with magma which they shoot from their fingertips.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -24175,6 +24451,7 @@
       "id": "rock_python",
       "intelligent": null,
       "intro": "20’ long snakes with spiralling brown and yellow patterns on their scales.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -24197,7 +24474,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Snake.md",
       "saves": {
         "save_as": "3",
@@ -24296,6 +24575,7 @@
       "id": "rust_monster",
       "intelligent": null,
       "intro": "Magical, armadillo-like creatures with long tails and two long, antennae-like feelers. Feed on rusted metal.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -24434,6 +24714,7 @@
       "id": "sabre_toothed_tiger",
       "intelligent": null,
       "intro": "Huge, aggressive cats with foot-long fangs. Normally only found in Lost World regions.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -24456,7 +24737,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Cat%2C_Great.md",
       "saves": {
         "save_as": "4",
@@ -24588,6 +24871,7 @@
       "id": "saltwater_termite",
       "intelligent": null,
       "intro": "Giant (1’–5’ long), wood-eating, aquatic insects with a sack to take in and jet out water. Prone to feeding on passing ships. Only attack creatures if cornered.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -24732,6 +25016,7 @@
       "id": "scorpion_giant",
       "intelligent": null,
       "intro": "Huge arachnids, as big as a small horse, with pincers and deadly stingers. Dwell in caverns, ruins, and deserts.",
+      "large": true,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -24754,7 +25039,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Scorpion%2C_Giant.md",
       "saves": {
         "save_as": "2",
@@ -24948,6 +25235,7 @@
       "id": "sea_dragon",
       "intelligent": true,
       "intro": "Intelligent, aquatic dragons with green scales, fin-like wings, and a yellowish crest. Dwell in the depths of the ocean, inhabiting caverns or shipwrecks. Sometimes attack vessels to steal their treasure and eat the crew.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -24976,7 +25264,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Dragon.md",
       "saves": {
@@ -25095,6 +25384,7 @@
       "id": "sea_serpent_lesser",
       "intelligent": null,
       "intro": "20’–30’ long, serpent-like sea monsters with rows of many fins.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -25117,7 +25407,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Sea_Serpent_%28Lesser%29.md",
       "saves": {
         "save_as": "3",
@@ -25223,6 +25515,7 @@
       "id": "sea_snake",
       "intelligent": null,
       "intro": "6’ long snakes that live underwater, coming up for breath only once per hour. Will prey on humans.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -25361,6 +25654,7 @@
       "id": "shadow",
       "intelligent": true,
       "intro": "Intelligent, incorporeal (but not undead) monsters that look like shadows. Able to slightly change their shape.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -25506,6 +25800,7 @@
       "id": "shrew_giant",
       "intelligent": null,
       "intro": "Brown-furred, mole-like, insectivores with long snouts. Dwell underground; skilled burrowers.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -25599,6 +25894,7 @@
       "id": "shrieker",
       "intelligent": null,
       "intro": "Giant, subterranean mushrooms that can creep around slowly.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -25715,6 +26011,7 @@
       "id": "skeleton",
       "intelligent": null,
       "intro": "Skeletal remains of humanoids, reanimated as guardians by powerful magic-users or clerics. Often encountered in cemeteries, crypts, or other forlorn places.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -25839,6 +26136,7 @@
       "id": "small_herd_animal_1",
       "intelligent": null,
       "intro": "For example: antelope, deer, goats.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -25963,6 +26261,7 @@
       "id": "small_herd_animal_2",
       "intelligent": null,
       "intro": "For example: antelope, deer, goats.",
+      "large": false,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -26108,6 +26407,7 @@
       "id": "small_roc",
       "intelligent": null,
       "intro": "Gigantic birds of prey that nest in the highest peaks of isolated mountain ranges. Will attack intruders, if approached carelessly.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [
         {
@@ -26140,7 +26440,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Roc.md",
       "saves": {
         "save_as": "3",
@@ -26257,6 +26559,7 @@
       "id": "spectre",
       "intelligent": null,
       "intro": "Incorporeal phantoms; one of the most powerful undead monsters.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -26402,6 +26705,7 @@
       "id": "sperm_whale",
       "intelligent": null,
       "intro": "Gargantuan whales up to 60’ long. Dwell in open oceans and hunt deep sea monsters (e.g. giant squids).",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -26424,7 +26728,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Whale.md",
       "saves": {
         "save_as": "15",
@@ -26548,6 +26854,7 @@
       "id": "spitting_cobra",
       "intelligent": null,
       "intro": "3’ long snakes with grey/white scales. Prefer to attack from a distance with spit.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -26674,6 +26981,7 @@
       "id": "sprite",
       "intelligent": null,
       "intro": "1’ tall, winged humanoids, related to pixies and elves. They are shy, but driven by curiosity and their odd sense of humour.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -26861,6 +27169,7 @@
       "id": "squid_giant",
       "intelligent": null,
       "intro": "Giant, ten-armed cephalopods. Two of the ten arms are larger, and may be used to attack ships. Dwell in the depths of the sea, only surface to find prey.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -26992,6 +27301,7 @@
       "id": "stegosaurus",
       "intelligent": null,
       "intro": "Stocky, herbivorous dinosaurs with a ridge of plates along their backs, and a tail studded with spikes (used to deter attackers). Dwell in sub-tropical Lost World environments.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -27118,6 +27428,7 @@
       "id": "stirge",
       "intelligent": null,
       "intro": "Feathered, bird-like creatures with long, sharp beaks.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -27268,6 +27579,7 @@
       "id": "stone_giant",
       "intelligent": null,
       "intro": "14’ tall humanoids with stone-like, grey skin. Dwell in natural caverns or primitive huts built of stone.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -27291,7 +27603,8 @@
         }
       },
       "overrides_applied": [
-        "attacks.1.attacks.0.range_feet"
+        "attacks.1.attacks.0.range_feet",
+        "large"
       ],
       "page": "Giant.md",
       "saves": {
@@ -27429,6 +27742,7 @@
       "id": "storm_giant",
       "intelligent": null,
       "intro": "22’ tall humanoids with bronze-hued skin and garish hair (red or yellow).",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -27451,7 +27765,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Giant.md",
       "saves": {
         "save_as": "15",
@@ -27583,6 +27899,7 @@
       "id": "swamp_termite",
       "intelligent": null,
       "intro": "Giant (1’–5’ long), wood-eating, aquatic insects with a sack to take in and jet out water. Prone to feeding on passing ships. Only attack creatures if cornered.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -27711,6 +28028,7 @@
       "id": "tarantella",
       "intelligent": null,
       "intro": "7’ long, hairy hunting spiders that resemble tarantulas. Magical in nature.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -27733,7 +28051,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Spider%2C_Giant.md",
       "saves": {
         "save_as": "2",
@@ -27863,6 +28183,7 @@
       "id": "thoul",
       "intelligent": null,
       "intro": "Magical monstrosities that look like hobgoblins (except on close inspection), but combine the powers of ghouls and trolls. Sometimes live among hobgoblins.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -28010,6 +28331,7 @@
       "id": "tiger",
       "intelligent": null,
       "intro": "Large, solitary hunters with striped camouflage markings. Favour woodlands and cooler regions.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -28032,7 +28354,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Cat%2C_Great.md",
       "saves": {
         "save_as": "3",
@@ -28114,6 +28438,7 @@
       "id": "tiger_beetle",
       "intelligent": null,
       "intro": "Carnivorous, 4’ long, tiger-striped beetles with powerful, crushing mandibles. Hunt robber flies, but sometimes eat humans.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -28252,6 +28577,7 @@
       "id": "titanothere",
       "intelligent": null,
       "intro": "Giant (12’ at the shoulder), ancient relatives of the rhinoceros, with massive, blunt horns. Eat grass and tree leaves. Dwell in small herds in Lost World grasslands.",
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -28274,7 +28600,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Titanothere.md",
       "saves": {
         "save_as": "6",
@@ -28376,6 +28704,7 @@
       "id": "toad_giant",
       "intelligent": null,
       "intro": "Warty amphibians with long, sticky tongues. As large as a great hound, weighing 150 to 250 pounds.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -28497,6 +28826,7 @@
       "id": "trader",
       "intelligent": null,
       "intro": "1st level fighters who live by trading in borderland areas.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -28624,6 +28954,7 @@
       "id": "treant",
       "intelligent": null,
       "intro": "Giant (18’ tall) humanoids that look like trees. Dwell in forests. Are concerned only with protecting the plants of their home. Speak their own long-winded and circuitous language.",
+      "large": true,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -28646,7 +28977,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Treant.md",
       "saves": {
         "save_as": "8",
@@ -28769,6 +29102,7 @@
       "id": "triceratops",
       "intelligent": null,
       "intro": "Massive (12’ to the shoulder, almost 40’ long), aggressive, herbivorous dinosaurs with a protective crest behind the head, and three long horns. Dwell in Lost World grasslands.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -28791,7 +29125,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Triceratops.md",
       "saves": {
         "save_as": "6",
@@ -28909,6 +29245,7 @@
       "id": "troglodyte",
       "intelligent": true,
       "intro": "Intelligent, reptilian humanoids with agile hands, long legs, short tails, and spiky combs on their heads and arms.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -29066,6 +29403,7 @@
       "id": "troll",
       "intelligent": true,
       "intro": "Intelligent, wicked, 8’ tall humanoids with emaciated, rubbery bodies. Consume the flesh of other humanoids. Dwell underground, in barren wilderness, and in the ruined homes of former victims.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [
         {
@@ -29094,7 +29432,8 @@
         }
       },
       "overrides_applied": [
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Troll.md",
       "saves": {
@@ -29199,6 +29538,7 @@
       "id": "tuatara",
       "intelligent": null,
       "intro": "8’ long, iguana-like, carnivorous lizards with olive scales and a ridge of white spikes along the back. Have been known to attack humans.",
+      "large": true,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -29221,7 +29561,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Lizard%2C_Giant.md",
       "saves": {
         "save_as": "4",
@@ -29311,6 +29653,7 @@
       "id": "tyrannosaurus_rex",
       "intelligent": null,
       "intro": "Great (over 20’ tall), two-legged, predatory dinosaurs with huge jaws. Hunt human-sized or larger prey. Dwell in Lost World regions.",
+      "large": true,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -29333,7 +29676,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Tyrannosaurus_Rex.md",
       "saves": {
         "save_as": "10",
@@ -29444,6 +29789,7 @@
       "id": "unicorn",
       "intelligent": null,
       "intro": "Fantastic creatures that appear as elegant horses with a long horn. Unicorns are timid, but proud and wilful.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -29669,6 +30015,7 @@
       "id": "vampire_7",
       "intelligent": null,
       "intro": "Greatly feared undead monsters that live by drinking the blood of mortals. Dwell in ruins, tombs, and deserted locales.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -29896,6 +30243,7 @@
       "id": "vampire_8",
       "intelligent": null,
       "intro": "Greatly feared undead monsters that live by drinking the blood of mortals. Dwell in ruins, tombs, and deserted locales.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -30123,6 +30471,7 @@
       "id": "vampire_9",
       "intelligent": null,
       "intro": "Greatly feared undead monsters that live by drinking the blood of mortals. Dwell in ruins, tombs, and deserted locales.",
+      "large": false,
       "morale": 11,
       "morale_alternates": [],
       "movement": [
@@ -30239,6 +30588,7 @@
       "id": "veteran_1",
       "intelligent": null,
       "intro": "Low level fighters, often on their way to or from war.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -30355,6 +30705,7 @@
       "id": "veteran_2",
       "intelligent": null,
       "intro": "Low level fighters, often on their way to or from war.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -30471,6 +30822,7 @@
       "id": "veteran_3",
       "intelligent": null,
       "intro": "Low level fighters, often on their way to or from war.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -30604,6 +30956,7 @@
       "id": "war_horse",
       "intelligent": null,
       "intro": "Bred for strength and courage in battle. Adapted to short bursts of speed; not suited to long-distance riding.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -30728,6 +31081,7 @@
       "id": "warp_beast",
       "intelligent": null,
       "intro": "Large, black, six-legged, semi-intelligent monsters. Look similar to panthers with a tentacle growing from each front shoulder. Tentacles ridged with razor-sharp edges.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -30750,7 +31104,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Warp_Beast.md",
       "saves": {
         "save_as": "6",
@@ -30865,6 +31221,7 @@
       "id": "water_elemental_greater",
       "intelligent": null,
       "intro": "Huge waves of water.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -30893,7 +31250,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -31007,6 +31365,7 @@
       "id": "water_elemental_intermediate",
       "intelligent": null,
       "intro": "Huge waves of water.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -31035,7 +31394,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -31149,6 +31509,7 @@
       "id": "water_elemental_lesser",
       "intelligent": null,
       "intro": "Huge waves of water.",
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -31177,7 +31538,8 @@
         }
       },
       "overrides_applied": [
-        "categories"
+        "categories",
+        "large"
       ],
       "page": "Elemental.md",
       "saves": {
@@ -31296,6 +31658,7 @@
       "id": "weasel_giant",
       "intelligent": null,
       "intro": "8’ to 9’ long, vicious, predatory mammals with rich fur of brown, gold, or white. Dwell in subterranean tunnels, hunting alone or in small groups.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -31318,7 +31681,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Weasel%2C_Giant.md",
       "saves": {
         "save_as": "3",
@@ -31501,6 +31866,7 @@
       "id": "werebear",
       "intelligent": true,
       "intro": "Highly intelligent, also in bear form. Dwell alone or among normal bears.",
+      "large": false,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -31687,6 +32053,7 @@
       "id": "wereboar",
       "intelligent": null,
       "intro": "Semi-intelligent and irascible. In human form, often appear like berserkers.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -31897,6 +32264,7 @@
       "id": "wererat",
       "intelligent": true,
       "intro": "Intelligent, humanoid rats who can change into normal humans.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -32097,6 +32465,7 @@
       "id": "weretiger",
       "intelligent": null,
       "intro": "Exhibit feline behaviour: curious, but dangerous when cornered. Talented swimmers and trackers.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -32281,6 +32650,7 @@
       "id": "werewolf",
       "intelligent": null,
       "intro": "Semi-intelligent pack hunters.",
+      "large": false,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -32510,6 +32880,7 @@
       "id": "white_dragon",
       "intelligent": null,
       "intro": "Found in cold regions.",
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -32537,7 +32908,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Dragon.md",
       "saves": {
         "save_as": "6",
@@ -32655,6 +33028,7 @@
       "id": "wight",
       "intelligent": null,
       "intro": "Corpses of humans or demihumans, possessed by malevolent spirits.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -32774,6 +33148,7 @@
       "id": "wild_horse",
       "intelligent": null,
       "intro": "Lightly built horses adapted to run at high speed. Can survive purely on grass, wherever available.",
+      "large": false,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -32934,6 +33309,7 @@
       "id": "wood_golem",
       "intelligent": null,
       "intro": "3’ tall, roughly constructed, humanoid figures of wood.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -33074,6 +33450,7 @@
       "id": "woolly_rhinoceros",
       "intelligent": null,
       "intro": "Giant rhinoceroses adapted for cold climates: their bodies covered with shaggy, white fur. Live in herds, in cold Lost World areas.",
+      "large": false,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -33226,6 +33603,7 @@
       "id": "wraith",
       "intelligent": null,
       "intro": "Incorporeal, undead monsters that appear as pale, human-like forms of coalescing mist. Dwell in deserted regions or in the homes of former victims.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -33361,6 +33739,7 @@
       "id": "wyvern",
       "intelligent": null,
       "intro": "Winged, two-legged, dragon-like monsters with a long tail tipped with a venomous stinger. Dwell in any terrain, but favour cliffs and forests.",
+      "large": false,
       "morale": 9,
       "morale_alternates": [],
       "movement": [
@@ -33510,6 +33889,7 @@
       "id": "yellow_mould",
       "intelligent": null,
       "intro": "Deadly fungus that covers walls, ceilings, and other surfaces.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -33642,6 +34022,7 @@
       "id": "zombie",
       "intelligent": null,
       "intro": "Listless, humanoid corpses, reanimated as guardians by powerful clerics or wizards.",
+      "large": false,
       "morale": 12,
       "morale_alternates": [],
       "movement": [

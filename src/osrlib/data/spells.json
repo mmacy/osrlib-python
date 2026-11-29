@@ -6368,6 +6368,7 @@
           "id": "conjured_snake",
           "intelligent": null,
           "intro": "Sticks miraculously transformed into snakes.",
+          "large": false,
           "morale": 7,
           "morale_alternates": [],
           "movement": [

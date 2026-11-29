@@ -8655,6 +8655,7 @@ def _resolve_routine(
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
                 monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
+                attacker_large=_template_large(monster),
             )
             result = resolve_attack(
                 monster,
@@ -8670,6 +8671,15 @@ def _resolve_routine(
                 events.extend(_apply_hit_effects(session, monster, target, attack))
             events.extend(_identify_worn_items(session, target))
     return events
+
+
+def _template_large(monster) -> bool:
+    """Whether a monster's template says it's larger than human-sized (see `MonsterTemplate.large`).
+
+    An NPC adventurer is a character, and characters are human-sized or smaller, so it's never large.
+    """
+    template = getattr(monster, "template", None)
+    return bool(getattr(template, "large", False))
 
 
 def _routine(monster: MonsterInstance, routine: int | None) -> AttackRoutine | None:

@@ -453,7 +453,8 @@ class AttackContext(_Model):
     attacker_large: bool = False
     """Whether the attacker is a large creature.
 
-    A halfling defender then gets its armour class bonus against large opponents.
+    A halfling defender then gets its armour class bonus against large opponents. A battle in a session sets it
+    for a monster's attack from the template's [`large`][osrlib.core.monsters.MonsterTemplate.large].
     """
 
     lit: bool = False

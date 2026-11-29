@@ -348,5 +348,435 @@
     "id": "minotaur",
     "reason": "Reaction hand-curated: the stat block has no reaction row, and the minotaur's SRD entry says 'Aggressive: Attack same size or smaller creatures on sight.' Every party member is a minotaur's size or smaller, so osrlib reads the condition as always true of a party, and the minotaur always attacks it.",
     "set": { "always_attacks": true }
+  },
+  {
+    "id": "air_elemental_greater",
+    "reason": "Size hand-curated: the stat block has no size row, and the air elemental's SRD entry says 'Huge vortexes of whirling air.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "air_elemental_intermediate",
+    "reason": "Size hand-curated: the stat block has no size row, and the air elemental's SRD entry says 'Huge vortexes of whirling air.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "air_elemental_lesser",
+    "reason": "Size hand-curated: the stat block has no size row, and the air elemental's SRD entry says 'Huge vortexes of whirling air.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "basilisk",
+    "reason": "Size hand-curated: the stat block has no size row, and the basilisk's SRD entry says '10’ long, serpentine lizards', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "black_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the black dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "black_pudding",
+    "reason": "Size hand-curated: the stat block has no size row, and the black pudding's SRD entry says 'Huge (5’–30’ across)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "blue_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the blue dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "bugbear",
+    "reason": "Size hand-curated: the stat block has no size row, and the bugbear's SRD entry says 'Large, hairy goblins', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "bull_shark",
+    "reason": "Size hand-curated: the stat block has no size row, and the bull shark's SRD entry says '8’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "caecilia",
+    "reason": "Size hand-curated: the stat block has no size row, and the caecilia's SRD entry says 'Gigantic (30’ long)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "carcass_crawler",
+    "reason": "Size hand-curated: the stat block has no size row, and the carcass crawler's SRD entry says '9’ long, 3’ high', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "cave_bear",
+    "reason": "Size hand-curated: the stat block has no size row, and the cave bear's SRD entry says '15’ tall grizzly bears', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "cloud_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the cloud giant's SRD entry says '20’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "cyclops",
+    "reason": "Size hand-curated: the stat block has no size row, and the cyclops's SRD entry says '20’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "dire_wolf",
+    "reason": "Size hand-curated: the stat block has no size row, and the dire wolf's SRD entry says 'Large, savage, semi-intelligent wolves', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "dragon_turtle",
+    "reason": "Size hand-curated: the stat block has no size row, and the dragon turtle's SRD entry says 'Gargantuan sea monsters', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "earth_elemental_greater",
+    "reason": "Size hand-curated: the stat block has no size row, and the earth elemental's SRD entry says 'Huge, humanoid figures of earth or stone.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "earth_elemental_intermediate",
+    "reason": "Size hand-curated: the stat block has no size row, and the earth elemental's SRD entry says 'Huge, humanoid figures of earth or stone.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "earth_elemental_lesser",
+    "reason": "Size hand-curated: the stat block has no size row, and the earth elemental's SRD entry says 'Huge, humanoid figures of earth or stone.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "elephant",
+    "reason": "Size hand-curated: the stat block has no size row, and the elephant's SRD entry says 'Massive, tusked animals', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "fire_elemental_greater",
+    "reason": "Size hand-curated: the stat block has no size row, and the fire elemental's SRD entry says '8’ tall, 8’ across / 12’ tall, 12’ across / 16’ tall, 16’ across', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "fire_elemental_intermediate",
+    "reason": "Size hand-curated: the stat block has no size row, and the fire elemental's SRD entry says '8’ tall, 8’ across / 12’ tall, 12’ across / 16’ tall, 16’ across', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "fire_elemental_lesser",
+    "reason": "Size hand-curated: the stat block has no size row, and the fire elemental's SRD entry says '8’ tall, 8’ across / 12’ tall, 12’ across / 16’ tall, 16’ across', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "fire_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the fire giant's SRD entry says '16’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "flame_salamander",
+    "reason": "Size hand-curated: the stat block has no size row, and the flame salamander's SRD entry says '12’–16’ long, intelligent serpents', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "frost_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the frost giant's SRD entry says '18’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "gelatinous_cube",
+    "reason": "Size hand-curated: the stat block has no size row, and the gelatinous cube's SRD entry says '10’ cubes of transparent jelly', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "giant_catfish",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant catfish's SRD entry says '15’ long, pale white', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "giant_crocodile",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant crocodile's SRD entry says 'More than 50’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "giant_rattler",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant rattler's SRD entry says '10’ long snakes', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "giant_roc",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant roc's SRD entry says 'Gigantic birds of prey', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "giant_sturgeon",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant sturgeon's SRD entry says 'Huge (nearly 30’ long)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "gold_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the gold dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "great_white_shark",
+    "reason": "Size hand-curated: the stat block has no size row, and the great white shark's SRD entry says '30’ long (or bigger!)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "green_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the green dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "griffon",
+    "reason": "Size hand-curated: the stat block has no size row, and the griffon's SRD entry says 'Large, rapacious predators', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "grizzly_bear",
+    "reason": "Size hand-curated: the stat block has no size row, and the grizzly bear's SRD entry says 'Aggressive, 9’ tall', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hill_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the hill giant's SRD entry says '12’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "horned_chameleon",
+    "reason": "Size hand-curated: the stat block has no size row, and the horned chameleon's SRD entry says '7’ long lizards', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_10",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_11",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_12",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_5",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_6",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_7",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_8",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "hydra_9",
+    "reason": "Size hand-curated: the stat block has no size row, and the hydra's SRD entry says 'Large, dragon-like creatures', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "killer_whale",
+    "reason": "Size hand-curated: the stat block has no size row, and the killer whale's SRD entry says '25’ long, carnivorous whales', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "large_crocodile",
+    "reason": "Size hand-curated: the stat block has no size row, and the large crocodile's SRD entry says '20’ or more long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "large_roc",
+    "reason": "Size hand-curated: the stat block has no size row, and the large roc's SRD entry says 'Gigantic birds of prey', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "mako_shark",
+    "reason": "Size hand-curated: the stat block has no size row, and the mako shark's SRD entry says '15’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "minotaur",
+    "reason": "Size hand-curated: the stat block has no size row, and the minotaur's SRD entry says 'Large, brutish, bull-headed men', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "narwhal",
+    "reason": "Size hand-curated: the stat block has no size row, and the narwhal's SRD entry says '15’ long, intelligent, magical whales', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "normal_crocodile",
+    "reason": "Size hand-curated: the stat block has no size row, and the crocodile's SRD entry says 'Large reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "ogre",
+    "reason": "Size hand-curated: the stat block has no size row, and the ogre's SRD entry says '8–10’ tall', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "owl_bear",
+    "reason": "Size hand-curated: the stat block has no size row, and the owl bear's SRD entry says 'Huge (8’ tall, 1,500 pounds)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "polar_bear",
+    "reason": "Size hand-curated: the stat block has no size row, and the polar bear's SRD entry says 'stand 11’ tall', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "pteranodon",
+    "reason": "Size hand-curated: the stat block has no size row, and the pteranodon's SRD entry says 'Wingspan of up to 50’', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "pterodactyl",
+    "reason": "Size hand-curated: the stat block has no size row, and the pterodactyl's SRD entry says '8–10’ wingspan', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "purple_worm",
+    "reason": "Size hand-curated: the stat block has no size row, and the purple worm's SRD entry says 'bodies 100’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "red_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the red dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "rhagodessa",
+    "reason": "Size hand-curated: the stat block has no size row, and the rhagodessa's SRD entry says 'Huge, hairy, nocturnal arachnid carnivores', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "rock_baboon",
+    "reason": "Size hand-curated: the stat block has no size row, and the rock baboon's SRD entry says 'Large, ferocious, semi-intelligent baboons', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "rock_python",
+    "reason": "Size hand-curated: the stat block has no size row, and the rock python's SRD entry says '20’ long snakes', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "sabre_toothed_tiger",
+    "reason": "Size hand-curated: the stat block has no size row, and the sabre-toothed tiger's SRD entry says 'Huge, aggressive cats', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "scorpion_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant scorpion's SRD entry says 'Huge arachnids, as big as a small horse', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "sea_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the sea dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "sea_serpent_lesser",
+    "reason": "Size hand-curated: the stat block has no size row, and the sea serpent's SRD entry says '20’–30’ long, serpent-like sea monsters', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "small_roc",
+    "reason": "Size hand-curated: the stat block has no size row, and the small roc's SRD entry says 'Gigantic birds of prey', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "sperm_whale",
+    "reason": "Size hand-curated: the stat block has no size row, and the sperm whale's SRD entry says 'Gargantuan whales up to 60’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "stone_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the stone giant's SRD entry says '14’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "storm_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the storm giant's SRD entry says '22’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "tarantella",
+    "reason": "Size hand-curated: the stat block has no size row, and the tarantella's SRD entry says '7’ long, hairy hunting spiders', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "tiger",
+    "reason": "Size hand-curated: the stat block has no size row, and the tiger's SRD entry says 'Large, solitary hunters', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "titanothere",
+    "reason": "Size hand-curated: the stat block has no size row, and the titanothere's SRD entry says 'Giant (12’ at the shoulder)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "treant",
+    "reason": "Size hand-curated: the stat block has no size row, and the treant's SRD entry says 'Giant (18’ tall) humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "triceratops",
+    "reason": "Size hand-curated: the stat block has no size row, and the triceratops's SRD entry says 'Massive (12’ to the shoulder, almost 40’ long)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "troll",
+    "reason": "Size hand-curated: the stat block has no size row, and the troll's SRD entry says '8’ tall humanoids', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "tuatara",
+    "reason": "Size hand-curated: the stat block has no size row, and the tuatara's SRD entry says '8’ long, iguana-like', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "tyrannosaurus_rex",
+    "reason": "Size hand-curated: the stat block has no size row, and the tyrannosaurus rex's SRD entry says 'Great (over 20’ tall)', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "warp_beast",
+    "reason": "Size hand-curated: the stat block has no size row, and the warp beast's SRD entry says 'Large, black, six-legged', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "water_elemental_greater",
+    "reason": "Size hand-curated: the stat block has no size row, and the water elemental's SRD entry says 'Huge waves of water.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "water_elemental_intermediate",
+    "reason": "Size hand-curated: the stat block has no size row, and the water elemental's SRD entry says 'Huge waves of water.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "water_elemental_lesser",
+    "reason": "Size hand-curated: the stat block has no size row, and the water elemental's SRD entry says 'Huge waves of water.', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "weasel_giant",
+    "reason": "Size hand-curated: the stat block has no size row, and the giant weasel's SRD entry says '8’ to 9’ long', so it is larger than human-sized.",
+    "set": { "large": true }
+  },
+  {
+    "id": "white_dragon",
+    "reason": "Size hand-curated: the stat block has no size row, and the white dragon's SRD entry says 'gigantic, carnivorous, winged reptiles', so it is larger than human-sized.",
+    "set": { "large": true }
   }
 ]
