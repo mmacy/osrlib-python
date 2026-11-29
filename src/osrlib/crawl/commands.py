@@ -1013,8 +1013,9 @@ class InspectTreasure(Command):
     The party must be exploring a dungeon (see
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), and it needs light: infravision
     isn't enough. Only a member with thief skills can find a treasure trap, and each member
-    gets one attempt at each cache. Remove a trap found here with
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Until then, finding
+    gets one attempt at each cache, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap the party knew of on it again.
+    Remove a trap found here with [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Until then, finding
     the trap doesn't disarm it, and it still gets its chance to spring on every
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure]. Only an authored cache can be
     trapped. Inspecting an available cache the engine generated always finds nothing. A
@@ -1069,7 +1070,8 @@ class RemoveTreasureTrap(Command):
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), and it needs light: infravision
     isn't enough. A member must already have found the trap with
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. Only a member with thief
-    skills can try, and each member gets one attempt at each trap. A failed attempt springs
+    skills can try, and each member gets one attempt at each trap, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms the trap again. A failed attempt springs
     the trap on the thief who tried, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs]
     is off. With the flag off, the trap stays armed and found, and another thief in the party
@@ -4479,23 +4481,32 @@ class SetTrapState(Command):
       [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] leaves it in.
     - `"sprung"`: the trap has gone off and never springs again. It's in the state the trap is in
       after its spring roll succeeds, but no effect resolves and no one is hit.
-    - `"armed"`: the trap is ready to spring, and the party doesn't know of it, as at the start of
-      the adventure. Each member gets back their `room_traps`
-      [`Search`][osrlib.crawl.commands.Search] on the cells where a search could find a room trap,
-      and each thief gets back their [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and
-      `RemoveTreasureTrap` on a treasure trap.
+    - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
+      [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    Setting the state the trap already has changes nothing and emits no event. The exception is an
-    armed trap that the party has found: setting it to `"armed"` makes the party forget it, so a
-    room trap rolls again on the next entry.
+    The player view shows the current state of every trap the party knows of, for all three states,
+    and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has
+    found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap
+    the party knows of changes what the players see at once:
 
-    The player view shows the new state at once for a trap the party knows of, which is a trap it
-    has found, seen spring, or removed. The player view shows no state for a trap that this command
-    disarms or springs before the party knows of it, and a search or an inspection can't find that
-    trap, as neither can find a trap that has sprung.
+    - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
+    - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
+      rolls again. The attempts the members spent on it come back: each member's `room_traps`
+      [`Search`][osrlib.crawl.commands.Search] on the cells where a search can find the room trap,
+      and each thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and
+      `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
+
+    A ruling on a trap the party doesn't know of changes nothing the players can see, and no
+    attempt comes back. A search or an inspection can't find a trap this command disarmed or sprang,
+    as neither can find a trap that has sprung. The command isn't a way to reset a known trap in
+    secret, because the players see the reset.
+
+    Setting the state the trap already has changes nothing and emits no event. The exception is
+    `"armed"` on an armed trap that the party has found: the party forgets it, the attempts come
+    back, and the command emits its event.
 
     An adventure document can contain this command as an authored consequence, so a trigger can
-    re-arm a trap when a flag records that its keepers came back.
+    set a trap's state when a flag is set.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`

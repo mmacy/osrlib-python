@@ -972,7 +972,7 @@ class MapFeatureView(_Model):
 
     - `exploration.search.already_tried`, for a thief who has inspected this cache before. Each thief inspects a
       cache once, and the refusal lifts only when a referee's
-      [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms the cache's trap again.
+      [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap on the cache that the party knew of.
     - `exploration.trap.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
@@ -997,7 +997,8 @@ class MapFeatureView(_Model):
     - `exploration.feature.unknown`, for every thief, while the party hasn't found a trap on the cache. A cache with
       no trap gets the same rejection, so the map doesn't show the players whether a cache is trapped.
     - `exploration.search.already_tried`, for a thief who has tried to remove this trap before. Each thief tries
-      once, and the refusal lifts only when a referee's `SetTrapState` arms the trap again. It appears only when
+      once, and the refusal lifts only when a referee's `SetTrapState` arms the trap again. The party
+      knows of this trap, because it found the trap before the removal. It appears only when
       [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off, because
       with it on, a failed removal springs the trap.
     - `exploration.trap.already_resolved`, for every thief, once the trap has been removed or has sprung.
