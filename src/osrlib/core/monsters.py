@@ -427,12 +427,38 @@ class MonsterAttack(_Model):
     with the same tag. It returns `None` when the template has no ability with that tag.
     """
 
+    range_feet: int | None = Field(default=None, ge=1, le=1000)
+    """How far the attack reaches, in feet, for an attack the monster throws, shoots, or spits, or `None` for one
+    that strikes only in melee.
+
+    The OSE SRD gives a monster's missile attack one limit, not the short, medium, and long bands of a missile weapon,
+    so the attack is possible up to this distance and takes no range bonus or penalty. Beyond it, the attack isn't
+    possible. In the built-in catalog it's set from the monster's entry: 200 for the cloud, fire, and frost giants'
+    boulders ("Boulder throwing: Up to 200'"), 300 for the stone giant's, 200 for the cyclops's rock, 180 for the
+    manticore's tail spikes, 6 for the spitting cobra's spit, and 10 for the cave locust's spit. The white ape's
+    thrown rock has none, because its entry gives no range. The player view never shows it.
+    """
+
+    small_missile: bool = False
+    """True when the attack is a small missile, which *protection from normal missiles* blocks.
+
+    The OSE SRD's spell protects against "small, non-magical missiles (e.g. no protection is granted against hurled
+    boulders or enchanted missiles)". In the built-in catalog only the manticore's tail spikes are small missiles. A
+    boulder or a rock isn't, and neither is a spit. It needs a `range_feet`.
+    """
+
     @field_validator("damage")
     @classmethod
     def _damage_must_parse(cls, value: str | None) -> str | None:
         if value is not None:
             parse(value)
         return value
+
+    @model_validator(mode="after")
+    def _small_missile_has_a_range(self) -> MonsterAttack:
+        if self.small_missile and self.range_feet is None:
+            raise ValueError(f"the {self.name!r} attack is a small missile but has no range_feet")
+        return self
 
 
 class RoutineUse(_StrEnum):
