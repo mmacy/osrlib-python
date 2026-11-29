@@ -516,3 +516,34 @@ class TestAGroupThatSplitsOffMidRound:
 
 def _party_ids(session) -> list[str]:
     return [member.id for member in session.party.members if member.id is not None]
+
+
+class TestAWolfPack:
+    """The wolf: "Morale 6 (8 in larger packs)" and "Strength in numbers: Packs of 4 or more wolves have morale 8. If
+    the pack is reduced to less than 50% of its original size, this morale bonus is lost."
+    """
+
+    def _first_score(self, count, dead, groups=None):
+        session = _battle(groups or [("normal_wolf", count)], distance=60)
+        wolves = [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
+        for monster_id in wolves[:dead]:
+            kill(session.combatant(monster_id))
+        checks = [event for event in _round(session) if event.code.startswith("combat.morale.")]
+        assert checks
+        return checks[0].score
+
+    def test_a_pack_of_three_checks_at_6(self):
+        assert self._first_score(3, 1) == 6
+
+    def test_a_pack_of_four_checks_at_8(self):
+        assert self._first_score(4, 1) == 8
+
+    def test_half_the_pack_standing_keeps_the_bonus(self):
+        assert self._first_score(4, 2) == 8
+
+    def test_fewer_than_half_standing_loses_the_bonus(self):
+        assert self._first_score(5, 3) == 6
+
+    def test_the_pack_counts_every_group_on_the_side(self):
+        # Two lines of two wolves are one pack of four.
+        assert self._first_score(0, 1, groups=[("normal_wolf", 2), ("normal_wolf", 2)]) == 8

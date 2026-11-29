@@ -7578,6 +7578,24 @@ def _engaged_in_melee(session, group) -> bool:
     return _nearest_member_distance(session, group) <= MELEE_RANGE_FEET
 
 
+def _pack_holds(session, template_id: str) -> bool:
+    """Whether a pack is still large enough for a morale alternate whose condition is `"in larger packs"`.
+
+    The wolf's entry says "Packs of 4 or more wolves have morale 8. If the pack is reduced to less than 50% of its
+    original size, this morale bonus is lost." The pack is every member of the monster side with the template, in
+    every group of the encounter, and its original size counts the dead. It holds while the pack started with 4 or
+    more, and the members that are neither dead nor in a fled group are at least half that start.
+    """
+    pack = [
+        (group, session.combatant(monster_id))
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if getattr(getattr(session.combatant(monster_id), "template", None), "id", None) == template_id
+    ]
+    standing = sum(1 for group, member in pack if not group.fled and not has_condition(member, Condition.DEAD))
+    return len(pack) >= 4 and standing * 2 >= len(pack)
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
 
@@ -7586,8 +7604,9 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     that's running, checks later, as below.
 
     A conditional alternate resolves from the round's context. Fear of fire, for
-    example, applies when the round's damage included fire, and `"in melee"` applies while
-    the group is engaged in melee (see `_engaged_in_melee`). The spell morale
+    example, applies when the round's damage included fire, `"in melee"` applies while
+    the group is engaged in melee (see `_engaged_in_melee`), and `"in larger packs"` applies
+    while the pack is large enough (see `_pack_holds`). The spell morale
     modifier applies under the usual morale-modifier rule.
 
     A group that's already running makes no check, whether it failed morale or its
@@ -7618,6 +7637,8 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
             if "fire" in alternate.condition and group.id in fire_damaged:
                 effective = alternate.score
             elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
+                effective = alternate.score
+            elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
                 effective = alternate.score
         modifier = morale_modifier(first)
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))
