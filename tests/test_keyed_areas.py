@@ -567,7 +567,7 @@ class TestGettingAway:
         assert game.execute(Evade(drop="none")).accepted
         assert game.dungeon_state.location.position == (7, 0)
         for command in treasure_commands(chest_handle(game)):
-            assert [rejection.code for rejection in game.execute(command).rejections] == ["exploration.feature.unknown"]
+            assert [rejection.code for rejection in game.execute(command).rejections] == ["exploration.feature.guarded"]
 
 
 # ---------------------------------------------------------------------- every way an encounter in the area ends
@@ -652,13 +652,16 @@ class TestGuardedTreasure:
         walk_to(game, 7)
         handle = chest_handle(game)
         view = game.view(Visibility.PLAYER)
-        assert view.features_here == ()
+        assert view.features_here == (handle,)
         chest = next(feature for entry in view.explored for feature in entry.features if feature.id == handle)
-        assert chest.inspect_rejections == {} and chest.remove_trap_rejections == {}
+        assert chest.guarded
+        guarded = [rejection.code for rejection in chest.inspect_rejections["character-0002"]]
+        assert guarded == ["exploration.feature.guarded"]
+        assert [rejection.code for rejection in chest.remove_trap_rejections["character-0002"]] == guarded
         for command in treasure_commands(handle):
             before, streams = session_state(game), stream_states(game)
             result = game.execute(command)
-            assert [rejection.code for rejection in result.rejections] == ["exploration.feature.unknown"]
+            assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
             assert stream_states(game) == streams
             state = session_state(game)
             state.pop("command_log"), before.pop("command_log")
@@ -688,9 +691,9 @@ class TestRolledAreaTreasure:
         assert game.execute(EndEncounter(outcome="parley")).accepted
         level_view = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
         handle = next(feature.id for feature in level_view.features if feature.kind == "generated_cache")
-        assert game.view(Visibility.PLAYER).features_here == ()
+        assert game.view(Visibility.PLAYER).features_here == (handle,)
         refused = game.execute(TakeTreasure(feature_id=handle))
-        assert [rejection.code for rejection in refused.rejections] == ["exploration.feature.unknown"]
+        assert [rejection.code for rejection in refused.rejections] == ["exploration.feature.guarded"]
         assert game.execute(MoveParty(direction=WEST)).accepted
         assert started(game.execute(MoveParty(direction=EAST)))
         assert game.execute(EndEncounter(outcome="parley", resolve_area=True)).accepted

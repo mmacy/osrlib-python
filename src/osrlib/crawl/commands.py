@@ -1186,8 +1186,11 @@ class InspectTreasure(Command):
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
-          or matches no available treasure cache on this cell. A cache in a keyed area
-          whose monsters remain isn't available: they guard it until the area is resolved.
+          or matches no available treasure cache on this cell.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to inspect a cache.
         - `exploration.search.already_tried` - this member already inspected
@@ -1245,8 +1248,11 @@ class RemoveTreasureTrap(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
-          with no trap, or names a trap the party hasn't found. A cache you wrote in a keyed
-          area whose monsters remain isn't available: they guard it until the area is resolved.
+          with no trap, or names a trap the party hasn't found.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
         - `exploration.trap.already_resolved` - the trap was already removed or has
           already sprung.
         - `exploration.action.requires_light` - the party has no light. Infravision
@@ -1334,9 +1340,12 @@ class TakeTreasure(Command):
         - `session.command.member_incapacitated` - the recipient can't act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
-          pile on it. A cache in a keyed area whose monsters remain isn't available:
-          they guard it until the area is resolved, whatever their stance.
+          pile on it.
         - `exploration.feature.emptied` - the cache has already been emptied.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
 
     Events:
         When the cache has a trap that hasn't been removed or sprung, its spring check comes
@@ -5493,7 +5502,10 @@ class PlaceParty(Command):
     switches the session to `town`. The party arrives without the entry checks of a step, so
     no location effect, treasure roll, room trap, or encounter happens on the destination cell,
     and no game time passes. The doors the party opened and left open swing shut behind it, as
-    they do after a step or when the party leaves a level.
+    they do after a step or when the party leaves a level. A room whose monsters the party
+    hasn't met guards nothing, so a party placed on a cache in a keyed room can take it before
+    its next step inside opens the encounter. To keep the cache guarded, place the party outside
+    the room.
 
     The events say what changed, as they do for a walk. Triggers on
     [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],

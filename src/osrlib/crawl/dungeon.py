@@ -1268,10 +1268,11 @@ class FeatureSpec(_Model):
         valuables: Named gems and jewellery in a cache.
         trap: A treasure trap guarding the cache.
         hidden: Whether the party has to find the cache before it can see or open it.
+        guarded: Whether the area's monsters guard the cache.
 
     Raises:
-        ValueError: If `trap` is not a treasure trap, or `hidden` is set on a feature that isn't a
-            `treasure_cache`.
+        ValueError: If `trap` is not a treasure trap, or `hidden` is set or `guarded` is `False` on a feature
+            that isn't a `treasure_cache`.
 
     Examples:
         ```python
@@ -1392,6 +1393,17 @@ class FeatureSpec(_Model):
 
     The player view never shows this field. Write the cache's `description` as what the party sees once it has found
     the cache."""
+    guarded: bool = True
+    """Whether the monsters of the keyed area the cache is in guard it. With the default, `True`, once the
+    party has met the area's monsters, and while any of them stand, the session refuses
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on it with
+    `exploration.feature.guarded`. Set it `False` for treasure that isn't the monsters' to guard, such as a
+    cache under a flagstone the creatures never found, or an offering a friendly hermit invites the party to
+    take. Only a `treasure_cache` takes it, and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `False` on a cache that no keyed
+    encounter's area covers. The players see whether a cache is guarded in
+    [`MapFeatureView.guarded`][osrlib.crawl.views.MapFeatureView.guarded], and only while they stand by it
+    with the monsters they met."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> FeatureSpec:
@@ -1399,6 +1411,8 @@ class FeatureSpec(_Model):
             raise ValueError(f"feature {self.id!r} carries a non-treasure trap")
         if self.hidden and self.kind != "treasure_cache":
             raise ValueError(f"feature {self.id!r} is hidden, and only a treasure_cache can be hidden")
+        if not self.guarded and self.kind != "treasure_cache":
+            raise ValueError(f"feature {self.id!r} sets guarded, which only a treasure_cache takes")
         return self
 
 
@@ -1497,11 +1511,12 @@ class KeyedEncounter(_Model):
     the party walks in, the encounter opens with them: the same monsters, wounded as the party left them
     but healed 1d3 hit points for each full day since, with the treasure they carry. The count, the hit
     points, and the carried treasure are rolled once. A party that evades or escapes a chase goes back to
-    the cell it stepped in from, outside the area. While any of the area's monsters remain, they guard
-    every treasure cache in the area, and the session refuses
+    the cell it stepped in from, outside the area. Once the party has met the area's monsters, and while
+    any of them stand there, they guard every treasure cache in the area, and the session refuses
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them, whatever the monsters' stance.
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them with
+    `exploration.feature.guarded`, whatever the monsters' stance.
     When every one of the area's monsters is slain or routed, the area is clear, and no monsters spawn when
     the party enters it again. A referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
     `resolve_area=True` clears it too.

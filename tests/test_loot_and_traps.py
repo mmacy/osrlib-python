@@ -424,7 +424,7 @@ class TestWorldKnownCaches:
         # The orcs still guard the authored coffer and the area's rolled treasure.
         for cache_id in (authored_id, area_cache_id):
             guarded = session.execute(TakeTreasure(feature_id=cache_id))
-            assert [rejection.code for rejection in guarded.rejections] == ["exploration.feature.unknown"]
+            assert [rejection.code for rejection in guarded.rejections] == ["exploration.feature.guarded"]
 
         defeat_the_orcs(session)
         authored = session.execute(TakeTreasure(feature_id=authored_id))
@@ -521,6 +521,7 @@ class TestWorldKnownCaches:
                 "area_id",
                 "trap_state",
                 "emptied",
+                "guarded",
                 "inspect_rejections",
                 "remove_trap_rejections",
             }

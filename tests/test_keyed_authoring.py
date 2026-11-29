@@ -644,3 +644,118 @@ class TestKeyedDistance:
         for value in (-10, 130):
             with pytest.raises(ValidationError):
                 goblins(distance_feet=value)
+
+
+# ---------------------------------------------------------------------- #587: a guarded cache, and an opt-out
+
+
+def den_with(encounter: KeyedEncounter | None, *, chest_guarded: bool = True):
+    adventure = build_den_adventure(goblins())
+    level = adventure.dungeons[0].levels[0]
+    den = level.areas[0]
+    chest = den.features[0].model_copy(update={"guarded": chest_guarded})
+    den = den.model_copy(update={"encounter": encounter, "features": (chest,)})
+    level = level.model_copy(update={"areas": (den,)})
+    dungeon = adventure.dungeons[0].model_copy(update={"levels": (level, *adventure.dungeons[0].levels[1:])})
+    return adventure.model_copy(update={"dungeons": (dungeon,)})
+
+
+def chest_view(game: GameSession):
+    handle = chest_handle(game)
+    level = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+    return next(feature for feature in level.features if feature.id == handle)
+
+
+def codes_of(result) -> list[str]:
+    return [rejection.code for rejection in result.rejections]
+
+
+class TestGuardedCache:
+    def met_and_parleyed(self, **chest) -> GameSession:
+        game = GameSession.new(build_party(), den_with(goblins(), **chest), seed=7)
+        assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        walk_to(game, 7)
+        return game
+
+    def test_a_cache_the_met_monsters_guard_is_listed_as_guarded_and_refused(self):
+        from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, TakeTreasure
+
+        game = self.met_and_parleyed()
+        handle = chest_handle(game)
+        assert game.view(Visibility.PLAYER).features_here == (handle,)
+        chest = chest_view(game)
+        assert chest.guarded
+        assert codes_of_tuple(chest.inspect_rejections["character-0002"]) == ["exploration.feature.guarded"]
+        before = save_text(game)
+        for command in (
+            TakeTreasure(feature_id=handle),
+            InspectTreasure(character_id="character-0002", feature_id=handle),
+            RemoveTreasureTrap(character_id="character-0002", feature_id=handle),
+        ):
+            assert codes_of(game.execute(command)) == ["exploration.feature.guarded"]
+        assert save_text(game) == before
+
+    def test_an_author_can_say_a_cache_isnt_the_monsters(self):
+        from osrlib.crawl.commands import TakeTreasure
+
+        game = self.met_and_parleyed(chest_guarded=False)
+        assert not chest_view(game).guarded
+        assert game.execute(TakeTreasure(feature_id=chest_handle(game))).accepted
+
+    def test_the_opt_out_is_refused_where_it_means_nothing(self):
+        import pytest
+        from pydantic import ValidationError
+
+        from osrlib.crawl.dungeon import FeatureSpec
+        from osrlib.errors import ContentValidationError
+
+        with pytest.raises(ValidationError, match="guarded"):
+            FeatureSpec(id="statue", kind="custom", guarded=False)
+        with pytest.raises(ContentValidationError, match="guarded"):
+            GameSession.new(build_party(), den_with(None, chest_guarded=False), seed=7)
+
+
+def codes_of_tuple(rejections) -> list[str]:
+    return [rejection.code for rejection in rejections]
+
+
+class TestUnmetRoomLooksEmpty:
+    """A pair of worlds: the same room with monsters the party hasn't met, and with none, each entered by PlaceParty."""
+
+    def placed(self, encounter: KeyedEncounter | None) -> GameSession:
+        from osrlib.crawl.commands import PlaceParty
+        from osrlib.crawl.dungeon import PartyLocation
+
+        game = GameSession.new(build_party(), den_with(encounter), seed=7)
+        location = PartyLocation(kind="dungeon", dungeon_id="den", level_number=1, position=(7, 0), facing=EAST)
+        assert game.execute(PlaceParty(location=location)).accepted
+        return game
+
+    def test_the_player_views_are_identical(self):
+        with_monsters, without = self.placed(goblins()), self.placed(None)
+        assert with_monsters.view(Visibility.PLAYER) == without.view(Visibility.PLAYER)
+        assert not chest_view(with_monsters).guarded
+
+    def test_the_commands_answer_the_same(self):
+        from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, TakeTreasure
+
+        with_monsters, without = self.placed(goblins()), self.placed(None)
+        handle = chest_handle(without)
+        assert chest_handle(with_monsters) == handle
+        for command in (
+            RemoveTreasureTrap(character_id="character-0002", feature_id=handle),
+            InspectTreasure(character_id="character-0002", feature_id=handle),
+            TakeTreasure(feature_id=handle),
+        ):
+            first, second = with_monsters.execute(command), without.execute(command)
+            assert (first.accepted, first.rejections) == (second.accepted, second.rejections)
+            assert first.events == second.events
+        assert with_monsters.view(Visibility.PLAYER) == without.view(Visibility.PLAYER)
+
+    def test_the_step_that_opens_the_encounter_is_where_they_part(self):
+        with_monsters, without = self.placed(goblins()), self.placed(None)
+        assert with_monsters.execute(MoveParty(direction=EAST)).accepted
+        assert without.execute(MoveParty(direction=EAST)).accepted
+        assert with_monsters.encounter is not None and without.encounter is None

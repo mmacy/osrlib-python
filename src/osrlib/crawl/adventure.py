@@ -1408,10 +1408,15 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     _validate_feature(
                         feature, area, level, owner, adventure, effective_items, magic, effective_spells, errors
                     )
+                    if not feature.guarded and area.encounter is None:
+                        errors.append(f"{owner}: feature {feature.id!r} sets guarded=False in an area with no monsters")
             for feature in level.features:
                 _validate_feature(
                     feature, None, level, owner, adventure, effective_items, magic, effective_spells, errors
                 )
+                covering = None if feature.cell is None else level.area_at(feature.cell)
+                if not feature.guarded and (covering is None or covering.encounter is None):
+                    errors.append(f"{owner}: feature {feature.id!r} sets guarded=False on a cell with no monsters")
             _validate_wandering(level, owner, effective, errors)
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):

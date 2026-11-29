@@ -67,6 +67,7 @@
   "exploration.door.stuck": "The party tried to open a stuck door the normal way; it must be forced open instead.",
   "exploration.door.wedged": "The party tried to close or re-wedge a door that a spike or similar item is already holding open.",
   "exploration.feature.emptied": "The party tried to take treasure from a cache that has already been emptied.",
+  "exploration.feature.guarded": "The party tried to take, inspect, or disarm a treasure cache that the monsters it has met in the cache's keyed area are guarding. The cache becomes free when the area's last monster is slain or routed, or a referee resolves the area. The player view marks such a cache with `MapFeatureView.guarded`.",
   "exploration.feature.unknown": "The command references a feature that isn't available at the party's current location, isn't the expected kind (such as a treasure cache), has a malformed, stale, or ambiguous identifier, or isn't yet known to the party. RemoveTreasureTrap also uses this code when a cache has no trap or its trap hasn't been found, so those cases reveal the same information.",
   "exploration.give.same_member": "A character was told to give items or coins to themselves, with a command or a battle declaration. The giver and the recipient must be different party members.",
   "exploration.item.not_carried": "The character or party doesn't currently have the referenced item, coin amount, or dropped item in their possession at this location.",
