@@ -490,6 +490,16 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
         )
     else:
         session.dungeon_state.lock_failures.setdefault(ref, {})[member.id] = member.level
+        # Open locks isn't among the rolls the referee hides, so the thief knows the lock held.
+        events.append(
+            DoorEvent(
+                code="exploration.door.pick_failed",
+                x=x,
+                y=y,
+                direction=command.direction.value,
+                character_id=member.id,
+            )
+        )
     turn_events, _ = _spend_turn(session)
     events.extend(turn_events)
     return [], events

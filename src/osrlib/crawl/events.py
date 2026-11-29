@@ -403,11 +403,12 @@ class DoorEvent(Event):
             "exploration.door.swung_shut",
             "exploration.door.unlocked",
             "exploration.door.not_locked",
+            "exploration.door.pick_failed",
         }
     )
-    """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered
-    open and `.stuck` for the attempt that failed, `.unlocked` for a lock picked, `.not_locked` for a
-    thief's pick that found the door has no lock, `.wedged` for a door spiked in place, and
+    """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered open and `.stuck`
+    for the attempt that failed, `.unlocked` for a lock picked, `.pick_failed` for a pick that left the lock shut,
+    `.not_locked` for a thief's pick that found the door has no lock, `.wedged` for a door spiked in place, and
     `.swung_shut` for a door the party opened closing behind it."""
 
     event_type: Literal["door"] = "door"
@@ -424,8 +425,8 @@ class DoorEvent(Event):
     """Which side of that cell the door is on, as a lowercase
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
-    """The member who forced the door, failed to force it, picked its lock, or found it had none. `None` for the other
-    codes, where the party acts as one or nobody acts."""
+    """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none.
+    `None` for the other codes, where the party acts as one or nobody acts."""
     narrative: str | None = None
     """The success text the author wrote on the door's gate, when opening the door passed one, or
     `None`. The author wrote this text, not the engine, and

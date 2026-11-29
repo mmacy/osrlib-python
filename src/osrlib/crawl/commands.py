@@ -1040,8 +1040,9 @@ class PickLock(Command):
 
     Events:
         [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] with the
-        skill roll and, on success, a [`DoorEvent`][osrlib.crawl.events.DoorEvent]
-        with code `exploration.door.unlocked`. The attempt costs one turn, and the events of
+        skill roll, then a player-visible [`DoorEvent`][osrlib.crawl.events.DoorEvent] with the thief's id: code
+        `exploration.door.unlocked` on a success, or `exploration.door.pick_failed` when the lock holds. The roll is
+        the referee's, but the thief knows whether the lock opened. The attempt costs one turn, and the events of
         that turn follow: light burning down, the fatigue rule, and the wandering-monster
         check, each with its usual events.
 

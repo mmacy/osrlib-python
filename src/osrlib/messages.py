@@ -465,6 +465,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.door.not_locked": lambda event: (
         f"{event.character_id} finds that the door {event.direction} of ({event.x}, {event.y}) isn't locked."
     ),
+    "exploration.door.pick_failed": lambda event: (
+        f"{event.character_id} fails to pick the lock of the door {event.direction} of ({event.x}, {event.y})."
+    ),
     "exploration.listen.heard": lambda event: (
         f"{event.character_id} hears something beyond the {event.direction} door."
     ),
