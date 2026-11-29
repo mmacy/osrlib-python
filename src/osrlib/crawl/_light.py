@@ -441,16 +441,30 @@ def _lantern_free(session, member) -> bool:
     return _lanterns_carried(member) > len(_burning_lanterns(session, member.id))
 
 
-def _carry_lantern_lights(session, giver, recipient) -> None:
+def _burning_torches(session, member_id: str) -> list:
+    """The `torch` light effects burning on a member, in the ledger's order.
+
+    Lighting a torch uses the item up, so these are the member's burning torches.
+    """
+    return [
+        effect
+        for effect in session.ledger.active_on(member_id, "light")
+        if effect.definition.params.get("source") == "torch"
+    ]
+
+
+def _carry_lantern_lights(session, giver, recipient) -> int:
     """Move to `recipient` each burning lantern light that left `giver` with a lantern, keeping its time left.
 
     `GiveItems`, `TakeItems`, a battle's `give_item` declaration, and `RemoveMember` with `give_to` call this after
     the lanterns move. The light keeps its effect id and its expiry, so it burns for the time it had. The moving
     lantern is in the event that reports the hand-over, and the player view shows the light on its new carrier, so
-    the move adds no event of its own.
+    the move adds no event of its own. Returns how many lights moved.
     """
-    for effect in _excess_lanterns(session, giver):
+    moving = _excess_lanterns(session, giver)
+    for effect in moving:
         effect.target_ref = recipient.id
+    return len(moving)
 
 
 def _douse_dropped_lanterns(session, member) -> list[Event]:

@@ -1044,6 +1044,10 @@ class ItemsTakenEvent(Event):
     """The member the goods came from, who is dead, paralysed, or asleep and didn't act."""
     item_ids: tuple[str, ...] = ()
     """What was taken, as catalog ids for mundane gear and instance ids for valuables and magic items."""
+    lit_item_ids: tuple[str, ...] = ()
+    """The torches and lanterns in `item_ids` that arrived burning, one entry for each, such as `("torch",)` for a
+    burning torch taken from a fallen member's hand. Their lights moved to the taker with the time they had left.
+    It's empty when nothing taken was burning, and on an event that osrlib 2.17.0 wrote."""
     coins_gp_value: int = 0
     """The coins taken, as their value in gold pieces."""
     coins: Coins = Coins()

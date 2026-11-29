@@ -25,7 +25,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     TakeItems,
 )
-from osrlib.crawl.events import LightEvent
+from osrlib.crawl.events import ItemsTakenEvent, LightEvent
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import load_game, save_game
 
@@ -166,6 +166,70 @@ def test_a_second_torch_lights_beside_a_burning_one():
     assert len(torches) == 2
 
 
+def torches_burning(game: GameSession, member_id: str) -> list:
+    return [
+        effect
+        for effect in game.ledger.active_on(member_id, "light")
+        if effect.definition.params.get("source") == "torch"
+    ]
+
+
+def torch_bearer(game: GameSession) -> str:
+    """Wren lights a torch and carries one more, unlit."""
+    wren = pf.named(game, "Wren")
+    for item, quantity in (("torch", 2), ("tinder_box", 1)):
+        assert game.execute(GrantItem(character_id=wren, item_id=item, quantity=quantity)).accepted
+    result = game.execute(LightSource(character_id=wren, item_id="torch", until_lit=True))
+    assert any(event.code == "exploration.light.lit" for event in result.events), "precondition: the torch lit"
+    return wren
+
+
+@pytest.mark.parametrize("condition", [Condition.DEAD, Condition.ASLEEP])
+def test_a_take_gets_the_burning_torch_from_the_hand_before_an_unlit_one(condition):
+    game = pf.session(2)
+    wren, hild = torch_bearer(game), pf.named(game, "Hild")
+    (burning,) = torches_burning(game, wren)
+    if condition is Condition.DEAD:
+        kill(game.member(wren))
+        assert not game.party_light()[0], "a dead member's torch lights nothing"
+    else:
+        grant_condition(game.member(wren), condition, None)
+    result = game.execute(TakeItems(character_id=hild, from_id=wren, item_ids=("torch",)))
+    assert result.accepted, result.rejections
+    (taken,) = [event for event in result.events if isinstance(event, ItemsTakenEvent)]
+    assert (taken.item_ids, taken.lit_item_ids, taken.item_names) == (("torch",), ("torch",), {"torch": "torch"})
+    (moved,) = torches_burning(game, hild)
+    assert (moved.effect_id, moved.expires_round) == (burning.effect_id, burning.expires_round)
+    assert torches_burning(game, wren) == []
+    assert game.member(wren).inventory.carried_item("torch").quantity == 1, "the unlit torch stays in the pack"
+    assert game.party_light()[0]
+    supplies = game.view(Visibility.PLAYER).supplies
+    assert supplies.light_burning_rounds > 0
+
+
+def test_a_second_torch_taken_is_the_unlit_one():
+    game = pf.session(2)
+    wren, hild = torch_bearer(game), pf.named(game, "Hild")
+    kill(game.member(wren))
+    result = game.execute(TakeItems(character_id=hild, from_id=wren, item_ids=("torch", "torch")))
+    assert result.accepted
+    (taken,) = [event for event in result.events if isinstance(event, ItemsTakenEvent)]
+    assert taken.lit_item_ids == ("torch",)
+    assert game.member(hild).inventory.carried_item("torch").quantity == 1
+    assert game.member(wren).inventory.carried_item("torch") is None
+    assert len(torches_burning(game, hild)) == 1
+    refused = game.execute(TakeItems(character_id=hild, from_id=wren, item_ids=("torch",)))
+    assert [rejection.code for rejection in refused.rejections] == ["exploration.item.not_carried"]
+
+
+def test_a_burning_lantern_taken_is_listed_as_lit(game):
+    wren, hild = pf.named(game, "Wren"), pf.named(game, "Hild")
+    kill(game.member(wren))
+    result = game.execute(TakeItems(character_id=hild, from_id=wren, item_ids=("lantern",)))
+    (taken,) = [event for event in result.events if isinstance(event, ItemsTakenEvent)]
+    assert taken.lit_item_ids == ("lantern",)
+
+
 # ---------------------------------------------------------------------- conservation
 
 LIGHT_CHANGES = {"exploration.light.lit": 1, "exploration.light.extinguished": -1, "exploration.light.expired": -1}
@@ -173,6 +237,10 @@ LIGHT_CHANGES = {"exploration.light.lit": 1, "exploration.light.extinguished": -
 
 def lantern_lights(game: GameSession) -> int:
     return sum(len(lanterns_burning(game, member.id)) for member in game.party.members)
+
+
+def torch_lights(game: GameSession) -> int:
+    return sum(len(torches_burning(game, member.id)) for member in game.party.members)
 
 
 def assert_consistent(game: GameSession) -> None:
@@ -190,16 +258,20 @@ def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
     rng = random.Random(seed)
     game = pf.session(seed)
     for member in game.party.members:
-        for item in ("lantern", "oil_flask", "oil_flask", "tinder_box"):
+        for item in ("lantern", "oil_flask", "oil_flask", "tinder_box", "torch", "torch"):
             assert game.execute(GrantItem(character_id=member.id, item_id=item)).accepted
     for _ in range(40):
         if game.mode is not SessionMode.EXPLORING or len(game.party.members) < 2:
             break
         members = [member.id for member in game.party.members]
         actor, other = rng.sample(members, 2)
-        choice = rng.choice(["light", "give", "take", "drop", "kill", "sleep", "remove", "wait"])
+        choice = rng.choice(["light", "torch", "give", "take", "take torch", "drop", "kill", "sleep", "remove", "wait"])
         if choice == "light":
             command = LightSource(character_id=actor, item_id="lantern", until_lit=True)
+        elif choice == "torch":
+            command = LightSource(character_id=actor, item_id="torch", until_lit=True)
+        elif choice == "take torch":
+            command = TakeItems(character_id=actor, from_id=other, item_ids=("torch",))
         elif choice == "give":
             command = GiveItems(character_id=actor, recipient_id=other, item_ids=("lantern",))
         elif choice == "take":
@@ -219,14 +291,19 @@ def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
                     grant_condition(target, Condition.ASLEEP, None)
             assert_consistent(game)
             continue
-        before = lantern_lights(game)
+        before = {"lantern": lantern_lights(game), "torch": torch_lights(game)}
+        leaving = len(torches_burning(game, other)) if choice == "remove" else 0
         result = game.execute(command)
-        change = sum(
-            LIGHT_CHANGES.get(event.code, 0)
-            for event in result.events
-            if isinstance(event, LightEvent) and event.source == "lantern"
-        )
-        assert lantern_lights(game) == before + change, (choice, [event.code for event in result.events])
+        if result.accepted:
+            # A burning torch leaves with a member who leaves play, and the member's removal is its event.
+            before["torch"] -= leaving
+        for source, count in (("lantern", lantern_lights(game)), ("torch", torch_lights(game))):
+            change = sum(
+                LIGHT_CHANGES.get(event.code, 0)
+                for event in result.events
+                if isinstance(event, LightEvent) and event.source == source
+            )
+            assert count == before[source] + change, (choice, source, [event.code for event in result.events])
         assert_consistent(game)
     restored = load_game(save_game(game))
     assert json.dumps([e.model_dump(mode="json") for e in restored.ledger.effects], sort_keys=True) == json.dumps(

@@ -1564,7 +1564,9 @@ class TakeItems(Command):
     [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
     equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
     effects first, and everything arrives unequipped in the taker's pack. A burning lantern
-    arrives burning, with its light. The helpless member stays
+    arrives burning, with its light. A `"torch"` in `item_ids` takes a torch burning in the
+    helpless member's hand before an unlit one from their pack, because the hand holds it: its light
+    moves to the taker with the time it has left. The helpless member stays
     in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
     hand the goods back once they can act.
 
@@ -1633,7 +1635,9 @@ class TakeItems(Command):
     """What changes hands, one unit per entry, so repeat an id to take more than one. Name items the
     same way as in [`GiveItems.item_ids`][osrlib.crawl.commands.GiveItems.item_ids]: a catalog id
     for a mundane item, and a per-instance id for a magic item, a gem, or a piece of jewellery. The
-    session refuses a per-instance id named twice with `exploration.item.not_carried`."""
+    session refuses a per-instance id named twice with `exploration.item.not_carried`. Each `"torch"`
+    takes one of the member's burning torches while they have one, and an unlit torch after that, so a
+    burning torch counts as a torch they carry. `ItemsTakenEvent.lit_item_ids` lists what arrived burning."""
     coins: Coins = Coins()
     """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
     purse to the taker's."""
