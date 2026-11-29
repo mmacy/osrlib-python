@@ -1117,7 +1117,7 @@ class SleeperWokenEvent(Event):
     says "Enchanted creatures can be forcefully awakened (e.g. by slapping)." The events that end each sleep follow
     it. The sleeper can act from then on.
 
-    A party member's waking has player visibility. A monster's or an NPC adventurer's waking of one of its own group
+    A party member's waking has player visibility. A monster's or an NPC adventurer's waking of a member of its group
     has referee visibility, because the player view doesn't show a creature's conditions. The players see the
     creature stop being helpless in
     [`EncounterMemberView.helpless`][osrlib.crawl.views.EncounterMemberView.helpless] while they can see its group.
@@ -1135,7 +1135,7 @@ class SleeperWokenEvent(Event):
     waker_id: str
     """The member, monster, or NPC who woke the sleeper."""
     sleeper_id: str
-    """The creature who woke up, of the waker's own side."""
+    """The creature who woke up, a member of the waker's side."""
 
 
 class LightEvent(Event):

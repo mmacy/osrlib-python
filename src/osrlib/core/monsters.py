@@ -1533,11 +1533,11 @@ class MonsterTemplate(_Model):
     [`AttackContext.attacker_large`][osrlib.core.combat.AttackContext.attacker_large] from it, so a halfling's
     defensive bonus applies against a large monster.
 
-    The SRD stat blocks have no size row. The built-in templates set it where the page's description gives the
-    creature a size word (large, huge, massive, gigantic, gargantuan, or the tyrannosaurus's "Great") or a height,
+    The SRD stat blocks have no size row. The built-in templates set it where the page's description uses a size word
+    for the creature (large, huge, massive, gigantic, gargantuan, or the tyrannosaurus's "Great") or states a height,
     length, or wingspan greater than 6', such as the ogre's "8–10’ tall" or the dragons' "gigantic, carnivorous,
     winged reptiles". "Giant" alone doesn't count, because the SRD uses it for creatures bigger than their
-    ordinary kind, like the 3' giant ferret. A page that says neither leaves it `False`. Set it on a template you
+    ordinary kind, such as the 3' giant ferret. A page that says neither leaves it `False`. Set it on a template you
     write for a creature larger than a human. The player view doesn't show it.
     """
 

@@ -780,7 +780,7 @@ class MonsterAction(_Model):
       attack, one at a target that isn't a living, visible party member, and one with too few monsters to join it,
       and then nobody's action is spent.
     - `"hold"` does nothing.
-    - `"wake"` shakes awake the creature `target_id` names, a member of the acting monster's own group whom a *sleep*
+    - `"wake"` shakes awake the creature in `target_id`, a member of the acting monster's group whom a *sleep*
       spell put to sleep. The OSE SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by
       slapping)." A group stands together on the range track, so every member of it is beside the others. It's the
       acting monster's or NPC's action for the round, and any of them can wake a sleeper, not only the front rank.
@@ -877,7 +877,7 @@ class ActionPolicy(Protocol):
 
     A policy can have a monster or an NPC shake awake a member of its group whom a *sleep* spell put to sleep, with an
     action of the kind `"wake"`. [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] does that for an NPC with
-    nothing else to do. [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] never does, as its own reference says,
+    nothing else to do. [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] never does, as its reference states,
     so a game whose monsters wake each other registers a policy of its own.
 
     To keep the default tactics and change one thing, wrap a
@@ -5202,7 +5202,7 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
 def _wake_declaration(session, declaration: BattleDeclaration, waker, placement: _Placement):
     """Return the member a declared `wake` shakes awake, with every reason it can't, as a `(sleeper, rejections)` pair.
 
-    A `wake` names the sleeper as the one id in `targets`. It gets `battle.declaration.target_count` when `targets`
+    A `wake` gives the sleeper as the one id in `targets`. It gets `battle.declaration.target_count` when `targets`
     doesn't have exactly one id (see `_sole_target`), `session.command.unknown_member` when the id isn't a party
     member's, the sleeper's refusals of [`WakeMember`][osrlib.crawl.commands.WakeMember] (see `_sleeper_rejection`),
     and then `battle.declaration.member_out_of_reach` when the two members stand farther than 5' apart in `placement`
@@ -7417,7 +7417,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     """A confused party member's declaration is overridden by the behavior roll.
 
     This mirrors the monster override. The save for the round, for anyone above 2 HD, came at the round's
-    start (see `_confusion_saves`), and a member who made it acted on their own declaration, so they're
+    start (see `_confusion_saves`), and a member who made it acted on their declaration, so they're
     skipped here. For a member who acts by the table (see `_by_table`),
     `attack_caster_group` sends the member at the nearest monster group's front
     rank, picked uniformly on the combat stream, when the member could strike that group

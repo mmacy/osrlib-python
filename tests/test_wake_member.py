@@ -4,6 +4,9 @@
 creatures "enchanted by this spell", so a sleep of any other kind keeps its own rules.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from osrlib.core.clock import TimeUnit
@@ -309,3 +312,17 @@ class TestMonsters:
         if not has_condition(session.combatant(group.monster_ids[0]), Condition.DEAD):
             assert any(isinstance(event, SleeperWokenEvent) for event in result.events)
             assert not has_condition(session.combatant(group.monster_ids[0]), Condition.ASLEEP)
+
+
+SAVE_SLEEPER_2_18_0 = Path(__file__).parent / "saves" / "sleep_spell_sleeper_2.18.0.json"
+"""A save written by osrlib at `07da924e`, the commit 2.18.0 is released from, whose `engine_version` stamp still
+reads 2.17.0. The party's magic-user has cast *sleep* on Brakk while exploring."""
+
+
+def test_a_sleeper_in_a_save_from_2_18_0_can_be_woken():
+    session = load_game(json.loads(SAVE_SLEEPER_2_18_0.read_text()))
+    assert has_condition(session.member("character-0001"), Condition.ASLEEP)
+    assert _view_map(session)["character-0001"][CASTER] == ()
+    result = session.execute(WakeMember(character_id=CASTER, target_id="character-0001"))
+    assert result.accepted, _codes(result)
+    assert not has_condition(session.member("character-0001"), Condition.ASLEEP)

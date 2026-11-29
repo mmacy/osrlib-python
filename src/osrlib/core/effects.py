@@ -310,7 +310,7 @@ class Condition(_StrEnum):
     round, "acting with free will that round if they make the save". The save comes at the start of the round. A
     member who makes it carries out their declaration, all of it. A member who fails it, or who gets none at 2 HD or
     lower, has the whole declaration voided, the move included, and acts by the behaviour table. So tell the player
-    that a confused member's order may not be followed. The save gives free will for that round only, and the
+    that a confused member's order might not be followed. The save gives free will for that round only, and the
     confusion lasts its duration. Outside a battle, the session refuses a confused member as the one who acts in a
     command, with `session.command.member_confused`."""
 

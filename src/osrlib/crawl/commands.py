@@ -1732,8 +1732,8 @@ class WakeMember(Command):
     sleeper with `exploration.wake.not_enchanted` when any sleep on them comes from another source: a referee's
     [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] with `asleep`, whose effect has the kind
     `asleep`, or an authored trap's sleep, whose kind is `trap_asleep`. The kinds are in
-    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], so the refusal tells the players nothing the view
-    doesn't.
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], so the refusal reveals nothing that the view
+    doesn't already show.
 
     It's legal in town, while exploring, and during an encounter, with the timing of
     [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town and while exploring, it takes no game time. During an
@@ -3184,7 +3184,7 @@ class EngageBattle(Command):
           play never reaches.
         - `encounter.engage.nobody_able_to_act` - no living member can choose to fight, because each one is
           paralysed, petrified, asleep, or confused. Such a party can only [`Wait`][osrlib.crawl.commands.Wait].
-          [`EncounterView.engage_rejections`][osrlib.crawl.views.EncounterView.engage_rejections] gives the answer
+          [`EncounterView.engage_rejections`][osrlib.crawl.views.EncounterView.engage_rejections] states the answer
           before you send the command.
 
     Events:

@@ -4,6 +4,9 @@
 spells." `Wand_of_Fear.md`: the creatures in the cone "will flee from the wielder of the wand at maximum speed".
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from osrlib.core.clock import TimeUnit
@@ -223,3 +226,18 @@ class TestOutsideBattle:
         _frighten(session)
         result = session.execute(GiveItems(character_id=FIGHTER, recipient_id="character-0002", item_ids=("torch",)))
         assert result.accepted, _codes(result)
+
+
+SAVE_AFRAID_2_18_0 = Path(__file__).parent / "saves" / "afraid_member_battle_2.18.0.json"
+"""A save written by osrlib at `07da924e`, the commit 2.18.0 is released from, whose `engine_version` stamp still
+reads 2.17.0. A battle against an ogre 5' away, with the referee's fear on Brakk."""
+
+
+def test_a_battle_saved_by_2_18_0_loads_and_the_frightened_member_runs():
+    from osrlib.persistence import load_game
+
+    session = load_game(json.loads(SAVE_AFRAID_2_18_0.read_text()))
+    group = session.encounter.groups[0].id
+    attack = BattleDeclaration(character_id=FIGHTER, action="attack", target_group_id=group)
+    assert _codes(_round(session, attack)) == ["battle.declaration.member_afraid"]
+    assert _round(session, _retreat()).accepted
