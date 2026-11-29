@@ -263,13 +263,13 @@ class EncumbranceView(_Model):
     - `none`: nothing is weighed. `carried_coins` is 0, `max_load_coins` is `None`, and `movement_bands` is
       empty.
 
-    The weight counts what the member carries whether or not the party has identified it, as the movement rate
-    does. An unidentified magic item weighs what its kind weighs: a potion 10 coins, a wand 10, a staff 40, a rod
-    20, and a scroll 1. Rings and miscellaneous magic items weigh nothing. Under detailed encumbrance, enchanted
-    armour weighs half its mundane base, cursed or not, so the weight never shows a curse. Worn gauntlets of ogre
-    power raise every band and the maximum load by 1,000 coins under detailed encumbrance, and a bag of holding
-    lowers the weight of the treasure in it, before the party identifies either one. The player view shows the
-    same effect in `movement_rate_feet`, and in `effective_strength` for the gauntlets.
+    The weight counts what the member carries whether or not the party has identified it. An unidentified magic
+    item weighs what its kind weighs: a potion 10 coins, a wand 10, a staff 40, a rod 20, and a scroll 1. Rings and
+    miscellaneous magic items weigh nothing themselves. Under detailed encumbrance, enchanted armour weighs half its
+    mundane base, cursed or not, so the weight never shows a curse. Worn gauntlets of ogre power raise every band
+    and the maximum load by 1,000 coins under detailed encumbrance. Wearing the gauntlets identifies them, and
+    `effective_strength` shows their effect too. The weight also counts a bag of holding's effect on the treasure in
+    it, whether or not the party has identified the bag.
     """
 
     model_config = ConfigDict(frozen=True)

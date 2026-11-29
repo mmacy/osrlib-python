@@ -27,6 +27,8 @@ from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.crawl.views import MemberView, PlayerView
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game
+from test_battle import battle_session
+from test_terminal_modes import trap_wipe_session
 
 FIGHTER, THIEF = "character-0001", "character-0002"
 ROSTER = (("Brakk", "fighter"), ("Sable", "thief"))
@@ -122,6 +124,28 @@ def test_an_unknown_member_is_refused_and_nothing_changes():
 
 def test_the_command_is_legal_in_every_mode():
     assert SetCarryingTreasure.allowed_modes == frozenset(SessionMode)
+
+
+def test_the_judgment_is_accepted_in_a_battle():
+    session = battle_session()
+    assert session.mode is SessionMode.BATTLE
+
+    result = _accept(session, SetCarryingTreasure(character_id=THIEF, carrying=True))
+
+    assert [event.carrying for event in result.events] == [True]
+    assert session.member(THIEF).carrying_treasure is True
+    assert session.mode is SessionMode.BATTLE
+
+
+def test_the_judgment_is_accepted_after_the_game_is_over():
+    session, _ = trap_wipe_session()
+    assert session.mode is SessionMode.GAME_OVER
+
+    result = _accept(session, SetCarryingTreasure(character_id=THIEF, carrying=True))
+
+    assert [event.carrying for event in result.events] == [True]
+    assert _member(session, THIEF).encumbrance.carrying_treasure is True
+    assert session.mode is SessionMode.GAME_OVER
 
 
 def test_the_judgment_survives_a_save_and_a_replay():

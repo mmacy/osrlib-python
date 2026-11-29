@@ -33,8 +33,7 @@ FIGHTER = "character-0001"
 THIEF = "character-0002"
 ROSTER = (("Brakk", "fighter"), ("Sable", "thief"))
 
-# The OSE SRD's "Coin Conversion Rates" table (srd/Wealth.md), as the value of one coin in copper pieces:
-# 1 pp = 5 gp = 10 ep = 50 sp = 500 cp.
+# The "Value in cp" row of the OSE SRD's "Coin Conversion Rates" table (srd/Wealth.md): 500, 100, 50, 10, 1.
 SRD_VALUE_CP = {"pp": 500, "gp": 100, "ep": 50, "sp": 10, "cp": 1}
 DENOMINATIONS = ("pp", "gp", "ep", "sp", "cp")
 

@@ -2310,11 +2310,13 @@ class ExchangeCoins(Command):
     """Change some of one member's coins into other denominations in town, at the SRD's rates (takes no game time).
 
     Use it to lighten a purse, or to make change. Every coin weighs 1 whatever its metal, so 50 sp changed into
-    1 pp weighs 49 coins less. The OSE SRD gives the rates as "1 pp = 5 gp = 10 ep = 50 sp = 500 cp" in its coin
-    conversion table, and the exchange charges no fee. Value is never created or lost: the session refuses an exchange
-    into one denomination whose value doesn't come to a whole number of those coins. Exchange `into="fewest"` to
-    change any coins into the fewest coins of the same value, which always comes out exactly and makes the purse as
-    light as its value allows. An exchange that gives back the coins it was given is accepted and changes nothing.
+    1 pp weighs 49 coins less. The rates come from the OSE SRD's "Coin Conversion Rates" table, whose "Value in
+    cp" row is 500, 100, 50, 10, and 1 for pp, gp, ep, sp, and cp. The exchange charges no fee. Value is never
+    created or lost: the session refuses an exchange into one denomination whose value doesn't come to a whole
+    number of those coins. Exchange `into="fewest"` to change any coins into the fewest coins of the same value,
+    which always comes out exactly and makes the purse as light as its value allows. An exchange that gives back
+    the coins it was given is accepted and changes nothing, and the session still emits its event, with `given`
+    equal to `received`.
 
     The party must be in town. The command makes no draws.
 
