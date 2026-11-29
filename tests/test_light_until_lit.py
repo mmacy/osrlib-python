@@ -210,3 +210,16 @@ def test_the_lit_line_counts_the_tries():
         stopped_by="interrupted",
     )
     assert format_message(stopped) == "Wren fumbles with the tinder box and gets no flame after 3 tries, and stops."
+    one = LightEvent(
+        code="exploration.light.failed",
+        character_id="Wren",
+        source="torch",
+        tries=1,
+        rounds=1,
+        stopped_by="interrupted",
+    )
+    assert format_message(one) == "Wren fumbles with the tinder box and gets no flame after 1 try, and stops."
+    first = LightEvent(code="exploration.light.lit", character_id="Wren", source="torch", tries=1, rounds=1)
+    assert format_message(first) == "Wren lights a torch."
+    at_once = LightEvent(code="exploration.light.lit", character_id="Wren", source="torch", tries=0, rounds=1)
+    assert format_message(at_once) == "Wren lights a torch."

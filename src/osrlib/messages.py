@@ -295,6 +295,11 @@ def _goods(event: Any) -> str:
     return _listed([*event.item_ids, *coins]) + " in coin"
 
 
+def _tries(count: int) -> str:
+    """A count of tinder box strikes, like `"1 try"` or `"4 tries"`."""
+    return f"{count} try" if count == 1 else f"{count} tries"
+
+
 def _xp_awarded(event: Any) -> str:
     """The award line, which says the rest was lost when the one-level limit cut the award."""
     gained = event.modified_award if event.gained is None else event.gained
@@ -480,13 +485,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.item.taken": lambda event: f"{event.character_id} takes " + _goods(event) + f" from {event.from_id}.",
     "exploration.light.lit": lambda event: (
         f"{event.character_id} lights a {event.source}"
-        + (f" after {event.tries} tries" if event.tries is not None and event.tries > 1 else "")
+        + (f" after {_tries(event.tries)}" if event.tries is not None and event.tries > 1 else "")
         + "."
     ),
     "exploration.light.extinguished": lambda event: f"{event.character_id} extinguishes the {event.source}.",
     "exploration.light.failed": lambda event: (
         f"{event.character_id} fumbles with the tinder box and gets no flame"
-        + (f" after {event.tries} tries" if event.tries is not None else "")
+        + (f" after {_tries(event.tries)}" if event.tries is not None else "")
         + (", and stops" if event.stopped_by == "interrupted" else "")
         + "."
     ),
