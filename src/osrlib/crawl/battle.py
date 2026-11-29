@@ -3902,6 +3902,8 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
     """
     attack = attack_facet(weapon) if isinstance(weapon, MagicItemInstance) and not weapon.identified else weapon
     item_id = _struck_item_id(weapon)
+    # A weapon is never a valuable, so the event takes only the item names.
+    names = _fizzled_item_names(session, member.id, item_id)
     events: list[Event] = [
         FallenStruckEvent(
             character_id=member.id,
@@ -3909,7 +3911,8 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
             group_id=group.id,
             item_id=item_id,
             missile=missile,
-            **_fizzled_item_names(session, member.id, item_id),
+            item_names=names["item_names"],
+            item_names_plural=names["item_names_plural"],
         )
     ]
     events.extend(_fallen_damage(session, member, body, attack, context))
@@ -6026,6 +6029,7 @@ def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> li
     twice.
     """
     context = AttackContext(distance_feet=_member_distance(session, member.id, group), lit=True)
+    names = _item_name_fields([template])
     events: list[Event] = [
         FallenStruckEvent(
             character_id=member.id,
@@ -6033,7 +6037,8 @@ def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> li
             group_id=group.id,
             item_id=template.id,
             missile=True,
-            **_item_name_fields([template]),
+            item_names=names["item_names"],
+            item_names_plural=names["item_names_plural"],
         )
     ]
     dealt = _fallen_damage(session, member, body, template, context)
