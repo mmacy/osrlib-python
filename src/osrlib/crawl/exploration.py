@@ -718,7 +718,9 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
       the party hide, send a [`Rest`][osrlib.crawl.commands.Rest] with `hidden` set.
 
     The chance is limited to the range 0 to 6. When it's 0, the check makes no random roll and
-    reports that no monsters came.
+    reports that no monsters came. On a level whose
+    [`WanderingSpec.enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] is `False`, the chance is 0
+    whatever the noise and light, and `advance_turns` doesn't call this function at all.
 
     The check, the roll on the encounter table, and the number of monsters use
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM], one of the session's named
@@ -784,6 +786,10 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     from osrlib.crawl.session import WANDERING_STREAM
 
     level = _level(session)
+    if not level.wandering.enabled:
+        # The level turns its checks off, so the noise since the last check has nothing to raise.
+        session.noise_since_check = False
+        return [WanderingCheckEvent(chance=0, roll=None, encounter=False)], False
     chance = level.wandering.chance_in_six
     if session.noise_since_check:
         chance += 1

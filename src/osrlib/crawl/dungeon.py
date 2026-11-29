@@ -1399,6 +1399,7 @@ class WanderingSpec(_Model):
         chance_in_six: The base chance of monsters, in six.
         interval_turns: How many turns pass between checks.
         table: An encounter table of your own for this level.
+        enabled: Whether the session runs the check on this level at all.
 
     Examples:
         ```python
@@ -1407,6 +1408,11 @@ class WanderingSpec(_Model):
         quiet = WanderingSpec(chance_in_six=0)
         print(quiet.interval_turns)
         # 2
+
+        # A level that no wandering monster reaches, however much noise the party makes.
+        empty = WanderingSpec(enabled=False)
+        print(empty.enabled)
+        # False
         ```
     """
 
@@ -1417,7 +1423,8 @@ class WanderingSpec(_Model):
     session adjusts it for each check, within 0 to 6. Noise since the last check adds 1, and light as
     bright as daylight adds 1. A rest with [`hidden`][osrlib.crawl.commands.Rest.hidden] set, where
     the party hides while it rests, subtracts 1. With 0, a level has wandering monsters only after
-    noise or under bright light. Set it higher for a busier level."""
+    noise or under bright light. Set it higher for a busier level. To keep wandering monsters off a level
+    entirely, set [`enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] to `False` instead."""
     interval_turns: int = Field(default=2, ge=1)
     """How many exploration turns pass between checks. The default, 2, is the B/X rule."""
     table: EncounterTable | None = None
@@ -1426,6 +1433,17 @@ class WanderingSpec(_Model):
     different monsters. It has the same rows as the built-in tables from
     [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
     [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too."""
+    enabled: bool = True
+    """Whether the session runs wandering-monster checks on this level. The default, `True`, is the B/X
+    rule. The SRD says "The referee makes checks as applicable.", so set it to `False` for a level where
+    no check applies, such as a site that the adventure text gives no wandering monsters.
+
+    With `False`, the session rolls nothing and emits no
+    [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] on the level, whatever the noise,
+    light, or chance. It still counts the turns and clears the noise of a forced door at each check
+    interval, so that noise doesn't raise the chance on the next level the party enters. A direct call
+    to [`wandering_check`][osrlib.crawl.exploration.wandering_check] on the level returns a check with a
+    chance of 0 and no roll. The player view and the player events never show this field."""
 
 
 class LevelSpec(_Model):

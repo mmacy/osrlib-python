@@ -60,7 +60,7 @@ An `AreaSpec` also accepts features, traps, and area treasure:
 Connections between levels and wandering-monster checks belong on `LevelSpec` rather than `AreaSpec`:
 
 - [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec]: Connects cells across levels or dungeons via `"stairs_up"`, `"stairs_down"`, `"trapdoor"`, or `"chute"` (used with [`UseStairs`][osrlib.crawl.commands.UseStairs]), or `"passage"` (crossed by walking across a walled `side` with [`MoveParty`][osrlib.crawl.commands.MoveParty], useful when two levels meet horizontally). Transitions are one-way, so add a reverse `TransitionSpec` on the destination level when you want two-way travel.
-- [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec]: Specifies the level's wandering-monster check parameters (`chance_in_six=1` every `interval_turns=2` exploration turns by default) and an optional custom encounter `table`.
+- [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec]: Specifies the level's wandering-monster check parameters (`chance_in_six=1` every `interval_turns=2` exploration turns by default) and an optional custom encounter `table`. Set `enabled=False` for a level that no wandering monster reaches, however much noise the party makes.
 
 ## Assemble the dungeon, town, and adventure
 
