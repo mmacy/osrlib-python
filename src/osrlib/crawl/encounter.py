@@ -145,7 +145,7 @@ assert session.encounter.round == 1
 ```
 """
 
-from typing import get_args
+from typing import Any, get_args
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
@@ -1167,24 +1167,39 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
     return [], battle_module.start_battle(session, party_free_round=party_free)
 
 
-def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], list[Event]]:
+def _turn_undead_rejections(session, character_id: str) -> tuple[Any, list[Rejection]]:
+    """Return the member a `TurnUndead` names and why the session would refuse it, or the member and no rejection.
+
+    `_handle_turn_undead` and the player view's `EncounterView.turn_undead_rejections` both call this, so the view and
+    the command can't disagree. The checks read the encounter and the member alone, never the monsters, so a refusal
+    never tells the players which monsters are undead. The member is `None` when the command is refused. The call
+    reads state and takes no draw.
+    """
     state = session.encounter
     if state is None:
-        return [Rejection(code="encounter.none_active")], []
+        return None, [Rejection(code="encounter.none_active")]
     if state.pursuit is not None:
-        return [Rejection(code="encounter.turning.mid_pursuit")], []
+        return None, [Rejection(code="encounter.turning.mid_pursuit")]
     # A class is a permanent fact, so a living member whose class can't turn undead gets `magic.turning.not_a_turner`
     # before the check of whether they can act. A dead member and an unknown id get the refusals of `_member_able`.
-    living = _party_members._living_member(session, command.character_id)
+    living = _party_members._living_member(session, character_id)
     if living is not None and not _turns_undead(living.definition):
-        return validate_turn_undead(living, living.definition), []
-    member, rejections = _party_members._member_able(session, command.character_id)
+        return None, validate_turn_undead(living, living.definition)
+    member, rejections = _party_members._member_able(session, character_id)
+    if rejections:
+        return None, rejections
+    turning_rejections = validate_turn_undead(member, member.definition)
+    if turning_rejections:
+        return None, turning_rejections
+    return member, []
+
+
+def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], list[Event]]:
+    member, rejections = _turn_undead_rejections(session, command.character_id)
     if rejections:
         return rejections, []
+    state = session.encounter
     definition = member.definition
-    turning_rejections = validate_turn_undead(member, definition)
-    if turning_rejections:
-        return turning_rejections, []
     from osrlib.crawl import battle as battle_module
 
     # A wand fired in an earlier encounter round can leave a dead monster in a group, and a dead

@@ -163,6 +163,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import (
     _dice_param,
     _flag_param,
@@ -233,6 +234,7 @@ __all__ = [
     "DurationSpec",
     "EFFECT_KINDS",
     "MAGIC_STREAM",
+    "ManualTarget",
     "MemorizationResult",
     "MemorizedSpell",
     "RangeSpec",
@@ -753,6 +755,39 @@ class SpellEffect(_Model):
         return value
 
 
+class ManualTarget(_StrEnum):
+    """What a manual spell usage is aimed at, as the spell's page states it, so a cast dialog knows what to ask for.
+
+    It's the value of [`SpellMode.manual_target`][osrlib.core.spells.SpellMode.manual_target]. osrlib resolves
+    nothing for a manual usage, and the session accepts a cast of one with or without targets, so the value is a
+    statement for a client and changes nothing the session checks. For each value, a cast dialog collects this:
+
+    - `none`: nothing. The usage works around the caster or conjures something beside them, as *find traps* and
+      *create food* do. Send no targets.
+    - `caster`: the caster alone, as *read magic* and *commune* do. Send no targets.
+    - `creature`: a creature, as *remove curse* and *know alignment* do. Offer the creatures the party can act on,
+      the caster included, and send the chosen ids in `targets` so the referee sees who the caster named.
+    - `object_or_place`: a thing or a place, such as a door for *knock* or a patch of ground for *wall of stone*.
+      The session can name a place by a cell reference in the form that
+      [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds, and nothing smaller, so offer cells, or no target and a
+      note for the referee.
+
+    The values stay fixed within a `schema_version`, the version stamp of the saved format.
+    """
+
+    NONE = "none"
+    """The usage names no target."""
+
+    CASTER = "caster"
+    """The usage affects the caster alone."""
+
+    CREATURE = "creature"
+    """The usage names a creature, which can be the caster."""
+
+    OBJECT_OR_PLACE = "object_or_place"
+    """The usage names an object or a place."""
+
+
 class SpellMode(_Model):
     """One castable usage of a spell: what it targets, what it allows, and what it does.
 
@@ -770,7 +805,7 @@ class SpellMode(_Model):
     the SRD page gives osrlib nothing to resolve. Casting a manual mode still spends the memorized
     copy and returns a [`CastResult`][osrlib.core.spells.CastResult] with `manual` set and the
     mode's `prose`, and you decide what happens. Check `manual` before you
-    promise a player an outcome.
+    promise a player an outcome, and read `manual_target` to learn whether the mode names a target.
 
     Constructing one raises `pydantic.ValidationError` when `manual` is False and `targeting` or
     `effect` is `None`. It raises the same error for an automated `up_to_n` mode that can't size its
@@ -845,6 +880,23 @@ class SpellMode(_Model):
 
     manual: bool = False
     """True when casting spends the copy and returns the event, and you decide the outcome."""
+
+    manual_target: ManualTarget | None = None
+    """What a manual mode is aimed at, as a [`ManualTarget`][osrlib.core.spells.ManualTarget], or `None` when the
+    mode doesn't say.
+
+    Read it to decide what a cast dialog collects for a manual mode: no target for `none` or `caster`, a creature for
+    `creature`, and a place for `object_or_place`. Treat `None` on a manual mode as a mode that may name a target, and
+    offer a target list. Every manual mode in the built-in catalog has a value, which the compiler takes from the
+    spell's page: its **Range** line and the sentence that says what the spell affects. Where a page could be read
+    either way, the built-in value is the one that has a client offer a target list.
+
+    The value is a statement for a client. It changes nothing that casting checks or does: the session accepts a
+    manual cast with targets or without, whatever the value, and records the targets it's given. On an automated
+    mode, `targeting` says who the mode affects, the built-in catalog leaves this field `None`, and nothing reads it.
+    A spell you write for an adventure can set it on its own manual modes, and a spell written for an earlier osrlib
+    loads with `None`.
+    """
 
     prose: str = ""
     """The SRD text for this usage.

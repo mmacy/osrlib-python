@@ -1,0 +1,455 @@
+[
+  {
+    "id": "animate_dead",
+    "reason": "manual_target: Range: 60’. The page says: 'Causes corpses or skeletons to rise as undead skeletons or zombies.' The caster names the remains, which are objects.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "bless",
+    "reason": "manual_target: Range: 60’. The page says: 'Casting bless may also form part of rituals of purification or consecration, at the referee’s discretion.' A purification or consecration is of a place or an object.",
+    "set": {
+      "modes.1.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "clairvoyance",
+    "reason": "manual_target: Range: 60’. The page says: 'After this turn: The visual perceptions of one creature within range in that direction are relayed to the caster.' The caster focuses on a direction rather than naming a creature, but the spell connects to one creature and can switch subjects, so it names a creature. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "cloudkill",
+    "reason": "manual_target: Range: 30’. The page says: 'A poisonous fog streams from the caster’s fingertips, filling a 30’ diameter area.' The fog fills a place within range. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "commune",
+    "reason": "manual_target: Range: The caster. The page says: 'This spell allows the caster to contact a divine power and ask questions.' It affects the caster alone.",
+    "set": {
+      "modes.0.manual_target": "caster"
+    }
+  },
+  {
+    "id": "conjure_elemental",
+    "reason": "manual_target: Range: 240’. The page says: 'Materials: The summons requires a large volume of the appropriate element.' The elemental comes from a mass of its element within range, which is a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "contact_higher_plane",
+    "reason": "manual_target: Range: The caster. The page says: 'A channel of communication is opened to a higher plane of existence, allowing the caster to ask powerful, otherworldly beings for advice and knowledge on any subject.' It affects the caster alone.",
+    "set": {
+      "modes.0.manual_target": "caster"
+    }
+  },
+  {
+    "id": "control_weather",
+    "reason": "manual_target: Range: 240 yards around the caster. The page says: 'By concentrating (no movement allowed), the caster causes one of the following conditions to manifest in the surrounding area.' It works on the area around the caster, which the caster doesn't choose.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "create_food",
+    "reason": "manual_target: Range: Appears in the caster’s presence. The page says: 'Conjures food from thin air.' The food appears beside the caster, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "create_water",
+    "reason": "manual_target: Range: Touch. The page says: 'This spell causes a magical fount to spring forth from the ground or a wall.' The caster touches the ground or a wall, which is a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "cure_disease",
+    "reason": "manual_target: Range: 30’. The page says: 'Kill green slime: This monster is killed instantly.' It names the green slime, a creature.",
+    "set": {
+      "modes.1.manual_target": "creature"
+    }
+  },
+  {
+    "id": "detect_evil_c",
+    "reason": "manual_target: Range: 120’. The page says: 'Objects under an evil enchantment and living beings with evil intentions are caused to magically glow.' Everything within range glows, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "detect_evil_mu",
+    "reason": "manual_target: Range: 60’. The page says: 'Objects under an evil enchantment and living beings with evil intentions are caused to magically glow.' Everything within range glows, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "detect_invisible",
+    "reason": "manual_target: Range: 10’ per level. The page says: 'Invisible creatures or items in range are revealed to the caster.' Everything within range is revealed, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "detect_magic_c",
+    "reason": "manual_target: Range: 60’. The page says: 'Enchanted objects, areas, or creatures are caused to glow.' Everything within range glows, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "detect_magic_mu",
+    "reason": "manual_target: Range: 60’. The page says: 'Enchanted objects, areas, or creatures are caused to glow.' Everything within range glows, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "dimension_door",
+    "reason": "manual_target: Range: 10’. The page says: 'The caster or a single creature is instantly transferred to another location up to 360’ distant.' It names a creature, who can be the caster.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "dispel_evil",
+    "reason": "manual_target: Range: 30’. The page says: '2. Target single monster: Instantly banish or destroy a single enchanted or undead monster within range.' Two of the page's three uses name a creature, the monster or the being a cursed item holds, and the ward names none. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "esp",
+    "reason": "manual_target: Range: 60’. The page says: 'If the caster focuses for an additional turn, they can filter out and understand a single creature’s thoughts.' The caster focuses on a direction, and can then single out one creature. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "find_traps",
+    "reason": "manual_target: Range: 30’. The page says: 'Trapped areas are caused to magically glow with a faint blue light.' Every trap within range glows, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "floating_disc",
+    "reason": "manual_target: Range: 6’. The page says: 'Conjures an invisible disc of magical force that can be used to carry loads.' The disc appears beside the caster and follows them, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "geas",
+    "reason": "manual_target: Range: 30’. The page says: 'The caster commands a subject to perform or avoid performing a specific action.' It names the subject, a creature. The reverse, remove geas, 'Can dispel an active geas spell and any incurred penalties', which lie on a creature.",
+    "set": {
+      "modes.0.manual_target": "creature",
+      "reversed_form.modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "growth_of_animal",
+    "reason": "manual_target: Range: 120’. The page says: 'This spell doubles the size and strength of a single animal.' It names the animal, a creature.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "growth_of_plants",
+    "reason": "manual_target: Range: 120’. The page says: 'Area: An area of up to 3,000 square feet—selected by the caster—is affected' The caster selects a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "hallucinatory_terrain",
+    "reason": "manual_target: Range: 240’. The page says: 'Hallucinatory terrain either conjures an illusory terrain feature (e.g. a hill, wood, marsh, etc.) or hides an existing terrain feature.' It is aimed at a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "hold_portal",
+    "reason": "manual_target: Range: 10’. The page says: 'Magically prevents a portal (e.g. door, gate, etc.) from being opened.' It names a door or gate, an object.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "insect_plague",
+    "reason": "manual_target: Range: 480’. The page says: 'Movement: 20’ per round. While the swarm is within range, the caster is able to direct its movements.' The caster places and directs the swarm within range, at a place. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "invisible_stalker",
+    "reason": "manual_target: Range: Summoned to caster’s presence. The page says: 'An invisible stalker (see below) is summoned to the caster’s presence and magically bound to perform a mission of the caster’s choosing.' The stalker appears beside the caster, and nothing is named.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "knock",
+    "reason": "manual_target: Range: 60’. The page says: 'Causes locked, barred, secured, or stuck doors, gates, chests, and so forth to open.' It names a door or a chest, an object.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "know_alignment",
+    "reason": "manual_target: Range: 10’. The page says: 'Reveals the alignment of one character, monster, object, or area within range.' It names one creature, object, or area. A creature is the first the page lists and the usual subject. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "locate_object_c",
+    "reason": "manual_target: Range: 120’. The page says: 'The caster can sense the direction (but not distance) of an object.' The caster names a kind of object or one they can visualise, not a target in front of them, and senses its direction.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "locate_object_mu",
+    "reason": "manual_target: Range: 60’ +10’ per level. The page says: 'The caster can sense the direction (but not distance) of an object.' The caster names a kind of object or one they know, not a target in front of them, and senses its direction.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "lower_water",
+    "reason": "manual_target: Range: 240’. The page says: 'This spell reduces the depth of a body of water by half for the duration.' It names a body of water, a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "magic_jar",
+    "reason": "manual_target: Range: The caster. The page says: 'The caster’s body enters a comatose trance as their life-force is transferred into a receptacle (any inanimate object within 30’), known as a magic jar.' The range is the caster, but the caster chooses the receptacle, an object. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "massmorph",
+    "reason": "manual_target: Range: 240’. The page says: 'Up to 100 human-sized creatures within a 120’ radius area are veiled by illusion to appear as a copse of trees or orchard.' Its subjects are creatures, though they stand in an area. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "move_earth",
+    "reason": "manual_target: Range: 240’. The page says: 'Earth (but not stone) within range is rearranged as the caster wishes.' It is aimed at earth within range, a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "neutralize_poison",
+    "reason": "manual_target: Range: The caster or a creature or object touched. The page says: 'Items: Remove poison from an item.' It names an item, an object.",
+    "set": {
+      "modes.1.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "part_water",
+    "reason": "manual_target: Range: 120’. The page says: 'A body of water parts, revealing a pathway across the bottom.' It names a body of water, a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "pass_wall",
+    "reason": "manual_target: Range: 30’. The page says: 'A 5’ diameter hole is temporarily opened in solid rock or stone, forming a passageway up to 10’ deep.' It is aimed at a wall of rock, a place.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "phantasmal_force",
+    "reason": "manual_target: Range: 240’. The page says: 'A visual illusion of the caster’s choosing manifests in a 20’ cube area.' The illusion appears at a place within range.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "polymorph_others",
+    "reason": "manual_target: Range: 60’. The page says: 'A living subject is changed into another type of creature, as chosen by the caster:' It names the subject, a creature.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "polymorph_self",
+    "reason": "manual_target: Range: The caster. The page says: 'The caster transforms themselves into another being:' It affects the caster alone.",
+    "set": {
+      "modes.0.manual_target": "caster"
+    }
+  },
+  {
+    "id": "projected_image",
+    "reason": "manual_target: Range: 240’. The page says: 'An illusory duplicate of the caster appears within range.' The image appears at a place within range.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "purify_food_and_water",
+    "reason": "manual_target: Range: 10’. The page says: 'Poisoned, rotten, spoiled, or contaminated food and water are purified.' It names the food or drink, an object.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "quest",
+    "reason": "manual_target: Range: 30’. The page says: 'The caster commands a single subject to perform a specific quest or task.' It names the subject, a creature. The reverse, remove quest, 'Can dispel an active quest spell', which lies on a creature.",
+    "set": {
+      "modes.0.manual_target": "creature",
+      "reversed_form.modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "read_languages",
+    "reason": "manual_target: Range: The caster. The page says: 'The caster gains the ability to understand written information in any language, including coded messages or symbols (e.g. on treasure maps).' It affects the caster alone.",
+    "set": {
+      "modes.0.manual_target": "caster"
+    }
+  },
+  {
+    "id": "read_magic",
+    "reason": "manual_target: Range: The caster. The page says: 'Allows the caster to decipher magical script or runes, as follows:' It affects the caster alone.",
+    "set": {
+      "modes.0.manual_target": "caster"
+    }
+  },
+  {
+    "id": "reincarnation",
+    "reason": "manual_target: Range: Appears in the caster’s presence. The page says: 'A dead character is returned to life in a new physical form that manifests in the presence of the caster.' It names the dead character.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "remove_curse_c",
+    "reason": "manual_target: Range: The caster or a creature touched. The page says: 'This spell removes a single curse from the subject.' It names a creature, who can be the caster. The reverse, curse, 'Places a deleterious effect upon a creature, if it fails a save versus spells.'",
+    "set": {
+      "modes.0.manual_target": "creature",
+      "reversed_form.modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "remove_curse_mu",
+    "reason": "manual_target: Range: The caster or a creature touched. The page says: 'This spell removes a single curse from the subject.' It names a creature, who can be the caster. The reverse, curse, 'Places a deleterious effect upon a creature, if it fails a save versus spells.'",
+    "set": {
+      "modes.0.manual_target": "creature",
+      "reversed_form.modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "silence_15_radius",
+    "reason": "manual_target: Range: 180’. The page says: 'A 15’ radius area is rendered utterly silent.' This mode is the cast at an area, a place.",
+    "set": {
+      "modes.1.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "snake_charm",
+    "reason": "manual_target: Range: 60’. The page says: 'One or more snakes are rendered non-hostile, rearing up and swaying to and fro but not attacking.' It names the snakes, creatures.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "speak_with_animals",
+    "reason": "manual_target: Range: 30’. The page says: 'The caster can communicate with one type of animal within range when the spell is cast.' The caster chooses a type of animal rather than one creature. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "speak_with_plants",
+    "reason": "manual_target: Range: 30’. The page says: '2. Monstrous plants: Communication with plant-like or plant-based monsters.' Its first usage speaks with normal plants and its second with plant monsters, which are creatures. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "sticks_to_snakes",
+    "reason": "manual_target: Range: 120’. The page says: '2d8 normal sticks are miraculously transformed into snakes that follow the caster’s orders.' It names the sticks, objects.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "telekinesis",
+    "reason": "manual_target: Range: 120’. The page says: 'By concentrating, the caster is able to move objects or creatures by the power of thought.' It names an object or a creature, and a creature may save. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "teleport",
+    "reason": "manual_target: Range: 10’. The page says: 'The caster or a chosen creature vanishes and reappears at a location of the caster’s choosing.' It names a creature, who can be the caster.",
+    "set": {
+      "modes.0.manual_target": "creature"
+    }
+  },
+  {
+    "id": "transmute_rock_to_mud",
+    "reason": "manual_target: Range: 120’. The page says: 'Changes an area of rock into thick mud.' It is aimed at an area of rock, a place. The reverse 'Permanently changes an area of mud—up to 3,000 square feet and up to 10’ deep—into rock.'",
+    "set": {
+      "modes.0.manual_target": "object_or_place",
+      "reversed_form.modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "ventriloquism",
+    "reason": "manual_target: Range: 60’. The page says: 'Allows the caster to cause their voice to emanate from anywhere within range (e.g. a statue, a tapestry, an animal).' The voice comes from a place or a thing the caster chooses.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "wall_of_fire",
+    "reason": "manual_target: Range: 60’. The page says: 'Conjures an opaque curtain of raging flame, shaped as the caster wishes.' The wall appears at a place within range.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "wall_of_ice",
+    "reason": "manual_target: Range: 120’. The page says: 'Conjures a semi-transparent sheet of ice, shaped as the caster wishes.' The wall appears at a place within range.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "wall_of_stone",
+    "reason": "manual_target: Range: 60’. The page says: 'A wall of solid rock appears.' The wall appears at a place within range.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  },
+  {
+    "id": "wizard_eye",
+    "reason": "manual_target: Range: 240’. The page says: 'An invisible, magical eye is conjured that allows the caster to see at a distance.' The page names nothing the eye appears at, and the caster then moves it within range.",
+    "set": {
+      "modes.0.manual_target": "none"
+    }
+  },
+  {
+    "id": "wizard_lock",
+    "reason": "manual_target: Range: 10’. The page says: 'A wizard lock spell magically locks a door, gate, similar portal, or any item that has a lock.' It names a door or an item, an object.",
+    "set": {
+      "modes.0.manual_target": "object_or_place"
+    }
+  }
+]

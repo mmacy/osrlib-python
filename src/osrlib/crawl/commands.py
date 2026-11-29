@@ -2771,6 +2771,10 @@ class TurnUndead(Command):
     that was only partly turned, the turned monsters, and any afraid ones, split off as a new
     group and flee.
 
+    To learn which members the session would refuse, and why, before you send the command, read
+    [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] in the
+    player view, which comes from the same checks.
+
     Modes:
         `encounter`
 
@@ -2886,6 +2890,8 @@ class BattleDeclaration(_Model):
     - `turn_undead` uses nothing else. It reaches every living monster in the groups that
       haven't fled when it resolves. Turning resolves with the spells in the round. A hit
       can't disrupt it, because it's a class ability, not a spell.
+      [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections]
+      gives what the round would refuse for it, for each declarer.
     - `hide` uses nothing else. A thief tries to hide in shadows, which takes their action for
       the round. The member is then hiding until the attempt ends, and a hiding member can
       back-stab without a place in the front rank, as

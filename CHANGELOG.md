@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives, for each member, the rejections that a turning by that member would get now, so a client can offer the Turn choice only to the members who can turn and show the others why (#425). In the `encounter` mode it answers for a [`TurnUndead`][osrlib.crawl.commands.TurnUndead], with an entry for every member, the dead included. In a battle it answers for a `turn_undead` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration], with an entry for each declarer. The view calls the checks that the command and the round call, so the two can't disagree. The checks behind the map read the member and the state of the encounter, never the monsters, so the map is the same in front of skeletons as in front of goblins and never reveals which monsters are undead. Reading [`EncounterGroupView.categories`][osrlib.crawl.views.EncounterGroupView.categories] for `"undead"` stays the way to decide whether to offer a turning at all. In 2.16.0 no view said which members could turn, and an `EncounterView` that 2.16.0 built validates with the map empty.
+- [`SpellMode.manual_target`][osrlib.core.spells.SpellMode.manual_target] and [`SpellModeView.manual_target`][osrlib.crawl.views.SpellModeView.manual_target] say what a manual spell usage is aimed at, as a [`ManualTarget`][osrlib.core.spells.ManualTarget]: `"none"`, `"caster"`, `"creature"`, or `"object_or_place"` (#423). A client's cast dialog reads it to decide whether to offer a target list, so it can tell *find traps* (`"none"`) from *remove curse* and *know alignment* (`"creature"`). Every manual usage in the built-in catalog has a value, which the compiler takes from the spell's page, and where a page could be read either way, the value is the one that has a client offer a target list. A spell that an adventure bundles can set it on its own manual usages, and one that leaves it out has `None`. The session checks nothing new: it accepts a manual cast with targets or without, whatever the value, and an automated usage has `None`. In 2.16.0 every manual usage had the same entry in the view, and a client offered a target list for all of them.
+
 ## [2.16.0] - 2026-11-29
 
 ### Added
