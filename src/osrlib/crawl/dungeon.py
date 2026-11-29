@@ -1593,7 +1593,9 @@ class KeyedEncounter(_Model):
     requires: ConditionSpec | None = None
     """A condition that has to hold for the monsters to be in the area, or `None`, the default, for
     monsters that are always there. The session reads it each time the party enters the area, with
-    [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition. When it
+    [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition, and the answer
+    holds until the party leaves the area, so a condition that changes while the party stands there
+    changes nothing it can see. A listen at the door of a room the party isn't in reads it as it stands. When it
     holds, the monsters are home: the first time they spawn, and after that the survivors come back. When
     it doesn't, nobody is home: nothing spawns, no encounter opens, no dice are rolled, and the area's
     treasure caches aren't guarded, though the lair hoard stays out of reach until the area is resolved.
