@@ -1452,11 +1452,19 @@ class EvasionEvent(Event):
     once, the encounter ends in the same result. Otherwise a chase begins, and its
     rounds arrive as [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]s, the first in
     this same result.
+
+    A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] whose formation
+    retreat ends the battle emits `encounter.evasion.succeeded` too, right after the
+    `battle.ended.fled` [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], when
+    the party gets clear at once because no group pursues it or the party outruns every
+    group that would pursue it. A retreat that starts a chase emits no `EvasionEvent`: the session
+    is in `encounter` mode with a [`PursuitState`][osrlib.crawl.encounter.PursuitState],
+    and the chase's first round runs on the next [`Wait`][osrlib.crawl.commands.Wait].
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.evasion.succeeded", "encounter.evasion.pursuit"})
     """`encounter.evasion.succeeded` when the party is away clean, `encounter.evasion.pursuit`
-    when something gives chase."""
+    when something gives chase after an `Evade`."""
 
     event_type: Literal["evasion"] = "evasion"
     """The event type, `evasion`, which identifies this class in serialized form."""

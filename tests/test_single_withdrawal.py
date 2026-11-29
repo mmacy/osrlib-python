@@ -789,7 +789,9 @@ class TestAFormationRetreatIsExposedAllRound:
         assert result.accepted, _rejections(result)
         # Preconditions: the goblins win initiative in both, strike at Brakk and Sable before the
         # party moves off, and the round is the formation's retreat.
-        assert _monsters_acted_first(retreating, result)
+        # Goblins run at 60', so the retreat gets away and closes the encounter. The held twin spawned the same
+        # group ids, so its group stands in for the retreating game's.
+        assert _monsters_acted_first(holding, result)
         assert _monsters_acted_first(holding, baseline)
         moved = _party_moved_off(result)
         assert all(_position(result, attack) < _position(result, moved) for attack in _attacks(result))
@@ -859,7 +861,9 @@ class TestTheFormationMovesStayAsTheyAre:
         baseline = _round(holding)
         assert result.accepted, _rejections(result)
         # Preconditions: the party wins initiative in both, and the goblins strike after it moves off.
-        assert not _monsters_acted_first(retreating, result)
+        # Goblins run at 60', so the retreat gets away and closes the encounter. The held twin spawned the same
+        # group ids, so its group stands in for the retreating game's.
+        assert not _monsters_acted_first(holding, result)
         assert not _monsters_acted_first(holding, baseline)
         moved = _party_moved_off(result)
         assert all(_position(result, attack) > _position(result, moved) for attack in _attacks(result))

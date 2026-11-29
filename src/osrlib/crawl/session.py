@@ -3150,8 +3150,8 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
     except ValueError:
         return [Rejection(code="session.command.unknown_monster", params={"template": command.template_id})], []
     if session.encounter is not None and session.encounter.pursuit is not None:
-        # A chase runs at the pace of its slowest group, so a group that joined it would
-        # change who gets away.
+        # The SRD's pursuit rules give no way for a new group to join a chase, so a chase keeps the groups the
+        # encounter had when it started (osrlib's rule).
         return [Rejection(code="encounter.spawn.mid_pursuit")], []
     if command.count_fixed is not None:
         count = command.count_fixed

@@ -2871,12 +2871,14 @@ class Evade(Command):
     An encounter must be open. Monsters whose stance is `attacks` or `hostile` pursue the
     party, if any of them can move. A group that is running itself, after a failed morale
     check or because its living members are all turned or afraid, doesn't pursue. A group
-    that stops pursuing during the chase drops out of it, and when no group is left, the
-    party gets away at once. The party gets away at once when no monster pursues it,
-    or when it runs faster than the slowest monster that pursues it. A monster runs at the
-    fastest of its movement modes that works in a dungeon, so a bat runs at its flying rate,
-    and a swimming mode never counts. Otherwise a pursuit starts, and each
-    [`Wait`][osrlib.crawl.commands.Wait] or
+    that stops pursuing during the chase drops out of it. The party gets away at once when
+    no monster pursues it, or when it runs faster than every monster that would pursue it.
+    Otherwise a pursuit starts against the groups that run at least as fast as the party,
+    each group running at its own rate. A group whose running rate is 0, and a group the
+    party outruns, doesn't pursue. When no pursuer is left, or the party runs faster than
+    every pursuer left, the party gets away at the start of that round. A monster runs at
+    the fastest of its movement modes that works in a dungeon, so a bat runs at its flying
+    rate, and a swimming mode never counts. Each [`Wait`][osrlib.crawl.commands.Wait] or
     [`DropItems`][osrlib.crawl.commands.DropItems] runs one round of it. `drop` scatters
     bait as the party runs: coins tempt intelligent monsters, and food tempts unintelligent
     ones. Once battle has started, the party can't evade. The OSE SRD allows evasion only
@@ -3534,11 +3536,15 @@ class BattleDeclaration(_Model):
       party moves as one body. That includes a round with only one declarer. The party moves at the
       slowest living member's encounter rate, halved for a `fighting_withdrawal`. Every group's
       distance grows by that much, and no member's advance changes, so members who stand apart
-      stay apart. A formation `retreat` ends the battle. If no monster can pursue the party, the
-      party gets away and the encounter closes. Otherwise the session goes back to `encounter` mode
+      stay apart. A formation `retreat` ends the battle and is an evasion, judged as an
+      [`Evade`][osrlib.crawl.commands.Evade] is. If no group can and will pursue the party and
+      runs at least as fast as it, the party gets away at once: an
+      [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] at `encounter.evasion.succeeded` follows
+      the `battle.ended.fled`, and the encounter closes with the outcome `"evaded"`. Otherwise the
+      session goes back to `encounter` mode
       with a pursuit, which [`PursuitState`][osrlib.crawl.encounter.PursuitState] describes. The
-      pursuit's starting gap is the smallest distance from any living member to any group that can
-      follow, after the move. So a member who stood forward of the others starts the chase nearest
+      pursuit's starting gap is the smallest distance from any living member to any group that
+      pursues, after the move. So a member who stood forward of the others starts the chase nearest
       the pursuers. Send
       [`Wait`][osrlib.crawl.commands.Wait] to run each round of it, or
       [`EngageBattle`][osrlib.crawl.commands.EngageBattle] to turn and fight.
@@ -4902,8 +4908,9 @@ class SpawnMonsters(Command):
       monsters already there, and they can't act for a round, the new group can't act either.
     - The command takes no time and runs no round. The group first acts in the next round,
       when the monster side acts.
-    - The session refuses the command during a pursuit, because a pursuit runs at the pace of
-      its slowest group, and a new group could change that pace.
+    - The session refuses the command during a pursuit. The SRD's pursuit rules give no way
+      for a new group to join a chase, so a chase keeps the groups the encounter had when it
+      started.
 
     Modes:
         `exploring`, `encounter`, `battle`

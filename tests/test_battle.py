@@ -1042,7 +1042,8 @@ class TestMoraleAndEnds:
         assert outcomes and all(event.outcome == "routed" for event in outcomes)
 
     def test_party_flight_converts_to_pursuit(self):
-        session = battle_session(count=2, distance=40, seed=9)
+        """Orcs run at 120', as fast as the party, so they chase it. Goblins, at 60', would let it get away."""
+        session = battle_session(template_id="orc", count=2, distance=40, seed=9)
         declarations = tuple(
             BattleDeclaration(character_id=member.id, action="move", move="retreat")
             for member in session.party.living_members()

@@ -469,6 +469,7 @@ from osrlib.crawl.events import (
     BattleRoundEvent,
     BattleStartedEvent,
     DetectionRolledEvent,
+    EvasionEvent,
     FallenStruckEvent,
     GroupMovedEvent,
     HideAttemptedEvent,
@@ -3538,12 +3539,15 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
             group.id: min(_member_distance(session, member.id, group) for member in standing) for group in groups
         }
         session.battle = None
-        # Only a group still willing and able to pursue: not one that failed morale and
-        # not the shaken (they are fleeing themselves), and not a group whose
-        # living members all lie helpless, because retreat from those succeeds.
-        pursuers = [group for group in groups if encounter_module._group_pursues(session, group)]
+        # The retreat is an evasion, so it takes the test an `Evade` takes: only a group still willing and able to
+        # pursue, and as fast as the party, gives chase. When none does, the evasion succeeds at once.
+        pursuers = encounter_module._keeping_pace(session, groups)
         if not pursuers:
-            return [BattleEndedEvent(code="battle.ended.fled"), *encounter_module.end_encounter(session, "evaded")]
+            return [
+                BattleEndedEvent(code="battle.ended.fled"),
+                EvasionEvent(code="encounter.evasion.succeeded"),
+                *encounter_module.end_encounter(session, "evaded"),
+            ]
         session.mode = SessionMode.ENCOUNTER
         session.encounter.evading = True
         # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
