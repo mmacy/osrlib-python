@@ -3,16 +3,18 @@
 The OSE SRD's splash weapon quality (Weapons and Armour): "On a successful attack, the container smashes and douses
 the target with the liquid. The listed damage is inflicted for two rounds, as the liquid drips off." osrlib deals the
 first die when the flask hits and the second at the end of the next round, so a target that survives the first die has
-a round to act. A flask whose first die kills its target deals no second die. A flask thrown at a fallen creature
-(#508) burns it on the throw and again at the end of the next round. In 2.16.0 both dice landed in the round of the
-hit, because the douse expired when that round's clock advanced.
+a round to act. The douse attaches on every hit that deals damage. When it comes due on a creature that has died, the
+second die lands only when it still counts: on a regenerating creature that the element harms for good, such as a troll
+under burning oil, however it fell. An ordinary corpse takes no second die. In 2.17.0 both dice landed in the round of
+the hit, because the douse expired when that round's clock advanced.
 """
 
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import DamageDealtEvent
 from osrlib.crawl.commands import GrantItem, SpawnMonsters
 from osrlib.crawl.session import GameSession
-from positions_fixtures import HILD, OSRIC, battle, declare, group_id, hold_monsters, named, play, strike
+from positions_fixtures import HILD, OSRIC, battle, declare, group_id, hold_monsters, named, play
+from test_fallen_targets import at_body, fell, fight, grant
 
 
 def damage_to(events, target_id: str) -> list[DamageDealtEvent]:
@@ -52,7 +54,7 @@ class TestTheSecondDie:
         assert "fire" in second.keys
         assert damage_to(play(game), ogre) == []
 
-    def test_a_target_the_first_die_kills_takes_no_second_die(self):
+    def test_an_ordinary_target_the_first_die_kills_takes_no_second_die(self):
         """A far goblin keeps the battle running after the near one dies to the first die."""
         for first_seed in range(0, 60):
             game = flask_battle("goblin", first_seed=first_seed)
@@ -68,23 +70,41 @@ class TestTheSecondDie:
         assert damage_to(play(game), goblin) == []
         assert not game.ledger.active_on(goblin, "splash_douse")
 
+    def test_a_regenerator_the_first_die_kills_burns_again(self):
+        """Oil that kills a standing hulk still burns its body at the end of the next round."""
+        game = fight()
+        hild = named(game, HILD[0])
+        assert game.execute(GrantItem(character_id=hild, item_id="oil_flask", quantity=20)).accepted
+        hulk, hit_round = throw_until_it_hits(game)
+        assert has_condition(game.combatant(hulk), Condition.DEAD), "precondition: the first die felled the hulk"
+
+        (second,) = damage_to(play(game), hulk)
+
+        assert second.non_regenerable
+        assert "combat.death.permanent" in [event.code for event in hit_round]
+
 
 class TestAFlaskAtABody:
-    def test_it_burns_on_the_throw_and_at_the_end_of_the_next_round(self):
-        game = flask_battle("goblin", distance=5)
-        assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=120)).accepted
-        hold_monsters(game)
-        goblin = game.encounter.groups[0].monster_ids[0]
-        osric = named(game, OSRIC[0])
-        for _ in range(30):
-            if has_condition(game.combatant(goblin), Condition.DEAD):
-                break
-            play(game, strike(game, osric))
-        assert has_condition(game.combatant(goblin), Condition.DEAD), "precondition: Osric felled the goblin"
-        throw = declare(named(game, HILD[0]), "use_item", item_id="oil_flask", target_group_id=group_id(game))
+    def test_an_ordinary_corpse_burns_once(self):
+        """A hulk that doesn't regenerate burns on the throw, and the douse finds nothing to burn a round later."""
+        game = fight(regenerates=False, hp=40)
+        body = fell(game)
+        grant(game, HILD[0], "oil_flask")
 
-        first = damage_to(play(game, throw.model_copy(update={"targets": (goblin,)})), goblin)
-        second = damage_to(play(game), goblin)
+        first = damage_to(play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask")), body)
+        second = damage_to(play(game), body)
 
-        assert len(first) == len(second) == 1
-        assert first[0].attacker_id == named(game, HILD[0]) and second[0].attacker_id is None
+        assert len(first) == 1 and first[0].attacker_id == named(game, HILD[0])
+        assert second == []
+
+    def test_a_regenerators_body_felled_by_a_sword_burns_twice(self):
+        """A hulk that a sword felled burns on the throw and at the end of the next round."""
+        game = fight(hp=40)
+        body = fell(game)
+        grant(game, HILD[0], "oil_flask")
+
+        (first,) = damage_to(play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask")), body)
+        (second,) = damage_to(play(game), body)
+
+        assert first.attacker_id == named(game, HILD[0]) and second.attacker_id is None
+        assert first.non_regenerable and second.non_regenerable

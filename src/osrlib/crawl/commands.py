@@ -3427,7 +3427,8 @@ class BattleDeclaration(_Model):
       `AttackRolledEvent`, followed by the damage. It takes the weapon's reach and range checks, and
       a melee blow needs the member in the party's front rank toward the group. It identifies no
       magic weapon, and an unidentified one strikes as the mundane weapon underneath. A flask burns
-      the body on the throw and again at the end of the next round. A `damage` spell, such as
+      the body on the throw, and again at the end of the next round when the creature regenerates and the
+      flask's element is one its regeneration can't heal, as fire is for a troll. A `damage` spell, such as
       *magic missile* or the reversed *cure light wounds*, can name a fallen creature too, with no
       attack roll and no saving throw, and any other spell is refused one with
       `magic.cast.unknown_target`, as before.

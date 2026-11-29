@@ -1959,10 +1959,13 @@ class EffectsLedger(_Model):
         elif definition.expiry == "splash_damage":
             # Deferred import: combat.py imports from this module, so importing it at
             # module scope would create a cycle.
-            from osrlib.core.combat import DamageSource, deal_damage
+            from osrlib.core.combat import DamageSource, _douse_counts, deal_damage
 
             keys = definition.params.get("keys", ())
             element = definition.params.get("element")
+            if not _douse_counts(target, str(element) if element is not None else None):
+                # The liquid drips off an ordinary corpse to no effect, so the second die isn't rolled.
+                return events
             result = roll(_splash_dice(definition.params), stream)
             source = DamageSource(
                 keys=tuple(str(key) for key in keys) if isinstance(keys, tuple) else (),
