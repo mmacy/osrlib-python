@@ -576,7 +576,7 @@ class SearchFind(_Model):
     """The kind of a hidden transition the search found, as its
     [`TransitionView.kind`][osrlib.crawl.views.TransitionView.kind] in the player view: `"stairs_up"`,
     `"stairs_down"`, `"trapdoor"`, `"chute"`, or `"passage"`. `None` for every other kind of find. An event recorded
-    by osrlib 2.16.0 or earlier has it `None`."""
+    by osrlib 2.17.0 or earlier has it `None`."""
 
 
 class SearchCompletedEvent(Event):

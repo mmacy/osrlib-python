@@ -2428,7 +2428,7 @@ class DungeonState(_Model):
     A cache whose [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden] is set gets an entry when a
     [`Search`][osrlib.crawl.commands.Search] for `secret_doors` finds it, or when the referee's
     [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets it found. `SetHiddenState` with `found=False`
-    removes the entry. A save from osrlib 2.16.0 or earlier has none, and it has no hidden caches either."""
+    removes the entry. A save from osrlib 2.17.0 or earlier has none, and it has no hidden caches either."""
     found_transitions: list[str] = []
     """The hidden transitions the party has found, each as the [`cell_ref`][osrlib.crawl.dungeon.cell_ref] of the cell
     it stands on, such as `"cell:crypt:1:2,3"`, with `":"` and the side added for a passage, such as
@@ -2437,7 +2437,7 @@ class DungeonState(_Model):
     A transition whose [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is set gets an entry when
     a [`Search`][osrlib.crawl.commands.Search] for `secret_doors` finds it, when the party arrives on its cell by a
     transition it leads back to, or when the referee's [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets
-    it found. `SetHiddenState` with `found=False` removes the entry. A save from osrlib 2.16.0 or earlier has none, and
+    it found. `SetHiddenState` with `found=False` removes the entry. A save from osrlib 2.17.0 or earlier has none, and
     it has no hidden transitions either."""
     emptied_caches: list[str] = []
     """The caches you wrote that the party has emptied, as feature references. The party gets nothing
