@@ -133,6 +133,7 @@ from osrlib.core.items import (
     _max_load_coins,
     _movement_bands,
     _player_item_names,
+    _room_left_coins,
     _scroll_spells,
     _valuable_own_names,
     _with_article,
@@ -307,6 +308,16 @@ class EncumbranceView(_Model):
     member from the "Without Treasure" rate to the "Carrying Treasure" rate for their armour. Under the other
     options it has no effect. A referee sets it with
     [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure]."""
+    treasure_room_coins: int | None = None
+    """How many more coins of treasure the member can take and still move, or `None` under `none`, where no load
+    limit applies. A gem, a piece of jewellery, or a potion counts by its weight in coins, like a coin. It's 0 when
+    the member is at or past the maximum load.
+
+    It isn't `max_load_coins` minus `carried_coins` when the member has an identified bag of holding, because a
+    full bag's coins add nothing to the load. Use it to warn before a sale or an exchange: the command leaves a
+    member who can move now able to move exactly when the treasure weight it adds, less the treasure weight it
+    takes away, is at most this. An unidentified bag isn't counted, so until the session identifies the bag, the
+    room is what the member would have without it. A view from 2.15.0 or before has `None` here."""
 
 
 class MemberView(_Model):
@@ -3549,6 +3560,7 @@ def _encumbrance_view(session, member) -> EncumbranceView:
             for up_to, rate in _movement_bands(inventory, mode)
         ),
         carrying_treasure=member.carrying_treasure,
+        treasure_room_coins=_room_left_coins(inventory, mode),
     )
 
 

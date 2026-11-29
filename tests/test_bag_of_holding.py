@@ -12,6 +12,7 @@ import pytest
 from crawl_fixtures import _member
 from osrlib.core.events import Visibility
 from osrlib.core.items import (
+    MAX_LOAD_COINS,
     CoinPurse,
     Coins,
     Inventory,
@@ -39,6 +40,7 @@ from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, LevelSpec, ValuableSp
 from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
+from osrlib.crawl.views import EncumbranceView
 from osrlib.persistence import load_game, replay_game, save_game
 
 BASIC = Ruleset(encumbrance=EncumbranceMode.BASIC)
@@ -105,6 +107,7 @@ def test_an_unidentified_bag_weighs_what_the_gauntlets_weigh(ruleset):
     assert not bag.identified
     assert with_bag.encumbrance.carried_coins == with_gauntlets.encumbrance.carried_coins == 300
     assert with_bag.movement_rate_feet == with_gauntlets.movement_rate_feet == 120
+    assert with_bag.encumbrance.treasure_room_coins == with_gauntlets.encumbrance.treasure_room_coins
 
 
 # ---------------------------------------------------------------------- the weight rule
@@ -384,3 +387,49 @@ def test_a_save_whose_bag_already_holds_treasure_identifies_it_at_the_first_comm
     result = restored.execute(SetCarryingTreasure(character_id=member_id, carrying=True))
     assert identified(result) == [bag.instance_id]
     assert restored.view(Visibility.PLAYER).party[0].encumbrance.carried_coins == 600
+
+
+# ---------------------------------------------------------------------- the room left
+
+
+def test_the_room_is_none_without_a_load_limit_and_a_2_15_view_validates():
+    session = game(NONE)
+    assert member_view(session).encumbrance.treasure_room_coins is None
+    old = EncumbranceView.model_validate({"mode": "basic", "carried_coins": 10, "max_load_coins": 1600})
+    assert old.treasure_room_coins is None
+
+
+def test_an_unidentified_bag_gives_no_room():
+    session = game(BASIC)
+    member_id = session.party.members[0].id
+    grant(session, member_id, "bag_of_holding")
+    coins(session, member_id, gp=400)
+    assert member_view(session).encumbrance.treasure_room_coins == MAX_LOAD_COINS - 400
+
+
+@pytest.mark.parametrize("ruleset", [BASIC, DETAILED], ids=["basic", "detailed"])
+@pytest.mark.parametrize("with_bag", [False, True], ids=["no bag", "bag"])
+def test_the_room_predicts_whether_a_sale_overloads_the_member(ruleset, with_bag):
+    """A sale overloads the member exactly when the gold it adds, less the gem's weight, is more than the room."""
+    start_gp = 10500 if with_bag else 1000
+    room_probe = game(ruleset)
+    if with_bag:
+        grant(room_probe, room_probe.party.members[0].id, "bag_of_holding")
+    coins(room_probe, room_probe.party.members[0].id, gp=start_gp)
+    room = member_view(room_probe).encumbrance.treasure_room_coins
+    assert room is not None and room > 0
+    for value in (room - 1, room, room + 1, room + 2, room + 50):
+        gem = ValuableSpec(kind="gem", name="An opal", value_gp=value, weight_coins=1)
+        session = game(ruleset, valuables=(gem,))
+        member_id = session.party.members[0].id
+        if with_bag:
+            grant(session, member_id, "bag_of_holding")
+        coins(session, member_id, gp=start_gp - 1)  # the gem's 1 coin of weight brings the load to the probe's
+        assert session.execute(EnterDungeon(dungeon_id="crypt")).accepted
+        assert session.execute(TakeTreasure(feature_id="hoard")).accepted
+        assert session.execute(TravelToTown()).accepted
+        assert member_view(session).encumbrance.treasure_room_coins == room
+        opal = session.member(member_id).inventory.valuables[0]
+        assert session.execute(SellTreasure(item_ids=(opal.instance_id,))).accepted
+        predicted = value - opal.weight_coins > room
+        assert (member_view(session).movement_rate_feet == 0) is predicted, value

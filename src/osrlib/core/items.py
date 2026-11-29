@@ -3097,6 +3097,19 @@ def _bags_to_identify(inventory: Inventory) -> list[MagicItemInstance]:
     return found
 
 
+def _room_left_coins(inventory: Inventory, mode: EncumbranceMode) -> int | None:
+    """Return how many more coins of treasure the character can take and still move, or `None` under `none`.
+
+    Only identified bags of holding count, so the answer never shows what an unidentified item is. Past the
+    maximum load every coin a character carries is in a bag, so the maximum load plus the bags' capacity is more
+    than any character can take, and the search stops there.
+    """
+    if mode is EncumbranceMode.NONE:
+        return None
+    ceiling = _max_load_coins(inventory, mode) + sum(capacity for capacity, _ in _bags_of_holding(inventory)) + 1
+    return _treasure_room_coins(inventory, mode, ceiling)
+
+
 def _treasure_room_coins(
     inventory: Inventory, mode: EncumbranceMode, wanted: int, *, unidentified_bags: bool = False
 ) -> int:
