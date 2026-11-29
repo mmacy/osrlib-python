@@ -259,8 +259,15 @@ def _handle_light_source(session, command: LightSource) -> tuple[list[Rejection]
                 return [], [*events, failed, *round_events]
             events.extend(round_events)
     if command.item_id == "torch":
+        # The torch lit from a stack the member wields stays in their hand, so they can swing it once it burns, as
+        # `battle._default_weapon_id` reads `in_hand`. Lighting takes from the pack first, so a member wielding torches
+        # lights one from that stack only when the pack has none left.
+        held = member.inventory.carried_item("torch")
+        in_hand = any(instance is held for instance in member.inventory.wielded)
         _consume_item(member, "torch")
         definition = _light_definition("torch", getattr(load_equipment().get("torch"), "params", {}))
+        if in_hand:
+            definition = definition.model_copy(update={"params": {**definition.params, "in_hand": True}})
         _, attach_events = _attach_light(session, definition, member.id)
         events.extend(attach_events)
     elif command.item_id == "lantern":

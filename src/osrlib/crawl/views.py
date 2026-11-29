@@ -411,7 +411,10 @@ class MemberView(_Model):
     inventory: dict
     """The member's pack, as a JSON-ready dict with the keys `items`, `purse`, `valuables`,
     `worn_armour`, `shield`, `wielded`, and `rings`. Mundane items appear as the inventory
-    serializes them.
+    serializes them. A torch burning on the member is in neither `items` nor `wielded`, because
+    lighting it used the item up. Its light is in
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], and while it burns a battle
+    `attack` can name `"torch"` to swing it.
 
     A magic item is masked until it's identified. An unidentified one has a `display` name in place of its true
     name, like `"a potion"`, or `"a dagger with a faint aura"` for a magic weapon. An enchanted weapon, suit of

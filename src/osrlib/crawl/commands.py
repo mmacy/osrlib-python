@@ -3413,8 +3413,9 @@ class BattleDeclaration(_Model):
     before the fight. The session refuses a weapon that's only carried with
     `battle.declaration.weapon_not_wielded`, and a wielded magic item with no weapon stats, like a
     wand, with `battle.declaration.item_unusable`. Every magic staff is a staff, so a member who
-    wields one can attack with it. Whether the attack is melee or missile depends on the
-    weapon's qualities and the group's distance.
+    wields one can attack with it. A torch burning on the member is in their hand, so `"torch"`
+    names it even when no unlit torch is left, and a blow with it is fire. Whether the attack is
+    melee or missile depends on the weapon's qualities and the group's distance.
 
     With `None`, the member attacks with the wielded weapon that suits the attack. The member's
     distance to the group decides the attack: melee at 5' or less, and missile beyond 5'. It's the
@@ -3428,7 +3429,9 @@ class BattleDeclaration(_Model):
     - A real weapon comes before an improvised one, whatever order they were equipped in. An
       improvised weapon is a gear item, like a torch, that has the `melee` quality. So a member
       who lit a torch and then drew a sword swings the sword. The torch counts only when nothing
-      else suits the attack.
+      else suits the attack. A burning torch counts as wielded when the member lit it from a stack
+      they wield, so a member who wields one torch and lights it still swings it. A torch lit
+      from the pack counts only when the declaration names it.
     - For a missile attack, it takes the first weapon whose long range reaches the group. When
       none reaches, it takes the first missile weapon, and the session refuses the round with
       `combat.attack.out_of_range` before any of it resolves.

@@ -539,3 +539,95 @@ class TestAnAreaAtAGroupWithABody:
             ]
 
         assert record(True) == record(False)
+
+
+class TestTheLastTorchLit:
+    """A member who wields one torch and lights it holds it burning, with no torch left in the pack."""
+
+    def _fight(self, monkeypatch) -> GameSession:
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",))
+        game = battle(roster=(HILD,), template_id="troll", count=1, distance=5, light=True, spare_torches=0)
+        hold_monsters(game)
+        hild = game.member(named(game, HILD[0]))
+        assert hild.inventory.carried_item("torch") is None, "precondition: the only torch burns"
+        return game
+
+    def test_the_member_swings_it_as_fire(self, monkeypatch):
+        game = self._fight(monkeypatch)
+
+        events = _first_hit(game)
+
+        (rolled,) = [event for event in events if isinstance(event, AttackRolledEvent)]
+        assert rolled.attack_name == "improvised"
+        (hit,) = _dealt(events)
+        assert hit.keys == ("fire",)
+        assert len(hit.rolls) == 1 and 1 <= hit.rolls[0] <= 4
+
+    def test_once_it_burns_out_the_member_strikes_unarmed(self, monkeypatch):
+        """Six turns of battle is 360 rounds, so the test brings the torch's expiry forward to the next round."""
+        game = self._fight(monkeypatch)
+        (torch,) = [effect for effect in game.ledger.effects if effect.definition.params.get("source") == "torch"]
+        torch.expires_round = game.clock.rounds + 1
+
+        out = play(game)
+
+        assert "exploration.light.expired" in [event.code for event in out]
+        events = play(game, strike(game, named(game, HILD[0])))
+        assert {e.attack_name for e in events if isinstance(e, AttackRolledEvent)} == {"unarmed"}
+        refusals = fallen.refused(game, strike(game, named(game, HILD[0]), weapon_id="torch"))
+        assert [code for code, _ in refusals] == ["battle.declaration.weapon_not_wielded"]
+
+
+SAVE_TORCH_2_18_0 = Path(__file__).parent / "saves" / "last_torch_lit_2.18.0.json"
+"""Hild, exploring, who wielded one torch and lit it, so she has a torch burning and none in her pack, saved by the
+osrlib 2.18.0 source. Its light has no `in_hand` param, because 2.18.0 didn't record one."""
+
+
+class TestATorchLitIn2_18_0:
+    def _battle(self) -> GameSession:
+        game = load_game(json.loads(SAVE_TORCH_2_18_0.read_text(encoding="utf-8")))
+        assert game.execute(fallen.SpawnMonsters(template_id="troll", count_fixed=1, distance_feet=5)).accepted
+        if game.mode is SessionMode.ENCOUNTER:
+            assert game.execute(positions_fixtures.EngageBattle()).accepted
+        assert game.mode is SessionMode.BATTLE, "precondition: a battle"
+        hold_monsters(game)
+        return game
+
+    def test_naming_the_torch_swings_it_as_fire(self):
+        game = self._battle()
+
+        (hit,) = _dealt(_first_hit(game, weapon_id="torch"))
+
+        assert hit.keys == ("fire",)
+
+    def test_an_attack_that_names_no_weapon_is_unarmed(self):
+        """The save doesn't say the torch was lit from the member's hand, so the default stays as 2.18.0 chose it."""
+        game = self._battle()
+
+        events = play(game, strike(game, named(game, HILD[0])))
+
+        assert {e.attack_name for e in events if isinstance(e, AttackRolledEvent)} <= {"unarmed"}
+
+
+class TestAnNpcAdventurersTorch:
+    def test_its_blow_is_plain_1d4_because_an_npc_never_lights_one(self):
+        """An NPC whose only wielded item is a torch swings it at Hild. No built-in kit wields a torch."""
+        game = positions_fixtures.session(4, (HILD,))
+        result = game.execute(positions_fixtures.SpawnNpcParty(party_kind="basic", count_fixed=1, distance_feet=5))
+        (npc,) = game.npcs.values()
+        assert positions_fixtures._opened(game, result, surprised=False, engage=True)
+        torch = next(
+            item
+            for item in npc.inventory.items
+            if getattr(item, "template", None) is not None and item.template.id == "torch"
+        )
+        npc.inventory.wielded = [torch]
+        hild = game.member(named(game, HILD[0]))
+        hits: list = []
+        for _ in range(20):
+            events = play(game)
+            hits = [e for e in _dealt(events) if e.attacker_id == npc.id and e.target_id == hild.id]
+            if hits:
+                break
+        assert hits, "precondition: the NPC landed a blow"
+        assert hits[0].keys == ()

@@ -464,7 +464,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _party_location, _party_members, _spells
+from osrlib.crawl import _light, _party_location, _party_members, _spells
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -490,6 +490,7 @@ from osrlib.crawl.events import (
     SpellDeclaredEvent,
 )
 from osrlib.crawl.party import _anyone_standing, _stands
+from osrlib.data import load_equipment
 
 __all__ = [
     "ActionPolicy",
@@ -3778,8 +3779,14 @@ def _able_declarers(session) -> list:
     return [member for member in session.party.living_members() if not incapacitated(member)]
 
 
-def _find_wielded(member, weapon_id: str | None):
-    """Return the wielded attack for a declaration: a mundane template or a magic instance."""
+def _find_wielded(session, member, weapon_id: str | None):
+    """Return the wielded attack for a declaration: a mundane template or a magic instance.
+
+    A torch burning on the member is in their hand, because lighting a torch uses up the item and leaves a light
+    effect on the member. So `"torch"` finds the torch template while a torch burns, with or without an unlit torch
+    in the member's wielded slots (see `_light._burning_torches`). Once the light is out, the member holds that torch
+    no longer.
+    """
     if weapon_id is None:
         return None
     for instance in member.inventory.wielded:
@@ -3788,6 +3795,9 @@ def _find_wielded(member, weapon_id: str | None):
                 return instance
         elif instance.template.id == weapon_id:
             return instance.template
+    if weapon_id == "torch" and _light._burning_torches(session, member.id):
+        torch = load_equipment().get("torch")
+        return torch if isinstance(torch, GearTemplate) else None
     return None
 
 
@@ -3811,19 +3821,22 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return declaration
-    chosen = _default_weapon_id(member, placement.distance(member.id, group))
+    chosen = _default_weapon_id(session, member, placement.distance(member.id, group))
     if chosen is None:
         return declaration
     return declaration.model_copy(update={"weapon_id": chosen})
 
 
-def _default_weapon_id(member, distance: int) -> str | None:
+def _default_weapon_id(session, member, distance: int) -> str | None:
     """The wielded weapon a member attacks with at `distance` when no weapon is named, or None for unarmed.
 
     Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
     the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
     weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, such as a
-    torch. Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
+    torch. A burning torch that the member lit from a stack they wielded, whose light has the `in_hand` param, is an
+    improvised weapon after the wielded ones, so a member who lit their last wielded torch still swings it. A torch
+    lit from the pack is swung only when the declaration names `"torch"` (see `_find_wielded`).
+    Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
     `_confused_party_overrides`) both choose this way. The call reads state and takes no draw.
 
     Returns:
@@ -3840,6 +3853,9 @@ def _default_weapon_id(member, distance: int) -> str | None:
         if wanted in qualities and WeaponQuality.SPLASH not in qualities:
             kind = improvised if not is_magic and isinstance(held.template, GearTemplate) else weapons
             kind.append((held.instance_id if is_magic else held.template.id, facet))
+    if not missile and "torch" not in [weapon_id for weapon_id, _ in improvised]:
+        if any(effect.definition.params.get("in_hand") for effect in _light._burning_torches(session, member.id)):
+            improvised.append(("torch", getattr(load_equipment().get("torch"), "combat", None)))
     suitable = weapons + improvised
     if not suitable:
         return None
@@ -4176,7 +4192,7 @@ def _check_attack(
         if not pool:
             return [Rejection(code="battle.declaration.no_target", params={"group": group.id})], None
         defender = pool[0]
-    weapon = _find_wielded(member, declaration.weapon_id)
+    weapon = _find_wielded(session, member, declaration.weapon_id)
     if declaration.weapon_id is not None:
         if weapon is None:
             return [
@@ -5558,7 +5574,7 @@ def _closing_melee(session, by_member, standing: _Placement, projected: _Placeme
         if group is None:
             continue
         reached = projected.distance(member.id, group)
-        weapon = _find_wielded(member, declaration.weapon_id)
+        weapon = _find_wielded(session, member, declaration.weapon_id)
         if standing.distance(member.id, group) > MELEE_RANGE_FEET >= reached and not _is_missile_declaration(
             weapon, reached
         ):
@@ -5633,7 +5649,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     for member, declaration in by_member.values():
         # A staff's charged strike is a blow with the staff, so the staff's qualities decide whether it's slow.
         weapon = (
-            _find_wielded(member, declaration.weapon_id)
+            _find_wielded(session, member, declaration.weapon_id)
             if declaration.action == "attack"
             else _strike_staff(member, declaration)
         )
@@ -5782,7 +5798,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                     session,
                     declaration.character_id,
                     group,
-                    attack=_find_wielded(member, declaration.weapon_id),
+                    attack=_find_wielded(session, member, declaration.weapon_id),
                     named=named,
                     creature=creature,
                 )
@@ -6326,7 +6342,7 @@ def _party_attacks(
         group = _group_by_id(session, declaration.target_group_id)
         if group is None:
             continue
-        weapon = staff or _find_wielded(member, declaration.weapon_id)
+        weapon = staff or _find_wielded(session, member, declaration.weapon_id)
         is_missile = member.id not in closing and _is_missile_declaration(
             weapon, _member_distance(session, member.id, group)
         )
@@ -6488,7 +6504,7 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return []
-    weapon = _find_wielded(member, declaration.weapon_id)
+    weapon = _find_wielded(session, member, declaration.weapon_id)
     distance = _member_distance(session, member.id, group)
     missile = _is_missile_declaration(weapon, distance)
     named = _declared_target(session, declaration) if declaration.targets else None
@@ -6576,17 +6592,17 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
 
 
 def _blow_source(session, member, weapon, context: AttackContext) -> DamageSource:
-    """The damage source of a member's blow with `weapon`, at a living creature or a body.
+    """The damage source of a blow with `weapon` by a member or an NPC adventurer, at a living creature or a body.
 
     A gear item swung as an improvised weapon deals its damage as `damage_source_for` gives it for the item, except a
     torch that isn't burning. The SRD's torch is a melee weapon ("Torch ... 1d4 ... Melee") that, "When lit, casts
     light", and the yellow mould's page says "a burning torch does 1d4 damage" against a creature that only fire
-    harms. A member's lit torch is a light effect on the member, because lighting one uses up a torch from the
-    member's stack, so the blow is fire when the member wields torches and has a torch burning, and plain damage from
-    the torch's `combat` facet otherwise. Every other weapon deals what `damage_source_for` gives it. The call reads
-    state and takes no draw.
+    harms. A lit torch is a light effect on its bearer, because lighting one uses up a torch from the stack, so the
+    blow is fire while a torch burns on the attacker (see `_find_wielded`), and plain damage from the torch's
+    `combat` facet otherwise. An NPC adventurer never lights a torch, so its torch blow is plain. Every other weapon
+    deals what `damage_source_for` gives it. The call reads state and takes no draw.
     """
-    if isinstance(weapon, GearTemplate) and weapon.id == "torch" and not _burning_torch(session, member):
+    if isinstance(weapon, GearTemplate) and weapon.id == "torch" and not _light._burning_torches(session, member.id):
         return damage_source_for(member, weapon.combat, context)
     return damage_source_for(member, weapon, context)
 
@@ -6605,13 +6621,6 @@ def _flame_context(session, weapon, context: AttackContext) -> AttackContext:
         if _magic_items._sword_burns(session, weapon):
             return context.model_copy(update={"lit": True})
     return context
-
-
-def _burning_torch(session, member) -> bool:
-    """Whether `member` has a torch burning: a light effect whose source is a torch."""
-    return any(
-        effect.definition.params.get("source") == "torch" for effect in session.ledger.active_on(member.id, "light")
-    )
 
 
 def _after_party_attack(
@@ -7298,7 +7307,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                             situational_modifier=stance_modifier,
                             defender_retreating=_group_runs(session, nearest),
                         )
-                        weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                        weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
                         blow = _party_blow(session, member, target, weapon, context, missile=False)
                         events.extend(blow)
                         _note_fire(blow, nearest, fire_damaged)
@@ -7316,7 +7325,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     situational_modifier=stance_modifier,
                     defender_ally_ac_bonus=_ally_protection_bonus(session, target, _nearest_group(session, target.id)),
                 )
-                weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
                 blow = _party_blow(session, member, target, weapon, context, missile=False)
                 events.extend(blow)
                 events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
@@ -7866,6 +7875,8 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
         ruleset=session.ruleset,
         stream=session.streams.get(COMBAT_STREAM),
         clock=session.clock,
+        # An NPC adventurer never lights a torch, so a torch it wields deals plain 1d4, as `_blow_source` gives it.
+        source=_blow_source(session, npc, weapon, context),
     )
     events.extend(_masked_npc_attack_names(result.events, weapon))
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
