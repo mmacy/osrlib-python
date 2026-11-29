@@ -662,10 +662,11 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
     # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party`. A save from osrlib
     # 2.16.0 or earlier has `opened_by_party` on such a door and no record. A door that started open or that the
     # referee opened tells them nothing. A door with a lock reads only `unlocked`, which a referee's SetDoorState can
-    # clear. A wizard lock the party doesn't know of locks the door whatever they learned of its ordinary lock, as
-    # OpenDoor says, so the shortcut is skipped and the pick takes the masked path of `_handle_pick_lock`.
+    # clear. A wizard lock the party doesn't know of locks the shut door whatever they learned of its ordinary lock,
+    # as OpenDoor says, so the shortcut is skipped and the pick takes the masked path of `_handle_pick_lock`. While a
+    # knock holds such a door open, the lock doesn't hold it, so the map reads as for an ordinary lock until it shuts.
     lock_seen = state.known_not_locked or state.opened_by_party
-    unknown_wizard_lock = state.wizard_lock_level is not None
+    unknown_wizard_lock = state.wizard_lock_level is not None and not state.open
     if not unknown_wizard_lock and ((lock_seen and not edge.door.locked) or state.unlocked):
         return (Rejection(code="exploration.lock.not_locked"),), {}
     return (), readings.session.dungeon_state.lock_failures.get(ref, {})

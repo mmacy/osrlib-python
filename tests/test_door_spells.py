@@ -686,11 +686,13 @@ def test_the_map_and_open_door_agree_at_a_knocked_wizard_lock():
     """An authored wizard lock on a door with no lock: knock, shut, and the map offers the pick that fails."""
     session = game(north=DoorSpec(wizard_lock_level=12))
     assert cast(session, "knock", Direction.NORTH).accepted
+    tam = member(session, "Tam")
+    # While the knock holds the door open, the map reads as for a door whose lock a knock opened.
+    assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam][0].code == "exploration.lock.not_locked"
     assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
     assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
         "exploration.door.locked"
     ]
-    tam = member(session, "Tam")
     assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam] == ()
     result = session.execute(PickLock(character_id=tam, direction=Direction.NORTH))
     assert codes(result)[0] == "exploration.door.pick_failed"
