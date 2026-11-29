@@ -11,6 +11,7 @@ from osrlib.core.combat import DamageSource, SaveCategory, deal_damage, falling_
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
 from osrlib.core.events import Event
+from osrlib.crawl._feature_handles import _area_handle
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
 from osrlib.crawl._treasure import (
     _area_treasure_check,
@@ -90,7 +91,14 @@ def _enter_hooks(session) -> list[Event]:
 
 
 def _spring_check(
-    session, trap: TrapSpec, trap_ref: str, *, triggerer, feature_id: str | None = None
+    session,
+    trap: TrapSpec,
+    trap_ref: str,
+    *,
+    triggerer,
+    feature_id: str | None = None,
+    area_handle: str | None = None,
+    direction: Direction | None = None,
 ) -> tuple[list[Event], bool]:
     """Roll one trap's 2-in-6 spring die and resolve the hit.
 
@@ -100,7 +108,8 @@ def _spring_check(
     and the effect resolution on the triggerer. Each caller decides which traps
     get a spring roll, and handles any follow-up for a trap the party already found (the
     cache path's `exploration.trap.safe`). A cache's caller passes the cache's `feature:` handle as
-    `feature_id`, and the sprung event includes it.
+    `feature_id`, a room's caller passes the area's `area:` handle as `area_handle`, and a door's caller
+    passes the side of the door it opened as `direction`. The sprung event includes each one passed.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -110,7 +119,12 @@ def _spring_check(
         session.dungeon_state.sprung_traps.append(trap_ref)
         events.append(
             TrapEvent(
-                code="exploration.trap.sprung", trap_ref=trap_ref, character_id=triggerer.id, feature_id=feature_id
+                code="exploration.trap.sprung",
+                trap_ref=trap_ref,
+                character_id=triggerer.id,
+                feature_id=feature_id,
+                area_handle=area_handle,
+                direction=None if direction is None else direction.value,
             )
         )
         events.extend(_resolve_trap(session, trap, triggerer=triggerer))
@@ -160,7 +174,9 @@ def _room_trap_check(session) -> list[Event]:
     living = session.party.living_members()
     if not living:
         return []
-    events, _ = _spring_check(session, area.trap, trap_ref, triggerer=living[0])
+    dungeon_id, level_number, _ = _dungeon_coords(session)
+    handle = _area_handle(session, dungeon_id, level_number, area.id)
+    events, _ = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
     return events
 
 
@@ -195,7 +211,14 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         if not living:
             break
         victim = triggerer if triggerer in living else living[0]
-        spring_events, sprung = _spring_check(session, area.trap, trap_ref, triggerer=victim)
+        spring_events, sprung = _spring_check(
+            session,
+            area.trap,
+            trap_ref,
+            triggerer=victim,
+            area_handle=_area_handle(session, dungeon_id, level_number, area.id),
+            direction=direction,
+        )
         if sprung:
             _record_trap_door(session, trap_ref, edge_ref(dungeon_id, level_number, position, direction))
         events.extend(spring_events)

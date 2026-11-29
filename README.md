@@ -38,12 +38,12 @@ import json
 
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
-from osrlib.core.events import Visibility
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, MoveParty, SessionMode
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -70,10 +70,11 @@ session = GameSession.new(party, adventure, seed=7, ruleset=rules)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 assert session.mode is SessionMode.EXPLORING
 
-# Commands in, events out: filter to player-visible events before rendering.
+# Commands in, events out: send the players their copy of each event.
 result = session.execute(MoveParty(direction=Direction.EAST))
 assert result.accepted
-lines = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+copies = [player_copy(event) for event in result.events]
+lines = [format_message(copy) for copy in copies if copy is not None]
 print(lines[0])
 # The party moves to (1, 0), facing east.
 
@@ -99,7 +100,7 @@ Running the script prints `The party moves to (1, 0), facing east.` and checks t
 
 - **Map edges and travel**: Unlisted cell boundaries are walls. Setting `"1,0:west"` to `EdgeKind.OPEN` opens the west wall of `(1, 0)`, which is the shared boundary crossed when moving east from `entrance=(0, 0)`. `"crypt"` in `travel_turns={"crypt": 1}` matches `DungeonSpec(id="crypt", ...)` and `EnterDungeon(dungeon_id="crypt")`, advancing the clock by `1` ten-minute exploration turn on entry.
 - **Session streams vs. creation streams**: `GameSession.new(..., seed=7)` creates a fresh set of session RNG streams from `seed`, separate from the `creation` stream used before play. If rolled ability scores miss a class's minimums, `create_character` advances `stream` and raises `ValueError`; retry with the same `stream` instance so the next attempt draws fresh rolls.
-- **Player visibility and command rejections**: Filter `result.events` to `Visibility.PLAYER` before showing events to players so referee-only events stay hidden, and render screens from `session.view(Visibility.PLAYER)` rather than directly from `session` attributes. When a rule blocks a command (such as walking into a wall), `result.accepted` is `False`, `result.rejections` lists `Rejection` objects (each with a `code` and `params`), and session state, RNG streams, and the clock remain unchanged.
+- **Player visibility and command rejections**: Pass each event to `player_copy` before you show it to players. It returns `None` for a referee-only event and blanks the authored ids a player event can contain, and render screens from `session.view(Visibility.PLAYER)` rather than directly from `session` attributes. When a rule blocks a command (such as walking into a wall), `result.accepted` is `False`, `result.rejections` lists `Rejection` objects (each with a `code` and `params`), and session state, RNG streams, and the clock remain unchanged.
 - **Capturing starting party state for replay**: `GameSession.new` assigns session-scoped IDs to `party.members`. If you plan to audit or replay the run from scratch with `replay_game` later, call `party_to_document(party.members)` (from `osrlib.core.character`) *before* calling `GameSession.new`.
 
 For a step-by-step walkthrough of this program, see the [Quickstart guide](https://mmacy.github.io/osrlib-python/getting-started/quickstart/).

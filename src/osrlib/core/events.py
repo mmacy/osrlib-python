@@ -27,7 +27,9 @@ more parts separated by dots, like `combat.attack.hit`, and it identifies the ou
 
 Every event has a visibility, because in B/X the referee makes some rolls out of the players' sight. Monster hit
 points and morale rolls are for the referee only. Filter on [`Visibility`][osrlib.core.events.Visibility] before you
-show a log to a player, or let [`GameSession.view`][osrlib.crawl.session.GameSession.view] do it for you.
+show a log to a player, or let [`GameSession.view`][osrlib.crawl.session.GameSession.view] do it for you. A player
+event can also carry an id that the players haven't been shown, such as the true template in a turning outcome, so
+in a session, send the players the copy that [`player_copy`][osrlib.crawl.events.player_copy] returns.
 
 The events can gain fields and types without breaking your program. Within a `schema_version`, the version stamp
 of the saved format, events only gain fields and types. osrlib ignores an unknown field rather than rejecting it,
@@ -956,7 +958,11 @@ class LevelDrainedEvent(Event):
 
     It's set only on a `combat.drain.slain` event for a character, because it describes a victim the drain killed.
     It's `None` on every `combat.drain.drained` event, for a monster victim, and when the undead creature's rules
-    say nothing about it."""
+    say nothing about it.
+
+    The text is the undead creature's rules, so it can name a kind the players saw as another, such as a wight
+    disguised as a skeleton. The player's copy of the event that [`player_copy`][osrlib.crawl.events.player_copy]
+    returns has it `None`. Tell the players what becomes of the victim when your referee rules on it."""
 
 
 class MonsterRevivedEvent(Event):
@@ -1404,11 +1410,15 @@ class TurningTypeOutcome(_Model):
     model_config = ConfigDict(frozen=True)
 
     template_id: str
-    """The monster template's content id, like `"skeleton"`."""
+    """The monster template's content id, like `"skeleton"`.
+
+    The template can be one the players never saw, such as a creature disguised as another. The player's copy of the
+    event that [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `family_id` and
+    `group_ids` instead."""
 
     column: str | None = None
     """The turning table column this kind is read in, which depends on its Hit Dice. `None` when the kind is too
-    strong to have a column, or isn't undead."""
+    strong to have a column, or isn't undead. The player's copy of the event has it `None`."""
 
     outcome: str
     """The result for this kind, as one of four strings.
@@ -1419,7 +1429,24 @@ class TurningTypeOutcome(_Model):
 
     threshold: int | None = None
     """The 2d6 total the cleric needed for this kind. `None` when the table has an automatic result instead of
-    a number."""
+    a number. The threshold at the cleric's level identifies the column, so the player's copy of the event has it
+    `None` too."""
+
+    family_id: str | None = None
+    """What the players see this kind as, for wording a line about it together with `outcome`.
+
+    In a session, it's the [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] that
+    the player view shows for every group in `group_ids`, and `None` when those groups show different families or
+    none. Called on its own, [`turn_undead`][osrlib.core.spells.turn_undead] has no groups, and it sets the
+    template's [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id]. `None` on an event recorded by osrlib
+    2.14.1 or earlier."""
+
+    group_ids: tuple[str, ...] = ()
+    """The ids of the encounter groups with a creature of this kind that the turning reached, in the encounter's
+    group order, as [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gives them. Read a group's
+    `label` from the player view to name the kind as the players see it. A session fills it where it emits the
+    event, and it's empty when you call [`turn_undead`][osrlib.core.spells.turn_undead] yourself, and on an event
+    recorded by osrlib 2.14.1 or earlier."""
 
 
 class UndeadTurnedEvent(Event):

@@ -36,6 +36,7 @@ from osrlib.crawl.commands import (
     UseStairs,
     Wait,
 )
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -48,7 +49,7 @@ _DIRECTIONS = {"n": "north", "s": "south", "e": "east", "w": "west"}
 
 # --8<-- [start:render-events]
 def _run(session, command):
-    """Execute one command and print every player-visible event it came back with.
+    """Execute one command and print the players' copy of every event it came back with.
 
     The result envelope already carries the whole chain (everything a nested
     listener-issued command logged, the interpreter's reactions included, folds
@@ -65,8 +66,9 @@ def _run(session, command):
         print("  (refused: " + ", ".join(reasons) + ")")
         return result
     for event in result.events:
-        if event.visibility is Visibility.PLAYER:
-            print("  " + format_message(event))
+        copy = player_copy(event)
+        if copy is not None:
+            print("  " + format_message(copy))
     return result
 
 

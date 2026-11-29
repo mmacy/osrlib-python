@@ -12,7 +12,7 @@ from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _areas_at_door, _record_trap_door, _resolve_trap
 from osrlib.crawl._doors import _door_state, _materialize_door, _read_door_state
-from osrlib.crawl._feature_handles import _authored_feature_id, _resolve_current_feature
+from osrlib.crawl._feature_handles import _area_handle, _authored_feature_id, _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import (
     _area_ref,
@@ -27,7 +27,7 @@ from osrlib.crawl._party_location import (
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
 from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, cell_ref, edge_ref, step
-from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, TrapEvent
+from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, SearchFind, TrapEvent
 
 
 def _search_place(readings: _Readings, kinds: Sequence[str]) -> dict[str, Sequence[str]]:
@@ -98,12 +98,18 @@ def _handle_search(session, command: Search) -> tuple[list[Rejection], list[Even
     ]
     found: list[str] = []
     handles: list[str] = []
+    finds: list[SearchFind] = []
     if check.passed:
-        found, handles = _reveal(session, member, command.kind, events)
+        found, handles, finds = _reveal(session, member, command.kind, events)
     code = "exploration.search.found" if found else "exploration.search.nothing"
     events.append(
         SearchCompletedEvent(
-            code=code, character_id=member.id, kind=command.kind, found=tuple(found), feature_ids=tuple(handles)
+            code=code,
+            character_id=member.id,
+            kind=command.kind,
+            found=tuple(found),
+            feature_ids=tuple(handles),
+            finds=tuple(finds),
         )
     )
     turn_events, _ = _spend_turn(session)
@@ -184,15 +190,17 @@ def _room_trap_search_cells(session, dungeon_id: str, level_number: int, level, 
     )
 
 
-def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str], list[str]]:
+def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str], list[str], list[SearchFind]]:
     """Reveal every hidden feature of one kind on the party's cell, and no other cell.
 
     `member` is the member who searched, and each reveal event has that member's id as its
-    `character_id`. Appends the reveal events to `events` and returns two lists: the reference tokens
+    `character_id`. Appends the reveal events to `events` and returns three lists: the reference tokens
     for what turned up, which `_handle_search` puts in
-    [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found], and the `feature:`
+    [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found], the `feature:`
     handles of the construction tricks among them, which it puts in
-    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids]. Discovering a secret
+    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids], and the
+    finds that match the tokens one for one, with each authored id replaced by its handle, which it puts in
+    [`SearchCompletedEvent.finds`][osrlib.crawl.events.SearchCompletedEvent.finds]. Discovering a secret
     door also clears the room-trap search attempts on both cells its edge joins, this one and the
     one across it, through `_refund_trap_search`.
     """
@@ -201,6 +209,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
     state = session.dungeon_state
     found: list[str] = []
     handles: list[str] = []
+    finds: list[SearchFind] = []
     if kind == "secret_doors":
         discovered_directions: list[Direction] = []
         for direction in Direction:
@@ -209,6 +218,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
                 if not _door_state(session, direction).discovered:
                     _materialize_door(session, direction).discovered = True
                     found.append(f"secret_door:{direction.value}")
+                    finds.append(SearchFind(kind="secret_door", direction=direction.value))
                     discovered_directions.append(direction)
         dungeon_id, level_number, _ = _dungeon_coords(session)
         for direction in discovered_directions:
@@ -230,10 +240,17 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
                 if direction_found is not None:
                     _record_trap_door(session, trap_ref, _edge_ref(session, direction_found))
                 bearing = None if direction_found is None else direction_found.value
-                found.append(f"room_trap:{candidate.id}" + (f":{bearing}" if bearing is not None else ""))
+                door = f":{bearing}" if bearing is not None else ""
+                area_handle = _area_handle(session, dungeon_id, level_number, candidate.id)
+                found.append(f"room_trap:{candidate.id}{door}")
+                finds.append(SearchFind(kind="room_trap", direction=bearing, area_handle=area_handle))
                 events.append(
                     TrapEvent(
-                        code="exploration.trap.found", trap_ref=trap_ref, character_id=member.id, direction=bearing
+                        code="exploration.trap.found",
+                        trap_ref=trap_ref,
+                        character_id=member.id,
+                        direction=bearing,
+                        area_handle=area_handle,
                     )
                 )
     elif kind == "construction":
@@ -244,9 +261,11 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
             ref = _feature_ref(session, feature)
             if ref not in state.found_tricks:
                 state.found_tricks.append(ref)
+                handle = _authored_feature_id(session, dungeon_id, level_number, feature.id)
                 found.append(f"construction:{feature.id}")
-                handles.append(_authored_feature_id(session, dungeon_id, level_number, feature.id))
-    return found, handles
+                handles.append(handle)
+                finds.append(SearchFind(kind="construction", feature_id=handle))
+    return found, handles, finds
 
 
 def _treasure_trap_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:

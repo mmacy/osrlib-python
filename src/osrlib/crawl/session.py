@@ -61,6 +61,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -84,7 +85,7 @@ session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 
 result = session.execute(MoveParty(direction=Direction.EAST))
-print([format_message(event) for event in result.events if event.visibility is Visibility.PLAYER])
+print([format_message(copy) for event in result.events if (copy := player_copy(event)) is not None])
 # ['The party moves to (1, 0), facing east.']
 
 view = session.view(Visibility.PLAYER)

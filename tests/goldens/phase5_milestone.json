@@ -1341,6 +1341,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_id": "group-0001",
       "monster_id": "monster-0001",
       "outcome": "slain",
       "template_id": "goblin",
@@ -1350,6 +1352,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
+      "group_id": "group-0001",
       "monster_id": "monster-0002",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2186,6 +2190,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": null,
+      "group_id": "group-0002",
       "monster_id": "npc-0001",
       "outcome": "slain",
       "template_id": "npc:magic_user",
@@ -2195,6 +2201,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": null,
+      "group_id": "group-0002",
       "monster_id": "npc-0002",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -3073,6 +3081,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": null,
+      "group_id": "group-0003",
       "monster_id": "npc-0003",
       "outcome": "slain",
       "template_id": "npc:dwarf",
@@ -3082,6 +3092,8 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": null,
+      "group_id": "group-0003",
       "monster_id": "npc-0004",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -3997,7 +4009,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.13.0",
+    "engine_version": "2.14.1",
     "kind": "party",
     "payload": {
       "characters": [

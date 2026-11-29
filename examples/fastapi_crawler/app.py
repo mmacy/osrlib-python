@@ -12,8 +12,9 @@ What crosses the wire is the spec's player surface and nothing else:
 - Full state, referee events, the master seed, and the player-handle key are
   server-side secrets. The server draws the seed and key by default and never
   returns either. The optional client seed exists for reproducible demos and tests.
-- Command results return with events filtered to player visibility. Referee
-  events are stripped at the wire, never trusted to the client.
+- Command results return the players' copy of each event, from `player_copy`.
+  Referee events are stripped at the wire, never trusted to the client, and the
+  authored ids a player event can contain are blanked.
 - The only game-state read is `session.view(Visibility.PLAYER)`. There is no
   referee-view endpoint at all.
 - Saves snapshot into a server-side store and return an opaque id. The save
@@ -38,6 +39,7 @@ from pydantic import BaseModel, model_validator
 from osrlib.core.character import party_from_document
 from osrlib.core.events import Visibility
 from osrlib.crawl.commands import parse_command
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, SaveVersionError
@@ -171,7 +173,7 @@ def execute_command(session_id: str, body: dict) -> dict:
     return {
         "accepted": result.accepted,
         "rejections": [rejection.model_dump(mode="json") for rejection in result.rejections],
-        "events": [event.model_dump(mode="json") for event in result.events if event.visibility is Visibility.PLAYER],
+        "events": [copy.model_dump(mode="json") for event in result.events if (copy := player_copy(event)) is not None],
     }
 
 

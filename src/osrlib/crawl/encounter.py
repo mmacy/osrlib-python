@@ -151,7 +151,7 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 from osrlib.core.combat import cannot_move, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
-from osrlib.core.events import Event
+from osrlib.core.events import Event, UndeadTurnedEvent
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins, _item_name_fields
 from osrlib.core.monsters import MonsterInstance, _regular_plural
@@ -433,6 +433,59 @@ def _member_kind(combatant) -> tuple[str | None, tuple[str, ...]]:
     if isinstance(combatant, MonsterInstance):
         return combatant.template.family_id, combatant.template.categories
     return None, ("person",)
+
+
+def _group_kind(session, group) -> tuple[str | None, tuple[str, ...]]:
+    """Return the family id and the categories that the player view shows for a group.
+
+    The family is the one every member's template shares, or `None` when the members come from more than one family
+    or include an NPC adventurer. The categories are those every member has. Both describe every member the players
+    saw, so the dead count too. [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] reads its `family_id`
+    and `categories` from here, and the events that report a group's creatures to the players read the same family.
+    """
+    kinds = [_member_kind(session.combatant(monster_id)) for monster_id in group.monster_ids]
+    first_family, first_categories = kinds[0]
+    family_id = first_family if all(family == first_family for family, _ in kinds) else None
+    categories = tuple(category for category in first_categories if all(category in other for _, other in kinds))
+    return family_id, categories
+
+
+def _with_turning_groups(session, events: list[Event], candidates: list) -> list[Event]:
+    """Fill each turning outcome's `group_ids`, and set its `family_id` to what the player view shows for them.
+
+    The kernel's `turn_undead` knows each kind's template and not the groups, so the session adds them where it
+    emits the event. An outcome's groups are the encounter's groups, in order, that had a creature of that kind among
+    the `candidates` the turning reached. Its family is the family `_group_kind` gives every one of those groups, or
+    `None` when they show different families.
+    """
+    state = session.encounter
+    if state is None:
+        return events
+    reached = {candidate.id for candidate in candidates}
+    shown: list[Event] = []
+    for event in events:
+        if not isinstance(event, UndeadTurnedEvent):
+            shown.append(event)
+            continue
+        outcomes = []
+        for outcome in event.types:
+            groups = [
+                group
+                for group in state.groups
+                if any(
+                    monster_id in reached
+                    and getattr(getattr(session.combatant(monster_id), "template", None), "id", None)
+                    == outcome.template_id
+                    for monster_id in group.monster_ids
+                )
+            ]
+            families = {_group_kind(session, group)[0] for group in groups}
+            family_id = families.pop() if len(families) == 1 else None
+            outcomes.append(
+                outcome.model_copy(update={"group_ids": tuple(group.id for group in groups), "family_id": family_id})
+            )
+        shown.append(event.model_copy(update={"types": tuple(outcomes)}))
+    return shown
 
 
 def _plural_of(label: str, instances: list) -> str:
@@ -1147,7 +1200,7 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
         registry=session.registry(),
         stream=session.streams.get(MAGIC_STREAM),
     )
-    events = list(result.events)
+    events = _with_turning_groups(session, list(result.events), candidates)
     neutralized = all(
         has_condition(monster, Condition.DEAD) or has_condition(monster, Condition.TURNED) for monster in candidates
     )
@@ -1687,6 +1740,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
                     template_id=template_id,
                     outcome=monster_outcome,
                     xp=xp,
+                    family_id=_group_kind(session, group)[0],
+                    group_id=group.id,
                 )
             )
     events.extend(_drop_loot(session, state))

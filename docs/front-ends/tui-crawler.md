@@ -48,7 +48,7 @@ Separate input-parsing errors from in-game rule rejections. When a player mistyp
 --8<-- "examples/tui_crawler/__main__.py:validate-input"
 ```
 
-Once a well-formed `Command` is constructed, `_run` passes it to `session.execute(command)` and prints the outcome from the returned [`CommandResult`][osrlib.crawl.commands.CommandResult]. When a game rule blocks a well-formed command (`not result.accepted`, such as walking into a wall), `_run` prints each rejection code along with `rejection.params["refusal"]` if a gated door or stair supplied authored refusal text. When the command succeeds, `_run` iterates over `result.events`, keeps only events with [`Visibility.PLAYER`][osrlib.core.events.Visibility] so referee-only rolls stay hidden, and formats each event with [`format_message`][osrlib.messages.format_message] (see [the message code reference](../reference/message-codes.md)):
+Once a well-formed `Command` is constructed, `_run` passes it to `session.execute(command)` and prints the outcome from the returned [`CommandResult`][osrlib.crawl.commands.CommandResult]. When a game rule blocks a well-formed command (`not result.accepted`, such as walking into a wall), `_run` prints each rejection code along with `rejection.params["refusal"]` if a gated door or stair supplied authored refusal text. When the command succeeds, `_run` passes each event in `result.events` to [`player_copy`][osrlib.crawl.events.player_copy], which returns `None` for a referee-only roll and blanks the authored ids a player event can contain, and formats each copy with [`format_message`][osrlib.messages.format_message] (see [the message code reference](../reference/message-codes.md)):
 
 ```{.python .no-run}
 --8<-- "examples/tui_crawler/__main__.py:render-events"
@@ -73,7 +73,7 @@ Entering the barrow matched the quest's activation clause, so `Interpreter` exec
 
 ## Inspect state with PlayerView
 
-While event filtering hides individual referee-only rolls, the crawler's `status` and `journal` commands render whole-session state by calling [`session.view(Visibility.PLAYER)`][osrlib.crawl.session.GameSession.view] rather than reading `session.party` or `session.monsters` directly:
+While `player_copy` hides individual referee-only rolls, the crawler's `status` and `journal` commands render whole-session state by calling [`session.view(Visibility.PLAYER)`][osrlib.crawl.session.GameSession.view] rather than reading `session.party` or `session.monsters` directly:
 
 ```{.python .no-run}
 --8<-- "examples/tui_crawler/__main__.py:player-view"

@@ -5621,17 +5621,20 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
                 events.extend(_release_concentration(session, member.id, state))
                 acted.add(member.id)
                 continue
+            from osrlib.crawl.encounter import _with_turning_groups
+
+            candidates = _turning_candidates(session)
             result = turn_undead(
                 member,
                 member.definition,
-                _turning_candidates(session),
+                candidates,
                 ledger=session.ledger,
                 clock=session.clock,
                 allocator=session.allocator,
                 registry=session.registry(),
                 stream=session.streams.get(MAGIC_STREAM),
             )
-            events.extend(result.events)
+            events.extend(_with_turning_groups(session, list(result.events), candidates))
             events.extend(_split_off_shaken(session))
             events.extend(_break_invisibility(session, member))
             events.extend(_release_concentration(session, member.id, state))

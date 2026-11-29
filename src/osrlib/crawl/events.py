@@ -5,8 +5,9 @@ Every command you run through
 [`CommandResult`][osrlib.crawl.commands.CommandResult] whose `events` tuple contains
 instances of the classes here and of the kernel classes in
 [`osrlib.core.events`][osrlib.core.events]. Read them in order. Each event's `visibility`
-specifies whether the players may see it or only the referee may, so leave out the referee-only
-ones when you show them to a player. Turn each one into a line with
+specifies whether the players may see it or only the referee may. Before you show an event to a
+player, pass it to [`player_copy`][osrlib.crawl.events.player_copy], which leaves out the
+referee-only ones and blanks the authored ids that a player event can contain. Turn each one into a line with
 [`format_message`][osrlib.messages.format_message] or with a renderer of your own that
 switches on the event's `code`. The session also appends the same objects to
 `GameSession.event_log`, and [`save_game`][osrlib.persistence.save_game] writes that log
@@ -36,19 +37,20 @@ this module, and [`ALL_EVENT_CLASSES`][osrlib.crawl.events.ALL_EVENT_CLASSES] pu
 kernel classes in front of them. [`AnyEvent`][osrlib.crawl.events.AnyEvent] is the union
 of every event class, for type hints and JSON Schema.
 [`parse_any_event`][osrlib.crawl.events.parse_any_event] turns a serialized record back
-into an event.
+into an event, and [`player_copy`][osrlib.crawl.events.player_copy] returns the copy of an
+event that you send to the players.
 
 Typical usage:
 
 ```python
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
-from osrlib.core.events import Visibility
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -71,7 +73,7 @@ session.execute(EnterDungeon(dungeon_id="crypt"))
 result = session.execute(MoveParty(direction=Direction.EAST))
 print([event.code for event in result.events])
 # ['exploration.party.moved']
-table = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+table = [format_message(copy) for event in result.events if (copy := player_copy(event)) is not None]
 print(table)
 # ['The party moves to (1, 0), facing east.']
 ```
@@ -79,12 +81,20 @@ print(table)
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Union
+from typing import Annotated, ClassVar, Literal, Union, overload
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-from osrlib.core.events import KERNEL_EVENT_CLASSES, Event, Visibility, _classes_by_type, _parse_record
-from osrlib.core.frozen import FrozenMap
+from osrlib.core.events import (
+    KERNEL_EVENT_CLASSES,
+    Event,
+    LevelDrainedEvent,
+    UndeadTurnedEvent,
+    Visibility,
+    _classes_by_type,
+    _parse_record,
+)
+from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
 
@@ -150,6 +160,7 @@ __all__ = [
     "QuestCompletedEvent",
     "RestedEvent",
     "SearchCompletedEvent",
+    "SearchFind",
     "SpellDeclaredEvent",
     "StanceChangedEvent",
     "SurpriseRolledEvent",
@@ -161,6 +172,7 @@ __all__ = [
     "WanderingCheckEvent",
     "XpAwardedEvent",
     "parse_any_event",
+    "player_copy",
 ]
 
 
@@ -458,6 +470,35 @@ class DetectionRolledEvent(Event):
     in it look the same."""
 
 
+class SearchFind(_Model):
+    """One thing a search found, as the players may learn it.
+
+    You get these from [`SearchCompletedEvent.finds`][osrlib.crawl.events.SearchCompletedEvent.finds]. Each find
+    matches the entry of [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] at
+    the same position, with the authored id that the entry ends in replaced by an opaque handle.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    """What was found: `"secret_door"`, `"room_trap"`, or `"construction"`."""
+    direction: str | None = None
+    """The side of the searched cell the find is on, as a [`Direction`][osrlib.crawl.dungeon.Direction] value: the
+    secret door's side for a secret door, and the door's side for a room trap found through a door. `None` for a
+    room trap in the searched area and for a construction trick."""
+    area_handle: str | None = None
+    """The `area:` handle of a room trap's area, the value of
+    [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] on the matching `exploration.trap.found`
+    event, and of [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] once the party has entered
+    the area. `None` for every other kind."""
+    feature_id: str | None = None
+    """The `feature:` handle of a construction trick, the
+    [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the trick, and the
+    same value as the matching entry of
+    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids]. `None` for every
+    other kind."""
+
+
 class SearchCompletedEvent(Event):
     """A search of the party's cell finished, with whatever it turned up.
 
@@ -498,6 +539,12 @@ class SearchCompletedEvent(Event):
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
     trick from the view built after this command, so you can tell which listed feature the search
     revealed without reading the authored id in `found`."""
+    finds: tuple[SearchFind, ...] = ()
+    """What turned up, as `found` lists it, one [`SearchFind`][osrlib.crawl.events.SearchFind] for each entry in
+    the same order, with each authored id replaced by an opaque handle. Read this field rather than `found` in a
+    client that shows the search to players: a find's `kind` says what was found, `direction` says which door, and
+    `area_handle` or `feature_id` says which area or feature. An event recorded by osrlib 2.14.1 or earlier has
+    this field empty."""
 
 
 class TrapEvent(Event):
@@ -562,7 +609,13 @@ class TrapEvent(Event):
     trap_ref: str
     """Which trap this is, as `"<dungeon id>:<level number>:<area or feature id>"`. The session
     stores the same reference in its lists of found, sprung, and removed traps, so a trap that has
-    sprung or been removed stays that way."""
+    sprung or been removed stays that way until a referee arms it again with
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState].
+
+    The last part is an authored id, which can identify an area the party hasn't entered or a cache that
+    the player view lists only under its handle. The player's copy of the event that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `area_handle`
+    for a room trap and `feature_id` for a treasure trap instead."""
     character_id: str | None = None
     """The member the event is about. For `exploration.trap.sprung` and `exploration.trap.safe`,
     it's the member who set the trap off: the one who forced the door, reached into the cache, or
@@ -574,10 +627,15 @@ class TrapEvent(Event):
     tried. For a room trap found with [`Search`][osrlib.crawl.commands.Search], it's the member
     who searched."""
     direction: str | None = None
-    """The direction of the door a room trap was found through, from the searched cell, as a
-    [`Direction`][osrlib.crawl.dungeon.Direction] value. Set for that find alone: it is `None` on a
-    room trap found inside the searched area, on a treasure trap found on a cache, and on every code but
-    `exploration.trap.found`."""
+    """The direction of the door that ties a room trap to this event, from the party's cell, as a
+    [`Direction`][osrlib.crawl.dungeon.Direction] value.
+
+    It's set on `exploration.trap.found` for a room trap found through a door, and on
+    `exploration.trap.sprung` for a room trap that sprang when a member opened or forced a door with
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. It is
+    `None` on a room trap found inside the searched area, on one that sprang when the party entered its
+    area, and on every treasure trap. osrlib 2.14.1 and earlier left it `None` on a trap sprung at a
+    door."""
     feature_id: str | None = None
     """The `feature:` handle of the treasure cache whose trap this is, the
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
@@ -585,6 +643,14 @@ class TrapEvent(Event):
     `trap_ref`. It's set on every code for a treasure trap, and `None` for a room trap. The cache's
     commands act only on a cache where the party stands, which the player view lists, so the handle
     here is always one the view already shows."""
+    area_handle: str | None = None
+    """The `area:` handle of the area whose room trap this is, and `None` for a treasure trap.
+
+    It's the [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the
+    player view lists the area once the party has entered it. A trap found or sprung through a door
+    identifies an area the party may not have entered yet, so the view may not list the handle until the
+    party walks in. Until then, `direction` says which door the trap is behind. An event recorded by
+    osrlib 2.14.1 or earlier has this field `None`."""
 
 
 class ItemAcquiredEvent(Event):
@@ -1736,12 +1802,34 @@ class MonsterDefeatedEvent(Event):
     monster_id: str
     """The session id of the creature that was defeated."""
     template_id: str
-    """What it was: a monster catalog id, or `"npc:<class id>"` for a defeated NPC adventurer."""
+    """What it was: a monster catalog id, or `"npc:<class id>"` for a defeated NPC adventurer.
+
+    The template can be one the players never saw, such as a doppelganger they saw as a goblin, or a
+    veteran whose level they couldn't tell. The player's copy of the event that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `family_id`
+    instead."""
     outcome: str
     """How it was defeated: `"slain"`, or `"routed"` when it ran away or was turned."""
     xp: int
     """What it's worth: the monster catalog's printed award, or the level-based award for an NPC
-    adventurer."""
+    adventurer.
+
+    The player's copy of the event has it `0`, so the players don't learn each creature's award. The
+    party's share reaches them later, in an
+    [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] or the
+    [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] of each survivor, as a total for every
+    monster defeated."""
+    family_id: str | None = None
+    """What the players saw it as: the
+    [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] that the player
+    view showed for its group. `None` when the view showed none, as for a group of NPC adventurers or a
+    group whose members come from more than one family, and on an event recorded by osrlib 2.14.1 or
+    earlier."""
+    group_id: str | None = None
+    """The id of the encounter group it was in when the encounter ended, as
+    [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gave it. Read the group's
+    `label` from the last player view that listed the group to name the creature as the players saw
+    it. `None` on an event recorded by osrlib 2.14.1 or earlier."""
 
 
 class BattleEndedEvent(Event):
@@ -2940,3 +3028,136 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
         ```
     """
     return _parse_record(data, _all_classes_by_type(), "event")
+
+
+_WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
+    TrapEvent: {"trap_ref": ""},
+    SearchCompletedEvent: {"found": ()},
+    MonsterDefeatedEvent: {"template_id": "", "xp": 0},
+    UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
+    LevelDrainedEvent: {"spawn_consequence": None},
+}
+"""The fields that `player_copy` blanks in a player event, and the value each one gets, by event class.
+
+A dotted name reaches into each model of a tuple field: `"types.column"` is the `column` of every entry of `types`.
+Each field here contains an authored id, or a value that identifies one, that the player view hides. The test that
+checks the event catalog for leaks reads this table, so a new field of a player event is either listed here or on that
+test's allowlist."""
+
+_RECORD_FIELDS = ("event_type", "code", "visibility")
+"""The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
+
+
+def _withheld_fields(cls: type) -> dict[str, object] | None:
+    for base in cls.__mro__:
+        if base in _WITHHELD_FROM_PLAYERS:
+            return _WITHHELD_FROM_PLAYERS[base]
+    return None
+
+
+def _blank(data: dict, path: str, value: object) -> None:
+    name, _, rest = path.partition(".")
+    if not rest:
+        data[name] = value
+        return
+    entries = data[name]
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError(f"withheld field path {path!r} reaches into {type(entries).__name__}, not a tuple of models")
+    for entry in entries:
+        _blank(entry, rest, value)
+
+
+@overload
+def player_copy[E: Event](event: E) -> E | None: ...
+
+
+@overload
+def player_copy(event: Mapping[str, object]) -> dict | None: ...
+
+
+def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
+    """Return the copy of an event that you can send to the players, or `None` for a referee event.
+
+    Call it on every event before it leaves your program for a player's screen or browser: each event of a
+    [`CommandResult`][osrlib.crawl.commands.CommandResult], or each entry of
+    [`GameSession.event_log`][osrlib.crawl.session.GameSession.event_log]. Send the copy it returns, and send nothing
+    when it returns `None`. Keep the event itself for your referee's screen, your logs, and your saves.
+
+    A player event can contain an id that an adventure's author wrote, for something the player view doesn't show the
+    players: the area beyond a door they haven't opened, a cache the view lists only under its handle, or the true
+    template of a monster they saw as something else. The copy blanks each such field and leaves every other field
+    unchanged:
+
+    - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
+      and `feature_id` for a treasure trap.
+    - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `finds`.
+    - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
+      `xp` is `0`. Read `family_id` and `group_id`.
+    - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is
+      empty and `column` and `threshold` are `None`. Read `family_id`, `group_ids`, and `outcome`.
+    - [`LevelDrainedEvent.spawn_consequence`][osrlib.core.events.LevelDrainedEvent.spawn_consequence] is `None`,
+      because the undead creature's rules text can name what it is.
+
+    The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
+    class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
+    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event of a
+    class with no withheld fields comes back as it is, the same object, since events never change. An event of a
+    class above comes back as a new object, even when its fields are blank already. A player event of a
+    class your own program defined, because its fields are your program's, unless the class subclasses one of the
+    classes above, whose fields the copy blanks as it does theirs.
+
+    For an event, the function returns `None` exactly when its `visibility` is
+    [`Visibility.REFEREE`][osrlib.core.events.Visibility], so the players get one copy for each player event, in the
+    order of the log. It draws nothing, reads no session, and doesn't change the event.
+
+    A session restored with [`load_game`][osrlib.persistence.load_game] leaves an entry whose event type this
+    version of osrlib has no class for as the plain `dict` it was in the save. For a dict whose `visibility` is
+    `"player"`, the function returns a new dict with only its `event_type`, `code`, and `visibility`, because osrlib
+    can't tell which of its other fields are safe to show. It returns `None` for any other dict, including one with
+    no `visibility`.
+
+    Args:
+        event: An event, or an entry of `GameSession.event_log` that is a `dict`.
+
+    Returns:
+        The players' copy of the event, or `None` when the players may not see it.
+
+    Raises:
+        TypeError: If `event` is neither an [`Event`][osrlib.core.events.Event] nor a mapping.
+
+    Examples:
+        ```python
+        from osrlib.core.events import HitPointsReportedEvent
+        from osrlib.crawl.events import MonsterDefeatedEvent, player_copy
+        from osrlib.messages import format_message
+
+        slain = MonsterDefeatedEvent(
+            monster_id="monster-0001", template_id="doppelganger", outcome="slain", xp=125, family_id="goblin"
+        )
+        copy = player_copy(slain)
+        print(copy.template_id == "", copy.family_id)
+        # True goblin
+        print(format_message(copy))
+        # monster-0001 (goblin) is slain.
+
+        print(player_copy(HitPointsReportedEvent(target_id="monster-0001", current_hp=2, max_hp=7)))
+        # None
+        print(player_copy({"event_type": "newer", "code": "future.thing.happened", "visibility": "player", "x": 1}))
+        # {'event_type': 'newer', 'code': 'future.thing.happened', 'visibility': 'player'}
+        ```
+    """
+    if isinstance(event, Event):
+        if event.visibility is not Visibility.PLAYER:
+            return None
+        withheld = _withheld_fields(type(event))
+        if withheld is None:
+            return event
+        data = event.model_dump()
+        for path, value in withheld.items():
+            _blank(data, path, value)
+        return type(event).model_validate(data)
+    if isinstance(event, Mapping):
+        if event.get("visibility") != Visibility.PLAYER.value:
+            return None
+        return {name: event[name] for name in _RECORD_FIELDS if name in event}
+    raise TypeError(f"player_copy takes an event or a mapping, not {type(event).__name__}")
