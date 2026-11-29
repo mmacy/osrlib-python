@@ -251,6 +251,16 @@ def _monsters_spawned(event: Any) -> str:
     return f"Spawned {what}: {_listed(list(event.monster_ids))}."
 
 
+def _pile_parts(coins: Any) -> list[str]:
+    """A pile of coins, one part per denomination, like `["3 gp", "4 sp"]`, or `["no coins"]` for an empty pile."""
+    parts = [
+        f"{count} {denomination}"
+        for denomination in ("pp", "gp", "ep", "sp", "cp")
+        if (count := getattr(coins, denomination))
+    ]
+    return parts or ["no coins"]
+
+
 def _coin_parts(event: Any) -> list[str]:
     """The coins an event moved, one part per denomination, like `["3 gp", "4 sp"]`, or `[]` for none.
 
@@ -551,6 +561,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} sells {len(event.instance_ids)} valuable(s) for {event.gp_value} gp."
     ),
     "town.healing.purchased": _healing_purchased,
+    "town.coins.exchanged": lambda event: (
+        f"{event.character_id} exchanges {_listed(_pile_parts(event.given))}"
+        f" for {_listed(_pile_parts(event.received))}."
+    ),
     "session.flag.set": lambda event: f"Flag {event.key} = {event.value!r}.",
     "session.monsters.spawned": _monsters_spawned,
     "session.xp.awarded": _xp_awarded,
@@ -584,6 +598,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + ".",
     "session.member.added": lambda event: (
         f"{event.name}, a level {event.level} {event.class_id}, joins the party as {event.character_id}."
+    ),
+    "session.encumbrance.carrying_treasure": lambda event: (
+        f"{event.character_id} is {'now' if event.carrying else 'no longer'} carrying a significant amount of treasure."
     ),
     "session.member.removed": lambda event: (
         f"{event.name} leaves the party"

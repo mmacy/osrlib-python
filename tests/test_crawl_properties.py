@@ -265,8 +265,21 @@ def command_strategy(*, include_pending: bool = False):
                 fields[field_name] = st.permutations(CHARACTER_IDS[:4]).map(tuple)
             elif field_name in ("direction", "facing"):
                 fields[field_name] = st.sampled_from(DIRECTIONS)
+            elif field_name == "coins" and command_class.__name__ == "ExchangeCoins":
+                # An exchange of no coins fails validation, so the empty pile is filtered out.
+                fields[field_name] = st.builds(
+                    Coins,
+                    **{
+                        denomination: st.integers(min_value=0, max_value=30)
+                        for denomination in "pp gp ep sp cp".split()
+                    },
+                ).filter(lambda coins: coins.total_coins > 0)
             elif field_name == "coins":
                 fields[field_name] = st.builds(Coins, gp=st.integers(min_value=0, max_value=50))
+            elif field_name == "into":
+                fields[field_name] = st.sampled_from(["pp", "gp", "ep", "sp", "cp", "fewest"])
+            elif field_name == "carrying":
+                fields[field_name] = st.booleans()
             elif field_name in ("feature_id", "dungeon_id", "spell_id", "template_id", "key"):
                 fields[field_name] = st.sampled_from(
                     [

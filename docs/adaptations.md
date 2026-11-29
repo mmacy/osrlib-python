@@ -106,7 +106,7 @@ Under basic and detailed encumbrance alike, a character whose tracked weight is 
 
 The SRD states the maximum load rule in the general encumbrance text: "The maximum load any character can carry is 1,600 coins of weight". Basic encumbrance says "The weight of treasure carried is tracked to make sure that the character's maximum load is not exceeded." So osrlib reads the cap as general, not as an extra that only detailed encumbrance has.
 
-Whether a character is "carrying a significant amount of treasure" under basic encumbrance stays a referee judgment. The game sets the plain `carrying_treasure` boolean, and osrlib invents no weight threshold for it. Locked by `test_items.py::TestMovementRates` and the encumbrance property tests.
+Whether a character is "carrying a significant amount of treasure" under basic encumbrance stays a referee judgment. The referee records it with [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure], which sets the plain `carrying_treasure` boolean on the character, and osrlib invents no weight threshold for it and never sets it by itself ([#506](https://github.com/mmacy/osrlib-python/issues/506)). The judgment slows the character to the "Carrying Treasure" rate and doesn't lift the maximum load. [`EncumbranceView.carrying_treasure`][osrlib.crawl.views.EncumbranceView.carrying_treasure] shows it in the player view. Locked by `test_items.py::TestMovementRates`, `test_carrying_treasure.py`, and the encumbrance property tests.
 
 ### Gauntlets of ogre power raise every detailed encumbrance band
 
@@ -1865,9 +1865,11 @@ An NPC party fights as an encounter side, like any monster group.
 
 Locked by `test_npc.py`, `test_npc_magic_weapon.py`, `test_npc_spell_picks.py`, `test_npc_stale_targets.py`, and `test_battle.py`.
 
-### Town services: full-value selling and the temple's six services
+### Town services: full-value selling, coin exchange, and the temple's six services
 
 `SellTreasure` pays a valuable's exact rolled value to its carrier, because appraisal is exact: the engine knows each valuable's rolled value and doesn't estimate it (see [the treasure compiler](#the-treasure-compiler-entry-grammar-magic-clauses-and-treasureref-semantics)). Magic items have no fixed sale value, so the session refuses to sell one with `town.sell.no_fixed_value`. Pricing one is left to the game.
+
+`ExchangeCoins` changes a member's coins at the rates of the SRD's "Coin Conversion Rates" table, whose "Value in cp" row is 500, 100, 50, 10, and 1 for pp, gp, ep, sp, and cp, with no fee ([#509](https://github.com/mmacy/osrlib-python/issues/509)). The SRD gives the rates and no rule for who exchanges coins or at what cost, so osrlib reads the rates as what any town pays. Value is never created or lost: the session refuses an exchange into one denomination that doesn't come to a whole number of coins with `town.exchange.inexact`, and an exchange `into="fewest"` gives the fewest coins of the same value, largest denomination first. The exchange takes no game time. It lets a party lighten its purses in town, because every coin weighs 1 whatever its metal. Locked by `test_town_coins.py`.
 
 `PurchaseHealing` offers six services. The SRD lists no temple prices, so osrlib sets these standard prices:
 

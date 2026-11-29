@@ -175,6 +175,7 @@ from osrlib.crawl.commands import (
     RevealObjective,
     RollDice,
     SessionMode,
+    SetCarryingTreasure,
     SetDoorState,
     SetFlag,
     SpawnMonsters,
@@ -185,6 +186,7 @@ from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
     BattleEndedEvent,
+    CarryingTreasureSetEvent,
     CharacterLeveledUpEvent,
     DiceRolledEvent,
     DoorEvent,
@@ -2604,6 +2606,19 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
     ]
 
 
+def _handle_set_carrying_treasure(
+    session: GameSession, command: SetCarryingTreasure
+) -> tuple[list[Rejection], list[Event]]:
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if member.carrying_treasure is command.carrying:
+        return [], []
+    member.carrying_treasure = command.carrying
+    return [], [CarryingTreasureSetEvent(character_id=_member_id(member), carrying=command.carrying)]
+
+
 def _handle_add_member(session: GameSession, command: AddMember) -> tuple[list[Rejection], list[Event]]:
     character = command.character
     if character.id is not None:
@@ -3217,6 +3232,7 @@ _REFEREE_HANDLERS = {
     EndEncounter: _handle_end_encounter,
     RemoveItem: _handle_remove_item,
     RemoveCoins: _handle_remove_coins,
+    SetCarryingTreasure: _handle_set_carrying_treasure,
     AddMember: _handle_add_member,
     RemoveMember: _handle_remove_member,
 }

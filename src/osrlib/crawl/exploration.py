@@ -141,7 +141,12 @@ from osrlib.crawl._party_location import _level, _location
 from osrlib.crawl._party_members import _consume_item, _find_item
 from osrlib.crawl._search import _handle_inspect_treasure, _handle_remove_treasure_trap, _handle_search
 from osrlib.crawl._spells import _handle_cast_spell, _handle_learn_spell, _handle_prepare_spells
-from osrlib.crawl._town import _handle_purchase_equipment, _handle_purchase_healing, _handle_sell_treasure
+from osrlib.crawl._town import (
+    _handle_exchange_coins,
+    _handle_purchase_equipment,
+    _handle_purchase_healing,
+    _handle_sell_treasure,
+)
 from osrlib.crawl._treasure import _assign_carried, _field_npc_party, _generate_carried_treasure
 from osrlib.crawl.commands import (
     CastSpell,
@@ -149,6 +154,7 @@ from osrlib.crawl.commands import (
     DropItems,
     EnterDungeon,
     EquipItem,
+    ExchangeCoins,
     ExtinguishSource,
     ForceDoor,
     GiveItems,
@@ -942,6 +948,7 @@ _HANDLERS = {
     PurchaseEquipment: _handle_purchase_equipment,
     SellTreasure: _handle_sell_treasure,
     PurchaseHealing: _handle_purchase_healing,
+    ExchangeCoins: _handle_exchange_coins,
 }
 """The command classes this module handles, each mapped to the function that handles it.
 

@@ -2306,11 +2306,22 @@ class CoinPurse(_Model):
             paid += used * value
             if paid >= cost_cp:
                 break
-        change = paid - cost_cp
+        change = _fewest_coins(paid - cost_cp)
         for denomination in ("pp", "gp", "ep", "sp", "cp"):
-            value = COIN_VALUES_CP[denomination]
-            coins, change = divmod(change, value)
-            setattr(self, denomination, getattr(self, denomination) + coins)
+            setattr(self, denomination, getattr(self, denomination) + getattr(change, denomination))
+
+
+def _fewest_coins(value_cp: int) -> Coins:
+    """Return the fewest coins worth `value_cp` copper pieces, largest denomination first.
+
+    Each denomination's value in copper (1, 10, 50, 100, 500) divides the next larger one's, so taking as many of
+    each coin as fit, largest first, gives the fewest coins. [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend]
+    makes change with it, and so does an exchange `into="fewest"` in town.
+    """
+    counts: dict[str, int] = {}
+    for denomination in ("pp", "gp", "ep", "sp", "cp"):
+        counts[denomination], value_cp = divmod(value_cp, COIN_VALUES_CP[denomination])
+    return Coins(**counts)
 
 
 AnyInstance = Annotated[
@@ -3161,6 +3172,27 @@ def _max_load_coins(inventory: Inventory, mode: EncumbranceMode) -> int:
     return MAX_LOAD_COINS + _load_bonus_coins(inventory, mode)
 
 
+def _movement_bands(inventory: Inventory, mode: EncumbranceMode) -> tuple[tuple[int, int], ...]:
+    """Return the detailed encumbrance bands as `(up_to_coins, movement_rate_feet)` pairs, lightest first.
+
+    Each band's limit includes its own value, and worn gauntlets of ogre power raise every limit by their bonus.
+    [`movement_rate_feet`][osrlib.core.items.movement_rate_feet] reads its detailed rate from these bands, and the
+    player view shows them, so the two can't disagree. The other modes have no weight bands, so the answer is empty
+    for them.
+
+    Args:
+        inventory: The inventory whose equipped items to read.
+        mode: The encumbrance mode in play.
+
+    Returns:
+        The bands, or an empty tuple under `none` and `basic`.
+    """
+    if mode is not EncumbranceMode.DETAILED:
+        return ()
+    bonus = _load_bonus_coins(inventory, mode)
+    return tuple((threshold + bonus, rate) for threshold, rate in _DETAILED_RATES)
+
+
 def _worn_armour_category(worn: Any) -> ArmourCategory | None:
     """Return the worn body armour's category, resolving enchanted armour's base.
 
@@ -3248,9 +3280,8 @@ def movement_rate_feet(inventory: Inventory, ruleset: Ruleset, carrying_treasure
     if mode is EncumbranceMode.BASIC:
         without, with_treasure = _BASIC_RATES[_worn_armour_category(inventory.worn_armour)]
         return with_treasure if carrying_treasure else without
-    bonus = _load_bonus_coins(inventory, mode)
-    for threshold, rate in _DETAILED_RATES:
-        if tracked <= threshold + bonus:
+    for up_to_coins, rate in _movement_bands(inventory, mode):
+        if tracked <= up_to_coins:
             return rate
     return 0  # unreachable: tracked past the maximum load returned above
 

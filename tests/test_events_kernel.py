@@ -23,6 +23,7 @@ from osrlib.core.events import (
     Visibility,
     parse_event,
 )
+from osrlib.core.items import Coins
 from osrlib.crawl.events import ALL_EVENT_CLASSES, parse_any_event
 from osrlib.errors import ContentValidationError
 from osrlib.messages import _TEMPLATES, format_message
@@ -163,6 +164,8 @@ def sample_event(event_class, code):
         ),
         "AdventureXpAwardEvent": dict(monster_xp=100, treasure_xp=250, share=87, survivors=("character-0001",)),
         "TreasureSoldEvent": dict(character_id="character-0001", instance_ids=("valuable-0001",), gp_value=500),
+        "CoinsExchangedEvent": dict(character_id="character-0001", given=Coins(gp=5), received=Coins(pp=1)),
+        "CarryingTreasureSetEvent": dict(character_id="character-0002", carrying=True),
         "HealingPurchasedEvent": dict(character_id="character-0001", service="cure_light_wounds", cost_gp=25),
         "TriggerFiredEvent": dict(trigger_id="lever-east"),
         "JournalEntryAddedEvent": dict(text="The lever grinds; somewhere below, a portcullis rises.", rounds=12),
