@@ -605,16 +605,21 @@ class TestLight:
         assert not session.party_light()[0]
         assert not [effect for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"]
 
-    def test_a_lantern_given_away_arrives_unlit(self):
+    def test_a_lantern_given_away_arrives_burning(self):
+        """A lantern's light goes with the lantern, with the time it has left (#564)."""
         session = new_session()
         enter(session)
         light(session, THIEF, "lantern")
         assert session.party_light()[0], "precondition: Sable's lantern lights the party"
+        (burning,) = session.ledger.active_on(THIEF, "light")
         remove(session, THIEF, give_to=LEAD)
         assert units(session, LEAD, "lantern") == 1
-        assert not session.ledger.active_on(LEAD, "light")
-        assert not session.party_light()[0]
-        assert not [effect for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"]
+        (moved,) = session.ledger.active_on(LEAD, "light")
+        assert (moved.effect_id, moved.expires_round) == (burning.effect_id, burning.expires_round)
+        assert session.party_light()[0]
+        assert [
+            effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
+        ] == [LEAD]
 
     def test_another_member_s_light_keeps_burning(self):
         session = new_session()
@@ -625,7 +630,7 @@ class TestLight:
         assert session.party_light()[0]
         assert [
             effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
-        ] == [LEAD]
+        ] == [LEAD, CLERIC]
 
 
 # ---------------------------------------------------------------------- refusals

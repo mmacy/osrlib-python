@@ -20,6 +20,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._hauling import _DENOMINATIONS, _add_to_pile
+from osrlib.crawl._light import _carry_lantern_lights, _douse_dropped_lanterns
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _release_instance_effects
 from osrlib.crawl._party_members import _consume_item, _grant_mundane, _member_able, _remove_instance
 from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, TakeItems, UnequipItem
@@ -186,6 +187,7 @@ def _apply_give(
         moved = getattr(coins, denomination)
         setattr(giver_purse, denomination, getattr(giver_purse, denomination) - moved)
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + moved)
+    _carry_lantern_lights(session, giver, recipient)
     names = _goods_name_fields(given)
     if taken:
         events.append(
@@ -251,7 +253,8 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
             coins_gp_value=command.coins.value_gp,
             coins=command.coins,
             **_goods_name_fields(dropped),
-        )
+        ),
+        *_douse_dropped_lanterns(session, member),
     ]
 
 

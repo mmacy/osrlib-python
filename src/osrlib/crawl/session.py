@@ -2951,6 +2951,9 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + getattr(purse, denomination))
     giver.inventory = Inventory()
+    from osrlib.crawl._light import _carry_lantern_lights
+
+    _carry_lantern_lights(session, giver, recipient)
     if item_ids or moved.total_coins:
         events.append(
             ItemsGivenEvent(

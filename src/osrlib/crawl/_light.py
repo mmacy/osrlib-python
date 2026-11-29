@@ -13,6 +13,7 @@ from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.combat import burning_oil_pool_definition
 from osrlib.core.effects import _DEFAULT_LIGHT_FEET, EffectDefinition, _light_radius_feet
 from osrlib.core.events import Event
+from osrlib.core.items import MagicItemInstance
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_location import _cell_ref, _level, _location, _position
 from osrlib.crawl._party_members import _consume_item, _find_item, _member_able
@@ -394,3 +395,60 @@ def _handle_extinguish_source(session, command: ExtinguishSource) -> tuple[list[
         events.extend(session.ledger.release(effect.effect_id, session.registry()))
         events.append(LightEvent(code="exploration.light.extinguished", character_id=member.id, source=source))
     return [], events
+
+
+def _burning_lanterns(session, member_id: str) -> list:
+    """The `lantern` light effects burning on a member, in the ledger's order."""
+    return [
+        effect
+        for effect in session.ledger.active_on(member_id, "light")
+        if effect.definition.params.get("source") == "lantern"
+    ]
+
+
+def _lanterns_carried(member) -> int:
+    """How many lanterns a member carries, by the mundane lookup `LightSource` uses."""
+    return sum(
+        instance.quantity
+        for instance in member.inventory.all_instances()
+        if not isinstance(instance, MagicItemInstance) and instance.template.id == "lantern"
+    )
+
+
+def _excess_lanterns(session, member) -> list:
+    """The member's burning lantern lights that no lantern of theirs holds: the newest ones beyond their lanterns.
+
+    A lantern stays in the pack while it burns, so a member has at most one burning lantern light per lantern they
+    carry. When a lantern leaves them, the light it held is one of these. Which of two lights a member with two
+    burning lanterns hands over isn't recorded, so the newest leaves first.
+    """
+    burning = _burning_lanterns(session, member.id)
+    spare = len(burning) - _lanterns_carried(member)
+    return burning[len(burning) - spare :] if spare > 0 else []
+
+
+def _carry_lantern_lights(session, giver, recipient) -> None:
+    """Move to `recipient` each burning lantern light that left `giver` with a lantern, keeping its time left.
+
+    `GiveItems`, `TakeItems`, a battle's `give_item` declaration, and `RemoveMember` with `give_to` call this after
+    the lanterns move. The light keeps its effect id and its expiry, so it burns for the time it had. The moving
+    lantern is in the event that reports the hand-over, and the player view shows the light on its new carrier, so
+    the move adds no event of its own.
+    """
+    for effect in _excess_lanterns(session, giver):
+        effect.target_ref = recipient.id
+
+
+def _douse_dropped_lanterns(session, member) -> list[Event]:
+    """Put out each burning lantern light that left `member` with a dropped lantern, and return the events.
+
+    A dropped lantern goes out, as [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource] puts one out: the oil
+    left in it is lost. The session has no light that burns on a cell and lights the party, so a lantern on the floor
+    can't go on lighting the party. Each light out gives the ledger's release and a player-visible `LightEvent` at
+    `exploration.light.extinguished`.
+    """
+    events: list[Event] = []
+    for effect in _excess_lanterns(session, member):
+        events.extend(session.ledger.release(effect.effect_id, session.registry()))
+        events.append(LightEvent(code="exploration.light.extinguished", character_id=member.id, source="lantern"))
+    return events

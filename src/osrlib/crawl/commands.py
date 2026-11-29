@@ -1436,6 +1436,12 @@ class DropItems(Command):
     landing in a pile, and can't be picked back up. Dropped coins tempt intelligent pursuers
     and dropped rations tempt unintelligent ones, which can end the pursuit.
 
+    A dropped lantern that was burning goes out, and its oil is lost, as with
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource]. An
+    [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] reports the drop, and a
+    [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.extinguished` follows it
+    for each light put out.
+
     Modes:
         `exploring`, `encounter`
 
@@ -1485,7 +1491,8 @@ class GiveItems(Command):
     Use it to spread the load across the party, or to put an item in the hands of the
     member who can use it. `character_id` is the giver, and `recipient_id` is the member
     who takes the goods. A magic item that was equipped releases its effects and arrives
-    unequipped in the recipient's pack. Both members must be alive and able to act.
+    unequipped in the recipient's pack. A burning lantern arrives burning, with the time its oil
+    has left, because its light goes with it. Both members must be alive and able to act.
 
     It's legal in town, while exploring, and during an encounter. In town and while
     exploring, it takes no game time. During an encounter, it uses up the encounter round,
@@ -1556,7 +1563,8 @@ class TakeItems(Command):
     the goods and acts, and `from_id` is the helpless member. The goods change hands as a
     [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
     equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
-    effects first, and everything arrives unequipped in the taker's pack. The helpless member stays
+    effects first, and everything arrives unequipped in the taker's pack. A burning lantern
+    arrives burning, with its light. The helpless member stays
     in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
     hand the goods back once they can act.
 
@@ -4800,8 +4808,9 @@ class RemoveMember(Command):
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
     last prepared spells are deleted. An effect the member cast on another member lasts its full
-    duration. A light the member carried goes out with them. A burning torch leaves with its
-    bearer, and a lantern given to `give_to` arrives unlit. Read
+    duration. A burning torch leaves with its bearer. A burning lantern given to `give_to` arrives
+    burning, with the time it has left, because a lantern's light goes with the lantern. Without
+    `give_to`, the lantern and its light leave with the member. Read
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] afterwards to find
     out whether the party still has light.
 
