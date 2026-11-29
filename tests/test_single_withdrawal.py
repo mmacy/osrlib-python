@@ -213,8 +213,9 @@ def _initiative(result) -> InitiativeRolledEvent:
     return next(event for event in result.events if isinstance(event, InitiativeRolledEvent))
 
 
-def _monsters_acted_first(session, result) -> bool:
-    return _initiative(result).order[0] == _group(session)
+def _monsters_acted_first(session, result, group_id: str | None = None) -> bool:
+    """Whether the monster group acted first in the round, read from `session` unless `group_id` names it."""
+    return _initiative(result).order[0] == (group_id or _group(session))
 
 
 def _attach(session, definition, target_id) -> None:
@@ -784,14 +785,14 @@ class TestAFormationRetreatIsExposedAllRound:
         retreating = _battle(distance=5, count=4, seed=MONSTERS_FIRST_SEED, shield=True)
         holding = _battle(distance=5, count=4, seed=MONSTERS_FIRST_SEED, shield=True)
         shield_bonus = _assert_shielded(retreating)
+        # Goblins run at 60', so the retreat gets away and closes the encounter: read the group's id first.
+        goblins = _group(retreating)
         result = _round(retreating, *_everyone("retreat"))
         baseline = _round(holding)
         assert result.accepted, _rejections(result)
         # Preconditions: the goblins win initiative in both, strike at Brakk and Sable before the
         # party moves off, and the round is the formation's retreat.
-        # Goblins run at 60', so the retreat gets away and closes the encounter. The held twin spawned the same
-        # group ids, so its group stands in for the retreating game's.
-        assert _monsters_acted_first(holding, result)
+        assert _monsters_acted_first(retreating, result, goblins)
         assert _monsters_acted_first(holding, baseline)
         moved = _party_moved_off(result)
         assert all(_position(result, attack) < _position(result, moved) for attack in _attacks(result))
@@ -857,13 +858,13 @@ class TestTheFormationMovesStayAsTheyAre:
         for game in (retreating, holding):
             game.action_policies[_group(game)] = _StrikeAt(BRAKK)
         shield_bonus = _assert_shielded(retreating)
+        # Goblins run at 60', so the retreat gets away and closes the encounter: read the group's id first.
+        goblins = _group(retreating)
         result = _round(retreating, *_everyone("retreat"))
         baseline = _round(holding)
         assert result.accepted, _rejections(result)
         # Preconditions: the party wins initiative in both, and the goblins strike after it moves off.
-        # Goblins run at 60', so the retreat gets away and closes the encounter. The held twin spawned the same
-        # group ids, so its group stands in for the retreating game's.
-        assert not _monsters_acted_first(holding, result)
+        assert not _monsters_acted_first(retreating, result, goblins)
         assert not _monsters_acted_first(holding, baseline)
         moved = _party_moved_off(result)
         assert all(_position(result, attack) > _position(result, moved) for attack in _attacks(result))

@@ -2875,7 +2875,7 @@ class Evade(Command):
     no monster pursues it, or when it runs faster than every monster that would pursue it.
     Otherwise a pursuit starts against the groups that run at least as fast as the party,
     each group running at its own rate. A group whose running rate is 0, and a group the
-    party outruns, doesn't pursue. When no pursuer is left, or the party runs faster than
+    party outruns, don't pursue. When no pursuer is left, or the party runs faster than
     every pursuer left, the party gets away at the start of that round. A monster runs at
     the fastest of its movement modes that works in a dungeon, so a bat runs at its flying
     rate, and a swimming mode never counts. Each [`Wait`][osrlib.crawl.commands.Wait] or
