@@ -3583,7 +3583,8 @@ class ResolveBattleRound(Command):
         check the session makes just before it resolves, at `battle.melee.fizzled` when
         a melee attack can't resolve when it comes up, because its group has no monster left
         to strike or because of where the member stands, and at `battle.missile.fizzled` when
-        a shot or a throw comes up and its group has nobody left to hit,
+        a shot or a throw comes up and its group has nobody left to hit or stands beyond
+        the weapon's long range,
         [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent],
         [`UndeadTurnedEvent`][osrlib.core.events.UndeadTurnedEvent], and the effects
         a spell leaves behind
