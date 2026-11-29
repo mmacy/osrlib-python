@@ -1082,7 +1082,8 @@ class NpcPartyPolicy:
 
     1. A caster with a memorized healing spell heals the NPC group's most wounded member who is
        below half their hit points: the one with the lowest ratio of current to maximum hit points.
-       Of two with the same ratio, it heals the one that comes first in the group's order. A caster
+       Of two with the same ratio, it heals the one that comes first in the group's order. It passes
+       over an invisible member, itself included, because an invisible combatant can't be targeted. A caster
        who can't cast it, for example because they're silenced, takes the next action that applies.
     2. An NPC below half their hit points, in a group where no caster casts a healing spell this
        round under the first rule, drinks a healing potion they carry. This is the only item these tactics use.
@@ -1307,15 +1308,20 @@ def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | No
 def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | None:
     """Return the cure an NPC adventurer casts this round, or None when it casts none.
 
-    The NPC casts its first healing spell at the group's most wounded member below half their hit points, when it
-    can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
+    The NPC casts its first healing spell at the group's most wounded member below half their hit points that the
+    cast can name, so it passes over an invisible member, itself included (see `_npc_target_rejection`). It casts
+    when it can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
     asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
     sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
     """
     if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
         return None
     cure = _npc_cure_spell(npc, catalog)
-    wounded = [member for member in living if member.current_hp * 2 < member.max_hp]
+    wounded = [
+        member
+        for member in living
+        if member.current_hp * 2 < member.max_hp and _npc_target_rejection(session, member) is None
+    ]
     if cure is None or not wounded:
         return None
     # `min` keeps the first of equal members, so a tie goes to the one first in the group's order.
@@ -6137,16 +6143,29 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
         if not _living_monsters(session, group) or group.fleeing or _group_all_shaken(session, group):
             continue
         actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
-        # An NPC declares only a cast the session can carry out now, so a cast it couldn't never posts. The
-        # monster block checks each declared cast again when it comes up.
+        # An NPC declares a cast only when `_ready` accepts it and its target can be named now (see
+        # `_npc_target_rejection`), so a cast at a target already dead or invisible never posts. The rest of
+        # `validate_cast`, such as range and silence, is the policy's to check: a cast that a policy of your own
+        # declares and the rules refuse is declared and fizzles when it comes up. The monster block checks each
+        # declared cast again then, so a cast whose target dies or turns invisible after the declaration fizzles too.
         chosen[group.id] = [
-            action for action in actions if action.kind != "npc_cast" or _ready(session, group, action) is not None
+            action for action in actions if action.kind != "npc_cast" or _declarable(session, group, action)
         ]
         for action in chosen[group.id]:
             if action.kind == "npc_cast" and action.spell_id is not None:
                 pending_casters[action.monster_id] = action
                 events.append(SpellDeclaredEvent(caster_id=action.monster_id, spell_id=action.spell_id))
     return chosen
+
+
+def _declarable(session, group, action: MonsterAction) -> bool:
+    """Whether an NPC adventurer's `npc_cast` is declared at the start of the round.
+
+    That's a cast `_ready` accepts at a target, if it has one, that `_npc_target_rejection` accepts. The call reads
+    state and takes no draw.
+    """
+    ready = _ready(session, group, action)
+    return ready is not None and _npc_target_rejection(session, ready.target) is None
 
 
 def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreating: bool) -> list[Event]:

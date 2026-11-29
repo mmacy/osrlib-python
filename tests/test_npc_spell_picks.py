@@ -119,10 +119,12 @@ def test_a_cast_the_rules_refuse_when_it_comes_up_fizzles_and_spends_the_copy():
 
 @pytest.mark.parametrize(("kind", "distance"), [("basic", 30), ("expert", 30), ("expert", 200)])
 def test_every_cast_the_default_policy_declares_resolves(kind, distance):
-    """Over a few rounds against each party kind, every NPC cast that's declared is cast, disrupted, or fizzles.
+    """Over a few rounds against each party kind, every NPC cast the default policy chooses is declared and settles.
 
-    The party holds, so nothing it does changes a check between the declaration and the cast. The one cast that
-    fizzles is one whose target died earlier in the round, with `magic.cast.unknown_target` (issue 467).
+    A declared cast settles when the NPC casts it or the round disrupts or fizzles it. The party holds, so only the
+    NPCs' own actions can change a check between the declaration and the cast. A fizzle can then only be at a target
+    that died earlier in the round, with `magic.cast.unknown_target`. None of these seeds produces one, and
+    `test_npc_stale_targets.py` covers that case.
     """
     played = 0
     for seed in pf.SEEDS:

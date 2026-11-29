@@ -297,3 +297,112 @@ def test_an_npc_cleric_doesnt_cure_an_invisible_npc():
     assert ("npc_drink", "magic-item-9001") in [
         (action.kind, action.item_id) for action in policy.chosen if action.monster_id == wounded.id
     ]
+
+
+def _one_caster(*, seed_from: int = 0):
+    """A battle at 60' against a basic NPC party with one arcane NPC who has one memorized *magic missile*."""
+    for seed in range(seed_from, pf.SEEDS.stop):
+        built = _arcane_pair("basic", second_level=1, seed=seed)
+        if built is not None:
+            game, caster, _ = built
+            return game, caster
+    raise AssertionError("precondition: no seed fielded an arcane NPC")
+
+
+@pytest.mark.parametrize("condition", ["dead", "invisible"])
+def test_a_cast_at_a_target_already_dead_or_invisible_when_the_round_starts_isnt_declared(condition):
+    """A policy of your own that aims a cast at such a target gets no declaration, no fizzle, and no draw."""
+    from osrlib.core.effects import Condition, grant_condition
+
+    def build(cast: bool):
+        game, caster = _one_caster()
+        hild = game.party.members[0]
+        if condition == "dead":
+            hild.current_hp = 0
+        grant_condition(hild, Condition(condition), None)
+        action = _cast(caster.id, hild.id) if cast else MonsterAction(monster_id=caster.id, kind="hold")
+        game.action_policies[pf.group_id(game)] = Fixed(action)
+        return game, caster
+
+    game, caster = build(cast=True)
+    control, _ = build(cast=False)
+
+    events = pf.play(game)
+    pf.play(control)
+
+    assert [event for event in events if isinstance(event, SpellDeclaredEvent)] == []
+    assert _fizzles(events, caster.id) == []
+    assert _casts(events, caster.id) == []
+    assert _copies(caster) == 1
+    assert pf.state_without_logs(game)["rng_streams"] == pf.state_without_logs(control)["rng_streams"]
+
+
+def _cleric_and_two_wounded():
+    """A basic NPC party with one cleric who has a cure memorized, and two other NPCs that can be wounded.
+
+    Each of the two gets 1 hit point and a potion of healing. The first is the more wounded of the two.
+    """
+    from osrlib.core.items import MagicItemInstance
+
+    for seed in pf.SEEDS:
+        game = pf.session(seed, roster=(pf.HILD, pf.WREN))
+        game.execute(SpawnNpcParty(party_kind="basic", distance_feet=60))
+        if game.mode is SessionMode.ENCOUNTER:
+            game.execute(EngageBattle())
+        if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != 60:
+            continue
+        npcs = [game.combatant(npc_id) for npc_id in game.encounter.groups[0].monster_ids]
+        clerics = [npc for npc in npcs if any(copy.spell_id == "cure_light_wounds" for copy in npc.memorized_spells)]
+        others = sorted((npc for npc in npcs if npc.class_id != "cleric" and npc.max_hp >= 4), key=lambda n: -n.max_hp)
+        if len(clerics) != 1 or len(others) < 2 or others[0].max_hp == others[1].max_hp:
+            continue
+        worse, better = others[0], others[1]
+        for number, npc in enumerate((worse, better)):
+            npc.current_hp = 1
+            npc.inventory.items.append(
+                MagicItemInstance(instance_id=f"magic-item-900{number}", template_id="potion_of_healing")
+            )
+        return game, clerics[0], worse, better
+    raise AssertionError("precondition: no seed fielded a cleric with a cure and two other NPCs")
+
+
+def test_the_cleric_cures_the_most_wounded_npc_it_can_see():
+    """When the most wounded NPC is invisible, the cleric cures the most wounded one it can see.
+
+    A cure is cast in the group that round, so neither wounded NPC drinks its potion.
+    """
+    from osrlib.core.effects import Condition, grant_condition
+    from test_npc_spell_picks import Logged
+
+    game, cleric, worse, better = _cleric_and_two_wounded()
+    grant_condition(worse, Condition.INVISIBLE, None)
+    policy = Logged()
+    game.action_policies[pf.group_id(game)] = policy
+
+    pf.play(game)
+
+    chosen = [(action.monster_id, action.kind, action.target_id or action.item_id) for action in policy.chosen]
+    assert (cleric.id, "npc_cast", better.id) in chosen
+    assert not any(target == worse.id for _, _, target in chosen)
+    assert not any(kind == "npc_drink" for _, kind, _ in chosen)
+
+
+def test_an_invisible_wounded_cleric_doesnt_cure_itself_and_drinks():
+    """An invisible caster can't name itself, as on the party's side, so the wounded cleric drinks its potion."""
+    from osrlib.core.effects import Condition, grant_condition
+    from osrlib.core.items import MagicItemInstance
+    from test_npc_spell_picks import Logged, _cleric_and_wounded
+
+    game, cleric, other = _cleric_and_wounded()
+    other.current_hp = other.max_hp
+    cleric.current_hp = 1
+    cleric.inventory.items.append(MagicItemInstance(instance_id="magic-item-9002", template_id="potion_of_healing"))
+    grant_condition(cleric, Condition.INVISIBLE, None)
+    policy = Logged()
+    game.action_policies[pf.group_id(game)] = policy
+
+    pf.play(game)
+
+    assert [(action.kind, action.item_id) for action in policy.chosen if action.monster_id == cleric.id] == [
+        ("npc_drink", "magic-item-9002")
+    ]
