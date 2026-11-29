@@ -206,7 +206,13 @@ from osrlib.crawl.encounter import (
     _group_kind,
     _turn_undead_rejections,
 )
-from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES, _carries_water
+from osrlib.crawl.exploration import (
+    EXHAUSTED_KIND,
+    FATIGUE_KIND,
+    HEALING_SERVICES,
+    _carries_water,
+    _provisioned_members,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
@@ -1674,10 +1680,11 @@ class SuppliesView(_Model):
     Only the items that living members carry count, because a dead member's torch or ration is of use only after a
     living member takes it with [`TakeItems`][osrlib.crawl.commands.TakeItems], which
     [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says the session would
-    accept. Items in a dropped pile don't count either. In town the summary reports the same numbers as in a dungeon,
-    and you decide from [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When
-    every member is dead, every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are
-    empty.
+    accept. Items in a dropped pile don't count either. The food and water fields also leave out a petrified member,
+    whose rations and waterskin are stone, because the session neither feeds nor waters a statue. In town the summary
+    reports the same numbers as in a dungeon, and you decide from
+    [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When every member is dead,
+    every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are empty.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1760,8 +1767,8 @@ class SuppliesView(_Model):
     """The waterskins the living members carry. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with
     this 0."""
     water_short_ids: tuple[str, ...] = ()
-    """The ids of the living members who carry no waterskin, in marching order. They go short of water at the next
-    daily check, and at every one after it until they carry a waterskin.
+    """The ids of the living members who carry no waterskin and aren't petrified, in marching order. They go short of
+    water at the next daily check, and at every one after it until they carry a waterskin.
 
     The session waters every living member at the start of each new day, as it feeds them, and a member who carries a
     waterskin is watered every day. The waterskin is never used up, because osrlib doesn't track water by the pint,
@@ -2942,6 +2949,9 @@ def _town_healing_mode_names(session) -> dict[str, dict[str, str]]:
     return names
 
 
+_PROVISION_SUPPLIES = ("rations_standard", "rations_iron", "waterskin")
+"""The supplies the daily provisions step reads, which the summary counts only for the members it feeds."""
+
 _TRACKED_SUPPLIES = frozenset(
     {"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron", "waterskin"}
 )
@@ -2971,6 +2981,8 @@ def _supplies_view(session) -> SuppliesView:
     totals = dict.fromkeys(_TRACKED_SUPPLIES, 0)
     usable = False
     member_rations: list[tuple[str, int]] = []
+    fed = _provisioned_members(session)
+    fed_ids = {member.id for member in fed}
     for member in living:
         counts = dict.fromkeys(_TRACKED_SUPPLIES, 0)
         for instance in member.inventory.all_instances():
@@ -2979,9 +2991,14 @@ def _supplies_view(session) -> SuppliesView:
             item_id = instance.template.id
             if item_id in counts:
                 counts[item_id] += instance.quantity
+        if member.id not in fed_ids:
+            # A statue's rations and waterskin are stone, and the daily step passes it by.
+            for item_id in _PROVISION_SUPPLIES:
+                counts[item_id] = 0
         for item_id, count in counts.items():
             totals[item_id] += count
-        member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
+        if member.id in fed_ids:
+            member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
         if not usable and not incapacitated(member):
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
@@ -3005,10 +3022,10 @@ def _supplies_view(session) -> SuppliesView:
         rations_standard=totals["rations_standard"],
         rations_iron=totals["rations_iron"],
         food_days=food_days,
-        food_days_shared=rations // len(living) if living else 0,
+        food_days_shared=rations // len(fed) if fed else 0,
         food_short_first_ids=tuple(member_id for member_id, count in member_rations if count == food_days),
         waterskins=totals["waterskin"],
-        water_short_ids=tuple(member.id for member in living if not _carries_water(member)),
+        water_short_ids=tuple(member.id for member in fed if not _carries_water(member)),
     )
 
 

@@ -853,6 +853,7 @@ Food and water:
 - A carried waterskin covers the day, because the engine doesn't track water by the pint.
 - Because a waterskin is never used up, water has no quantity and no time left. The player view's `SuppliesView.water_short_ids` names the living members who carry no waterskin, the members who go short at the next daily check, from the same check the daily step makes. It has no counterpart of `food_days`. Locked by `test_supplies_view.py::TestWater`.
 - In town, members still eat their carried rations, but nobody goes short.
+- A petrified member neither eats nor drinks. The SRD's *flesh to stone* "Transforms a living creature (including equipment) into stone", so the statue's rations and waterskin are stone too. The daily step passes the statue by, with no event, and leaves its rations and its days without food and water as they were, so it collects no deprivation penalty while it's stone. The player view's food and water fields in `SuppliesView` leave the statue out the same way. Locked by `test_supplies_view.py::TestStatues`.
 
 Locked by `test_exploration.py::TestRestAndFatigue` and `TestProvisions`, and by `test_rest_credit.py`.
 

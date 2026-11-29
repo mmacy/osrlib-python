@@ -112,7 +112,7 @@ from types import MappingProxyType
 from osrlib.core.clock import ROUNDS_PER_TURN
 from osrlib.core.combat import DamageSource, deal_damage, natural_healing
 from osrlib.core.dice import roll
-from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec
+from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
 from osrlib.core.events import Event
 from osrlib.core.tables import select_encounter_individuals
 from osrlib.core.validation import Rejection
@@ -505,7 +505,9 @@ def consume_provisions(session) -> list[Event]:
     One call covers one day. Each living member eats a standard ration, or an iron ration when they
     have no standard one, since fresh food spoils first. Each drinks from a waterskin they carry.
     The waterskin isn't used up, so carrying one covers every day. In town nobody goes short:
-    a member still eats their rations, and a member with none is fed anyway.
+    a member still eats their rations, and a member with none is fed anyway. A petrified member is
+    stone with their pack, so they neither eat nor drink, get no event, and keep their days without
+    food and water as they were.
 
     [`GameSession.advance_rounds`][osrlib.crawl.session.GameSession.advance_rounds] calls this each
     time the clock crosses into a new day, and every command that passes time goes through it, so
@@ -528,8 +530,9 @@ def consume_provisions(session) -> list[Event]:
         session (osrlib.crawl.session.GameSession): The running session.
 
     Returns:
-        One [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] per living member per resource,
-        food then water, coded `exploration.provisions.consumed` or `exploration.provisions.short`.
+        One [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] per living member who isn't
+        petrified, per resource, food then water, coded `exploration.provisions.consumed` or
+        `exploration.provisions.short`.
         Under the flag, each member's pair is followed by the events of the deprivation schedule:
         the effect attaching or releasing, and the damage from the third day on.
 
@@ -574,7 +577,7 @@ def consume_provisions(session) -> list[Event]:
     """
     events: list[Event] = []
     in_town = _location(session).kind == "town"
-    for member in session.party.living_members():
+    for member in _provisioned_members(session):
         state = session.deprivation.get(member.id)
         if state is None:
             state = _new_deprivation()
@@ -595,6 +598,16 @@ def consume_provisions(session) -> list[Event]:
         if session.ruleset.deprivation_penalties:
             events.extend(_sync_deprivation(session, member, state))
     return events
+
+
+def _provisioned_members(session) -> list:
+    """The members the daily provisions step feeds and waters: the living members who aren't petrified, in order.
+
+    A petrified member is stone with their equipment, as the OSE SRD's *flesh to stone* "Transforms a living creature
+    (including equipment) into stone", so the step leaves the statue, its rations, and its deprivation counts as they
+    were. The player view's food and water fields in `SuppliesView` count the same members.
+    """
+    return [member for member in session.party.living_members() if not has_condition(member, Condition.PETRIFIED)]
 
 
 def _carries_water(member) -> bool:

@@ -8,6 +8,7 @@ from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
+from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._light import _light_definition
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -384,6 +385,41 @@ class TestWater:
         del document["waterskins"], document["water_short_ids"]
         restored = SuppliesView.model_validate(document)
         assert (restored.waterskins, restored.water_short_ids) == (0, ())
+
+
+class TestStatues:
+    """A petrified member neither eats nor drinks, and the summary leaves the statue out (#565).
+
+    The OSE SRD's *flesh to stone* "Transforms a living creature (including equipment) into stone", so the statue's
+    rations and waterskin are stone with it.
+    """
+
+    @pytest.mark.parametrize("penalties", [False, True])
+    def test_a_statue_keeps_its_rations_and_its_days_without_food_and_water(self, penalties):
+        session = GameSession.new(
+            build_party(), build_adventure(wandering_chance=0), seed=5, ruleset=Ruleset(deprivation_penalties=penalties)
+        )
+        grant(session, MAGIC_USER, "rations_iron", 2)
+        for member_id in (FIGHTER, THIEF, CLERIC):
+            grant(session, member_id, "rations_iron", 2)
+            grant(session, member_id, "waterskin")
+        enter(session)
+        session.member(MAGIC_USER).conditions = (
+            *session.member(MAGIC_USER).conditions,
+            ActiveCondition(condition=Condition.PETRIFIED),
+        )
+        summary = supplies(session)
+        assert (summary.rations, summary.waterskins) == (6, 3)
+        assert summary.food_days == summary.food_days_shared == 2
+        assert summary.food_short_first_ids == (FIGHTER, THIEF, CLERIC)
+        assert summary.water_short_ids == ()
+        result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert result.accepted
+        assert not [event for event in result.events if getattr(event, "character_id", None) == MAGIC_USER]
+        statue = session.member(MAGIC_USER)
+        assert statue.inventory.carried_item("rations_iron").quantity == 2
+        assert MAGIC_USER not in session.deprivation
+        assert not session.ledger.active_on(MAGIC_USER, "deprivation")
 
 
 class TestSerialization:
