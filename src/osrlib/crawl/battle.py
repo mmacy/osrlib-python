@@ -432,6 +432,7 @@ from osrlib.core.monsters import (
     MonsterInstance,
     RoutineUse,
     _area_extent_feet,
+    _attack_penalty_bonus,
     _disease_definition,
     _hit_effect_ability,
     _missiles_left,
@@ -7588,7 +7589,9 @@ def _resolve_routine(
                 continue
             context = AttackContext(
                 distance_feet=distance_feet,
-                situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster, group),
+                situational_modifier=(
+                    _gazer_bonus(monster, target) + _sun_penalty(session, monster, group) + _attack_penalty(monster)
+                ),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
                 monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
@@ -7929,6 +7932,19 @@ def _gazer_bonus(monster, target) -> int:
     if ability is None or ability.manual or not has_condition(target, Condition.AVERTED_EYES):
         return 0
     return _GAZER_BONUS_AGAINST_AVERTED
+
+
+def _attack_penalty(monster) -> int:
+    """The amount a monster's `attack_penalty` ability adds to each of its attack rolls, or 0 when it has none.
+
+    The cyclops's page says "-2 penalty on all hit rolls, due to limited depth perception", so its club and its
+    thrown rock both take -2. A `manual` ability adds nothing. The call reads state and takes no draw.
+    """
+    template = getattr(monster, "template", None)
+    ability = template.ability("attack_penalty") if template is not None else None
+    if ability is None or ability.manual:
+        return 0
+    return _attack_penalty_bonus(ability.params)
 
 
 def _sun_penalty(session, monster, group) -> int:

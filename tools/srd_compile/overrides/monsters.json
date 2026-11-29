@@ -313,5 +313,10 @@
     "id": "oil_beetle",
     "reason": "The OSE SRD's Giant Beetle page says of the oil beetle '-  **Oil spray:** Use when attacked. Targets one opponent within 5’.', so the spray reaches only as far as melee and has no range.",
     "set": { "attacks.0.attacks.1.range_feet": null }
+  },
+  {
+    "id": "cyclops",
+    "reason": "The OSE SRD's Cyclops page says '- **Attack penalty:** -2 penalty on all hit rolls, due to limited depth perception.', so every attack roll the cyclops makes, with its club or a thrown rock, takes -2.",
+    "set": { "abilities.0.manual": false, "abilities.0.params": {"attack_bonus": -2} }
   }
 ]

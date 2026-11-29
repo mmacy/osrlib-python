@@ -824,6 +824,8 @@ class MonsterAbility(_Model):
     - `"paralysis"`, `"poison"`, `"disease"`, `"petrification"`, and `"blindness"`, when a
       monster's attack hits.
     - `"averting_eyes"`, for the bonus a gazer gets against a creature that averts its eyes.
+    - `"attack_penalty"`, whose `attack_bonus` param is added to every attack roll the monster makes, melee and
+      thrown, such as the cyclops's -2 for "limited depth perception".
     - `"hate_the_sun"`, for the −1 to an orc's or a goblin's attack rolls on a level lit by daylight, or in the
       light of the cleric's *continual light*.
     - `"surprise"`, when its `params` have `meets_gaze`. Every character the monster surprises
@@ -879,6 +881,8 @@ class MonsterAbility(_Model):
       again in the Nth round after the round it died in. It gets back up with 1 hit point at the end of the round
       before, so a roll of 1 has it up at the end of the round it died in.
     - `surprise`: `meets_gaze` is a flag, unless the ability is `manual`, which a battle never reads.
+    - `attack_penalty`: `attack_bonus` is a whole number from -20 to 20, unless the ability is `manual`, which a
+      battle never reads.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
     isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
@@ -894,7 +898,7 @@ class MonsterAbility(_Model):
         if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
             # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
             return self
-        if self.tag == "surprise" and self.manual:
+        if self.tag in ("surprise", "attack_penalty") and self.manual:
             # A battle reads a surprise's gaze only from an ability that isn't manual.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
@@ -1065,6 +1069,22 @@ def _check_paralysis(params: Mapping[str, Any]) -> None:
     _flag_param(params, "attacks_others")
 
 
+def _attack_penalty_bonus(params: Mapping[str, Any]) -> int:
+    """Return an `attack_penalty` ability's `attack_bonus`, the amount added to the monster's attack rolls.
+
+    Raises:
+        ValueError: If the param isn't a whole number from -20 to 20.
+    """
+    bonus = _whole_number_param(params, "attack_bonus")
+    if not -20 <= bonus <= 20:
+        raise ValueError(f"the attack_bonus param has to be from -20 to 20, got {bonus}")
+    return bonus
+
+
+def _check_attack_penalty(params: Mapping[str, Any]) -> None:
+    _attack_penalty_bonus(params)
+
+
 def _check_surprise(params: Mapping[str, Any]) -> None:
     _flag_param(params, "meets_gaze")
 
@@ -1123,6 +1143,7 @@ def _check_regeneration(params: Mapping[str, Any]) -> None:
 
 
 _PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
+    "attack_penalty": _check_attack_penalty,
     "breath_weapon": _check_breath_weapon,
     "disease": _disease_definition,
     "energy_drain": _energy_drain_terms,

@@ -5223,9 +5223,11 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Attack penalty",
-          "params": {},
+          "params": {
+            "attack_bonus": -2
+          },
           "prose": "-2 penalty on all hit rolls, due to limited depth perception.",
           "tag": "attack_penalty"
         },
@@ -5346,6 +5348,8 @@
         }
       },
       "overrides_applied": [
+        "abilities.0.manual",
+        "abilities.0.params",
         "attacks.1.attacks.0.range_feet"
       ],
       "page": "Cyclops.md",

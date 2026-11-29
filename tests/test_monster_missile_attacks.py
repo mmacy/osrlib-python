@@ -683,3 +683,46 @@ class TestTheLocustsSpitIsRolledAgainstAC9:
         data["attacks"][2]["attacks"][0]["target_ac"] = value
         with pytest.raises(ValueError):
             locust.model_validate(data)
+
+
+SAVE_CYCLOPS_2_16_0 = Path(__file__).parent / "saves" / "cyclops_battle_2.16.0.json"
+"""A battle against a cyclops at 5', saved by osrlib 2.16.0 before the first round."""
+
+
+class TestTheCyclopssAttackPenalty:
+    """The cyclops's page: "-2 penalty on all hit rolls, due to limited depth perception" (#575)."""
+
+    def test_the_data_gives_the_penalty_from_the_page(self):
+        text = (SRD / "Cyclops.md").read_text(encoding="utf-8")
+        match = re.search(r"Attack penalty:\*\* (-\d+) penalty on all hit rolls", text)
+        assert match is not None
+        ability = load_monsters().get("cyclops").ability("attack_penalty")
+        assert ability is not None and not ability.manual
+        assert ability.params == {"attack_bonus": int(match[1])}
+
+    @pytest.mark.parametrize(("distance", "routine", "name"), [(5, 0, "club"), (60, 1, "rock")])
+    def test_every_attack_roll_takes_the_penalty(self, distance, routine, name):
+        session = _default("cyclops", distance=distance)
+        policy = MeleePolicy(routine) if distance == 5 else ShootPolicy(routine)
+        session.action_policies[session.encounter.groups[0].id] = policy
+
+        rolls = [event for event in _monster_rolls(session, _hold(session)) if event.roll is not None]
+
+        assert rolls and all((event.attack_name, event.modifier) == (name, -2) for event in rolls)
+
+    def test_a_cyclops_from_a_2_16_0_save_keeps_its_manual_penalty(self):
+        game = load_game(json.loads(SAVE_CYCLOPS_2_16_0.read_text(encoding="utf-8")))
+        cyclops = game.monsters[game.encounter.groups[0].monster_ids[0]]
+        assert cyclops.template.ability("attack_penalty").manual
+
+        rolls = [event for event in _monster_rolls(game, _hold(game)) if event.roll is not None]
+
+        assert rolls and all(event.modifier == 0 for event in rolls), "the saved template leaves it to the referee"
+
+    @pytest.mark.parametrize("value", [21, "two"])
+    def test_a_penalty_that_play_cant_use_is_refused_at_load(self, value):
+        cyclops = load_monsters().get("cyclops")
+        data = cyclops.model_dump()
+        data["abilities"][0]["params"] = {"attack_bonus": value}
+        with pytest.raises(ValueError):
+            cyclops.model_validate(data)
