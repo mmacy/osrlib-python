@@ -182,6 +182,7 @@ from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
     BattleDeclaration,
     Command,
+    EngageBattle,
     Evade,
     PurchaseHealing,
     Search,
@@ -211,6 +212,7 @@ from osrlib.crawl.encounter import (
     _EVADE_DROPS,
     EncounterState,
     _chase_pursuers,
+    _engage_rejections,
     _evade_rejections,
     _group_kind,
     _turn_undead_rejections,
@@ -724,6 +726,7 @@ class MemberView(_Model):
 
     - `session.command.wrong_mode`: the session isn't in town or exploring.
     - `session.command.member_incapacitated`: the member is a caster who can't act.
+    - `session.command.member_confused`: the member is a caster who is confused.
     - `magic.memorize.needs_sleep`: the party hasn't slept since the member last prepared, which
       `needs_sleep_to_prepare` gives by itself.
 
@@ -897,6 +900,7 @@ class EdgeView(_Model):
       a door once, and the refusal never lifts. The attempt is recorded for the door, so the refusal holds from the
       cell on either side of it, and a different door is a new door.
     - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `session.command.member_confused`, for a member who is confused.
     - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
       infravision or a darkness effect stops it.
 
@@ -923,6 +927,7 @@ class EdgeView(_Model):
       petrified, or asleep, and `exploration.lock.no_tools`, for a thief who carries no thieves' tools.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
@@ -1136,6 +1141,7 @@ class MapFeatureView(_Model):
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The check doesn't read whether the cache is trapped, so the map is the same for a trapped cache and for one with
@@ -1165,6 +1171,7 @@ class MapFeatureView(_Model):
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The map has an entry for every party member, the dead included, on each cache whose `id` is in
@@ -1698,7 +1705,9 @@ class EncounterView(_Model):
       Each round of a pursuit comes from a [`Wait`][osrlib.crawl.commands.Wait] or a
       [`DropItems`][osrlib.crawl.commands.DropItems] instead.
     - `encounter.evade.nobody_able_to_act`, for every value, when no living member can act, because each one is
-      paralysed, petrified, or asleep.
+      paralysed, petrified, asleep, or confused. The OSE SRD's Confusion page says its subjects "become unable to
+      control their actions", so a confused member can't choose to run, and the members who can act carry the confused
+      ones as they carry the sleepers.
     - `encounter.evade.cannot_move`, for every value, with the `reason` param `"entangled"`, when a living member is
       caught in a *web*. The `character` param names the first such member in marching order.
     - `encounter.evade.cannot_move`, with the `reason` param `"overloaded"`, when a living member would still carry
@@ -1742,6 +1751,8 @@ class EncounterView(_Model):
       can't turn undead, whether or not they can act.
     - `session.command.member_incapacitated`, in the `encounter` mode, for a member who is dead and for a member of a
       class that turns undead who is paralysed, petrified, or asleep.
+    - `session.command.member_confused`, in the `encounter` mode, for a member of a class that turns undead who is
+      confused.
     - `magic.turning.caster_incapacitated`, whose `condition` param is `"weakened"`, for a member of a class that
       turns undead who can act but is weakened, as *raise dead* leaves a character.
     - `battle.declaration.no_target`, in a battle, when no living monster is left in a group that hasn't fled.
@@ -1756,6 +1767,15 @@ class EncounterView(_Model):
     `EncounterView`, and the session refuses a `TurnUndead` with `session.command.wrong_mode`. An `EncounterView` that
     osrlib 2.15.0 built, such as one in a stored feed entry, has no `turn_undead_rejections`, and it validates with the
     map empty."""
+    engage_rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse an [`EngageBattle`][osrlib.crawl.commands.EngageBattle] now, from the check the
+    command makes. An empty tuple means that the session accepts it.
+
+    The one code you'll meet is `encounter.engage.nobody_able_to_act`, in the `encounter` mode, when no living member
+    can choose what the party does, because each one is paralysed, petrified, asleep, or confused. Such a party can
+    only [`Wait`][osrlib.crawl.commands.Wait], and the monsters act on their reaction to it each round. The tuple is
+    empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
+    `EncounterView` that osrlib 2.18.0 built validates with it empty."""
 
 
 class ObjectiveView(_Model):
@@ -2339,6 +2359,7 @@ class PlayerView(_Model):
       searches a cell once for each kind. The refusal lifts on another cell, and a member's `"room_traps"` search of
       a cell comes back when the party discovers a secret door on one of the cell's sides.
     - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `session.command.member_confused`, for a member who is confused.
     - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
       infravision or a darkness effect stops it.
 
@@ -2619,6 +2640,7 @@ class PlayerView(_Model):
     - `exploration.take.source_petrified`, for every taker who can act, under a member who has been turned to stone.
     - `session.command.member_incapacitated`, for a taker who is dead, paralysed, petrified, or asleep. This check
       comes first, so a taker who can't act gets it under every member.
+    - `session.command.member_confused`, for a taker who is confused, under every member.
 
     Each member has an entry, the dead included, and each entry lists every other member. A member never takes from
     themself, so a member isn't a key of their own entry. The map is filled in the `town`, `exploring`, and
@@ -4241,6 +4263,7 @@ def _encounter_view(session) -> EncounterView | None:
             else {}
         ),
         turn_undead_rejections=turnings,
+        engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
     )
 
 

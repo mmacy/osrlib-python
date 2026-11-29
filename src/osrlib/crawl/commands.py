@@ -563,7 +563,8 @@ class MoveParty(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party cannot move: it is overloaded,
-          or a living member is unable to walk.
+          a living member is unable to walk, or every living member is confused, with the `reason` param
+          `"confused"`.
         - `exploration.move.blocked` - a wall, a closed door, an undiscovered secret
           door, or the edge of the map is on that side, and no passage stands there, or only a hidden
           passage that the party hasn't found.
@@ -952,6 +953,7 @@ class ForceDoor(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
@@ -1051,6 +1053,7 @@ class ListenAtDoor(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.action.requires_light` - the party is in the dark and the
           listener lacks infravision.
@@ -1096,6 +1099,7 @@ class PickLock(Command):
         - `exploration.lock.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
@@ -1175,6 +1179,7 @@ class Search(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.action.requires_light` - the party is in the dark and the
           searcher lacks infravision.
         - `exploration.search.already_tried` - this member already searched this
@@ -1236,6 +1241,7 @@ class InspectTreasure(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
@@ -1299,6 +1305,7 @@ class RemoveTreasureTrap(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
@@ -1393,6 +1400,7 @@ class TakeTreasure(Command):
         - `session.command.no_living_members` - nobody is left alive to carry anything.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
         - `session.command.member_incapacitated` - the recipient can't act.
+        - `session.command.member_confused` - the recipient is confused and can't be told to act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
           pile on it.
@@ -1507,6 +1515,7 @@ class DropItems(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
@@ -1575,6 +1584,7 @@ class GiveItems(Command):
           no party member.
         - `session.command.member_incapacitated` - the giver or the recipient can't
           act.
+        - `session.command.member_confused` - the giver or the recipient is confused and can't be told to act.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
@@ -1657,6 +1667,7 @@ class TakeItems(Command):
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
         - `session.command.unknown_member` - `character_id` or `from_id` matches no party member.
         - `session.command.member_incapacitated` - the taker can't act.
+        - `session.command.member_confused` - the taker is confused and can't be told to act.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
@@ -1738,6 +1749,7 @@ class WakeMember(Command):
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
         - `session.command.unknown_member` - `character_id` or `target_id` matches no party member.
         - `session.command.member_incapacitated` - the member who acts can't act.
+        - `session.command.member_confused` - the member who acts is confused and can't be told to act.
         - `party.member.dead` - the member in `target_id` is dead.
         - `exploration.wake.target_petrified` - the member in `target_id` has been turned to stone.
         - `exploration.wake.not_asleep` - the member in `target_id` isn't asleep, or is the member who acts.
@@ -1800,6 +1812,7 @@ class LightSource(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.light.not_a_source` - `item_id` isn't `torch`, `lantern`,
           or `oil_flask`.
         - `exploration.item.not_carried` - the member doesn't carry the torch or the
@@ -1891,6 +1904,7 @@ class ExtinguishSource(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.light.not_burning` - the member has no torch or lantern burning.
 
     Events:
@@ -1928,6 +1942,7 @@ class EquipItem(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.not_carried` - nothing by that id is in the member's pack.
         - `items.equip.armour_forbidden`, `items.equip.armour_not_allowed`,
           `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`,
@@ -1976,6 +1991,7 @@ class UnequipItem(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.not_equipped` - the member has nothing by that id equipped.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           taken off.
@@ -2086,6 +2102,7 @@ class PrepareSpells(Command):
         - `magic.memorize.not_a_caster` - the member is alive and their class casts no spells, whether or not
           the member can act.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
         - `magic.memorize.unknown_spell` - a selection matches no spell in the session's
@@ -2148,6 +2165,7 @@ class LearnSpell(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.book.not_arcane` - the member's class isn't an arcane caster.
         - `magic.book.unknown_spell` - `spell_id`, or a spell already in the caster's
           book, matches no spell in the session's catalog.
@@ -2198,6 +2216,7 @@ class CastSpell(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act. A living member whose class casts no
           spells skips this check and gets the refusals below, as they would if they could act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.cast.unknown_spell` - `spell_id` matches no spell in the session's catalog.
         - `magic.cast.silenced_area` - a *silence* effect covers the party's cell.
         - `magic.cast.unknown_target` - a target id isn't a party member's. No encounter is open
@@ -2366,6 +2385,7 @@ class UseItem(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
         - `items.use.not_usable` - the item is identified and has no use, or the member's class
@@ -2668,6 +2688,7 @@ class PurchaseEquipment(Command):
         - `session.command.wrong_mode` - the party is not in town.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.unknown_item` - an entry matches no equipment item.
         - `items.purchase.not_stocked` - an entry is an item the adventure
           bundles, which the shop doesn't sell.
@@ -2792,6 +2813,7 @@ class ExchangeCoins(Command):
         - `session.command.wrong_mode` - the party is not in town.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than `coins` asks for. The
           `coin` param is the first such denomination, from `pp` to `cp`.
         - `town.exchange.inexact` - the value of `coins` isn't a whole number of `into` coins. The `remainder_cp`
@@ -3020,6 +3042,7 @@ class Parley(Command):
           nobody can talk during a pursuit.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the speaker can't act.
+        - `session.command.member_confused` - the speaker is confused and can't be told to act.
 
     Events:
         [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
@@ -3071,7 +3094,7 @@ class Evade(Command):
           play never reaches.
         - `encounter.evade.already_evading` - a pursuit is already running.
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
-          is paralysed, petrified, or asleep. A party with nobody able to act can't run.
+          is paralysed, petrified, asleep, or confused. A party with nobody able to act can't run.
         - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
           the `character` param names the first living member in marching order that it applies
           to. With `entangled`, the member is caught in a *web*. With `overloaded`, the member
@@ -3153,6 +3176,10 @@ class EngageBattle(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
+        - `encounter.engage.nobody_able_to_act` - no living member can choose to fight, because each one is
+          paralysed, petrified, asleep, or confused. Such a party can only [`Wait`][osrlib.crawl.commands.Wait].
+          [`EncounterView.engage_rejections`][osrlib.crawl.views.EncounterView.engage_rejections] gives the answer
+          before you send the command.
 
     Events:
         [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]. A monster group
@@ -3256,6 +3283,7 @@ class TurnUndead(Command):
         - `magic.turning.not_a_turner` - the member is alive and their class can't turn undead, whether or not
           the member can act.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.turning.caster_incapacitated` - a condition on the member prevents
           the attempt.
 

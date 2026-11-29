@@ -9,12 +9,27 @@ from osrlib.core.validation import Rejection
 
 
 def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
+    """Return the party member a command names to act, or the reason they can't, as a `(member, rejections)` pair.
+
+    Every command that names a member to act, or to take something into their hands, asks this, so the commands and
+    the player view's rejection maps share one test. The checks, in order:
+
+    1. `session.command.unknown_member` for an id that names no party member.
+    2. `session.command.member_incapacitated` for a member who is dead, paralysed, petrified, or asleep.
+    3. Outside a battle, `session.command.member_confused` for a confused member. The OSE SRD's Confusion page says
+       its subjects "become unable to control their actions", so a confused member can't be told to do anything. In
+       a battle the behaviour table chooses a confused member's action instead.
+
+    Each rejection has the member's id as `character`. The call reads state and takes no draw.
+    """
     try:
         member = session.member(character_id)
     except ValueError:
         return None, [Rejection(code="session.command.unknown_member", params={"character": character_id})]
     if incapacitated(member):
         return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
+    if session.battle is None and has_condition(member, Condition.CONFUSED):
+        return None, [Rejection(code="session.command.member_confused", params={"character": character_id})]
     return member, []
 
 

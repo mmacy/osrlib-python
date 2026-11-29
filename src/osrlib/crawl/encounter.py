@@ -1165,11 +1165,16 @@ def _evade_rejections(session, drop: str) -> list[Rejection]:
 
 
 def _nobody_able_to_act(session) -> bool:
-    """Whether every living member is dead, paralysed, petrified, or asleep, so nobody in the party can act.
+    """Whether no living member can choose what the party does: each is paralysed, petrified, asleep, or confused.
 
-    This is the test that `session.command.member_incapacitated` and the battle's declarers use.
+    The incapacitated states are the test that `session.command.member_incapacitated` and the battle's declarers use.
+    A confused member counts too, because the OSE SRD's Confusion page says its subjects "become unable to control
+    their actions". `Evade` and `EngageBattle` refuse such a party, and during a pursuit it's forced to stop. The call
+    reads state and takes no draw.
     """
-    return all(incapacitated(member) for member in session.party.living_members())
+    return all(
+        incapacitated(member) or has_condition(member, Condition.CONFUSED) for member in session.party.living_members()
+    )
 
 
 def _entangled_member(session):
@@ -1249,12 +1254,29 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
     return [], events
 
 
+def _engage_rejections(session) -> list[Rejection]:
+    """Return the rejections that an `EngageBattle` gets from its handler now, after the check for an encounter.
+
+    `_handle_engage_battle` and the player view's `EncounterView.engage_rejections` both call this. A party in which
+    no living member can choose what to do, because each is paralysed, petrified, asleep, or confused (see
+    `_nobody_able_to_act`), can't choose to fight, so it gets `encounter.engage.nobody_able_to_act`, and only `Wait`
+    passes the round. The player view shows each member's conditions, so the answer reveals nothing hidden. The call
+    draws nothing and changes nothing.
+    """
+    if _nobody_able_to_act(session):
+        return [Rejection(code="encounter.engage.nobody_able_to_act")]
+    return []
+
+
 def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import battle as battle_module
 
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
+    rejections = _engage_rejections(session)
+    if rejections:
+        return rejections, []
     # The party gets a free round only if the monsters were surprised: the
     # round they would have sat out becomes the party's free round.
     party_free = state.monsters_skip_rounds > 0
