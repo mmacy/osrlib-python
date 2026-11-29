@@ -49,6 +49,10 @@ REFEREE_COMMANDS = {
     "remove_member",
     "set_carrying_treasure",
     "set_trap_state",
+    "damage_member",
+    "heal_member",
+    "set_member_condition",
+    "clear_member_condition",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -167,6 +171,10 @@ def sample_command(command_class):
         "SetTrapState": dict(dungeon_id="delve", level_number=1, area_id="pit_room", state="disarmed"),
         "TakeItems": dict(character_id="pc-2", from_id="pc-1", item_ids=("tinder_box",), coins={"gp": 3}),
         "SetPartyColumns": dict(columns=2),
+        "DamageMember": dict(character_id="pc-1", amount=4, element="fire"),
+        "HealMember": dict(character_id="pc-1", amount=3),
+        "SetMemberCondition": dict(character_id="pc-1", condition="paralysed", rounds=6),
+        "ClearMemberCondition": dict(character_id="pc-1", condition="paralysed"),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -256,6 +264,11 @@ class TestConsequenceCensus:
             "remove_member",
             # A judgment about what one member carries now, which no document written before play can make.
             "set_carrying_treasure",
+            # A fixed amount or a member's state, where an authored harm needs dice the interpreter would roll.
+            "damage_member",
+            "heal_member",
+            "set_member_condition",
+            "clear_member_condition",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

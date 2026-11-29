@@ -223,6 +223,51 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "RemoveCoins":
+            # Named coins and a price by value, so the fuzz reaches the change path and both refusals.
+            samples.append(
+                st.one_of(
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        coins=st.builds(Coins, gp=st.integers(min_value=0, max_value=50)),
+                    ),
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        value_cp=st.integers(min_value=1, max_value=6_000),
+                    ),
+                )
+            )
+            continue
+        if name == "DamageMember":
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    amount=st.integers(min_value=1, max_value=12),
+                    element=st.sampled_from([None, "fire", "acid"]),
+                    destructive=st.booleans(),
+                )
+            )
+            continue
+        if name == "HealMember":
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    amount=st.integers(min_value=1, max_value=12),
+                    source=st.sampled_from(["magical", "natural"]),
+                )
+            )
+            continue
+        if name in ("SetMemberCondition", "ClearMemberCondition"):
+            conditions = st.sampled_from(["paralysed", "asleep", "petrified", "invisible", "weakened", "diseased"])
+            extra = {"rounds": st.sampled_from([None, 1, 3])} if name == "SetMemberCondition" else {}
+            samples.append(
+                st.builds(command_class, character_id=st.sampled_from(CHARACTER_IDS), condition=conditions, **extra)
+            )
+            continue
         if name == "SellTreasure":
             samples.append(
                 st.builds(

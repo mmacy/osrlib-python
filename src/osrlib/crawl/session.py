@@ -160,13 +160,16 @@ from osrlib.crawl.commands import (
     AddMember,
     AdvanceTime,
     AwardXP,
+    ClearMemberCondition,
     Command,
     CommandResult,
     CompleteObjective,
     CompleteQuest,
+    DamageMember,
     EndEncounter,
     GrantCoins,
     GrantItem,
+    HealMember,
     IdentifyItem,
     MarkTriggerFired,
     PlaceParty,
@@ -180,6 +183,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetMemberCondition,
     SetTrapState,
     SpawnMonsters,
     SpawnNpcParty,
@@ -207,6 +211,7 @@ from osrlib.crawl.events import (
     NoteRecordedEvent,
     ObjectiveCompletedEvent,
     ObjectiveRevealedEvent,
+    PartyRanksChangedEvent,
     QuestActivatedEvent,
     QuestCompletedEvent,
     TimeAdvancedEvent,
@@ -3348,6 +3353,135 @@ def _handle_end_encounter(session: GameSession, command: EndEncounter) -> tuple[
     return [], events
 
 
+_REFEREE_CONDITION_PARAM = "referee"
+"""The param that marks a `SetMemberCondition` effect, so `ClearMemberCondition` releases only the referee's effects.
+
+The effect's kind is the condition's name, as the players see it in the view, so the param distinguishes it
+from an effect that a rule attached."""
+
+
+def _dead_member(member: Character) -> list[Rejection]:
+    return [Rejection(code="party.member.dead", params={"character": _member_id(member)})]
+
+
+def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.combat import DamageSource, deal_damage
+    from osrlib.crawl import battle
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if Condition.DEAD in {record.condition for record in member.conditions}:
+        return _dead_member(member), []
+    in_battle = session.battle is not None and session.encounter is not None
+    ranks_before = battle._current_rank_fields(session) if in_battle else None
+    source = DamageSource(
+        element=None if command.element is None else command.element.value,
+        kind="referee",
+        destructive=command.destructive,
+    )
+    events = deal_damage(
+        member,
+        command.amount,
+        source=source,
+        clock=session.clock,
+        ruleset=session.ruleset,
+        # Only a destructive kill of a member who carries magic items draws, for the items' saves. A referee's
+        # ruling draws from the referee's stream, so the rules' streams draw as they would without it.
+        stream=session.streams.get(ADJUDICATION_STREAM) if command.destructive else None,
+    )
+    if ranks_before is not None:
+        ranks_after = battle._current_rank_fields(session)
+        if ranks_after != ranks_before:
+            # A death between rounds changes the rows, and no round is running to state it.
+            session._ranks_stated = (battle._rank_fingerprint(session), ranks_after)
+            events.append(PartyRanksChangedEvent(**ranks_after))
+    return [], events
+
+
+def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.combat import apply_healing
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    held = {record.condition for record in member.conditions}
+    if Condition.DEAD in held:
+        return _dead_member(member), []
+    # The blocks are apply_healing's own, checked first so that a blocked healing is a rejection and changes nothing.
+    reason = None
+    if Condition.WEAKENED in held:
+        reason = Condition.WEAKENED.value
+    elif command.source == "magical" and Condition.DISEASED in held:
+        reason = Condition.DISEASED.value
+    if reason is not None:
+        return [Rejection(code="party.heal.blocked", params={"character": _member_id(member), "reason": reason})], []
+    return [], apply_healing(member, command.amount, source=command.source)
+
+
+def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
+    return [
+        effect
+        for effect in session.ledger.active_on(_member_id(member), condition.value)
+        if effect.definition.condition is condition and _flag_param(effect.definition.params, _REFEREE_CONDITION_PARAM)
+    ]
+
+
+def _handle_set_member_condition(
+    session: GameSession, command: SetMemberCondition
+) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.effects import EffectDefinition
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if Condition.DEAD in {record.condition for record in member.conditions}:
+        return _dead_member(member), []
+    if _referee_condition_effects(session, member, command.condition):
+        return [
+            Rejection(
+                code="party.condition.already_set",
+                params={"character": _member_id(member), "condition": command.condition.value},
+            )
+        ], []
+    definition = EffectDefinition(
+        kind=command.condition.value,
+        condition=command.condition,
+        duration_unit=None if command.rounds is None else TimeUnit.ROUND,
+        duration_amount=command.rounds,
+        params={_REFEREE_CONDITION_PARAM: True},
+    )
+    _, events = session.ledger.attach(
+        definition, _member_id(member), clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+    return [], events
+
+
+def _handle_clear_member_condition(
+    session: GameSession, command: ClearMemberCondition
+) -> tuple[list[Rejection], list[Event]]:
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    effects = _referee_condition_effects(session, member, command.condition)
+    if not effects:
+        return [
+            Rejection(
+                code="party.condition.not_set",
+                params={"character": _member_id(member), "condition": command.condition.value},
+            )
+        ], []
+    events: list[Event] = []
+    registry = session.registry()
+    for effect in effects:
+        events.extend(session.ledger.release(effect.effect_id, registry))
+    return [], events
+
+
 _REFEREE_HANDLERS = {
     GrantItem: _handle_grant_item,
     GrantCoins: _handle_grant_coins,
@@ -3374,6 +3508,10 @@ _REFEREE_HANDLERS = {
     SetCarryingTreasure: _handle_set_carrying_treasure,
     AddMember: _handle_add_member,
     RemoveMember: _handle_remove_member,
+    DamageMember: _handle_damage_member,
+    HealMember: _handle_heal_member,
+    SetMemberCondition: _handle_set_member_condition,
+    ClearMemberCondition: _handle_clear_member_condition,
 }
 
 

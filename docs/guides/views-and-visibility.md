@@ -153,7 +153,7 @@ The opening of a battle is stated in events too, so you can build the board from
 Read the view instead of applying events in two cases:
 
 - After a command whose events include a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], whether the party won, lost, fled, or a pursuit began. The positions end with the battle. When a pursuit begins, the session also sets each group's distance to its distance from the nearest standing member, with no event.
-- After any command other than `ResolveBattleRound` that you send during a battle, such as a referee's `SpawnMonsters` or `AdvanceTime`. Those commands don't state ranks, so build the board again from the view after them.
+- After any command other than `ResolveBattleRound` and [`DamageMember`][osrlib.crawl.commands.DamageMember] that you send during a battle, such as a referee's `SpawnMonsters` or `AdvanceTime`. Those commands don't state ranks, so build the board again from the view after them. A `DamageMember` that kills a member states the new ranks in a `PartyRanksChangedEvent` after the damage's events, as a death in a round does.
 
 ## Filter events, quests, and the journal
 
