@@ -12,7 +12,7 @@ from osrlib.core.combat import (
     resolve_attack,
     saving_throw,
 )
-from osrlib.core.effects import ActiveModifier, Condition, EffectDefinition, ModifierSpec
+from osrlib.core.effects import ActiveModifier, Condition, EffectDefinition, ModifierSpec, has_condition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import (
     MagicItemInstance,
@@ -542,7 +542,7 @@ def scroll_mode(spell_id: str) -> str:
 
 class TestBattleScrollTargets:
     @staticmethod
-    def declaration(case: str, *, distance: int = 40, enemy: str = "monster"):
+    def declaration(case: str, *, distance: int = 40, enemy: str = "monster", spell_id: str = "magic_missile"):
         from test_battle import battle_session, npc_battle_session
 
         session = (
@@ -564,6 +564,10 @@ class TestBattleScrollTargets:
             assert target_id in session.registry()
         elif case == "stale":
             target_id = session.spawn("goblin", 1)[0].id
+        elif case == "dead":
+            target_id = group.monster_ids[0]
+            kill(session.combatant(target_id))
+            assert has_condition(session.combatant(target_id), Condition.DEAD)
         else:
             target_id = group.monster_ids[0]
             group.fled = True
@@ -571,15 +575,15 @@ class TestBattleScrollTargets:
         scroll = MagicItemInstance(
             instance_id="magic-item-9001",
             template_id="spell_scroll_1",
-            state={"spell_list": "magic_user", "spells": ("magic_missile",)},
+            state={"spell_list": "magic_user", "spells": (spell_id,)},
         )
         reader.inventory.items.append(scroll)
         declaration = BattleDeclaration(
             character_id=reader.id,
             action="use_item",
             item_id=scroll.instance_id,
-            spell_id="magic_missile",
-            spell_mode=scroll_mode("magic_missile"),
+            spell_id=spell_id,
+            spell_mode=scroll_mode(spell_id),
             targets=(target_id,),
         )
         return session, reader, scroll, declaration, target_id
@@ -627,6 +631,34 @@ class TestBattleScrollTargets:
         assert result.events == ()
         assert session.member("character-0004").inventory.magic_item(scroll.instance_id) is scroll
         assert save_game(session) == before
+
+    @pytest.mark.parametrize("enemy", ["monster", "npc"])
+    def test_a_dead_enemy_is_refused_for_a_spell_that_isnt_a_damage_spell(self, enemy):
+        """*Hold person* read from a scroll can't name a dead enemy, as before #508."""
+        from test_battle import hold_all
+
+        session, _, _, declaration, target_id = self.declaration("dead", enemy=enemy, spell_id="hold_person_mu")
+        before = save_game(session)
+
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(declaration,))))
+
+        assert [(rejection.code, dict(rejection.params)) for rejection in result.rejections] == [
+            ("magic.cast.unknown_target", {"target": target_id, "character": declaration.character_id})
+        ]
+        assert save_game(session) == before
+
+    @pytest.mark.parametrize("enemy", ["monster", "npc"])
+    def test_a_damage_spell_read_from_a_scroll_strikes_a_dead_enemy(self, enemy):
+        """A scroll's *magic missile* can name a fallen creature, as a cast can (#508)."""
+        from test_battle import hold_all
+
+        session, reader, scroll, declaration, target_id = self.declaration("dead", enemy=enemy)
+
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(declaration,))))
+
+        assert result.accepted, [rejection.code for rejection in result.rejections]
+        assert any(event.code == "combat.damage.dealt" and event.target_id == target_id for event in result.events)
+        assert scroll not in reader.inventory.items
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
     def test_a_valid_enemy_id_still_obeys_range(self, enemy):
