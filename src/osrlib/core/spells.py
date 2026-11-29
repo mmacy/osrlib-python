@@ -211,6 +211,7 @@ from osrlib.core.events import (
     Event,
     HitPointsReportedEvent,
     MagicDispelledEvent,
+    MirrorImageDestroyedEvent,
     PreparedSpell,
     SpellBookUpdatedEvent,
     SpellCastEvent,
@@ -3388,10 +3389,21 @@ def _monster_hit_dice(target: Any) -> Any | None:
 
 
 def _eligible(target: Any, mode: SpellMode) -> bool:
-    """Resolve a mode's eligibility gates: resolution outcomes, never rejections."""
+    """Resolve a mode's eligibility gates: resolution outcomes, never rejections.
+
+    A mode that puts its target to sleep leaves out a creature that is already asleep.
+    """
     if isinstance(target, str):
         return True
     params = mode.effect.params if mode.effect is not None else {}
+    if (
+        mode.effect is not None
+        and mode.effect.condition is Condition.ASLEEP
+        and has_condition(target, Condition.ASLEEP)
+    ):
+        # *Sleep* "Causes creatures (except undead) to fall into a magical slumber", and a creature already in that
+        # slumber can't fall into it, so it takes none of the spell's Hit Dice.
+        return False
     if _flag_param(params, "excludes_undead") and _is_undead(target):
         return False
     if _flag_param(params, "undead_only") and not _is_undead(target):
@@ -3951,7 +3963,9 @@ def _resolve_damage(
         if context.in_combat and not fallen and ledger.active_on(_entity_id(target), "mirror_image"):
             # The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images (even if the attack
             # misses)". The touch destroys an image with no roll and has no effect on the target.
-            state.events.extend(pop_mirror_image(ledger, _entity_id(target), registry=registry, clock=clock))
+            state.events.extend(
+                pop_mirror_image(ledger, _entity_id(target), registry=registry, clock=clock, attacker_id=caster_id)
+            )
             return
         if context.in_combat and not fallen:
             hit, touch_events = _touch_attack(
@@ -4315,7 +4329,12 @@ def _resolve_restore_life(
 
 
 def pop_mirror_image(
-    ledger: EffectsLedger, target_ref: str, *, registry: dict[str, Any], clock: GameClock
+    ledger: EffectsLedger,
+    target_ref: str,
+    *,
+    registry: dict[str, Any],
+    clock: GameClock,
+    attacker_id: str | None = None,
 ) -> list[Event]:
     """Destroy one of a caster's mirror images.
 
@@ -4341,10 +4360,14 @@ def pop_mirror_image(
             image goes and the effect is released.
         clock: The [`GameClock`][osrlib.core.clock.GameClock], read for the current round, which
             the event records.
+        attacker_id: The entity id of the attacker, which the player event names. Leave it `None`
+            when there's no attacker to name.
 
     Returns:
-        An [`EffectTickedEvent`][osrlib.core.events.EffectTickedEvent] for the image destroyed, then
-        the release events when it was the last one. Empty when the target has no images.
+        A [`MirrorImageDestroyedEvent`][osrlib.core.events.MirrorImageDestroyedEvent], which the
+        players see, and an [`EffectTickedEvent`][osrlib.core.events.EffectTickedEvent] for the
+        referee, then the release events when it was the last image. Empty when the target has no
+        images.
 
     Examples:
         ```python
@@ -4401,7 +4424,7 @@ def pop_mirror_image(
         assert effect.state["images"] == 2  # 1d4 images, stable under this seed
 
         popped = pop_mirror_image(ledger, "pc-1", registry={"pc-1": zelia}, clock=clock)
-        assert [event.code for event in popped] == ["effects.effect.ticked"]
+        assert [event.code for event in popped] == ["effects.mirror_image.destroyed", "effects.effect.ticked"]
         assert effect.state["images"] == 1
         assert pop_mirror_image(ledger, "pc-2", registry={"pc-1": zelia}, clock=clock) == []
         ```
@@ -4412,7 +4435,8 @@ def pop_mirror_image(
     effect = effects[0]
     effect.state["images"] = max(0, effect.state.get("images", 0) - 1)
     events: list[Event] = [
-        EffectTickedEvent(effect_id=effect.effect_id, kind="mirror_image", target_ref=target_ref, round=clock.rounds)
+        MirrorImageDestroyedEvent(target_id=target_ref, attacker_id=attacker_id),
+        EffectTickedEvent(effect_id=effect.effect_id, kind="mirror_image", target_ref=target_ref, round=clock.rounds),
     ]
     if effect.state["images"] <= 0:
         events.extend(ledger.release(effect.effect_id, registry))

@@ -424,6 +424,8 @@ def _cast_in_battle(spell: SpellTemplate, reversed: bool, mode: SpellMode, adven
     targeting = swept.targeting.mode
     if targeting is TargetingMode.SELF:
         pass
+    elif targeting is TargetingMode.AREA and swept.effect.params.get("area_scope") == "allies":
+        pass  # an area whose page names allies is centred on the caster (#583)
     elif targeting is TargetingMode.AREA or targeting is TargetingMode.HD_BUDGET:
         fields["target_group_id"] = group.id  # a battle takes an area's targets from a group
     elif _friendly(swept):

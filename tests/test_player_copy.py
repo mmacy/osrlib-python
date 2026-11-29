@@ -637,6 +637,8 @@ _allow(
     "EquipmentDestroyedEvent.target_id",
     "LevelDrainedEvent.target_id",
     "MonsterRevivedEvent.target_id",
+    "MirrorImageDestroyedEvent.target_id",
+    "MirrorImageDestroyedEvent.attacker_id",
     "SpellsMemorizedEvent.caster_id",
     "SpellCastEvent.caster_id",
     "SpellCastEvent.target_ids",

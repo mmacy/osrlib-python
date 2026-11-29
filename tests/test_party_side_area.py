@@ -240,14 +240,12 @@ class TestOtherAreas:
         assert named(game, WREN[0]) in burned
         assert all(game.combatant(goblin).current_hp == game.combatant(goblin).max_hp for goblin in _goblins(game))
 
-    def test_a_ward_aimed_at_a_group_still_takes_the_group(self):
+    def test_a_ward_aimed_at_a_group_is_refused(self):
+        """The ward's page names allies only, so a monster group holds nobody it can ward (#583)."""
         game = ward_battle(distance=5)
+        cast = declare(named(game, TAM[0]), "cast", spell_id=WARD, spell_mode="ward", target_group_id=group_id(game))
 
-        play(
-            game, declare(named(game, TAM[0]), "cast", spell_id=WARD, spell_mode="ward", target_group_id=group_id(game))
-        )
-
-        assert set(_goblins(game)) <= warded(game)
+        assert [code for code, _ in refused(game, cast)] == ["battle.declaration.area_for_allies"]
 
 
 def _goblins(game: GameSession) -> list[str]:
@@ -296,5 +294,7 @@ class TestACandidateJudgementOffersTheParty:
         assert members.rejections[tam] == ()
         assert [rejection.code for rejection in members.rejections[hild]] == ["battle.declaration.area_around_caster"]
         assert [rejection.code for rejection in members.rejections[_goblins(game)[0]]] == ["magic.cast.unknown_target"]
-        # The goblins stand 60' away, past the ward's 10'.
-        assert [rejection.code for rejection in groups.rejections[group_id(game)]] == ["magic.cast.out_of_range"]
+        # The ward's page names allies only, so it can't be aimed at the goblins (#583).
+        assert [rejection.code for rejection in groups.rejections[group_id(game)]] == [
+            "battle.declaration.area_for_allies"
+        ]

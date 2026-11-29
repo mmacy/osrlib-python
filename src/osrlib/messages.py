@@ -391,6 +391,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "combat.drain.slain": lambda event: f"{event.target_id} is drained of all levels and dies.",
     "effects.regeneration.revived": lambda event: f"{event.target_id} regenerates and rises to fight again!",
+    "effects.mirror_image.destroyed": lambda event: (
+        f"{event.attacker_id or 'An attack'} strikes an image of {event.target_id}, and the image vanishes."
+    ),
     "combat.state.hit_points": lambda event: f"{event.target_id} is at {event.current_hp}/{event.max_hp} hit points.",
     "combat.targeting.selected": lambda event: f"Targets ({event.mode}): {', '.join(event.target_ids) or 'none'}.",
     "magic.memorize.prepared": _memorized,

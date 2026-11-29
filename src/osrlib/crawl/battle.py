@@ -2741,9 +2741,9 @@ class BattleCandidate(_Model):
 
     Build one candidate for each choice on the menu:
 
-    - A melee attack is an `attack` with `weapon_id`, at group ids in `target_group_id`. A blow at a
-      fallen creature is the same `attack` with its group in `target_group_id`, at the creature ids
-      in `targets`.
+    - A melee attack is an `attack` with `weapon_id`, at group ids in `target_group_id`. A blow at one
+      creature of a group, living or fallen, is the same `attack` with its group in `target_group_id`,
+      at the creature ids in `targets`, so the judgements say which creatures the member can strike.
     - A close and attack is the same `attack` with `move="close"`.
     - Each missile weapon the member wields is an `attack` of its own with that `weapon_id`.
     - A spell is a `cast` with `spell_id`, `spell_mode`, and `reversed`. Use `target_group_id` for a
@@ -3935,7 +3935,7 @@ def _check_attack(
     if group is None or group.fled:
         return [Rejection(code="battle.declaration.unknown_group", params={"character": member.id})], None
     if declaration.targets:
-        defender, refused = _fallen_target(session, declaration, member, group)
+        defender, refused = _named_target(session, declaration, member, group)
         if refused is not None:
             return [refused], None
     else:
@@ -3964,6 +3964,10 @@ def _check_attack(
         out_of_place = _melee_rejection(member.id, group, placement, front_rank=front_rank)
         if out_of_place is not None:
             return [out_of_place], missile
+    if declaration.targets and not has_condition(defender, Condition.DEAD):
+        refused = _living_target_rejection(session, member, defender, group, missile=missile)
+        if refused is not None:
+            return [refused], missile
     context = AttackContext(
         distance_feet=distance if missile else MELEE_RANGE_FEET,
         fired_last_round=member.id in state.fired_last_round,
@@ -3973,29 +3977,28 @@ def _check_attack(
     return validate_attack(member, defender, attack, context, ruleset=session.ruleset), missile
 
 
-def _fallen_target(session, declaration: BattleDeclaration, member, group) -> tuple[Any, Rejection | None]:
-    """Return the fallen creature an `attack` or a thrown flask names in `targets`, or why the session refuses it.
+def _named_target(session, declaration: BattleDeclaration, member, group) -> tuple[Any, Rejection | None]:
+    """Return the creature an `attack` or a thrown flask names in `targets`, or why the session refuses it.
 
-    In a battle that is still running, a weapon attack or a thrown flask can strike a fallen creature of the group it
-    names, whether or not the creature can get back up (see `_strike_fallen`). The refusals all have the code
-    `battle.declaration.unknown_target`, with the member's id as `character` and a `reason`:
+    The one id names a creature of the group in `target_group_id`. A living creature is the target of the blow
+    instead of the group's first living, visible monster, once `_living_target_rejection` accepts it. In a battle that
+    is still running, a fallen creature's body can be struck too, whether or not the creature can get back up (see
+    `_strike_fallen`). The refusals here all have the code `battle.declaration.unknown_target`, with the member's id
+    as `character` and a `reason`:
 
     - `"count"` when `targets` holds more than one id, with the number of ids as `supplied`.
     - `"not_in_group"` when the id isn't a creature of `group`, such as a party member's id, a creature of another
       group, or an id that matches nothing, with the id as `target`.
-    - `"not_fallen"` when the creature is alive, with the id as `target`. A weapon attack on a living creature
-      strikes the group's first living monster that the member can see, and naming which living monster to strike
-      isn't supported yet (#498), so this is a limit of the declaration, not a rule of the game.
-    - `"back_stab"` when the declaration sets `back_stab`, because a back-stab needs a living target that doesn't
-      expect it.
+    - `"back_stab"` when the declaration sets `back_stab` and names a fallen creature, because a back-stab needs a
+      living target that doesn't expect it.
 
     A fallen creature can be struck whether or not it's invisible, because the player view doesn't show a fallen
     creature's conditions, and a refusal for its invisibility would tell the players what the view hides. The checks
-    read state and take no draw, and they come in the same order whether or not the creature can get back up, so a
-    refusal reveals nothing about that.
+    read state and take no draw, and they come in the same order whether or not a fallen creature can get back up,
+    so a refusal reveals nothing about that.
 
     Returns:
-        `(creature, None)` for a fallen creature the declaration can strike, or `(None, rejection)`.
+        `(creature, None)` for a creature the declaration names, or `(None, rejection)`.
     """
     if len(declaration.targets) != 1:
         params = {"character": member.id, "reason": "count", "supplied": len(declaration.targets)}
@@ -4007,12 +4010,7 @@ def _fallen_target(session, declaration: BattleDeclaration, member, group) -> tu
             code="battle.declaration.unknown_target",
             params={"character": member.id, "target": target_id, "reason": "not_in_group"},
         )
-    if not has_condition(creature, Condition.DEAD):
-        return None, Rejection(
-            code="battle.declaration.unknown_target",
-            params={"character": member.id, "target": target_id, "reason": "not_fallen"},
-        )
-    if declaration.back_stab:
+    if declaration.back_stab and has_condition(creature, Condition.DEAD):
         return None, Rejection(
             code="battle.declaration.unknown_target",
             params={"character": member.id, "target": target_id, "reason": "back_stab"},
@@ -4020,24 +4018,92 @@ def _fallen_target(session, declaration: BattleDeclaration, member, group) -> tu
     return creature, None
 
 
-def _declared_fallen(session, declaration: BattleDeclaration):
-    """The fallen creature an accepted `attack` or thrown flask names in `targets`, or None when it names none.
+def _living_target_rejection(session, member, creature, group, *, missile: bool) -> Rejection | None:
+    """Why a member can't strike the living creature their declaration names, or None when they can.
 
-    The pre-phase proved that the one id names a fallen creature of the declaration's group. A creature that has got
-    up since then gives None too. The call reads state and takes no draw.
+    The member has to see the creature, and a melee blow has to reach it: the creature must stand in its group's front
+    rank (see `_in_front_rank`), the first living members as many as the formation width allows, which are the ones
+    the party's melee reaches. A missile reaches any member of the group, at the group's range, which
+    `validate_attack` checks. An invisible creature gets `battle.declaration.invisible_target`, with its id as
+    `target`, the code a spell aimed at it gets. A melee blow at a creature behind its group's front rank gets
+    `battle.declaration.unknown_target`, with the member's id as `character`, the creature's id as `target`, and the
+    reason `"out_of_reach"`. The player view shows that a group
+    has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal names which one, as a
+    spell's refusal of an invisible target does. The front rank follows the order of the view's `members`. The call
+    reads state and takes no draw.
+    """
+    params = {"character": member.id, "target": creature.id}
+    if has_condition(creature, Condition.INVISIBLE):
+        return Rejection(code="battle.declaration.invisible_target", params={"target": creature.id})
+    if not missile and not _in_front_rank(session, creature, group):
+        return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
+    return None
+
+
+def _declared_target(session, declaration: BattleDeclaration):
+    """The creature an accepted `attack` or thrown flask names in `targets`, or None when it names none.
+
+    The pre-phase proved that the one id names a creature of the declaration's group. The call reads state and takes
+    no draw.
     """
     if declaration.action not in ("attack", "use_item") or len(declaration.targets) != 1:
         return None
     return session.registry().get(declaration.targets[0])
 
 
-def _fallen_fizzle_reason(session, member_id: str, group, body) -> str | None:
-    """Why a blow at a fallen creature can't come up now, or None when it can: the group ran, or the body got up."""
+def _named_still_there(session, named, group, *, missile: bool) -> bool:
+    """Whether the living creature a declaration named can still take the blow: alive, in its group, and visible.
+
+    A melee blow also needs the creature in its group's front rank (see `_in_front_rank`). The call reads state and
+    takes no draw.
+    """
+    return (
+        not has_condition(named, Condition.DEAD)
+        and named.id in group.monster_ids
+        and not has_condition(named, Condition.INVISIBLE)
+        and (missile or _in_front_rank(session, named, group))
+    )
+
+
+def _named_fizzle_reason(session, member_id: str, group, named, *, missile: bool) -> str | None:
+    """Why a blow at the creature a declaration names can't come up now, or None when it can.
+
+    The SRD's Combat page says "Players must inform the referee if they intend to cast a spell or move when in melee.
+    Other actions need not be declared.", so a blow isn't bound to the monster its declaration named the way a cast
+    is bound to its target. The pre-phase recorded in `session._struck_alive` the members whose declaration named a
+    living creature. When that creature has died, left its group, turned invisible, or, for a melee blow, left the
+    front rank (see `_named_still_there`), the blow goes to the group's first living, visible monster of the reachable
+    rank, as an unnamed blow does, and fizzles with `battle.declaration.no_target` only when there's none. A blow at a
+    fallen creature fizzles with `battle.declaration.unknown_target` when the body has got up. Every blow fizzles with
+    `battle.declaration.unknown_group` when the group has run out of the battle. The member's own place is checked
+    after this, as for any attack. The call reads state and takes no draw.
+    """
     if group is None or group.fled:
         return "battle.declaration.unknown_group"
-    if body is None or not has_condition(body, Condition.DEAD):
+    if named is None:
+        return "battle.declaration.unknown_target"
+    if member_id in session._struck_alive:
+        if _named_still_there(session, named, group, missile=missile) or _monster_pool(session, group):
+            return None
+        return "battle.declaration.no_target"
+    if not has_condition(named, Condition.DEAD):
         return "battle.declaration.unknown_target"
     return None
+
+
+def _named_or_default(session, member_id: str, named, group, *, missile: bool):
+    """The creature a blow lands on: the named one while it can still take it, else the default, or None for nobody.
+
+    The default is the group's first living, visible monster of the reachable rank, as an unnamed blow takes.
+    """
+    if (
+        named is not None
+        and member_id in session._struck_alive
+        and _named_still_there(session, named, group, missile=missile)
+    ):
+        return named
+    pool = _monster_pool(session, group)
+    return pool[0] if pool else None
 
 
 def _strike_fallen(session, member, body, group, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
@@ -4137,7 +4203,9 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
         if group is None or group.fled:
             return [Rejection(code="battle.declaration.unknown_group", params={"character": member.id})]
         if declaration.targets:
-            defender, refused = _fallen_target(session, declaration, member, group)
+            defender, refused = _named_target(session, declaration, member, group)
+            if refused is None and not has_condition(defender, Condition.DEAD):
+                refused = _living_target_rejection(session, member, defender, group, missile=True)
             if refused is not None:
                 return [refused]
         else:
@@ -4197,8 +4265,12 @@ def _cast_targets(
 
     An `area` mode takes the group's living members that fit the area footprint, measured from the
     caster, then the members of the group's front rank within 5' of it when `aoe_friendly_fire`
-    applies (see `_area_candidates`). An `area` mode with no `target_group_id` is centred on a party
-    member instead (see `_party_area_targets`). An `hd_budget` mode with a `target_group_id` and no
+    applies (see `_area_candidates`). The usage's `area_scope` decides which of those it takes: a
+    usage whose page names allies, such as *bless*, has nobody to help in a monster group and gets
+    `battle.declaration.area_for_allies`, with the group's id as `group`, after the group check, and
+    one whose page names enemies, such as *blight*, takes the group's monsters and no member. An
+    `area` mode with no `target_group_id` is centred on a party member instead (see
+    `_party_area_targets`). An `hd_budget` mode with a `target_group_id` and no
     `targets` takes the group's living members in spawn order, and the kernel spends the budget on
     them weakest first. With no area, like *sleep*'s, that's every living member, so a front end that
     has only the player view's group ids can still cast *sleep*. With an area, like *death spell*'s,
@@ -4245,9 +4317,22 @@ def _cast_targets(
         if group is None or group.fled:
             unknown = Rejection(code="battle.declaration.unknown_group", params={"character": declaration.character_id})
             return [], None, [unknown]
+        scope = _area_scope(mode) if targeting.mode is TargetingMode.AREA else "all"
+        if scope == "allies":
+            # The page names allies only, so the group holds nobody the spell can help.
+            refused = Rejection(
+                code="battle.declaration.area_for_allies",
+                params={"character": declaration.character_id, "group": group.id},
+            )
+            return [], None, [refused]
         if targeting.mode is TargetingMode.AREA or targeting.shape is not None:
             candidates = _area_candidates(
-                session, group, targeting.shape, targeting.dimensions, caster_id=declaration.character_id
+                session,
+                group,
+                targeting.shape,
+                targeting.dimensions,
+                caster_id=declaration.character_id,
+                friendly_fire=scope == "all",
             )
         else:
             candidates = _living_monsters(session, group)
@@ -4328,7 +4413,7 @@ def _party_area_targets(session, declaration: BattleDeclaration, mode, placement
         targeting.shape,
         targeting.dimensions,
         placement,
-        scope=str(params.get("area_scope", "all")),
+        scope=_area_scope(mode),
         excludes_in_melee=_flag_param(params, "excludes_in_melee"),
     )
     return targets, placement.between(caster_id, centre_id), []
@@ -4347,17 +4432,33 @@ def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: 
     return max(0, extent - gap_feet) if shape == "cone" else extent
 
 
+def _area_scope(mode) -> str:
+    """The creatures an `area` usage's page names, from its `area_scope` param: `"allies"`, `"enemies"`, or `"all"`.
+
+    A usage with no `area_scope`, such as one an adventure bundles, has the scope `"all"`.
+    """
+    params = mode.effect.params if mode.effect is not None else {}
+    return str(params.get("area_scope", "all"))
+
+
 def _area_candidates(
-    session, group, shape: str | None, dimensions: Mapping[str, Any], *, caster_id: str | None = None
+    session,
+    group,
+    shape: str | None,
+    dimensions: Mapping[str, Any],
+    *,
+    caster_id: str | None = None,
+    friendly_fire: bool = True,
 ) -> list:
     """Fill the capacity of a party member's area aimed at a group, in stable spawn order, then add friendly fire.
 
     A cone's gap, the stretch it crosses before it reaches the group, is the distance from the member it comes
     from, `caster_id`, to the group. Without `caster_id`, it's the group's distance from the party line. Under the
     ruleset's `aoe_friendly_fire`, the area then catches the members of the group's front rank who stand within 5'
-    of it, in marching order, while it has room (see `_reachable_front_rank`). A caster who stands back is never
-    inside their own area. Outside a battle, every member stands on the line. The call reads state and takes no
-    draw.
+    of it, in marching order, while it has room (see `_reachable_front_rank`). A spell whose page names only
+    enemies, *blight*'s "enemies within a 20’ square area", passes `friendly_fire=False`, so it catches no member. A
+    caster who stands back is never inside their own area. Outside a battle, every member stands on the line. The
+    call reads state and takes no draw.
     """
     placement = _placement(session)
     gap = group.distance_feet if caster_id is None else placement.distance(caster_id, group)
@@ -4366,7 +4467,7 @@ def _area_candidates(
     width = _formation_width(session)
     capacity = 10**9 if width is None else math.ceil(span / 10) * width
     candidates: list = list(_living_monsters(session, group))[:capacity]
-    if session.ruleset.aoe_friendly_fire:
+    if friendly_fire and session.ruleset.aoe_friendly_fire:
         for member_id in _reachable_front_rank(group, placement):
             if len(candidates) >= capacity:
                 break
@@ -4593,12 +4694,32 @@ def _validate_magic_item_declaration(
                 out_of_place = _melee_rejection(member.id, group, placement)
                 if out_of_place is not None:
                     return [out_of_place]
+                if declaration.targets:
+                    return _strike_target_rejections(session, declaration, member, group)
                 if not _monster_pool(session, group):
                     return [Rejection(code="battle.declaration.no_target", params={"group": group.id})]
         if effect_spec is not None and effect_spec.kind == "healing":
             return _healing_touch(session, declaration, member, instance, placement)[1]
         return []
     return [Rejection(code="battle.declaration.item_unusable", params={"item": instance.instance_id})]
+
+
+def _strike_target_rejections(session, declaration: BattleDeclaration, member, group) -> list[Rejection]:
+    """Judge the monster a staff's charged strike names in `targets`, by the melee rules an `attack` takes.
+
+    The checks are `_named_target`'s and `_living_target_rejection`'s for a melee blow. A fallen creature gets
+    `battle.declaration.unknown_target` with the reason `"fallen"`, because a charged strike is a blow at a living
+    foe, and a body can be struck with an `attack` instead. The call reads state and takes no draw.
+    """
+    named_creature, refused = _named_target(session, declaration, member, group)
+    if refused is None and has_condition(named_creature, Condition.DEAD):
+        refused = Rejection(
+            code="battle.declaration.unknown_target",
+            params={"character": member.id, "target": named_creature.id, "reason": "fallen"},
+        )
+    if refused is None:
+        refused = _living_target_rejection(session, member, named_creature, group, missile=False)
+    return [] if refused is None else [refused]
 
 
 def _drinker(session, declaration: BattleDeclaration, carrier, instance, placement: _Placement):
@@ -4958,7 +5079,8 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     against a group that's fleeing, counts as melee with the monster it hits or misses for *protection from evil*,
     and breaks a protection ward that bars that monster. A strike at a target under *mirror image* destroys one image
     with no attack roll and deals no damage, and it still spends the charge, as a miss does. A member who no longer
-    carries the staff makes no strike, and nothing is spent.
+    carries the staff makes no strike, and nothing is spent. A strike that names a monster in `targets` lands on it
+    while it can take the blow, as an `attack` that names one does (see `_named_or_default`).
     """
     from osrlib.core.combat import DamageSource, attack_roll, deal_damage
     from osrlib.crawl import _magic_items
@@ -4968,10 +5090,11 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     group = _group_by_id(session, declaration.target_group_id)
     if instance is None or group is None or group.fled:
         return []
-    pool = _monster_pool(session, group)
-    if not pool:
+    named_creature = _declared_target(session, declaration) if declaration.targets else None
+    # The named monster while it can take the strike, and otherwise the first living, visible one of the front rank.
+    target = _named_or_default(session, member.id, named_creature, group, missile=False)
+    if target is None:
         return []
-    target = pool[0]
     template = magic_item_template(instance)
     events = list(_magic_items._identify_item_events(session, member, instance))
     events.append(
@@ -4990,7 +5113,11 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     )
     if session.ledger.active_on(target.id, "mirror_image"):
         # The strike destroys an image with no roll, and the charge is still spent below.
-        events.extend(pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock))
+        events.extend(
+            pop_mirror_image(
+                session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+            )
+        )
         rolled = None
     else:
         rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
@@ -5197,6 +5324,14 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     declarations = [declaration for _, declaration in by_member.values()]
     trades = judgement.trades
     formation = judgement.formation
+    # The members whose attack or thrown flask names a living creature, read before anything in the round kills it.
+    session._struck_alive = frozenset(
+        member.id
+        for member, declaration in by_member.values()
+        if declaration.action in ("attack", "use_item")
+        and (named := _declared_target(session, declaration)) is not None
+        and not has_condition(named, Condition.DEAD)
+    )
     # The back-stabs accepted from hiding, read before anything in the round ends an attempt.
     from_hiding = frozenset(
         member.id for member, declaration in by_member.values() if _stabs_from_hiding(session, declaration, member.id)
@@ -5370,16 +5505,16 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             # missile step's check.
             strike = declaration.action == "use_item"
             group = _group_by_id(session, declaration.target_group_id)
-            fallen = not strike and bool(declaration.targets)
-            body = _declared_fallen(session, declaration) if fallen else None
+            named = not strike and bool(declaration.targets)
+            creature = _declared_target(session, declaration) if named else None
             fizzled = (
                 _missile_fizzle(
                     session,
                     declaration.character_id,
                     group,
                     attack=_find_wielded(member, declaration.weapon_id),
-                    fallen=fallen,
-                    body=body,
+                    named=named,
+                    creature=creature,
                 )
                 if missile
                 else _melee_fizzle(
@@ -5389,8 +5524,8 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                     engaged,
                     device_id=declaration.item_id if strike else None,
                     front_rank=declaration.character_id not in from_hiding,
-                    fallen=fallen,
-                    body=body,
+                    named=named,
+                    creature=creature,
                 )
             )
             if fizzled is not None:
@@ -5821,8 +5956,8 @@ def _party_attacks(
                 _group_by_id(session, declaration.target_group_id),
                 attack=flask.template if flask is not None else None,
                 item_id=declaration.item_id,
-                fallen=bool(declaration.targets),
-                body=_declared_fallen(session, declaration),
+                named=bool(declaration.targets),
+                creature=_declared_target(session, declaration),
             )
             events.extend(
                 [thrown] if thrown is not None else _resolve_use_item(session, member, declaration, fire_damaged)
@@ -5837,10 +5972,10 @@ def _party_attacks(
         )
         if is_missile != missile:
             continue
-        fallen = staff is None and bool(declaration.targets)
-        body = _declared_fallen(session, declaration) if fallen else None
+        named = staff is None and bool(declaration.targets)
+        creature = _declared_target(session, declaration) if named else None
         fizzled = (
-            _missile_fizzle(session, member.id, group, attack=weapon, fallen=fallen, body=body)
+            _missile_fizzle(session, member.id, group, attack=weapon, named=named, creature=creature)
             if is_missile
             else _melee_fizzle(
                 session,
@@ -5849,8 +5984,8 @@ def _party_attacks(
                 engaged,
                 device_id=declaration.item_id if staff else None,
                 front_rank=member.id not in from_hiding,
-                fallen=fallen,
-                body=body,
+                named=named,
+                creature=creature,
             )
         )
         if fizzled is not None:
@@ -5866,7 +6001,7 @@ def _party_attacks(
 
 
 def _missile_fizzle(
-    session, member_id: str, group, *, attack=None, item_id: str | None = None, fallen: bool = False, body=None
+    session, member_id: str, group, *, attack=None, item_id: str | None = None, named: bool = False, creature=None
 ) -> DeclarationFizzledEvent | None:
     """Return the fizzle of a declared shot or throw that can't reach anyone in its group now, or None.
 
@@ -5885,14 +6020,15 @@ def _missile_fizzle(
     a client can tell the player that the member still has it. The member spends no ammunition and no flask. The
     call reads state and takes no draw.
 
-    With `fallen`, the declaration names a fallen creature, `body`, in `targets`, and the group's living monsters
-    don't matter. The shot fizzles with `battle.declaration.unknown_target` when the creature has got up.
+    With `named`, the declaration names a creature, `creature`, in `targets`, and the group's other monsters don't
+    matter. The shot fizzles with the reason `_named_fizzle_reason` gives, and the event has the creature's id as
+    `target_id`.
     """
     if group is None or group.fled:
         reason = "battle.declaration.unknown_group"
-    elif fallen and (reason := _fallen_fizzle_reason(session, member_id, group, body)) is not None:
+    elif named and (reason := _named_fizzle_reason(session, member_id, group, creature, missile=True)) is not None:
         pass
-    elif not fallen and not _monster_pool(session, group):
+    elif not named and not _monster_pool(session, group):
         reason = "battle.declaration.no_target"
     elif (
         attack is not None
@@ -5906,6 +6042,7 @@ def _missile_fizzle(
         code="battle.missile.fizzled",
         actor_id=member_id,
         item_id=item_id,
+        target_id=creature.id if named and creature is not None else None,
         reason=reason,
         group_id=group.id if group is not None else None,
         **_fizzled_item_names(session, member_id, item_id),
@@ -5920,8 +6057,8 @@ def _melee_fizzle(
     *,
     device_id: str | None = None,
     front_rank: bool = True,
-    fallen: bool = False,
-    body=None,
+    named: bool = False,
+    creature=None,
 ) -> DeclarationFizzledEvent | None:
     """Return the fizzle of a declared melee attack that can't resolve where the member stands now, or None.
 
@@ -5940,13 +6077,16 @@ def _melee_fizzle(
       Such a group has left the battle space, so nobody can strike it.
 
     A back-stab from hiding passes `front_rank=False`, which skips `battle.declaration.not_in_front_rank` as the
-    pre-phase skipped it. With `fallen`, the attack names a fallen creature, `body`, in `targets`, so the group's
-    living monsters don't matter, and the attack fizzles with `battle.declaration.unknown_target` when the creature
-    has got up. The call reads state and takes no draw.
+    pre-phase skipped it. With `named`, the attack names a creature, `creature`, in `targets`, so the group's other
+    monsters don't matter, and the attack fizzles with the reason `_named_fizzle_reason` gives, with the creature's
+    id as `target_id`. The call reads state and takes no draw.
     """
-    if fallen and not group.fled and _fallen_fizzle_reason(session, member_id, group, body) is not None:
-        reason = "battle.declaration.unknown_target"
-    elif not fallen and not _monster_pool(session, group):
+    named_reason = (
+        _named_fizzle_reason(session, member_id, group, creature, missile=False) if named and not group.fled else None
+    )
+    if named_reason is not None:
+        reason = named_reason
+    elif not named and not _monster_pool(session, group):
         reason = "battle.declaration.no_target"
     elif group.fled:
         reason = "combat.attack.out_of_reach"
@@ -5965,7 +6105,13 @@ def _melee_fizzle(
             reason=reason,
             **_fizzled_item_names(session, member_id, device_id),
         )
-    return DeclarationFizzledEvent(code="battle.melee.fizzled", actor_id=member_id, reason=reason, group_id=group.id)
+    return DeclarationFizzledEvent(
+        code="battle.melee.fizzled",
+        actor_id=member_id,
+        reason=reason,
+        group_id=group.id,
+        target_id=creature.id if named and creature is not None else None,
+    )
 
 
 def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> list[Event]:
@@ -5980,14 +6126,15 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return []
-    body = _declared_fallen(session, declaration) if declaration.targets else None
-    if declaration.targets and _fallen_fizzle_reason(session, member.id, group, body) is not None:
-        return []
-    if not declaration.targets and not _monster_pool(session, group):
-        return []
     weapon = _find_wielded(member, declaration.weapon_id)
     distance = _member_distance(session, member.id, group)
     missile = _is_missile_declaration(weapon, distance)
+    named = _declared_target(session, declaration) if declaration.targets else None
+    if declaration.targets and _named_fizzle_reason(session, member.id, group, named, missile=missile) is not None:
+        return []
+    if not declaration.targets and not _monster_pool(session, group):
+        return []
+    body = named if named is not None and member.id not in session._struck_alive else None
     events: list[Event] = []
     blows: list[list[Event]] = []
     swings = _haste_multiplier(session, member.id, "attacks_multiplier")
@@ -6001,10 +6148,11 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
         events.extend(_after_party_attack(session, member, weapon, blows, missile=missile, fired=fired))
         return events
     for _ in range(swings):
-        pool = _monster_pool(session, group)
-        if not pool:
+        # The named creature while it can take the blow, as a second swing under *haste* finds it, and otherwise the
+        # first living, visible monster in the reachable rank.
+        target = _named_or_default(session, member.id, named, group, missile=missile)
+        if target is None:
             break
-        target = pool[0]  # the first living, visible monster in the reachable rank
         context = AttackContext(
             distance_feet=distance if missile else MELEE_RANGE_FEET,
             situational_modifier=_gaze_stance_modifier(member, declaration),
@@ -6036,7 +6184,9 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
     done.
     """
     if session.ledger.active_on(target.id, "mirror_image"):
-        return pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+        return pop_mirror_image(
+            session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+        )
     combat_facet = getattr(weapon, "combat", None)
     result = resolve_attack(
         member,
@@ -6223,12 +6373,13 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return []
-    body = _declared_fallen(session, declaration) if declaration.targets else None
-    if declaration.targets and _fallen_fizzle_reason(session, member.id, group, body) is not None:
+    named = _declared_target(session, declaration) if declaration.targets else None
+    if declaration.targets and _named_fizzle_reason(session, member.id, group, named, missile=True) is not None:
         return []
     pool = _monster_pool(session, group)
     if not declaration.targets and not pool:
         return []
+    body = named if named is not None and member.id not in session._struck_alive else None
     # One lookup removes the flask and returns it: the instance the attack
     # resolves from is the instance that left the pack.
     instance = _party_members._consume_item(member, declaration.item_id)
@@ -6242,10 +6393,14 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         _note_fire(events, group, fire_damaged)
         events.extend(_break_invisibility(session, member))
         return events
-    target = pool[0]
+    target = _named_or_default(session, member.id, named, group, missile=True)
+    if target is None:
+        return []
     if session.ledger.active_on(target.id, "mirror_image"):
         # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
-        events = pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+        events = pop_mirror_image(
+            session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+        )
         events.extend(_break_invisibility(session, member))
         return events
     context = AttackContext(
@@ -6273,11 +6428,12 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
 
 
 def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> list[Event]:
-    """Resolve a flask thrown at a fallen creature: no attack roll, the first damage, and the second at the next round.
+    """Resolve a flask thrown at a fallen creature: no attack roll, the first damage, and the second a round later.
 
     The flask lands without a roll, as any blow at a body does (see `_strike_fallen`). On damage, the douse that deals
-    the second round of damage attaches, as it does after a hit on a living creature, so burning oil burns the body
-    twice.
+    the second round of damage attaches, as it does on any hit that deals damage. Its second die lands at the end of
+    the next round only when it still counts against the body, a regenerating creature's that the element harms for
+    good, such as a troll's under burning oil. An ordinary corpse takes no second die.
     """
     context = AttackContext(distance_feet=_member_distance(session, member.id, group), lit=True)
     names = _item_name_fields([template])
@@ -7192,7 +7348,11 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None)
     events: list[Event] = []
     if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
-        events.extend(pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock))
+        events.extend(
+            pop_mirror_image(
+                session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=npc.id
+            )
+        )
         return events
     context = AttackContext(
         distance_feet=distance,
@@ -7809,7 +7969,13 @@ def _resolve_routine(
             if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
                 # Each incoming attack pops an image instead of resolving (RAW).
                 events.extend(
-                    pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+                    pop_mirror_image(
+                        session.ledger,
+                        target.id,
+                        registry=session.registry(),
+                        clock=session.clock,
+                        attacker_id=monster.id,
+                    )
                 )
                 continue
             context = AttackContext(

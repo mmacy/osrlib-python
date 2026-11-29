@@ -2129,6 +2129,19 @@ def deal_damage(
 _DEATH_SAVE_CATEGORIES = {"breath": SaveCategory.BREATH, "spell": SaveCategory.SPELLS, "device": SaveCategory.WANDS}
 
 
+def _douse_counts(target: Any, element: str | None) -> bool:
+    """Whether a splash weapon's second die still matters to `target` when its douse comes due.
+
+    It always matters to a living target. A fallen one takes it only when the damage still counts against it: when
+    the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the douse's element is one its
+    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die.
+    """
+    if not has_condition(target, Condition.DEAD):
+        return True
+    regeneration = _monster_ability_params(target, "regeneration") or _item_effect_params(target, "regeneration")
+    return regeneration is not None and element is not None and element in _regeneration_blocked_by(regeneration)
+
+
 def _death_save_stream(target: Any, ruleset: Ruleset | None, stream: RngStream | None) -> RngStream | None:
     """Return the stream a victim's magic items save from, or `None` when the ruleset has the saves off.
 
@@ -2419,9 +2432,16 @@ def resolve_attack(
 def splash_douse_definition(attack: Attack, source: DamageSource) -> EffectDefinition:
     """Build the effect that deals a splash weapon's second round of damage.
 
-    The rules say oil and holy water deal their damage "for two rounds". osrlib reads that
-    as two hits of damage: the first when the flask hits, and the second, with the same
-    dice, when this one-round effect expires. osrlib calls this effect the douse.
+    The rules say oil and holy water deal their damage "for two rounds, as the liquid drips
+    off". osrlib reads that as two hits of damage: the first when the flask hits, and the
+    second, with the same dice, when this two-round effect expires. osrlib calls this effect
+    the douse. In a battle, the session advances the clock one round at the end of each
+    round, so a douse attached during a round expires at the end of the next one, and the
+    target that survives the first hit has a round to act before the second. When the douse
+    comes due on a target that has died, the second die lands only when it still counts
+    against the target: when the creature regenerates and the douse's element is one its
+    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die,
+    and nothing is rolled for it.
     [`resolve_splash_attack`][osrlib.core.combat.resolve_splash_attack] builds and attaches
     it for you on a hit that deals damage. Call this function yourself only to attach the
     douse through your own [`EffectsLedger`][osrlib.core.effects.EffectsLedger]. Build the
@@ -2435,11 +2455,11 @@ def splash_douse_definition(attack: Attack, source: DamageSource) -> EffectDefin
             element.
 
     Returns:
-        A one-round [`EffectDefinition`][osrlib.core.effects.EffectDefinition] whose expiry
+        A two-round [`EffectDefinition`][osrlib.core.effects.EffectDefinition] whose expiry
         deals the second hit. Attach it with
         [`EffectsLedger.attach`][osrlib.core.effects.EffectsLedger.attach], and the second
         hit lands when [`EffectsLedger.advance`][osrlib.core.effects.EffectsLedger.advance]
-        reaches the next round.
+        reaches the second round after the one it was attached in.
 
     Raises:
         ValueError: If the attack has no combat stats, so there are no dice for the second
@@ -2459,7 +2479,7 @@ def splash_douse_definition(attack: Attack, source: DamageSource) -> EffectDefin
         context = AttackContext(lit=True)
         definition = splash_douse_definition(oil, damage_source_for(goblin, oil, context))
         assert definition.kind == "splash_douse"
-        assert definition.duration_amount == 1
+        assert definition.duration_amount == 2
         assert definition.params == {"dice": "1d8", "keys": (), "element": "fire"}
         ```
     """
@@ -2472,7 +2492,7 @@ def splash_douse_definition(attack: Attack, source: DamageSource) -> EffectDefin
     return EffectDefinition(
         kind="splash_douse",
         duration_unit=TimeUnit.ROUND,
-        duration_amount=1,
+        duration_amount=2,
         expiry="splash_damage",
         params=params,
     )
@@ -2530,9 +2550,9 @@ def resolve_splash_attack(
     """Resolve a thrown flask of holy water or oil: the attack, its first damage, and its second.
 
     Use this instead of [`resolve_attack`][osrlib.core.combat.resolve_attack] for holy
-    water and oil, because they damage the target twice: once on the hit, and once more at
-    the next round. This function runs `resolve_attack`, and on a hit that deals damage it
-    attaches the effect from
+    water and oil, because they damage the target twice: once on the hit, and once more
+    two rounds later, at the end of the next battle round. This function runs
+    `resolve_attack`, and on a hit that deals damage it attaches the effect from
     [`splash_douse_definition`][osrlib.core.combat.splash_douse_definition], which deals the
     second damage when it expires. Attaching it is why this function needs an effects
     ledger, a clock, an id allocator, and a registry.
@@ -2603,7 +2623,7 @@ def resolve_splash_attack(
         assert result.attack_roll.hit
         assert result.damage == 2
         assert ogre.current_hp == 15  # down from 17
-        assert result.events[-1].code == "effects.effect.attached"  # the douse, due next round
+        assert result.events[-1].code == "effects.effect.attached"  # the douse, due two rounds on
         ```
     """
     if WeaponQuality.SPLASH not in _qualities(attack):

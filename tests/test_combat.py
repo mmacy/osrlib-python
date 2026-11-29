@@ -611,6 +611,10 @@ class TestSplashWeapons:
         assert troll.nonregen_damage == 5
         assert len(ledger.effects) == 1
         registry = {troll.id: troll}
+        # The douse lasts two rounds, so the second hit lands at the second round boundary (#480).
+        assert "combat.damage.dealt" not in [
+            event.code for event in ledger.advance(clock, 1, TimeUnit.ROUND, registry, stream=streams.get("effects"))
+        ]
         events = ledger.advance(clock, 1, TimeUnit.ROUND, registry, stream=streams.get("effects"))
         assert "combat.damage.dealt" in [event.code for event in events]
         assert troll.nonregen_damage > 5  # the second application also routes non-regenerable

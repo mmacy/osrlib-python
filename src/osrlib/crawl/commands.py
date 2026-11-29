@@ -3148,7 +3148,8 @@ class BattleDeclaration(_Model):
       or with bare hands when they wield none. Set `move="close"` to close on the group first
       and attack it in the same round. Set `back_stab` for a thief's melee attack in the free
       round the party gets when it surprises the monsters, or from hiding after a `hide`. Name
-      a fallen creature of the group in `targets` to strike its body instead.
+      one creature of the group in `targets` to choose which one the blow lands on, a fallen one
+      included, as [`targets`][osrlib.crawl.commands.BattleDeclaration.targets] describes.
     - `cast` uses `spell_id`, `spell_mode`, `reversed`, and `targets`. `spell_id` is a spell
       id, like `"sleep"`. `spell_mode` is the key of one of the spell's modes, and `reversed`
       picks the spell's reversed form. A caster can't move in the round they cast, so leave
@@ -3164,7 +3165,10 @@ class BattleDeclaration(_Model):
       staves of power, striking, and wizardry strike the group in `target_group_id` for a
       charge, and a strike is a melee attack, so only a member in the group's `front_rank` can
       strike with one. A staff is slow, so the strike comes after both sides' blocks, as an
-      `attack` with the staff does, and it spends the charge then. A use of the staff of power
+      `attack` with the staff does, and it spends the charge then. A strike can name a living monster
+      of the group's front rank in `targets`, on the terms of an `attack` that names one, and a
+      strike that names a fallen creature is refused with `battle.declaration.unknown_target` and the
+      reason `"fallen"`. A use of the staff of power
       or wizardry with no `target_group_id` is one of their other powers instead, like the cone
       of cold: it spends a charge, and its `ItemUsedEvent` has the staff's text in `manual` for
       the referee to rule on. The staff of
@@ -3288,8 +3292,11 @@ class BattleDeclaration(_Model):
       beyond that member. So a *fire ball* centred on the party burns the members it covers.
     - `"enemies"`, such as *blight*'s "enemies within a 20’ square area": only those monsters.
 
-    An area aimed at a group takes the group as it always has, whatever its `area_scope`. The
-    session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
+    An area aimed at a group reads the same scope. An `"allies"` usage has nobody to help there,
+    so the session refuses it at a group with `battle.declaration.area_for_allies`, and you centre
+    it on the party instead. An `"enemies"` usage takes the group's monsters and no member, and an
+    `"all"` usage takes the group's monsters and, under `aoe_friendly_fire`, the members in melee
+    with it, as above. The session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
     isn't a living party member with `magic.cast.unknown_target`. To learn which centres the session
     accepts, judge the cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]
     with a [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is
@@ -3398,28 +3405,47 @@ class BattleDeclaration(_Model):
     session refuses the cast with `combat.attack.out_of_reach`, whose `target` param is the
     monster's id.
 
-    An `attack` or a thrown flask can name one fallen creature of the group in `target_group_id`
-    here: a `"defeated"` entry of the group's
-    [`members`][osrlib.crawl.views.EncounterGroupView.members]. In a battle that is still running,
-    the blow or the flask then strikes that body, whether or not the creature can get back up, so a
-    party can burn a fallen troll with oil or a torch before it rises. A battle ends when no group
-    that hasn't fled has a living monster, and then a fallen troll stays dead. The blow makes no
-    attack roll, and a [`FallenStruckEvent`][osrlib.crawl.events.FallenStruckEvent] reports it in
-    place of an `AttackRolledEvent`, followed by the damage. It takes the weapon's reach and range
-    checks, and a melee blow needs the member in the party's front rank toward the group. It
-    identifies no magic weapon, and an unidentified one strikes as the mundane weapon underneath. A
-    flask burns the body twice, as it burns a living creature. A `damage` spell, such as *magic
-    missile* or the reversed *cure light wounds*, can name a fallen creature too, with no attack
-    roll and no saving throw, and any other spell is refused one with
-    `magic.cast.unknown_target`, as before. The session refuses an `attack` or a flask with
-    `battle.declaration.unknown_target`, whose `reason` param is `"count"` for more than one id,
-    `"not_in_group"` for an id that isn't a creature of the group, `"not_fallen"` for a living
-    creature, and `"back_stab"` when the declaration sets `back_stab`. A weapon attack on a living
-    creature leaves this field empty and strikes the group's first living monster the member can
-    see, because choosing which living monster to strike isn't supported yet. To learn which
+    An `attack` or a thrown flask can name one creature of the group in `target_group_id` here,
+    from the group's [`members`][osrlib.crawl.views.EncounterGroupView.members], to choose what the
+    blow lands on. Leave the field empty and the blow strikes the group's first living monster the
+    member can see in its reachable rank, as it always has.
+
+    - An `"alive"` entry is the target when the member can see it and reach it. A melee blow reaches
+      the group's front rank, its first living members as many as
+      [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], and a
+      shot or a thrown flask reaches any member of the group at the group's range. The entry's
+      [`helpless`][osrlib.crawl.views.EncounterMemberView.helpless] says when the players can see
+      that it's asleep, paralysed, or turned to stone, and a melee blow at such a creature hits
+      without a roll. A thief's back-stab, in the free round or from hiding, can name one too. When
+      the blow comes up and the creature has died, left the group, turned invisible, or, for a
+      melee blow, left the front rank, the blow goes to the first living, visible monster of the
+      front rank, as a blow that names nobody does, because the SRD's Combat page says "Other
+      actions need not be declared". The `AttackRolledEvent` names the monster actually struck.
+      The blow fizzles only when the group has no such monster either. A second blow under *haste*
+      chooses the same way.
+    - A `"defeated"` entry is a fallen creature. In a battle that is still running, the blow or
+      the flask strikes that body, whether or not the creature can get back up, so a party can burn
+      a fallen troll with oil or a torch before it rises. A battle ends when no group that hasn't
+      fled has a living monster, and then a fallen troll stays dead. The blow makes no attack roll,
+      and a [`FallenStruckEvent`][osrlib.crawl.events.FallenStruckEvent] reports it in place of an
+      `AttackRolledEvent`, followed by the damage. It takes the weapon's reach and range checks, and
+      a melee blow needs the member in the party's front rank toward the group. It identifies no
+      magic weapon, and an unidentified one strikes as the mundane weapon underneath. A flask burns
+      the body on the throw, and again at the end of the next round when the creature regenerates and the
+      flask's element is one its regeneration can't heal, as fire is for a troll. A `damage` spell, such as
+      *magic missile* or the reversed *cure light wounds*, can name a fallen creature too, with no
+      attack roll and no saving throw, and any other spell is refused one with
+      `magic.cast.unknown_target`, as before.
+
+    The session refuses an `attack` or a flask with `battle.declaration.unknown_target`, whose
+    `reason` param is `"count"` for more than one id, `"not_in_group"` for an id that isn't a
+    creature of the group, `"back_stab"` for a back-stab at a fallen creature, and `"out_of_reach"`
+    for a melee blow at a living creature behind its group's front rank. An invisible living
+    creature gets `battle.declaration.invisible_target`, as a spell aimed at it does. To learn which
     creatures a member can strike, judge the attack in
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
-    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`.
+    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`, at
+    the ids of the group's members.
 
     Three other declarations read one id from this field. The session refuses a declaration of
     one of them with any other number of ids with `battle.declaration.target_count`, whose

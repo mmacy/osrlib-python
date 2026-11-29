@@ -100,8 +100,8 @@ for member in player.party:
 group = player.encounter.groups[0]
 print(group.label, group.count, group.distance_feet)
 # goblin 2 30
-print([member.model_dump(mode="json") for member in group.members])
-# [{'id': 'monster-0001', 'status': 'alive'}, {'id': 'monster-0002', 'status': 'alive'}]
+print([(member.id, member.status, member.helpless) for member in group.members])
+# [('monster-0001', 'alive', False), ('monster-0002', 'alive', False)]
 
 # The referee sees each monster's hit points.
 referee = session.view(Visibility.REFEREE)
@@ -119,7 +119,7 @@ from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_va
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
 from osrlib.core.classes import level_title
-from osrlib.core.combat import TargetingMode, incapacitated
+from osrlib.core.combat import _HELPLESS, TargetingMode, incapacitated
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -1202,6 +1202,17 @@ class EncounterMemberView(_Model):
     """The creature's coarse status: `"defeated"` when dead, `"fled"` when alive in a group
     that has left the encounter, and `"alive"` otherwise. A creature that's running but hasn't
     left is still `"alive"`. This doesn't report whether the creature can act or is immune to a spell."""
+    helpless: bool = False
+    """True when the players can see that the creature is helpless: asleep, paralysed, or turned to stone.
+
+    These are the states in which a party member's melee blow hits without an attack roll, so a battle screen can
+    offer a sleeping goblin as a sure hit and an awake one as the threat. Name the creature in
+    [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] to strike it. The field is True
+    only in a battle, only for a living creature that isn't invisible, and only while a living member can see the
+    group, as [`EncounterGroupView.seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] says. It's False for
+    every other creature, so it never tells the players about a creature they can't see. A creature held in a web is
+    entangled, not helpless, because a blow at it still rolls to hit. A view that 2.16.0 built validates with the
+    field False."""
 
 
 class EncounterGroupView(_Model):
@@ -1269,13 +1280,19 @@ class EncounterGroupView(_Model):
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
     the same condition on six goblins appears once. `condition_counts` says how many members have
-    each one."""
+    each one.
+
+    In a battle it's empty while no living member can see the group, as
+    [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, for example a group in the dark beyond
+    every member's infravision, because the players can't see what such a group is doing. Outside a battle the view
+    has no sight model, and the field lists the conditions of every living member."""
     condition_counts: dict[str, int] = {}
     """How many living members of the group have each visible condition, keyed by the condition's
     serialized value. Its keys are the values in `visible_conditions`, in the same order.
 
     When *sleep* takes 4 of 11 orcs, `count` is 11 and this is `{"asleep": 4}`, so you can show "4 of 11
-    orcs asleep" and tell whether a second *sleep* is worth casting."""
+    orcs asleep" and tell whether a second *sleep* is worth casting. Like `visible_conditions`, it's empty in a
+    battle while no living member can see the group."""
     fled: bool = False
     """True once the group has run away and left the battle, as in
     [`EncounterGroup.fled`][osrlib.crawl.encounter.EncounterGroup.fled].
@@ -1403,8 +1420,9 @@ class EncounterGroupView(_Model):
     Each entry exposes only its session id and coarse status. Use an `"alive"` entry's id in
     [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] for a spell or
     scroll aimed at individual creatures. The spell's range, target count, and touch checks still
-    apply. Use a `"defeated"` entry's id there for an attack, a thrown flask, or a damage spell that
-    strikes a fallen creature's body. Every fallen creature can be struck, so its entry says nothing
+    apply. Use an `"alive"` entry's id there for an attack or a thrown flask to choose which creature it lands on,
+    and a `"defeated"` entry's id for an attack, a thrown flask, or a damage spell that strikes a fallen creature's
+    body. Every fallen creature can be struck, so its entry says nothing
     about whether it will get back up. The tuple defaults to empty when you parse a view written before rosters
     were available."""
 
@@ -1972,14 +1990,17 @@ class SpellModeView(_Model):
     """Whether a battle `cast` declaration of the usage names a group in
     [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id].
 
-    - `optional`: an `area` usage, such as *fire ball*'s or *protection from evil 10' radius*'s, or an `hd_budget`
-      usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that the area
-      covers and ignores `targets`. One with no group is centred on the party: on the one member in `targets`, or
-      on the caster when `targets` is empty, as
+    - `optional`: an `area` usage whose page doesn't name allies only, such as *fire ball*'s or *blight*'s, or an
+      `hd_budget` usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that
+      the area covers and ignores `targets`. One with no group is centred on the party: on the one member in
+      `targets`, or on the caster when `targets` is empty, as
       [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes. An
       `hd_budget` declaration with a group and no `targets` takes the group's living members, and one with
       `targets` takes those.
-    - `none`: every other usage, whose declaration names its targets in `targets`.
+    - `none`: every other usage, whose declaration names its targets in `targets`. That includes an `area` usage
+      whose page names allies only, such as *bless*'s or *protection from evil 10' radius*'s, which the session
+      refuses at a group with `battle.declaration.area_for_allies` and centres on the party, on the member in
+      `targets` or on the caster.
     - `required`: no usage has it. In 2.16.0 an `area` usage had it, because a declaration of one with no group was
       refused, and a view that 2.16.0 built still validates with it.
 
@@ -3323,7 +3344,8 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
         most = {TargetingMode.SELF: 0, TargetingMode.SINGLE: 1}.get(targeting) if targeting is not None else None
         door = mode.effect is not None and mode.effect.kind == "door"
         target_group: Literal["none", "optional", "required"] = "none"
-        if targeting in (TargetingMode.AREA, TargetingMode.HD_BUDGET):
+        allies = mode.effect is not None and mode.effect.params.get("area_scope") == "allies"
+        if targeting is TargetingMode.HD_BUDGET or (targeting is TargetingMode.AREA and not allies):
             target_group = "optional"
         views.append(
             SpellModeView(
@@ -3997,6 +4019,9 @@ def _encounter_view(session) -> EncounterView | None:
             front_rank = group_front_ranks[group.id]
             lit = _group_lit(session, group, placement)
             seen_by = tuple(_members_seeing(session, group, placement, lit=lit))
+            if not seen_by:
+                # In a battle the players see a group's conditions only while a member can see the group.
+                held, conditions = [], []
         groups.append(
             EncounterGroupView(
                 id=group.id,
@@ -4021,6 +4046,10 @@ def _encounter_view(session) -> EncounterView | None:
                         status=(
                             "defeated" if has_condition(member, Condition.DEAD) else "fled" if group.fled else "alive"
                         ),
+                        helpless=bool(seen_by)
+                        and not has_condition(member, Condition.DEAD)
+                        and not has_condition(member, Condition.INVISIBLE)
+                        and any(has_condition(member, condition) for condition in _HELPLESS),
                     )
                     for member in members
                 ),

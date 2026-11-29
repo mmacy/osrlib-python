@@ -181,15 +181,15 @@ class TestBurningAFallenRegenerator:
         )
         assert game.member(named(game, HILD[0])).inventory.carried_item("oil_flask") is None
 
-    def test_the_oil_burns_the_body_again_as_the_round_ends(self):
-        """The douse that deals the second round of damage expires when the clock advances at the end of the round."""
+    def test_the_oil_burns_the_body_again_at_the_end_of_the_next_round(self):
+        """The douse that deals the second round of damage expires at the end of the round after the throw (#480)."""
         game = fight(hp=40)
         body = fell(game)
         grant(game, HILD[0], "oil_flask")
 
-        events = play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask"))
+        (first,) = damage_to(play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask")), body)
+        (second,) = damage_to(play(game), body)
 
-        first, second = damage_to(events, body)
         assert first.attacker_id == named(game, HILD[0])
         assert first.non_regenerable and second.non_regenerable
         assert game.combatant(body).nonregen_damage == first.amount + second.amount
@@ -360,15 +360,13 @@ class TestRefusals:
         game = fight(count=2)
         return game, fell(game, 0), game.encounter.groups[0].monster_ids[1]
 
-    def test_a_living_creature_is_refused_as_a_limit_of_the_declaration(self):
+    def test_a_living_creature_in_reach_is_the_target_since_498(self):
+        """A named living creature is struck as `test_attack_choice.py` describes, so it's no longer refused."""
         game, _, standing = self._game()
 
-        assert refused(game, at_body(game, HILD[0], "attack", standing)) == [
-            (
-                "battle.declaration.unknown_target",
-                {"character": named(game, HILD[0]), "target": standing, "reason": "not_fallen"},
-            )
-        ]
+        events = play(game, at_body(game, HILD[0], "attack", standing))
+
+        assert any(isinstance(event, AttackRolledEvent) and event.defender_id == standing for event in events)
 
     @pytest.mark.parametrize("whose", ["member", "warden", "nobody"])
     def test_an_id_outside_the_group_is_refused(self, whose):
@@ -416,9 +414,7 @@ class TestRefusals:
         (judged,) = preview_battle_round(game, plan(game), candidates=(candidate,)).candidates
 
         assert judged.rejections[body] == ()
-        assert [(r.code, r.params["reason"]) for r in judged.rejections[standing]] == [
-            ("battle.declaration.unknown_target", "not_fallen")
-        ]
+        assert judged.rejections[standing] == ()
 
 
 class TestWhatThePlayersLearn:
@@ -438,7 +434,9 @@ class TestWhatThePlayersLearn:
         for _ in range(3):
             preview = preview_battle_round(game, plan(game), candidates=(candidate,))
             record.append(preview.model_dump(mode="json"))
-            record.append(refused(game, at_body(game, OSRIC[0], "attack", standing)))
+            record.append(
+                refused(game, declare(osric, "attack", target_group_id=group_id(game), targets=(body, standing)))
+            )
             result = game.execute(
                 positions_fixtures.ResolveBattleRound(
                     declarations=plan(game, at_body(game, HILD[0], "attack", body), declare(osric))

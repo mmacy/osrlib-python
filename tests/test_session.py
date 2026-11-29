@@ -789,7 +789,7 @@ class TestViews:
         assert "current_hp" in blob  # the party's own
         goblins = [session.monsters[mid] for mid in session.encounter.groups[0].monster_ids]
         assert [member.model_dump(mode="json") for member in group.members] == [
-            {"id": goblin.id, "status": "alive"} for goblin in goblins
+            {"id": goblin.id, "status": "alive", "helpless": False} for goblin in goblins
         ]
         assert (
             not {
