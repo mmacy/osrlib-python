@@ -1391,6 +1391,22 @@ class DeclarationFizzledEvent(Event):
     """On a `battle.melee.fizzled` or a `battle.missile.fizzled` event, the id of the group the attack was aimed at,
     as the declaration's `target_group_id` gave it. It's `None` on the other codes."""
 
+    group_label: str = ""
+    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
+
+    group_label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
+
+    group_count: int | None = None
+    """How many creatures of the group in `group_id` are alive when the declaration fizzles, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `group_label` and `group_label_plural` to word one creature or several. `None` when
+    `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
+
     reason: str
     """Why the declaration fizzled: the code of the first check that failed when the session checked it again.
 

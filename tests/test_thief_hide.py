@@ -709,7 +709,8 @@ def _digest(game: GameSession) -> str:
     `valuable_phrases` when they're empty (#419), and `InitiativeRolledEvent.fixed` when it's empty (#497). It also
     leaves out the movement events' `ranks`, `front_rank`, and `group_front_ranks`, `BattleStartedEvent`'s
     `advance_feet`, `group_distance_feet`, and `group_member_ids`, every `PartyLineMovedEvent`, and every
-    `PartyRanksChangedEvent` (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492).
+    `PartyRanksChangedEvent` (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492). It leaves out
+    the group events' labels and living counts (#562).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -745,9 +746,27 @@ def _digest(game: GameSession) -> str:
                 del event[key]
         if event["event_type"] == "initiative_rolled" and event["fixed"] == []:
             del event["fixed"]
+        # The group fields restate each group's label and living count, which the encounter state contains, and take
+        # no draw, so they are left out whatever their values, as the rank fields are.
+        for key in _GROUP_FIELDS.get(event["event_type"], ()):
+            event.pop(key, None)
     record = {"events": events, "streams": _streams(game)}
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 
+
+_SUBJECT = ("label", "label_plural", "count")
+_NAMED = ("group_label", "group_label_plural", "group_count")
+_GROUP_FIELDS = {
+    "group_moved": _SUBJECT,
+    "monster_fled": (*_SUBJECT, "source_count"),
+    "monster_escaped": _SUBJECT,
+    "monsters_left_behind": ("label", "label_plural", "source_count"),
+    "member_moved": _NAMED,
+    "fallen_struck": _NAMED,
+    "monster_defeated": _NAMED,
+    "declaration_fizzled": _NAMED,
+}
+"""The label and count fields each group event gained (#562), by event type."""
 
 NO_HIDE_DIGEST = (0, "bc7c3997b0221b53777c099c75bf16206ce611b063e239a82face5deda4c1363")
 """The seed `_battle` takes and the digest of the no-hide goblin battle, taken on `main` at d31702f."""

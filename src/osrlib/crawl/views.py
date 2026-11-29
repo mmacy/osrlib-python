@@ -164,6 +164,7 @@ from osrlib.crawl._feature_handles import (
     _parse_cell_location,
     _session_feature_handles,
 )
+from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
@@ -4053,11 +4054,10 @@ def _encounter_view(session) -> EncounterView | None:
         groups.append(
             EncounterGroupView(
                 id=group.id,
-                label=group.label,
-                label_plural=group.label_plural,
+                # The player events that name a group read the same function, so they never say more than the view.
+                **_group_fields(session, group),
                 family_id=family_id,
                 categories=categories,
-                count=len(living),
                 distance_feet=group.distance_feet,
                 visible_conditions=tuple(conditions),
                 condition_counts={condition: sum(condition in values for values in held) for condition in conditions},

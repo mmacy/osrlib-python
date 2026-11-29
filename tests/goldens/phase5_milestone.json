@@ -1103,12 +1103,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001"
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1134,6 +1137,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1141,6 +1145,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1164,6 +1170,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1171,6 +1178,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1196,6 +1205,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1203,6 +1213,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1365,15 +1377,20 @@
     },
     {
       "code": "battle.side.fled",
+      "count": 1,
       "distance_feet": null,
       "event_type": "monster_fled",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "monster_ids": [],
+      "source_count": null,
       "source_group_id": null,
       "visibility": "player"
     },
     {
       "code": "battle.group.moved",
+      "count": 1,
       "distance_feet": 70,
       "event_type": "group_moved",
       "front_rank": [
@@ -1384,6 +1401,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0001",
@@ -1470,6 +1489,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 1,
       "distance_feet": 130,
       "event_type": "group_moved",
       "front_rank": [
@@ -1480,6 +1500,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0001",
@@ -1494,8 +1516,11 @@
     },
     {
       "code": "battle.side.escaped",
+      "count": 1,
       "event_type": "monster_escaped",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "visibility": "player"
     },
     {
@@ -1507,7 +1532,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 1,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0001",
       "outcome": "slain",
       "template_id": "goblin",
@@ -1518,7 +1546,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 1,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0002",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2004,12 +2035,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001"
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2035,6 +2069,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2042,6 +2077,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2065,6 +2102,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2072,6 +2110,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2097,6 +2137,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2104,6 +2145,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2505,7 +2548,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0001",
       "outcome": "slain",
       "template_id": "npc:magic_user",
@@ -2516,7 +2562,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0002",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -2962,12 +3011,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001"
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2993,6 +3045,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3000,6 +3053,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3023,6 +3078,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3030,6 +3086,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3055,6 +3113,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3062,6 +3121,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3539,7 +3600,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0003",
       "outcome": "slain",
       "template_id": "npc:dwarf",
@@ -3550,7 +3614,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0004",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -4909,10 +4976,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 1, monsters 2. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-    "character-0001 closes to 5' from group-0001.",
-    "character-0002 closes to 5' from group-0001.",
-    "character-0003 closes to 5' from group-0001.",
-    "character-0004 closes to 5' from group-0001.",
+    "character-0001 closes to 5' from the 2 goblins (group-0001).",
+    "character-0002 closes to 5' from the 2 goblins (group-0001).",
+    "character-0003 closes to 5' from the 2 goblins (group-0001).",
+    "character-0004 closes to 5' from the 2 goblins (group-0001).",
     "character-0001 hits monster-0001 with Sword: rolled 19+1 = 20, needing 13.",
     "monster-0001 takes 2 damage from character-0001.",
     "monster-0001 is at 4/6 hit points.",
@@ -4925,14 +4992,14 @@
     "Battle round 2 begins.",
     "Initiative (side): party 4, monsters 5. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
     "Morale check for group-0001 (ML 7): rolled 10+0, so they flee or surrender.",
-    "group-0001 breaks and runs!",
-    "group-0001 is now 70' away.",
+    "The goblin (group-0001) breaks and runs!",
+    "The goblin (group-0001) is now 70' away.",
     "character-0001 misses the retreating monster-0002 with Sword: rolled 7+3 = 10, needing 13.",
     "character-0002 misses the retreating monster-0002 with Mace: rolled 7+2 = 9, needing 13.",
     "Battle round 3 begins.",
     "Initiative (side): party 3, monsters 4. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-    "group-0001 is now 130' away.",
-    "group-0001 gets away.",
+    "The goblin (group-0001) is now 130' away.",
+    "The goblin (group-0001) gets away.",
     "The battle is won.",
     "monster-0001 (goblin) is slain.",
     "monster-0002 (goblin) is routed.",
@@ -4965,10 +5032,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 2, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0002.",
-    "character-0001 closes to 5' from group-0002.",
-    "character-0002 closes to 5' from group-0002.",
-    "character-0003 closes to 5' from group-0002.",
-    "character-0004 closes to 5' from group-0002.",
+    "character-0001 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0002 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0003 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0004 closes to 5' from the 2 adventurers (group-0002).",
     "character-0001 hits npc-0001 with Sword: rolled 16+1 = 17, needing 10.",
     "npc-0001 takes 7 damage from character-0001.",
     "npc-0001 is at 0/5 hit points.",
@@ -5018,10 +5085,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0003.",
-    "character-0001 closes to 5' from group-0003.",
-    "character-0002 closes to 5' from group-0003.",
-    "character-0003 closes to 5' from group-0003.",
-    "character-0004 closes to 5' from group-0003.",
+    "character-0001 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0002 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0003 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0004 closes to 5' from the 2 adventurers (group-0003).",
     "character-0001 hits npc-0003 with Sword: rolled 20+1 = 21, needing 13.",
     "npc-0003 takes 3 damage from character-0001.",
     "npc-0003 is at 9/12 hit points.",

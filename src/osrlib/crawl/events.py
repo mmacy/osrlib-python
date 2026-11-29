@@ -1812,6 +1812,19 @@ class GroupMovedEvent(Event):
     """Player visibility: the party watches them come on or draw off."""
     group_id: str
     """Which group moved, as its encounter group id."""
+    label: str = ""
+    """What to call one creature of the group that moved, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    label_plural: str = ""
+    """What to call two or more creatures of the group that moved, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    count: int | None = None
+    """How many creatures of the group that moved are alive once it has moved, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `label` and `label_plural` to word one creature or several. `None` on an event written
+    by osrlib 2.18.0 or earlier."""
     distance_feet: int
     """How far that group now is from the party line, in feet, after the move. A group that closes
     in stops within [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] of the nearest
@@ -1900,6 +1913,19 @@ class MemberMovedEvent(Event):
     move, among the groups that haven't fled and still have a living member. When two are equally
     near, it's the one that comes first in
     [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups]."""
+    group_label: str = ""
+    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_count: int | None = None
+    """How many creatures of the group in `group_id` are alive once the member has moved, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `group_label` and `group_label_plural` to word one creature or several. `None` on an
+    event written by osrlib 2.18.0 or earlier."""
     distance_feet: int
     """The member's distance to the group in `group_id` after the move, in feet. It's that group's
     distance from the party line minus `advance_feet`. At 5' or less, the member and the group can
@@ -2113,6 +2139,19 @@ class FallenStruckEvent(Event):
     `"defeated"`."""
     group_id: str
     """The creature's group, by [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id]."""
+    group_label: str = ""
+    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_count: int | None = None
+    """How many creatures of the group in `group_id` are alive as the blow lands, before its damage, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `group_label` and `group_label_plural` to word one creature or several. The creature
+    struck is dead, so it isn't in the count. `None` on an event written by osrlib 2.18.0 or earlier."""
     item_id: str | None = None
     """What the member struck with, as the declaration named it: a mundane weapon's catalog id, a magic
     weapon's instance id, or the flask's catalog id, such as `oil_flask`. It's `None` for a bare hand."""
@@ -2198,6 +2237,20 @@ class MonsterFledEvent(Event):
     """Player visibility: the party sees them break."""
     group_id: str
     """Which group broke, as its encounter group id."""
+    label: str = ""
+    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    count: int | None = None
+    """How many creatures of the group in `group_id` are alive as it breaks, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `label` and `label_plural` to word one creature or several. For a split, it's the new
+    group's count, and `source_count` is the count of the group it left. `None` on an event written by osrlib
+    2.18.0 or earlier."""
     source_group_id: str | None = None
     """For a split, the group the turned or afraid members left, which keeps its id and fights on.
     `None` when a whole group broke. An event written by osrlib 2.15.0 or earlier parses with it
@@ -2212,6 +2265,10 @@ class MonsterFledEvent(Event):
     """For a split, the new group's distance from the party line, in feet, which is the source
     group's distance. The new group has the source group's label too. `None` when a whole group
     broke. An event written by osrlib 2.15.0 or earlier parses with it `None`."""
+    source_count: int | None = None
+    """For a split, how many creatures of `source_group_id` are alive once the turned or afraid members have left
+    it, as [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then. `None` when
+    a whole group broke, and on an event written by osrlib 2.18.0 or earlier."""
 
 
 class MonsterEscapedEvent(Event):
@@ -2262,6 +2319,19 @@ class MonsterEscapedEvent(Event):
     """Player visibility: the party sees the group get away."""
     group_id: str
     """Which group got away, as its encounter group id."""
+    label: str = ""
+    """What to call one creature of the group, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    label_plural: str = ""
+    """What to call two or more creatures of the group, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    count: int | None = None
+    """How many creatures of the group are alive as it gets away, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `label` and `label_plural` to word one creature or several. `None` on an event written
+    by osrlib 2.18.0 or earlier."""
 
 
 class MonstersLeftBehindEvent(Event):
@@ -2288,6 +2358,14 @@ class MonstersLeftBehindEvent(Event):
     """The new group the helpless members were put into."""
     source_group_id: str
     """The group that ran off without them."""
+    label: str = ""
+    """What to call one creature of the new group, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    label_plural: str = ""
+    """What to call two or more creatures of the new group, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     count: int
     """How many were left behind."""
     monster_ids: tuple[str, ...] = ()
@@ -2300,6 +2378,11 @@ class MonstersLeftBehindEvent(Event):
     """The new group's distance from the party line, in feet, which is where the source group stood
     when it ran. The new group has the source group's label. An event written by osrlib 2.15.0 or
     earlier parses with it `None`."""
+    source_count: int | None = None
+    """How many creatures of `source_group_id` are alive once the helpless members have left it, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then. The new group's
+    count is `count`, because everyone left behind is alive. `None` on an event written by osrlib 2.18.0 or
+    earlier."""
 
 
 class MonsterDefeatedEvent(Event):
@@ -2355,9 +2438,22 @@ class MonsterDefeatedEvent(Event):
     earlier."""
     group_id: str | None = None
     """The id of the encounter group it was in when the encounter ended, as
-    [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gave it. Read the group's
-    `label` from the last player view that listed the group to name the creature as the players saw
-    it. `None` on an event recorded by osrlib 2.14.1 or earlier."""
+    [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gave it. Read `group_label` to name the
+    creature as the players saw it. `None` on an event recorded by osrlib 2.14.1 or earlier."""
+    group_label: str = ""
+    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event written by osrlib 2.18.0 or earlier."""
+    group_count: int | None = None
+    """How many creatures of the group in `group_id` are alive when the encounter ends, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `group_label` and `group_label_plural` to word one creature or several. A creature that
+    ran away is alive, so it counts, and a slain one doesn't. `None` on an event written by osrlib 2.18.0 or
+    earlier."""
 
 
 class BattleEndedEvent(Event):

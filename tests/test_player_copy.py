@@ -832,6 +832,26 @@ _allow(
     "CharacterLeveledUpEvent.title",
 )
 _allow(
+    "a group's label as the player view shows it, from the function the view's EncounterGroupView reads, so a disguised"
+    " creature keeps its disguise (issue #562)",
+    "GroupMovedEvent.label",
+    "GroupMovedEvent.label_plural",
+    "MemberMovedEvent.group_label",
+    "MemberMovedEvent.group_label_plural",
+    "FallenStruckEvent.group_label",
+    "FallenStruckEvent.group_label_plural",
+    "MonsterFledEvent.label",
+    "MonsterFledEvent.label_plural",
+    "MonsterEscapedEvent.label",
+    "MonsterEscapedEvent.label_plural",
+    "MonstersLeftBehindEvent.label",
+    "MonstersLeftBehindEvent.label_plural",
+    "MonsterDefeatedEvent.group_label",
+    "MonsterDefeatedEvent.group_label_plural",
+    "DeclarationFizzledEvent.group_label",
+    "DeclarationFizzledEvent.group_label_plural",
+)
+_allow(
     "a valuable's own name, only for a piece the view before or after the event names: one a member carries, or one in"
     " the pile on the party's cell; a piece in an unopened cache is in no item event (issue #419)",
     "ItemAcquiredEvent.valuable_names",

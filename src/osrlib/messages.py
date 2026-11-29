@@ -342,6 +342,99 @@ def _finds(event: Any) -> list[str]:
     ]
 
 
+def _group(event: Any, prefix: str = "", group_id: str | None = None) -> tuple[str, bool]:
+    """The group an event names, as a phrase like `"the 3 goblins (group-0001)"`, and whether it's plural.
+
+    The phrase reads the event's label fields, `label` or, with `prefix`, `group_label` and the rest. An event
+    recorded by osrlib 2.18.0 or earlier has no label, and the phrase is the group's id, which is singular. A count of
+    one gives the singular label, and a count of none, or no count, gives the plural label with no number.
+    """
+    group_id = str(group_id if group_id is not None else event.group_id)
+    label = getattr(event, f"{prefix}label", "")
+    if not label:
+        return group_id, False
+    count = getattr(event, f"{prefix}count", None)
+    if count == 1:
+        return f"the {label} ({group_id})", False
+    plural = getattr(event, f"{prefix}label_plural", "") or label
+    number = f"{count} " if count else ""
+    return f"the {number}{plural} ({group_id})", True
+
+
+def _verb(plural: bool, singular_form: str, plural_form: str) -> str:
+    """The verb form that agrees with a group phrase from `_group`."""
+    return plural_form if plural else singular_form
+
+
+def _capital(text: str) -> str:
+    """A phrase from `_group` that starts a sentence: "The" for "the", and an id as it is."""
+    return "T" + text[1:] if text.startswith("the ") else text
+
+
+def _group_moved(event: Any) -> str:
+    """The line for a group's move, like `"The 3 goblins (group-0001) are now 40' away."`."""
+    group, plural = _group(event)
+    return f"{_capital(group)} {_verb(plural, 'is', 'are')} now {event.distance_feet}' away."
+
+
+def _fled(event: Any) -> str:
+    """The line for a group that breaks, which names the group a split came from."""
+    group, plural = _group(event)
+    away = f" away from {event.source_group_id}" if event.source_group_id else ""
+    return f"{_capital(group)} {_verb(plural, 'breaks', 'break')}{away} and {_verb(plural, 'runs', 'run')}!"
+
+
+def _escaped(event: Any) -> str:
+    """The line for a group that gets away, like `"The 2 goblins (group-0001) get away."`."""
+    group, plural = _group(event)
+    return f"{_capital(group)} {_verb(plural, 'gets', 'get')} away."
+
+
+def _left_behind(event: Any) -> str:
+    """The line for the helpless creatures a running group leaves, which names both groups.
+
+    The line reads like `"The 3 goblins (group-0001) run and leave 2 helpless goblins behind as group-0003."`. An
+    event recorded by osrlib 2.18.0 or earlier has no label and names the groups by their ids.
+    """
+    if not event.label:
+        return f"{event.source_group_id} leaves {event.count} helpless behind as {event.group_id}."
+    plural_label = event.label_plural or event.label
+    runners = _group(_Named(event.label, plural_label, event.source_count), group_id=event.source_group_id)
+    left = event.label if event.count == 1 else plural_label
+    return (
+        f"{_capital(runners[0])} {_verb(runners[1], 'runs', 'run')} and {_verb(runners[1], 'leaves', 'leave')}"
+        f" {event.count} helpless {left} behind as {event.group_id}."
+    )
+
+
+class _Named:
+    """A group's label fields on their own, for a line that names a second group with the first group's label."""
+
+    def __init__(self, label: str, label_plural: str, count: int | None) -> None:
+        self.label = label
+        self.label_plural = label_plural
+        self.count = count
+
+
+def _member_moved(event: Any) -> str:
+    verb = {"close": "closes", "fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move, "moves")
+    return f"{event.character_id} {verb} to {event.distance_feet}' from {_group(event, 'group_')[0]}."
+
+
+def _fallen_struck(event: Any) -> str:
+    body = f"{event.group_label} {event.target_id}" if event.group_label else event.target_id
+    return (
+        f"{event.character_id} strikes the fallen {body}"
+        + (f" with the {event.item_names.get(event.item_id, 'weapon')}" if event.item_id else "")
+        + (" from range." if event.missile else ".")
+    )
+
+
+def _fizzled_group(event: Any) -> str:
+    """The group a fizzled attack was aimed at, or `"the group"` when the event names none."""
+    return _group(event, "group_")[0] if event.group_id else "the group"
+
+
 def _turning(event: UndeadTurnedEvent, outcome: str) -> str:
     pool = f", {event.hd_pool} HD affected" if event.hd_pool is not None else ""
     return f"{event.caster_id} presents the holy symbol (rolled {event.roll}{pool}): {outcome}."
@@ -422,7 +515,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
             "battle.declaration.no_target": "finds nothing left to strike in",
             "battle.declaration.not_in_front_rank": "can't get into the front rank against",
         }.get(event.reason or "", "can't reach")
-        + f" {event.group_id or 'the group'}, and makes no attack."
+        + f" {_fizzled_group(event)}, and makes no attack."
     ),
     "battle.missile.fizzled": lambda event: (
         f"{event.actor_id} "
@@ -430,7 +523,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
             "battle.declaration.unknown_group": "finds no group left to hit",
             "combat.attack.out_of_range": "can't reach",
         }.get(event.reason or "", "finds nothing left to hit in")
-        + (f" {event.group_id or 'the group'}" if event.reason != "battle.declaration.unknown_group" else "")
+        + (f" {_fizzled_group(event)}" if event.reason != "battle.declaration.unknown_group" else "")
         + (", and keeps the flask." if event.item_id else ", and makes no attack.")
     ),
     "magic.memory.forgotten": lambda event: f"{event.caster_id} forgets {event.spell_id}.",
@@ -598,17 +691,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "battle.spell.declared": lambda event: (
         f"{event.caster_id} begins casting {event.spell_id}" + (" (reversed)" if event.reversed else "") + "."
     ),
-    "battle.group.moved": lambda event: f"{event.group_id} is now {event.distance_feet}' away.",
-    "battle.member.moved": lambda event: (
-        f"{event.character_id} "
-        + {"close": "closes", "fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move, "moves")
-        + f" to {event.distance_feet}' from {event.group_id}."
-    ),
-    "battle.fallen.struck": lambda event: (
-        f"{event.character_id} strikes the fallen {event.target_id}"
-        + (f" with the {event.item_names.get(event.item_id, 'weapon')}" if event.item_id else "")
-        + (" from range." if event.missile else ".")
-    ),
+    "battle.group.moved": _group_moved,
+    "battle.member.moved": _member_moved,
+    "battle.fallen.struck": _fallen_struck,
     "battle.line.moved": lambda event: f"The party gives ground, and its line moves {event.feet}' back.",
     "battle.ranks.changed": lambda event: (
         "The party's front rank is now " + (", ".join(event.front_rank) or "empty") + "."
@@ -620,11 +705,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} turns and retreats, and trades places in the marching order with {event.replacement_id}."
     ),
     "battle.hide.attempted": lambda event: f"{event.character_id} tries to hide in the shadows.",
-    "battle.side.fled": lambda event: f"{event.group_id} breaks and runs!",
-    "battle.side.escaped": lambda event: f"{event.group_id} gets away.",
-    "battle.group.left_behind": lambda event: (
-        f"{event.source_group_id} leaves {event.count} helpless behind as {event.group_id}."
-    ),
+    "battle.side.fled": _fled,
+    "battle.side.escaped": _escaped,
+    "battle.group.left_behind": _left_behind,
     "battle.monster.defeated": lambda event: (
         event.monster_id
         + (f" ({name})" if (name := event.template_id or event.family_id) else "")
