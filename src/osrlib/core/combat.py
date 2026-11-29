@@ -128,6 +128,7 @@ assert not morale.held  # 2d6 showed 9 against the orc's morale score of 6
 ```
 """
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
@@ -717,8 +718,8 @@ class Participant(_Model):
     """One combatant in an initiative roll: its key, its side, and what changes its place in the order.
 
     Build one for each combatant and pass the list to
-    [`roll_initiative`][osrlib.core.combat.roll_initiative]. List them in the order you
-    want combatants with the same rank to act in. The model is frozen.
+    [`roll_initiative`][osrlib.core.combat.roll_initiative]. The order of the list sets the order
+    of the draws, and under side initiative it orders the combatants of the same side. The model is frozen.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2652,13 +2653,14 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
     would need a different combat model. Under side initiative, tied sides roll again, in the
     order you passed them, until the totals differ, and the new roll is the side's total.
     Under individual initiative, a tie is settled by a roll-off among the tied: participants
-    with the same total each roll 1d6 again, with no modifier, and that roll orders only
-    them, within the place their total gives them. Any who tie again roll again among
-    themselves, until no two are tied. Each participant keeps the total of its first roll,
-    so two entries can have the same total, and `order` says which acts first. The roll-off
-    ends for any number of participants, though a d6 gives at most six different totals for
-    one modifier. A slow participant acts after every participant that isn't slow. Among
-    themselves, slow participants act in initiative order.
+    with the same total and the same slow flag each roll 1d6 again, with no modifier, and
+    that roll orders only them, within the place their total gives them. A slow and a quick
+    participant with the same total don't roll off, because the slow one acts later anyway.
+    Any who tie again roll again among themselves, until no two are tied. Each participant
+    keeps the total of its first roll, so two entries can have the same total, and `order`
+    says which acts first. The roll-off ends for any number of participants, though a d6
+    gives at most six different totals for one modifier. A slow participant acts after every
+    participant that isn't slow. Among themselves, slow participants act in initiative order.
 
     Args:
         participants: One for each combatant, each with a different `key`. The order matters
@@ -2713,10 +2715,11 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
     rolls: dict[str, list[int]] = {key: [stream.randbelow(6) + 1] for key in keys}
     totals = {key: rolls[key][-1] + modifiers[key] for key in keys}
     if individual:
-        _roll_off(keys, totals, rolls, stream)
+        _roll_off(keys, {participant.key: participant.slow for participant in participants}, totals, rolls, stream)
     else:
         while True:
-            tied = [key for key in keys if sum(1 for other in keys if totals[other] == totals[key]) > 1]
+            counts = Counter(totals.values())
+            tied = [key for key in keys if counts[totals[key]] > 1]
             if not tied:
                 break
             for key in tied:
@@ -2739,19 +2742,32 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
     return InitiativeResult(mode=mode, entries=entries, order=order, events=(event,))
 
 
-def _roll_off(keys: list[str], totals: dict[str, int], rolls: dict[str, list[int]], stream: RngStream) -> None:
+def _roll_off(
+    keys: list[str],
+    slow: Mapping[str, bool],
+    totals: dict[str, int],
+    rolls: dict[str, list[int]],
+    stream: RngStream,
+) -> None:
     """Settle individual initiative ties with a roll-off among the tied, appending each roll-off roll to `rolls`.
 
-    Participants with the same total each roll 1d6 again, with no modifier. The roll orders only them, within the
-    place their total gives them, and those who tie again roll again among themselves until no two are tied. Each
-    pass draws once for every participant still tied, in the order of `keys`. The totals don't change.
+    Participants with the same total and the same slow flag each roll 1d6 again, with no modifier. A slow and a
+    quick participant with the same total don't roll off, because the slow flag already orders them. The roll orders
+    only the tied, within the place their total gives them, and those who tie again roll again among themselves
+    until no two are tied. Each pass draws once for every participant still tied, in the order of `keys`. The totals
+    don't change.
     """
-    pending = [key for key in keys if sum(1 for other in keys if totals[other] == totals[key]) > 1]
+
+    def still_tied(candidates: list[str]) -> list[str]:
+        standing = {key: (slow[key], totals[key], tuple(rolls[key][1:])) for key in candidates}
+        counts = Counter(standing.values())
+        return [key for key in candidates if counts[standing[key]] > 1]
+
+    pending = still_tied(keys)
     while pending:
         for key in pending:
             rolls[key].append(stream.randbelow(6) + 1)
-        standing = {key: (totals[key], tuple(rolls[key][1:])) for key in pending}
-        pending = [key for key in pending if sum(1 for other in pending if standing[other] == standing[key]) > 1]
+        pending = still_tied(pending)
 
 
 def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStream) -> MoraleResult:

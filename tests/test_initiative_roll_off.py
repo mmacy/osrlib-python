@@ -1,13 +1,11 @@
 """Individual initiative settles a tie with a roll-off among the tied, so any number of participants can roll (#568)."""
 
-import threading
-
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.combat import COMBAT_STREAM, Participant, roll_initiative
-from osrlib.core.rng import RngStreams
+from osrlib.core.rng import RngStream, RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     BattleDeclaration,
@@ -20,7 +18,26 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.session import GameSession
 
 INDIVIDUAL = Ruleset(individual_initiative=True)
-TIME_LIMIT_SECONDS = 10
+DRAW_BUDGET = 10_000
+"""More draws than any of these calls needs. A call that goes past it is a tie loop that doesn't end."""
+
+
+class DrawBudgetExceeded(Exception):
+    pass
+
+
+class BudgetedStream:
+    """A stream that draws from a real one and raises once it has drawn `DRAW_BUDGET` times."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.draws = 0
+
+    def randbelow(self, n):
+        self.draws += 1
+        if self.draws > DRAW_BUDGET:
+            raise DrawBudgetExceeded(f"more than {DRAW_BUDGET} draws")
+        return self.stream.randbelow(n)
 
 
 class FixedStream:
@@ -35,23 +52,9 @@ class FixedStream:
         return self.values.pop(0) % n
 
 
-def _within_time_limit(call):
-    """Run `call` on a daemon thread and return its result, failing the test if it doesn't return in time."""
-    outcome = {}
-
-    def run():
-        outcome["value"] = call()
-
-    worker = threading.Thread(target=run, daemon=True)
-    worker.start()
-    worker.join(TIME_LIMIT_SECONDS)
-    assert not worker.is_alive(), f"the call didn't return within {TIME_LIMIT_SECONDS} seconds"
-    return outcome["value"]
-
-
 def _roll(participants, seed=1):
-    stream = RngStreams(master_seed=seed).get(COMBAT_STREAM)
-    return _within_time_limit(lambda: roll_initiative(participants, ruleset=INDIVIDUAL, stream=stream))
+    stream = BudgetedStream(RngStreams(master_seed=seed).get(COMBAT_STREAM))
+    return roll_initiative(participants, ruleset=INDIVIDUAL, stream=stream)
 
 
 class TestManyParticipants:
@@ -64,7 +67,7 @@ class TestManyParticipants:
             assert sorted(result.order) == sorted(participant.key for participant in participants)
             assert len(result.entries) == count
 
-    def test_a_party_of_four_against_three_groups_resolves_a_round(self):
+    def test_a_party_of_four_against_three_groups_resolves_a_round(self, monkeypatch):
         session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=1, ruleset=INDIVIDUAL)
         session.execute(EnterDungeon(dungeon_id="delve"))
         for template in ("goblin", "orc", "kobold"):
@@ -77,7 +80,18 @@ class TestManyParticipants:
             BattleDeclaration(character_id=member.id, action="hold") for member in session.party.living_members()
         )
 
-        result = _within_time_limit(lambda: session.execute(ResolveBattleRound(declarations=declarations)))
+        # Every stream of the session shares one draw budget for the round, so a tie loop fails at once.
+        real_randbelow = RngStream.randbelow
+        draws = {"count": 0}
+
+        def budgeted(stream, n):
+            draws["count"] += 1
+            if draws["count"] > DRAW_BUDGET:
+                raise DrawBudgetExceeded(f"more than {DRAW_BUDGET} draws")
+            return real_randbelow(stream, n)
+
+        monkeypatch.setattr(RngStream, "randbelow", budgeted)
+        result = session.execute(ResolveBattleRound(declarations=declarations))
 
         assert result.accepted
         assert "combat.initiative.rolled" in [event.code for event in result.events]
@@ -125,6 +139,29 @@ class TestTheRollOff:
         assert result.order == ("g", "h")
         assert [(entry.key, entry.total) for entry in result.entries] == [("h", 4), ("g", 4)]
 
+    def test_a_slow_and_a_quick_participant_with_one_total_do_not_roll_off(self):
+        participants = [Participant(key="slow", side="party", slow=True), Participant(key="quick", side="monsters")]
+        stream = FixedStream([3, 3])  # both 4
+
+        result = roll_initiative(participants, ruleset=INDIVIDUAL, stream=stream)
+
+        assert stream.draws == 2
+        assert result.order == ("quick", "slow")
+        assert [entry.rolls for entry in result.entries] == [(4,), (4,)]
+
+    def test_two_slow_participants_with_one_total_roll_off_among_themselves(self):
+        participants = [
+            Participant(key="quick", side="party"),
+            Participant(key="axe", side="party", slow=True),
+            Participant(key="maul", side="monsters", slow=True),
+        ]
+        stream = FixedStream([3, 3, 3, 0, 5])  # all 4; axe and maul roll off, 1 and 6
+
+        result = roll_initiative(participants, ruleset=INDIVIDUAL, stream=stream)
+
+        assert stream.draws == 5
+        assert result.order == ("quick", "maul", "axe")
+
     def test_a_slow_participant_still_acts_after_every_participant_that_is_not(self):
         participants = [Participant(key="slow", side="party", slow=True), Participant(key="quick", side="monsters")]
         stream = FixedStream([5, 0])  # slow 6, quick 1
@@ -162,6 +199,9 @@ def test_the_order_is_a_total_order_that_follows_the_rule_and_replays(specs, see
     slow = {participant.key: participant.slow for participant in participants}
     for key in keys:
         assert entry[key].total == entry[key].rolls[0] + entry[key].modifier
+        # Only a participant whose order is still open after the slow flag and the total rolls off.
+        partners = [other for other in keys if (slow[other], entry[other].total) == (slow[key], entry[key].total)]
+        assert (len(entry[key].rolls) > 1) == (len(partners) > 1)
     for earlier, later in zip(result.order, result.order[1:], strict=False):
         first, second = entry[earlier], entry[later]
         if slow[earlier] != slow[later]:
@@ -169,7 +209,7 @@ def test_the_order_is_a_total_order_that_follows_the_rule_and_replays(specs, see
             continue
         assert first.total >= second.total
         if first.total == second.total:
-            # Equal totals: the first roll-off roll where they differ puts the higher first.
+            # Equal totals and the same slow flag: the first roll-off roll where they differ puts the higher first.
             pairs = list(zip(first.rolls[1:], second.rolls[1:], strict=False))
             differing = next(((a, b) for a, b in pairs if a != b), None)
             assert differing is not None and differing[0] > differing[1]
