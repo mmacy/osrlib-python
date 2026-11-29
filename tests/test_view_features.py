@@ -371,12 +371,6 @@ def test_a_room_whose_trap_the_party_has_not_met_looks_like_a_room_without_one()
     counting = next(entry for entry in trapped_view["explored"][0]["areas"] if entry["id"] == "counting")
     assert counting["trap_state"] == "found"
     counting["trap_state"] = None
-    # The open side from the hall into the walked cell shows the trap too. The counting room's unwalked cell
-    # (3,0) is in the same area, but no side of it shows anything, so the map doesn't show how far the room
-    # reaches: with that one edge cleared, the views are equal.
-    edges = trapped_view["explored"][0]["edges"]
-    assert edges["2,0:west"]["trap_state"] == "found"
-    edges["2,0:west"]["trap_state"] = None
     assert trapped_view == plain_view
 
 

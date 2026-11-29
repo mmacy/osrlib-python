@@ -814,14 +814,20 @@ class EdgeView(_Model):
     because the party can't yet know that they lead into the same area.
 
     A room trap that springs when the party walks into its area (`trigger` `"enter"`) shows on an edge the
-    party can see across, which is an open side or a door that stands open, when the cell beyond is a cell of the
-    trapped area that the party knows holds the trap. The party knows that of a cell where a `Search` found the
-    trap from the cell beside it, as the [`TrapEvent.direction`][osrlib.crawl.events.TrapEvent.direction] of the
-    find states, and of each cell of the area that the party has walked. The edge shows the trap from either side,
-    from any cell beside that cell, and after a save is loaded. A shut door shows nothing of a trap on the floor
-    beyond it, and shows it again once it stands open. A side between two cells of the trapped area shows nothing,
-    because it's inside the room, and the area's other openings show nothing either, because the party can't yet
-    know that they lead into the same room.
+    party can see across, which is an open side or a door that stands open, when both of these hold:
+
+    - The cell on one side is a cell of the trapped area that the party knows holds the trap: a cell where a
+      `Search` found the trap from the cell beside it, as the
+      [`TrapEvent.direction`][osrlib.crawl.events.TrapEvent.direction] of the find states, or a cell of the area
+      that the party has walked.
+    - The cell on the other side is a cell the party has walked, outside the trapped area, such as the cell the
+      search was made from or a corridor the party walked.
+
+    So the edge shows the trap from each walked cell beside the trapped cell, and after a save is loaded. A shut
+    door shows nothing of a trap on the floor beyond it, and shows it again once it stands open. A side whose other
+    cell the party has only seen shows nothing, so whether a side is marked never tells the players whether that
+    cell belongs to the room. A side between two cells of the trapped area shows nothing either, because it's
+    inside the room.
 
     When an edge has more than one known trap, `"removed"` wins over `"sprung"`, and `"sprung"` wins over
     `"found"`. The field never names or describes the area. It's `None` on an edge with no trap the party knows
@@ -3492,17 +3498,23 @@ def _threshold_trap_cells(
 
 
 def _threshold_trap_state(
-    level, threshold_cells: dict[Position, tuple[AreaSpec, _TrapState]], cell: Position, direction: Direction
+    level,
+    threshold_cells: dict[Position, tuple[AreaSpec, _TrapState]],
+    walked: set[Position],
+    cell: Position,
+    direction: Direction,
 ) -> _TrapState | None:
     """The known state of an enter-trigger trap on a known cell across `direction`'s side of `cell`.
 
-    Only a trap seen from outside its area counts: a side between two cells of one area is inside the room. The
-    caller passes only a side the party can see across, an open side or an open door.
+    The side shows the trap only from a near cell that the party has walked and that lies outside the trap's area,
+    like the cell a search found it from or a walked corridor. A neighbour the party has only seen never marks a
+    side, because whether a side is marked would otherwise tell the players whether that neighbour is part of the
+    room. The caller passes only a side the party can see across, an open side or an open door.
     """
     strongest: dict[str, _TrapState] = {}
     for near, far in ((cell, step(cell, direction)), (step(cell, direction), cell)):
         known = threshold_cells.get(far)
-        if known is not None and level.area_at(near) is not known[0]:
+        if known is not None and near in walked and level.area_at(near) is not known[0]:
             _merge_trap_state(strongest, "edge", known[1])
     return strongest.get("edge")
 
@@ -3699,7 +3711,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     door_open = bool(state.open) if state is not None else edge.door.starts_open
                     trap_state = _door_trap_state(door_traps, key_text, cell, direction)
                     if door_open and threshold_cells:
-                        beyond = _threshold_trap_state(level, threshold_cells, cell, direction)
+                        beyond = _threshold_trap_state(level, threshold_cells, walked, cell, direction)
                         if beyond is not None:
                             strongest: dict[str, _TrapState] = {} if trap_state is None else {"edge": trap_state}
                             _merge_trap_state(strongest, "edge", beyond)
@@ -3712,7 +3724,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                         **doors.get(key_text, {}),
                     )
                 elif edge.kind is EdgeKind.OPEN and threshold_cells:
-                    trap_state = _threshold_trap_state(level, threshold_cells, cell, direction)
+                    trap_state = _threshold_trap_state(level, threshold_cells, walked, cell, direction)
                     edges[key_text] = (
                         _PLAIN_EDGE_VIEWS["open"]
                         if trap_state is None
