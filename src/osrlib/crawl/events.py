@@ -1129,6 +1129,8 @@ class LightEvent(Event):
             "exploration.light.failed",
             "exploration.light.expired",
             "exploration.light.left_party",
+            "exploration.light.dawn",
+            "exploration.light.dusk",
         }
     )
     """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
@@ -1137,7 +1139,11 @@ class LightEvent(Event):
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
     `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
     light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's does, still burns in the party and gets no such event."""
+    as a burning lantern's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come when time
+    passing makes it day or night while the party stands on a level whose
+    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
+    it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
+    and dusks has one event for each, in order."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
@@ -1149,7 +1155,7 @@ class LightEvent(Event):
     """The member carrying the source, or `None` when the light belongs to no one in the party."""
     source: str
     """What is burning: `"torch"`, `"lantern"`, `"oil"` for a lit pool, `"sword"` for a blade that
-    glows, or the effect kind for a light cast as a spell."""
+    glows, the effect kind for a light cast as a spell, or `"daylight"` at dawn and dusk."""
     tries: int | None = None
     """The strikes of the tinder box that a [`LightSource`][osrlib.crawl.commands.LightSource] with `until_lit`
     made, on the `exploration.light.lit` or `exploration.light.failed` event that closes the run, counting the strike

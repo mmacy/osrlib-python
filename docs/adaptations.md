@@ -1035,9 +1035,21 @@ While a living member is entangled, the party can't move. The party doesn't leav
 
 The web's flammability, *cloudkill*, and the walls stay manual, for the referee. The visible-cell rule is a simplification of the visible flag in the spec. Locked by `test_exploration.py::TestLight` and `TestLocationEffects`, and the cell targets by `test_cast_cell_targets.py`.
 
+### The hour of the day
+
+The SRD counts time in rounds, turns, and days, and gives no hours for day and night. Its Wilderness Adventuring page plays a day at a time ("The players decide on their course of travel for the day."), and its monster pages say what a creature does by day or by night, such as the orc's "active at night" and the vampire's "Must rest in a coffin during the day", without saying when night falls. osrlib supplies the hours ([#548](https://github.com/mmacy/osrlib-python/issues/548)):
+
+- Play starts at the adventure's `Adventure.start_hour`, 8 in the morning by default, osrlib's choice of a party that sets out after breakfast.
+- Day runs from `Adventure.dawn_hour` up to `Adventure.dusk_hour`, 6 and 18 by default, and the rest of the day is night. Both numbers are osrlib's, and an author can set them. A document whose dawn isn't earlier than its dusk fails to load.
+- The session's clock still counts the rounds since play started. The day count and the day boundary, when the party eats its rations and a monster's daily uses come back, fall every 24 hours after play starts. With the default start, that's at eight in the morning, not at midnight.
+- An hour is six turns. `GameSession.hour` and `GameSession.daytime` report the hour and whether it's day, and the player view shows both, underground too, because the view already shows the time that has passed.
+- A `TimeOfDayCondition` holds by day or by night wherever a condition is read: a gate, a trigger, a quest clause, and a keyed encounter's `requires`, which is read as the party enters and held for its stay.
+
+Locked by `test_time_of_day.py`.
+
 ### A level lit by daylight
 
-A level's `LevelSpec.light` is `"dark"` by default, or `"daylight"` for a place open to the sky, such as a hillside or a ruined courtyard by day ([#487](https://github.com/mmacy/osrlib-python/issues/487)). The SRD's light rules assume the dark. The Hazards and Challenges page says "Characters will usually want to bring a source of light with them on underground expeditions.", "Parties carrying a light in a dark environment usually cannot surprise others", and raises the wandering chance for a party "carrying bright light sources in a dark environment". osrlib reads a daylight level as the place those rules don't cover:
+A level's `LevelSpec.light` is `"dark"` by default, `"daylight"` for a place lit by daylight at every hour, or `"open_sky"` for a place open to the sky, such as a hillside or a ruined courtyard, which is lit by daylight by day and dark by night ([#487](https://github.com/mmacy/osrlib-python/issues/487), [#548](https://github.com/mmacy/osrlib-python/issues/548)). An `"open_sky"` level by day follows every rule below, and at night it plays as a `"dark"` level. When dawn or dusk comes while the party stands on it, a player `LightEvent` at `exploration.light.dawn` or `exploration.light.dusk` says so, and the rules follow the change at once: the party's light, its sight, and the monsters' -1. Cells the party saw by day stay on its map. A surprise already rolled stands. The SRD's light rules assume the dark. The Hazards and Challenges page says "Characters will usually want to bring a source of light with them on underground expeditions.", "Parties carrying a light in a dark environment usually cannot surprise others", and raises the wandering chance for a party "carrying bright light sources in a dark environment". osrlib reads a daylight level as the place those rules don't cover:
 
 - The party counts as lit without a light of its own, so `Search`, `InspectTreasure`, `PickLock`, and reading need no torch. A darkness effect on a member still puts the light out, as it puts out a torch.
 - The party sees every cell that sight reaches from where it stands, with no limit from a light's radius. The reveal floods through open floor and open doors, so it sees past corners, and walls and shut or undiscovered doors stop it.
@@ -1050,7 +1062,7 @@ A level's `LevelSpec.light` is `"dark"` by default, or `"daylight"` for a place 
 
 Orcs and goblins take the same −1 on a dark level when the cleric's *continual light* reaches them, because its page says "The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are affected)." The light reaches a monster when it's cast on the monster, or when it's on a living member who stands within its 30' radius of the monster's group, measured along the range track as for `EncounterGroupView.lit`. A darkness effect that puts out the party's light puts out a member's *continual light* here too. The magic-user's *continual light* "is not as bright as daylight", so it gives no penalty. A *continual light* cast on a cell gives none either, because a cell on the map has no place on the range track.
 
-The player view shows the setting as `ExploredLevelView.light`, because the players can see the sky. The setting covers a whole level, and osrlib has no setting for one lit room in a dark level. The vampire's "Sunlight: Save versus death each round or be disintegrated." stays manual, for the referee. Locked by `test_daylight_level.py`.
+The player view shows the setting as `ExploredLevelView.light`, because the players can see the sky, and whether it's day as `PlayerView.daytime`. The setting covers a whole level, and osrlib has no setting for one lit room in a dark level. The vampire's "Sunlight: Save versus death each round or be disintegrated." stays manual, for the referee. Locked by `test_daylight_level.py` and `test_time_of_day.py`.
 
 ### Wandering monsters
 

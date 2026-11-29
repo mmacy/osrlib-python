@@ -129,9 +129,10 @@ def _light_reveal(session) -> tuple[str | None, set[Position]]:
     except ValueError:
         return None, set()
 
+    from osrlib.crawl._party_location import _daylight
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
-    daylight = level.light == "daylight"
+    daylight = _daylight(session)
     living_ids = {member.id for member in session.party.living_members()}
     radius_cells = max(
         (

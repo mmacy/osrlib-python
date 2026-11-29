@@ -225,7 +225,7 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, condition_holds
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
@@ -270,6 +270,9 @@ to [`RngStreams.get`][osrlib.core.rng.RngStreams.get] when you want to look the 
 example to compare its state in a test. Don't draw from it during play. The engine's next wandering
 rolls would change, and a replay of the command log would no longer reach the same game.
 """
+
+_ROUNDS_PER_HOUR = ROUNDS_PER_TURN * 6
+"""How many rounds make one hour of the day: six turns of ten minutes."""
 
 ENCOUNTER_STREAM = StreamName.ENCOUNTER
 """The name of the stream the encounter procedure draws from.
@@ -1893,6 +1896,67 @@ class GameSession:
 
     # ------------------------------------------------------------------ time
 
+    @property
+    def hour(self) -> int:
+        """Return the hour of the day, from 0 (midnight) to 23.
+
+        It's the adventure's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour] plus the whole hours the
+        clock has run, wrapped at 24. An hour is six turns, or 360 rounds, so a game that starts at 6 reads 7 at
+        round 360. The players see it as [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour].
+
+        Examples:
+            ```python
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+            from osrlib.core.clock import TimeUnit
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import Adventure, TownSpec
+            from osrlib.crawl.commands import AdvanceTime
+            from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.session import GameSession
+
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            hero = create_character(
+                name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+            ).character
+            level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+            crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+            town = TownSpec(name="Startingdale")
+            adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,), start_hour=6)
+            session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+            print(session.hour, session.daytime)
+            # 6 True
+            session.execute(AdvanceTime(n=72, unit=TimeUnit.TURN))
+            print(session.hour, session.daytime)
+            # 18 False
+            ```
+        """
+        return (self.adventure.start_hour + self.clock.rounds // _ROUNDS_PER_HOUR) % 24
+
+    def _condition_holds(self, condition: ConditionSpec) -> bool:
+        """Evaluate an authored condition against this session, the hour included.
+
+        Every place the engine reads a condition, a gate, a trigger, a quest clause, and a keyed encounter's
+        `requires`, goes through here, so none can judge a time condition without the hour.
+        """
+        return condition_holds(
+            condition, members=self.party.members, flags=self.flags, ledger=self.ledger, daytime=self.daytime
+        )
+
+    @property
+    def daytime(self) -> bool:
+        """Return whether it's day: the hour is at or after the adventure's `dawn_hour` and before its `dusk_hour`.
+
+        The OSE SRD gives no hours for day and night, so the defaults, day from 6 to 18, are osrlib's, and the
+        adventure can set its own with [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] and
+        [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. A level whose
+        [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"` is lit by daylight while this is True. The
+        players see it as [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime].
+        """
+        return self.adventure.dawn_hour <= self.hour < self.adventure.dusk_hour
+
     def advance_rounds(self, n: int) -> list[Event]:
         """Advance the clock by rounds and return what happened while it moved.
 
@@ -1917,12 +1981,16 @@ class GameSession:
         Returns:
             The ledger's events, each expired light's event followed by its `LightEvent`, a
                 [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each
-                *hold portal* that ended, and then the food and water events for each new day.
+                *hold portal* that ended, a `LightEvent` at `exploration.light.dawn` or `exploration.light.dusk` for
+                each dawn and dusk the advance passes while the party stands on a level open to the sky, and then the
+                food and water events for each new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
         """
         member_ids = {member.id for member in self.party.members}
+        sky = _party_location._open_sky(self)
+        start = self.clock.rounds
         light_sources = {
             effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
             for effect in self.ledger.effects
@@ -1949,12 +2017,33 @@ class GameSession:
                     )
                 )
         out.extend(_doors._expire_holds(self))
+        if sky:
+            # Dawn and dusk on a level open to the sky change the party's light, and the players hear of each as they
+            # hear of a torch that goes out. Time passes only while the party stays where it is.
+            out.extend(self._dawn_and_dusk(start, self.clock.rounds))
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
             self._provisions_day += 1
             out.extend(exploration.consume_provisions(self))
         return out
+
+    def _dawn_and_dusk(self, start: int, end: int) -> list[Event]:
+        """A `LightEvent` for each dawn and dusk from just after round `start` up to round `end`, in order."""
+        dawn = self.adventure.dawn_hour
+        dusk = self.adventure.dusk_hour % 24
+        events: list[Event] = []
+        if dawn == dusk:
+            # Day from 0 to 24 has neither dawn nor dusk.
+            return events
+        boundary = (start // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR
+        for at in range(boundary, end + 1, _ROUNDS_PER_HOUR):
+            hour = (self.adventure.start_hour + at // _ROUNDS_PER_HOUR) % 24
+            if hour == dawn:
+                events.append(LightEvent(code="exploration.light.dawn", source="daylight"))
+            elif hour == dusk:
+                events.append(LightEvent(code="exploration.light.dusk", source="daylight"))
+        return events
 
     def advance_turns(
         self, turns: int, *, resting: bool = False, hidden: bool = False, field: bool | None = None

@@ -54,7 +54,7 @@ from osrlib.crawl.commands import (
     RevealObjective,
 )
 from osrlib.crawl.events import FlagSetEvent, ItemAcquiredEvent, LocationEnteredEvent, MonsterDefeatedEvent
-from osrlib.crawl.gates import ConditionSpec, condition_holds, flag_values_equal
+from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession, QuestState, _issue_authored
@@ -462,15 +462,7 @@ class Interpreter:
 
     def _conditions_hold(self, conditions: Sequence[ConditionSpec]) -> bool:
         """Whether every condition holds against live session state, right now."""
-        return all(
-            condition_holds(
-                condition,
-                members=self._session.party.members,
-                flags=self._session.flags,
-                ledger=self._session.ledger,
-            )
-            for condition in conditions
-        )
+        return all(self._session._condition_holds(condition) for condition in conditions)
 
     def _fire(self, trigger: TriggerSpec, depth: int) -> None:
         """Issue one firing's whole batch, one level deeper than the event that fired it."""

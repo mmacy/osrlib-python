@@ -268,9 +268,12 @@ class Adventure(_Model):
         spells: Spell templates the adventure adds.
         triggers: What happens when something happens in play.
         quests: What the party is trying to do.
+        start_hour: The hour of the day play starts at.
+        dawn_hour: The hour day begins.
+        dusk_hour: The hour night begins.
 
     Raises:
-        ValueError: If two dungeons have the same `id`.
+        ValueError: If two dungeons have the same `id`, or `dawn_hour` isn't earlier than `dusk_hour`.
 
     Examples:
         ```python
@@ -373,12 +376,39 @@ class Adventure(_Model):
 
     The session keeps quest state apart from trigger state, so quest ids and trigger ids don't
     clash, and a quest can have the same id as a trigger."""
+    start_hour: int = Field(default=8, ge=0, le=23)
+    """The hour of the day play starts at, from 0 (midnight) to 23. The default, 8, starts play at eight in the
+    morning, for a party that sets out after breakfast. Set 6 for a party that sets out at dawn. The players see the
+    hour in [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour].
+
+    The hour of the day is this hour plus the whole hours the clock has run, wrapped at 24, as
+    [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The session's clock still counts the
+    rounds since play started, so `clock_rounds` in the views doesn't change, and the session's day count and its
+    day boundary still fall every 24 hours after play starts. That's when the party eats its rations and a monster's
+    daily uses, such as a dragon's breath, come back. With the default, the day boundary falls at eight in the
+    morning, not at midnight."""
+    dawn_hour: int = Field(default=6, ge=0, le=23)
+    """The hour day begins, from 0 to 23, 6 by default. The OSE SRD gives no hours for day and night, so the
+    default is osrlib's. The hours from `dawn_hour` up to `dusk_hour` are day, and the rest are night. It has to be
+    earlier than `dusk_hour`, or the document fails validation. The players see whether it's day in
+    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number."""
+    dusk_hour: int = Field(default=18, ge=1, le=24)
+    """The hour night begins, from 1 to 24, 18 by default. The OSE SRD gives no hours for day and night, so the
+    default is osrlib's. Night runs from this hour to `dawn_hour` of the next day, and 24 leaves no night before
+    midnight. It has to be later than `dawn_hour`, or the document fails validation. The players see whether it's
+    day in [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number."""
 
     @model_validator(mode="after")
     def _dungeon_ids_unique(self) -> Adventure:
         ids = [dungeon.id for dungeon in self.dungeons]
         if len(set(ids)) != len(ids):
             raise ValueError("dungeon ids must be unique")
+        return self
+
+    @model_validator(mode="after")
+    def _day_before_night(self) -> Adventure:
+        if self.dawn_hour >= self.dusk_hour:
+            raise ValueError(f"dawn_hour {self.dawn_hour} must be earlier than dusk_hour {self.dusk_hour}")
         return self
 
     def dungeon(self, dungeon_id: str) -> DungeonSpec:

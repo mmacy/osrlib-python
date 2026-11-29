@@ -30,7 +30,7 @@ def _gate_refusal(session, gate) -> str | None:
     """
     if gate is None:
         return None
-    if gates.condition_holds(gate.condition, members=session.party.members, flags=session.flags, ledger=session.ledger):
+    if session._condition_holds(gate.condition):
         return None
     return gate.narrative.refusal if gate.narrative is not None else ""
 

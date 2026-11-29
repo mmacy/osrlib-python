@@ -654,6 +654,8 @@ PLAYER_VIEW_KEYS = {
     "party_columns",
     "party_columns_rejections",
     "rank_width",
+    "hour",
+    "daytime",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 

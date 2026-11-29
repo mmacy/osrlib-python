@@ -771,6 +771,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.light.left_party": lambda event: (
         f"The {_light_source(event.source)} carried by {event.character_id} goes dark as they leave the party."
     ),
+    "exploration.light.dawn": lambda event: "Dawn breaks, and daylight lights the way.",
+    "exploration.light.dusk": lambda event: "Dusk falls, and the daylight fades.",
     "exploration.rest.rested": lambda event: f"The party rests ({event.kind}).",
     "exploration.rest.interrupted": lambda event: f"The party's {event.kind} rest is interrupted!",
     "exploration.fatigue.gained": lambda event: "The party is fatigued: -1 to attack and damage until they rest.",
