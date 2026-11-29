@@ -142,7 +142,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _doors, _party_location, _party_members, _search, _treasure
+from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -183,6 +183,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetHiddenState,
     SetMemberCondition,
     SetTrapState,
     SpawnMonsters,
@@ -3618,6 +3619,7 @@ _REFEREE_HANDLERS = {
     SpawnNpcParty: _handle_spawn_npc_party,
     SetDoorState: _handle_set_door_state,
     SetTrapState: _handle_set_trap_state,
+    SetHiddenState: _hidden._handle_set_hidden_state,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

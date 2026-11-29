@@ -331,11 +331,15 @@ def _finds(event: Any) -> list[str]:
     """What a search found, from `found`, or from the kind and direction of each of `finds` when `found` is blank.
 
     A player's copy of the event has `found` empty, and the line prints each find's kind and any direction:
-    `room_trap:north` for a trap behind the north door, and `construction` for a construction trick.
+    `room_trap:north` for a trap behind the north door, `construction` for a construction trick, and a hidden
+    transition's kind, such as `trapdoor` or `passage:east`.
     """
     if event.found:
         return list(event.found)
-    return [find.kind + (f":{find.direction}" if find.direction else "") for find in event.finds]
+    return [
+        (getattr(find, "transition_kind", None) or find.kind) + (f":{find.direction}" if find.direction else "")
+        for find in event.finds
+    ]
 
 
 def _turning(event: UndeadTurnedEvent, outcome: str) -> str:
@@ -677,6 +681,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.flag.set": lambda event: f"Flag {event.key} = {event.value!r}.",
     "session.trap.state_set": lambda event: (
         f"The referee sets the {event.kind} trap ({event.trap_ref}) from {event.previous_state} to {event.state}."
+    ),
+    "session.hidden.state_set": lambda event: (
+        f"The referee sets the hidden {event.kind} ({event.ref}) {'found' if event.found else 'hidden again'}."
     ),
     "session.monsters.spawned": _monsters_spawned,
     "session.xp.awarded": _xp_awarded,

@@ -1,7 +1,7 @@
 """Searching the party's cell, and finding and removing the trap on a treasure cache.
 
-`Search` looks for secret doors, room traps, or construction tricks. `InspectTreasure` finds a cache's trap, and
-`RemoveTreasureTrap` disarms it.
+`Search` looks for secret doors and the hidden caches and transitions, room traps, or construction tricks.
+`InspectTreasure` finds a cache's trap, and `RemoveTreasureTrap` disarms it.
 """
 
 from collections.abc import Sequence
@@ -13,6 +13,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _areas_at_door, _record_trap_door, _resolve_trap
 from osrlib.crawl._doors import _door_state, _materialize_door, _read_door_state
 from osrlib.crawl._feature_handles import _area_handle, _authored_feature_id, _resolve_current_feature
+from osrlib.crawl._hidden import _cache_unfound, _transition_ref, _transition_unfound
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import (
     _area_ref,
@@ -252,6 +253,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
             # unfindable while the door was wall, on either of the two cells it joins.
             # Everyone on both sides gets their trap search back.
             _refund_trap_search(session, dungeon_id, level_number, position, direction)
+        _reveal_hidden(session, dungeon_id, level_number, level, position, found, finds)
     elif kind == "room_traps":
         # Each candidate records the side it was found across, a door or a threshold,
         # or `None` for the trap in the searcher's area. Only this walk computes the door's direction.
@@ -294,6 +296,35 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
                 handles.append(handle)
                 finds.append(SearchFind(kind="construction", feature_id=handle))
     return found, handles, finds
+
+
+def _reveal_hidden(session, dungeon_id: str, level_number: int, level, position: Position, found, finds) -> None:
+    """Find the hidden caches and transitions on the party's cell, for a `secret_doors` search whose roll passed.
+
+    One roll finds every hidden thing on the cell, as it finds every secret door on the cell's sides, and as one
+    `construction` roll finds every construction trick there. A cache comes after the doors, in the order
+    `_features_here` lists the cell's features, and a transition after the caches, in the level's order. Each find
+    adds its token to `found` and its `SearchFind` to `finds`, and records the thing in the dungeon state.
+    """
+    state = session.dungeon_state
+    for feature in _features_here(session):
+        ref = _feature_ref(session, feature)
+        if not _cache_unfound(session, ref, feature):
+            continue
+        state.found_caches.append(ref)
+        found.append(f"treasure_cache:{feature.id}")
+        finds.append(
+            SearchFind(
+                kind="treasure_cache", feature_id=_authored_feature_id(session, dungeon_id, level_number, feature.id)
+            )
+        )
+    for transition in level.transitions:
+        if transition.position != position or not _transition_unfound(session, dungeon_id, level_number, transition):
+            continue
+        state.found_transitions.append(_transition_ref(dungeon_id, level_number, transition))
+        side = None if transition.side is None else transition.side.value
+        found.append(f"transition:{transition.kind}" + (f":{side}" if side is not None else ""))
+        finds.append(SearchFind(kind="transition", direction=side, transition_kind=transition.kind))
 
 
 def _treasure_trap_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:

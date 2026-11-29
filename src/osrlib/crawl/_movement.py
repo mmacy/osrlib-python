@@ -18,8 +18,16 @@ from osrlib.crawl._arrival import (
 )
 from osrlib.crawl._doors import _door_state
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
+from osrlib.crawl._hidden import _find_way_back, _passage_at, _transition_at
 from osrlib.crawl._odometer import _accrue_movement
-from osrlib.crawl._party_location import _can_travel_to_town, _cell_ref, _level, _location, _position
+from osrlib.crawl._party_location import (
+    _can_travel_to_town,
+    _cell_ref,
+    _dungeon_coords,
+    _level,
+    _location,
+    _position,
+)
 from osrlib.crawl._treasure import _area_treasure_check
 from osrlib.crawl.commands import (
     EnterDungeon,
@@ -45,7 +53,8 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     for member in session.party.living_members():
         if cannot_move(member):
             return [Rejection(code="exploration.move.cannot_move", params={"character": member.id})], []
-    passage = level.passage_at(position, command.direction)
+    dungeon_id, level_number, _ = _dungeon_coords(session)
+    passage = _passage_at(session, dungeon_id, level_number, level, position, command.direction)
     if passage is not None:
         return _cross_passage(session, passage)
     if not _step_passable(session, command.direction):
@@ -108,6 +117,8 @@ def _cross_passage(session, passage: TransitionSpec) -> tuple[list[Rejection], l
     explored_before = session.dungeon_state.is_explored(
         passage.to_dungeon_id, passage.to_level_number, passage.to_position
     )
+    dungeon_id, level_number, _ = _dungeon_coords(session)
+    _find_way_back(session, passage, dungeon_id, level_number)
     events = _pay_toll(session, passage.requires)
     events.extend(
         _relocate(
@@ -188,7 +199,8 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
     item, and the toll is taken only once the crossing is certain. The toll's event
     comes before the arrival's cascade.
     """
-    transition = _level(session).transition_at(_position(session))
+    dungeon_id, level_number, position = _dungeon_coords(session)
+    transition = _transition_at(session, dungeon_id, level_number, _level(session), position)
     if transition is None:
         return [Rejection(code="exploration.stairs.none")], []
     refusal = _gate_refusal(session, transition.requires)
@@ -197,6 +209,7 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
         if refusal:
             params["refusal"] = refusal
         return [Rejection(code="exploration.transition.gate_refused", params=params)], []
+    _find_way_back(session, transition, dungeon_id, level_number)
     events = _pay_toll(session, transition.requires)
     events.extend(
         _relocate(

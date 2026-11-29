@@ -4,6 +4,7 @@ import hmac
 from dataclasses import dataclass
 from hashlib import sha256
 
+from osrlib.crawl._hidden import _cache_unfound
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
 from osrlib.crawl.dungeon import FeatureSpec, GeneratedCache, Position, cell_ref
 
@@ -240,6 +241,8 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
         if guarded and feature.kind == "treasure_cache":
             continue
         ref = _feature_ref(session, feature)
+        if _cache_unfound(session, ref, feature):
+            continue
         candidates.append(
             _ResolvedFeature(
                 raw_id=feature.id,

@@ -3051,7 +3051,8 @@
           "area_handle": null,
           "direction": "east",
           "feature_id": null,
-          "kind": "secret_door"
+          "kind": "secret_door",
+          "transition_kind": null
         }
       ],
       "found": [

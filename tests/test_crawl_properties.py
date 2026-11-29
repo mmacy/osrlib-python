@@ -268,6 +268,28 @@ def command_strategy(*, include_pending: bool = False):
                 st.builds(command_class, character_id=st.sampled_from(CHARACTER_IDS), condition=conditions, **extra)
             )
             continue
+        if name == "SetHiddenState":
+            # Caches by id and transitions by cell, with ids and cells that name nothing hidden, so the fuzz reaches
+            # every refusal.
+            hidden_names = st.one_of(
+                st.builds(dict, feature_id=st.sampled_from(["chest", "niche", "vault", "nowhere"])),
+                st.builds(
+                    dict,
+                    x=st.integers(min_value=-1, max_value=4),
+                    y=st.integers(min_value=-1, max_value=2),
+                    side=st.one_of(st.none(), st.sampled_from(DIRECTIONS)),
+                ),
+            )
+            samples.append(
+                st.builds(
+                    lambda names, cls=command_class, **fields: cls(**names, **fields),
+                    hidden_names,
+                    dungeon_id=st.sampled_from(["delve", "warren", "keep"]),
+                    level_number=st.integers(min_value=1, max_value=2),
+                    found=st.booleans(),
+                )
+            )
+            continue
         if name == "SellTreasure":
             samples.append(
                 st.builds(

@@ -595,6 +595,7 @@ class TransitionSpec(_Model):
         to_position: The cell the party arrives at.
         to_facing: The direction the party faces on arrival.
         requires: A condition the party has to meet to take it.
+        hidden: Whether the party has to find it before it can see or use it.
 
     Raises:
         ValueError: If `kind` is `"passage"` and `side` is `None`, or if `side` is set on any other
@@ -676,6 +677,31 @@ class TransitionSpec(_Model):
     A transition in a [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect] can't have a gate, because a
     trap moves the party by force and the party attempts nothing. `TrapEffect` raises `ValueError`
     for one that does."""
+    hidden: bool = False
+    """Whether the party has to find the transition before it can see or use it, such as a trapdoor under a rug or a
+    shaft behind a panel. `False`, the default, is a transition the party sees as soon as it knows the cell.
+
+    Until the party finds a hidden transition, the player view leaves it out of
+    [`ExploredLevelView.transitions`][osrlib.crawl.views.ExploredLevelView.transitions] and shows a hidden passage's
+    side as a wall. [`UseStairs`][osrlib.crawl.commands.UseStairs] on its cell, and a
+    [`MoveParty`][osrlib.crawl.commands.MoveParty] across a hidden passage's side, get the rejection that the same cell
+    with no transition gets. The party finds it with a [`Search`][osrlib.crawl.commands.Search] for `secret_doors` on
+    its cell, the search that finds a secret door. The referee's
+    [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets it found, or hidden again, and a trigger can do the
+    same, so stairs can appear when the party turns a statue. Once found, it is an ordinary transition, and its
+    `requires` gate applies as before. A gate and this field are separate: a portcullis the party can see is gated
+    and not hidden.
+
+    Each transition is one end of a way between two cells, so set this field on each end you want hidden. A party that
+    arrives on this transition's cell by a transition that this one leads back to has used it, so it is found then.
+    A party that a trap's slide or a referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] puts on the cell
+    hasn't, and it stays hidden.
+
+    The player view never shows this field. A hidden transition can't share its cell with another stairs, trapdoor,
+    or chute, because the party couldn't tell which one a search found, and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports one that does. A transition in a
+    [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect] can't be hidden, and `TrapEffect` raises `ValueError` for one that
+    is."""
 
     @model_validator(mode="after")
     def _side_exactly_on_passages(self) -> TransitionSpec:
@@ -828,6 +854,8 @@ class TrapEffect(_Model):
             # The chute moves the party by force. The party never attempts it, so
             # there is no attempt for a gate to guard.
             raise ValueError("a trap effect's transition never gates: it is a forced relocation, not an attempt")
+        if self.transition is not None and self.transition.hidden:
+            raise ValueError("a trap effect's transition is never hidden: the party doesn't look for it")
         return self
 
 
@@ -1192,9 +1220,11 @@ class FeatureSpec(_Model):
         coins: Coins in a cache.
         valuables: Named gems and jewellery in a cache.
         trap: A treasure trap guarding the cache.
+        hidden: Whether the party has to find the cache before it can see or open it.
 
     Raises:
-        ValueError: If `trap` is not a treasure trap.
+        ValueError: If `trap` is not a treasure trap, or `hidden` is set on a feature that isn't a
+            `treasure_cache`.
 
     Examples:
         ```python
@@ -1230,7 +1260,7 @@ class FeatureSpec(_Model):
     only handles. A referee tool can send this id. Both forms resolve against the same features,
     the ones the party can reach where it stands, so this id reaches and reveals nothing that a
     handle doesn't. A command that names a feature on another cell or level, or a construction
-    trick the party hasn't found, gets the same `exploration.feature.unknown` rejection as an id
+    trick or a hidden cache the party hasn't found, gets the same `exploration.feature.unknown` rejection as an id
     that no feature has. A handle always names one feature. This id names two when a cache the
     session generated on the same cell has the same id, like `"cache-0001"`, and the session
     refuses it with that rejection too."""
@@ -1289,11 +1319,33 @@ class FeatureSpec(_Model):
     each, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap the party
     knew of again. A failed removal springs the trap, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off."""
+    hidden: bool = False
+    """Whether the party has to find the cache before it can see or open it, such as coins under a loose flagstone or a
+    secret compartment in a desk. `False`, the default, is a cache the party sees as soon as it comes into view. Only a
+    `treasure_cache` can be hidden, and the model raises `ValueError` for any other kind.
+
+    Until the party finds a hidden cache, the player view leaves it out of
+    [`ExploredLevelView.features`][osrlib.crawl.views.ExploredLevelView.features] and
+    [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here], and
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] refuse it with the
+    `exploration.feature.unknown` rejection that a cache that doesn't exist gets. The party finds it with a
+    [`Search`][osrlib.crawl.commands.Search] for `secret_doors` on a cell where the cache is, the search that finds a
+    secret door. The referee's [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets it found, or hidden
+    again, and a trigger can do the same, so a gnome can show the party the loose flagstone. Once found, it is an
+    ordinary cache. In a keyed area whose monsters remain, the cache stays hidden until it is found, and then the
+    monsters guard it as they guard every cache there.
+
+    The player view never shows this field. Write the cache's `description` as what the party sees once it has found
+    the cache."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> FeatureSpec:
         if self.trap is not None and self.trap.kind != "treasure":
             raise ValueError(f"feature {self.id!r} carries a non-treasure trap")
+        if self.hidden and self.kind != "treasure_cache":
+            raise ValueError(f"feature {self.id!r} is hidden, and only a treasure_cache can be hidden")
         return self
 
 
@@ -1792,7 +1844,8 @@ class LevelSpec(_Model):
         """Return the stairs, trapdoor, or chute on a cell, or `None`.
 
         The session refuses [`UseStairs`][osrlib.crawl.commands.UseStairs] on a cell where this
-        returns `None`.
+        returns `None`, and on a cell where it returns a
+        [`hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] transition that the party hasn't found.
         That is what makes a chute one way: no transition stands on the arrival cell. Call it to draw
         stairs on a map, or to offer `UseStairs` only where it works. It never returns a passage,
         because the party walks through a passage with
@@ -2284,6 +2337,8 @@ class DungeonState(_Model):
         unnoticed_traps: Traps a referee disarmed or sprang before the party knew of them.
         reset_traps: Room traps that sprang in play and armed themselves again.
         found_tricks: Construction tricks the party has found.
+        found_caches: Hidden caches the party has found.
+        found_transitions: Hidden transitions the party has found.
         emptied_caches: Authored caches the party has emptied.
         piles: What is lying on the floor, by cell.
         generated_caches: Treasure the session rolled, by cache id.
@@ -2367,6 +2422,23 @@ class DungeonState(_Model):
     found_tricks: list[str] = []
     """The construction tricks the party has found with a
     [`Search`][osrlib.crawl.commands.Search] for construction, as feature references."""
+    found_caches: list[str] = []
+    """The hidden caches the party has found, as feature references, such as `"crypt:1:flagstone"`.
+
+    A cache whose [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden] is set gets an entry when a
+    [`Search`][osrlib.crawl.commands.Search] for `secret_doors` finds it, or when the referee's
+    [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets it found. `SetHiddenState` with `found=False`
+    removes the entry. A save from osrlib 2.16.0 or earlier has none, and it has no hidden caches either."""
+    found_transitions: list[str] = []
+    """The hidden transitions the party has found, each as the [`cell_ref`][osrlib.crawl.dungeon.cell_ref] of the cell
+    it stands on, such as `"cell:crypt:1:2,3"`, with `":"` and the side added for a passage, such as
+    `"cell:crypt:1:2,3:east"`.
+
+    A transition whose [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is set gets an entry when
+    a [`Search`][osrlib.crawl.commands.Search] for `secret_doors` finds it, when the party arrives on its cell by a
+    transition it leads back to, or when the referee's [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] sets
+    it found. `SetHiddenState` with `found=False` removes the entry. A save from osrlib 2.16.0 or earlier has none, and
+    it has no hidden transitions either."""
     emptied_caches: list[str] = []
     """The caches you wrote that the party has emptied, as feature references. The party gets nothing
     more from an emptied cache. A cache the session rolled isn't listed here. The session removes it
@@ -2431,7 +2503,9 @@ class DungeonState(_Model):
     keyed `"{cell_ref}:{kind}"`. The kind is the `kind` of the
     [`Search`][osrlib.crawl.commands.Search], like `"cell:crypt:1:2,3:secret_doors"`. Each character
     gets one try for each kind on each cell. Discovering a secret door gives back the `room_traps` tries on both
-    cells it joins, and arming a room trap the party knew of with
+    cells it joins, hiding a found cache or transition again with
+    [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] gives back the `secret_doors` tries on the cells where a
+    search finds it, and arming a room trap the party knew of with
     [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells the party
     knows lie at that trap: the area's walked cells, the cells of the edges where the party met it from outside, and
     their neighbours across an open side or a known door."""

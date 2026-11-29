@@ -117,6 +117,7 @@ The commands, grouped by what the party is doing:
   [`SetFlag`][osrlib.crawl.commands.SetFlag],
   [`SetDoorState`][osrlib.crawl.commands.SetDoorState],
   [`SetTrapState`][osrlib.crawl.commands.SetTrapState],
+  [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState],
   [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
   [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime],
   [`RollDice`][osrlib.crawl.commands.RollDice],
@@ -268,6 +269,7 @@ __all__ = [
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
+    "SetHiddenState",
     "SetMemberCondition",
     "SetPartyColumns",
     "SetTrapState",
@@ -519,7 +521,8 @@ class MoveParty(Command):
         - `exploration.move.cannot_move` - the party cannot move: it is overloaded,
           or a living member is unable to walk.
         - `exploration.move.blocked` - a wall, a closed door, an undiscovered secret
-          door, or the edge of the map is on that side, and no passage stands there.
+          door, or the edge of the map is on that side, and no passage stands there, or only a hidden
+          passage that the party hasn't found.
         - `exploration.transition.gate_refused` - the move would cross a passage
           whose authored condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the
           party doesn't meet. The rejection includes the gate's authored refusal text.
@@ -579,7 +582,7 @@ class MoveParty(Command):
     To change facing without moving, use [`TurnParty`][osrlib.crawl.commands.TurnParty]. A
     direction with a wall, a closed door, an undiscovered secret door, or the edge of the map
     on that side of the party's cell gets the refusal `exploration.move.blocked`, unless a
-    passage stands on that side. Read
+    passage stands on that side that isn't a hidden one the party hasn't found. Read
     [`ExploredLevelView.edges`][osrlib.crawl.views.ExploredLevelView.edges] to find which sides
     of the cell the party can leave by."""
 
@@ -1091,6 +1094,11 @@ class Search(Command):
     infravision. Each member gets one attempt for each kind on each cell, for the rest of
     the game. A trap the party has found never springs.
 
+    A `secret_doors` search also finds the caches and transitions that the author hid with
+    [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden] and
+    [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden], and one roll finds
+    every hidden thing on the cell. The player view shows a hidden thing only once it is found.
+
     A `room_traps` search also covers the cell's known doors. A room trap that triggers on
     `open`, in the area beyond a known door, can be found from this side of the door.
 
@@ -1143,9 +1151,10 @@ class Search(Command):
     class has 1 in 6 for secret doors and room traps, and no chance at construction tricks."""
     kind: Literal["secret_doors", "room_traps", "construction"]
     """Which kind of hidden feature to look for. `secret_doors` checks the four sides of the
-    party's cell. `room_traps` checks the cell's area, the areas behind its known doors, and the
-    cells next to it that the party can see into, so a trap that springs when a door opens, or
-    one that springs when the party walks in, can be found from the corridor first.
+    party's cell, and the cell for hidden caches and hidden transitions. `room_traps` checks the
+    cell's area, the areas behind its known doors, and the cells next to it that the party can see
+    into, so a trap that springs when a door opens, or one that springs when the party walks in, can
+    be found from the corridor first.
     `construction` checks the cell for authored construction tricks, like a sliding wall or a
     false floor. Each member gets one attempt for each kind on each cell, so a party covers a
     cell by sending different members, or by sending one member once for each kind."""
@@ -2347,7 +2356,7 @@ class UseStairs(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.stairs.none` - the party's cell has no transition other than a
-          passage.
+          passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
           authored condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party
           doesn't meet. The rejection includes the gate's authored refusal text. Like every
@@ -5246,6 +5255,81 @@ class SetTrapState(Command):
         return self
 
 
+class SetHiddenState(Command):
+    """Referee: set a hidden cache or a hidden transition found, or hidden again, on any level of any dungeon.
+
+    Use it when the party learns of a hidden thing without searching for it, such as from a gnome who shows the party
+    the loose flagstone, or stairs that appear when the party turns a statue. Name a cache whose
+    [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden] is set by its `feature_id`, or a transition whose
+    [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is set by its cell, with `side` for a
+    passage. The thing doesn't have to be near the party. The command rolls nothing and spends no time. This command
+    is legal in every mode, `game_over` and `victory` included.
+
+    With `found=True`, the thing is found, as a [`Search`][osrlib.crawl.commands.Search] for `secret_doors` that finds
+    it leaves it: the player view shows it from then on, and the commands that use it accept it. With `found=False`, a
+    thing the party has found is hidden again, and the player view stops showing it. Each member then gets back their
+    `secret_doors` search on every cell where a search finds it, so the party can look for it again. Setting the state
+    the thing already has changes nothing and emits no event, so hiding a thing the party never found changes nothing
+    the players can see, and no search comes back.
+
+    An adventure document can contain this command as an authored consequence, so a trigger can reveal a hidden thing
+    when a flag is set.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
+          `level_number` matches no level in it.
+        - `session.command.unknown_feature` - `feature_id` matches no feature on that level.
+        - `session.command.no_transition` - no transition stands on the cell, or no passage on its `side`.
+        - `session.command.not_hidden` - the feature or the transition isn't hidden.
+
+    Events:
+        A [`HiddenStateSetEvent`][osrlib.crawl.events.HiddenStateSetEvent] at referee visibility when the state
+        changes, and otherwise none.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import SetHiddenState
+
+        flagstone = SetHiddenState(dungeon_id="crypt", level_number=1, feature_id="flagstone", found=True)
+        shaft = SetHiddenState(dungeon_id="crypt", level_number=1, x=2, y=3, found=True)
+        print(flagstone.command_type, shaft.feature_id)
+        # set_hidden_state None
+        ```
+    """
+
+    command_type: Literal["set_hidden_state"] = "set_hidden_state"
+    dungeon_id: str
+    """Which dungeon the hidden thing is in, by [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec]. It doesn't have
+    to be the dungeon the party is in."""
+    level_number: int = Field(ge=1)
+    """Which level of that dungeon, counting from 1."""
+    feature_id: str | None = None
+    """The [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec] of the hidden cache, as the adventure document writes
+    it, or `None` to name a transition with `x` and `y` instead. It's the authored id, not a `feature:` handle. Set
+    either this or `x` and `y`."""
+    x: int | None = None
+    """The x coordinate of the cell a hidden transition stands on, or `None` when `feature_id` refers to a cache."""
+    y: int | None = None
+    """The y coordinate of the cell a hidden transition stands on, or `None` when `feature_id` refers to a cache."""
+    side: Direction | None = None
+    """The side of the cell a hidden passage stands on, or `None` for stairs, a trapdoor, or a chute on the cell, which
+    the party takes with [`UseStairs`][osrlib.crawl.commands.UseStairs]."""
+    found: bool
+    """`True` to set the thing found, or `False` to hide it again. It has no default."""
+
+    @model_validator(mode="after")
+    def _feature_or_cell(self) -> SetHiddenState:
+        if self.feature_id is not None:
+            if self.x is not None or self.y is not None or self.side is not None:
+                raise ValueError("name a cache with feature_id or a transition with x and y, not both")
+        elif self.x is None or self.y is None:
+            raise ValueError("name a cache with feature_id, or a transition with both x and y")
+        return self
+
+
 class PlaceParty(Command):
     """Referee: move the party straight to a dungeon cell or to town.
 
@@ -5807,6 +5891,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     HealMember,
     SetMemberCondition,
     ClearMemberCondition,
+    SetHiddenState,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -5856,6 +5941,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RemoveItem,
     RemoveCoins,
     SetTrapState,
+    SetHiddenState,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -5912,7 +5998,8 @@ ConsequenceCommand = Annotated[
     | EndEncounter
     | RemoveItem
     | RemoveCoins
-    | SetTrapState,
+    | SetTrapState
+    | SetHiddenState,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

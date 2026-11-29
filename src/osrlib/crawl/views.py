@@ -164,6 +164,7 @@ from osrlib.crawl._feature_handles import (
     _parse_cell_location,
     _session_feature_handles,
 )
+from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
@@ -1164,9 +1165,13 @@ class ExploredLevelView(_Model):
     areas: tuple[EnteredAreaView, ...] = ()
     """The authored areas the party has entered, with only their walked cells."""
     features: tuple[MapFeatureView, ...] = ()
-    """The features the party can currently see or has discovered."""
+    """The features the party can currently see or has discovered. A construction trick, and a cache that the author
+    hid with [`FeatureSpec.hidden`][osrlib.crawl.dungeon.FeatureSpec.hidden], are listed only once the party has found
+    them."""
     transitions: tuple[TransitionView, ...] = ()
-    """The transitions on known cells, without destinations or gates."""
+    """The transitions on known cells, without destinations or gates. A transition that the author hid with
+    [`TransitionSpec.hidden`][osrlib.crawl.dungeon.TransitionSpec.hidden] is listed only once the party has found it,
+    and until then a hidden passage's side is a wall in `edges`."""
     entrance: Position | None = None
     """The level's entrance when the party knows that cell, otherwise `None`."""
     light: Literal["dark", "daylight"] = "dark"
@@ -3664,6 +3669,8 @@ def _authored_feature_views(session, dungeon_id, level_number, level, known, ent
         ref = f"{dungeon_id}:{level_number}:{feature.id}"
         if feature.kind == "construction_trick" and ref not in session.dungeon_state.found_tricks:
             continue
+        if _cache_unfound(session, ref, feature):
+            continue
         handle = _authored_feature_id(session, dungeon_id, level_number, feature.id)
         features.append(
             MapFeatureView(
@@ -3768,9 +3775,16 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
             *_authored_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
             *_generated_feature_views(session, dungeon_id, level_number, level, known, entered_area_ids, caches),
         ]
+        # A hidden transition the party hasn't found isn't on the map, and a hidden passage's side stays the wall
+        # it is in the level's edges.
+        shown = [
+            transition
+            for transition in level.transitions
+            if not _transition_unfound(session, dungeon_id, level_number, transition)
+        ]
         transitions = tuple(
             TransitionView(position=transition.position, kind=transition.kind, side=transition.side)
-            for transition in level.transitions
+            for transition in shown
             if transition.position in known
         )
         entrance = level.entrance if level.entrance in known else None
@@ -3778,7 +3792,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
         # the view reports it as open.
         passage_edges = {
             edge_key(transition.position, transition.side)
-            for transition in level.transitions
+            for transition in shown
             if transition.kind == "passage" and transition.side is not None
         }
         door_traps = _door_trap_states(session, dungeon_id, level_number, level, walked_by_area)

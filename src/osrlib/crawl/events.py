@@ -125,6 +125,7 @@ __all__ = [
     "GameOverEvent",
     "GroupMovedEvent",
     "HealingPurchasedEvent",
+    "HiddenStateSetEvent",
     "HideAttemptedEvent",
     "HitEffectDueEvent",
     "HoardGeneratedEvent",
@@ -552,12 +553,13 @@ class SearchFind(_Model):
     model_config = ConfigDict(frozen=True)
 
     kind: str
-    """What was found: `"secret_door"`, `"room_trap"`, or `"construction"`."""
+    """What was found: `"secret_door"`, `"room_trap"`, `"construction"`, `"treasure_cache"` for a hidden cache, or
+    `"transition"` for a hidden transition."""
     direction: str | None = None
     """The side of the searched cell the find is on, as a [`Direction`][osrlib.crawl.dungeon.Direction] value: the
-    secret door's side for a secret door, and the door's side for a room trap found through a door or the side the
-    party looked across for one found on the threshold. `None` for a room trap in the searched area and for a
-    construction trick."""
+    secret door's side for a secret door, the door's side for a room trap found through a door or the side the party
+    looked across for one found on the threshold, and the passage's side for a hidden passage. `None` for a room trap
+    in the searched area, a construction trick, a cache, and a hidden stairs, trapdoor, or chute."""
     area_handle: str | None = None
     """The `area:` handle of a room trap's area, the value of
     [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] on the matching `exploration.trap.found`
@@ -567,8 +569,14 @@ class SearchFind(_Model):
     """The `feature:` handle of a construction trick, the
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the trick, and the
     same value as the matching entry of
-    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids]. `None` for every
-    other kind."""
+    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids], or of a hidden cache,
+    the [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the cache from
+    then on. `None` for every other kind."""
+    transition_kind: str | None = None
+    """The kind of a hidden transition the search found, as its
+    [`TransitionView.kind`][osrlib.crawl.views.TransitionView.kind] in the player view: `"stairs_up"`,
+    `"stairs_down"`, `"trapdoor"`, `"chute"`, or `"passage"`. `None` for every other kind of find. An event recorded
+    by osrlib 2.16.0 or earlier has it `None`."""
 
 
 class SearchCompletedEvent(Event):
@@ -599,9 +607,11 @@ class SearchCompletedEvent(Event):
     """What was searched for: `"secret_doors"`, `"room_traps"`, `"construction"`, or
     `"treasure_traps"` for a treasure feature inspected by a thief."""
     found: tuple[str, ...] = ()
-    """What turned up, as references like `"secret_door:north"`, `"room_trap:<area id>"`, or
-    `"construction:<feature id>"`, and empty when nothing did. A room trap found through a door
-    or on the threshold from the searched cell has that side's direction in a third segment,
+    """What turned up, as references like `"secret_door:north"`, `"room_trap:<area id>"`,
+    `"construction:<feature id>"`, `"treasure_cache:<feature id>"` for a hidden cache, or `"transition:<kind>"` for a
+    hidden transition, with the side added for a passage, such as `"transition:passage:east"`, and empty when nothing
+    did. A room trap found through a door or on the threshold from the searched cell has that side's direction in a
+    third segment,
     `"room_trap:<area id>:<direction>"`, and one found inside the searched area has none. A found
     secret door becomes an ordinary door the party can see and use, and a found room trap no longer
     springs on the party."""
@@ -3421,6 +3431,36 @@ class HitEffectDueEvent(Event):
     monster's ability with the same tag, when it has one, holds the description to rule from."""
 
 
+class HiddenStateSetEvent(Event):
+    """A referee set a hidden cache or a hidden transition found, or hidden again.
+
+    Emitted by the referee's [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] when the state changes. It has
+    referee visibility, because the players didn't see the ruling happen in the game. The player view shows a thing set
+    found, and stops showing a thing hidden again, at once.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.hidden.state_set"})
+    """The only message code this event uses."""
+
+    event_type: Literal["hidden_state_set"] = "hidden_state_set"
+    """The event type, `hidden_state_set`, which identifies this class in serialized form."""
+    code: str = "session.hidden.state_set"
+    """The message code, always `session.hidden.state_set`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event records a referee's ruling."""
+    ref: str
+    """Which hidden thing this is, as the entry it has in
+    [`DungeonState.found_caches`][osrlib.crawl.dungeon.DungeonState.found_caches] or
+    [`DungeonState.found_transitions`][osrlib.crawl.dungeon.DungeonState.found_transitions] once found: a feature
+    reference such as `"crypt:1:flagstone"` for a cache, or a cell reference such as `"cell:crypt:1:2,3"` for a
+    transition, with the side added for a passage."""
+    kind: Literal["treasure_cache", "transition"]
+    """`"treasure_cache"` for a hidden cache, or `"transition"` for a hidden transition."""
+    found: bool
+    """Whether the thing is found now, as the command's
+    [`SetHiddenState.found`][osrlib.crawl.commands.SetHiddenState.found] set it."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3496,6 +3536,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ItemsTakenEvent,
     PartyColumnsSetEvent,
     HitEffectDueEvent,
+    HiddenStateSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
