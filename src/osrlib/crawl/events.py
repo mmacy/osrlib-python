@@ -989,6 +989,12 @@ class ItemsGivenEvent(Event):
     item_ids: tuple[str, ...] = ()
     """What was handed over, as catalog ids for mundane gear and instance ids for valuables and
     magic items."""
+    lit_item_ids: tuple[str, ...] = ()
+    """The torches and lanterns in `item_ids` that arrived burning, one entry for each, such as `("lantern",)` for a
+    burning lantern a leaving member handed over. Their lights moved to the recipient with the time they had left, as
+    for [`ItemsTakenEvent.lit_item_ids`][osrlib.crawl.events.ItemsTakenEvent.lit_item_ids]. It's empty when nothing
+    handed over was burning, and on an event that osrlib 2.18.0 or earlier wrote. The entries list the torches before
+    the lanterns, so their order isn't the order of `item_ids`, and the two don't pair up entry by entry."""
     coins_gp_value: int = 0
     """The coins handed over, as their value in gold pieces."""
     coins: Coins = Coins()
@@ -1044,6 +1050,12 @@ class ItemsTakenEvent(Event):
     """The member the goods came from, who is dead, paralysed, or asleep and didn't act."""
     item_ids: tuple[str, ...] = ()
     """What was taken, as catalog ids for mundane gear and instance ids for valuables and magic items."""
+    lit_item_ids: tuple[str, ...] = ()
+    """The torches and lanterns in `item_ids` that arrived burning, one entry for each, such as `("torch",)` for a
+    burning torch taken from a fallen member's hand. Their lights moved to the taker with the time they had left.
+    It's empty when nothing taken was burning, and on an event that osrlib 2.18.0 or earlier wrote. The entries list
+    the torches before the lanterns, so their order isn't the order of `item_ids`, and the two don't pair up entry by
+    entry."""
     coins_gp_value: int = 0
     """The coins taken, as their value in gold pieces."""
     coins: Coins = Coins()

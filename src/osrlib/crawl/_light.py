@@ -13,6 +13,7 @@ from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.combat import burning_oil_pool_definition
 from osrlib.core.effects import _DEFAULT_LIGHT_FEET, EffectDefinition, _light_radius_feet
 from osrlib.core.events import Event
+from osrlib.core.items import MagicItemInstance
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_location import _cell_ref, _level, _location, _position
 from osrlib.crawl._party_members import _consume_item, _find_item, _member_able
@@ -206,7 +207,9 @@ def _light_checks(session, command: LightSource) -> tuple[Any, list[Rejection], 
             return None, [Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})], False
     needs_tinder = not _party_open_flame(session)
     carried = {item_id for item_id in _LIGHTING_ITEMS if _find_item(member, item_id) is not None}
-    rejection = _light_carry_rejection(member.id, command.item_id, carried, open_flame=not needs_tinder)
+    rejection = _light_carry_rejection(
+        member.id, command.item_id, carried, open_flame=not needs_tinder, lantern_free=_lantern_free(session, member)
+    )
     if rejection is not None:
         return None, [rejection], False
     return member, [], needs_tinder
@@ -302,12 +305,16 @@ _LIGHTING_ITEMS = ("torch", "lantern", "oil_flask", "tinder_box")
 """The catalog ids that `_light_carry_rejection` asks about."""
 
 
-def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame: bool) -> Rejection | None:
+def _light_carry_rejection(
+    member_id: str, item_id: str, carried, *, open_flame: bool, lantern_free: bool = True
+) -> Rejection | None:
     """The carrying checks `LightSource` applies to one member, or `None` when they pass.
 
     The command handler and the player view's supplies summary both decide with this function, so the view's
     `light_reserve_usable` can't disagree with the command. A torch needs a torch. A lantern needs a lantern and an
-    oil flask on the same member. When no living member has a flame burning, the member also needs a tinder box.
+    oil flask on the same member, and a lantern of theirs that isn't burning: a lantern burns one flask at a time, so
+    a member whose lanterns all burn can't light another. When no living member has a flame burning, the member also
+    needs a tinder box.
     Lighting a dropped `oil_flask` checks the pile on the party's cell instead of the member's pack, so the handler
     checks the pile before this function and this function asks only for the tinder box.
 
@@ -316,6 +323,7 @@ def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame:
         item_id: `"torch"`, `"lantern"`, or `"oil_flask"`.
         carried: The ids from `_LIGHTING_ITEMS` that the member carries, as `_find_item` finds them.
         open_flame: Whether a living member already has a flame burning, as `_party_open_flame` reports it.
+        lantern_free: Whether the member carries a lantern that isn't burning, as `_lantern_free` reports it.
 
     Returns:
         The rejection the command reports, or `None` when the member passes every carrying check.
@@ -324,6 +332,8 @@ def _light_carry_rejection(member_id: str, item_id: str, carried, *, open_flame:
         return Rejection(code="exploration.item.not_carried", params={"item": item_id})
     if item_id == "lantern" and "oil_flask" not in carried:
         return Rejection(code="exploration.item.not_carried", params={"item": "oil_flask"})
+    if item_id == "lantern" and not lantern_free:
+        return Rejection(code="exploration.light.already_burning", params={"character": member_id})
     if not open_flame and "tinder_box" not in carried:
         return Rejection(code="exploration.light.no_flame", params={"character": member_id})
     return None
@@ -394,3 +404,141 @@ def _handle_extinguish_source(session, command: ExtinguishSource) -> tuple[list[
         events.extend(session.ledger.release(effect.effect_id, session.registry()))
         events.append(LightEvent(code="exploration.light.extinguished", character_id=member.id, source=source))
     return [], events
+
+
+def _burning_lanterns(session, member_id: str) -> list:
+    """The `lantern` light effects burning on a member, in the ledger's order."""
+    return [
+        effect
+        for effect in session.ledger.active_on(member_id, "light")
+        if effect.definition.params.get("source") == "lantern"
+    ]
+
+
+def _lanterns_carried(member) -> int:
+    """How many lanterns a member carries, by the mundane lookup `LightSource` uses."""
+    return sum(
+        instance.quantity
+        for instance in member.inventory.all_instances()
+        if not isinstance(instance, MagicItemInstance) and instance.template.id == "lantern"
+    )
+
+
+_NO_LANTERN = "no_lantern"
+"""The key in a lantern light's effect state that marks a light with no lantern under it.
+
+Only a save from osrlib 2.18.0 or earlier can hold such a light, because those versions left a lantern's light on the
+member a lantern left. [`load_game`][osrlib.persistence.load_game] marks it, through `_mark_lights_without_lanterns`.
+A marked light keeps burning on its holder until it runs out, lights the party as any light does, and never moves,
+goes out with a lantern, or counts against a lantern the member carries."""
+
+
+def _held_lanterns(session, member) -> list:
+    """The member's burning lantern lights that a lantern of theirs holds, in the ledger's order.
+
+    A lantern stays in the pack while it burns, so the member carries a lantern for each of these. A light that
+    `_mark_lights_without_lanterns` marked isn't one of them.
+    """
+    return [effect for effect in _burning_lanterns(session, member.id) if not effect.state.get(_NO_LANTERN)]
+
+
+def _mark_lights_without_lanterns(session) -> None:
+    """Mark each lantern light that no lantern of its holder holds, the newest first, in a session just loaded.
+
+    A save from osrlib 2.18.0 or earlier can hold more lantern lights on a member than the lanterns they carry. Each
+    light beyond the member's lanterns gets `_NO_LANTERN` in its state, so a lantern the member carries, or picks up
+    later, can still be lit. The call draws nothing and adds no event.
+    """
+    for member in session.party.members:
+        held = _held_lanterns(session, member)
+        spare = len(held) - _lanterns_carried(member)
+        for effect in held[len(held) - spare :] if spare > 0 else []:
+            effect.state = {**effect.state, _NO_LANTERN: True}
+
+
+def _lantern_free(session, member) -> bool:
+    """Whether the member carries a lantern that isn't burning: more lanterns than the lights their lanterns hold."""
+    return _lanterns_carried(member) > len(_held_lanterns(session, member))
+
+
+def _lights_that_left(session, member, lanterns_left: int, *, burning_first: bool) -> list:
+    """The held lantern lights that leave `member` with `lanterns_left` of their lanterns, the newest first.
+
+    With `burning_first`, as when a companion takes a helpless member's goods, each lantern that leaves is a burning
+    one while the member has one. Otherwise the member chooses, as when they give or drop, and an unlit spare goes
+    before a burning lantern, so the lights leave only once the unlit lanterns are gone. Either way, no more lights
+    leave than lanterns did.
+    """
+    held = _held_lanterns(session, member)
+    if burning_first:
+        count = min(lanterns_left, len(held))
+    else:
+        unlit = max(0, _lanterns_carried(member) + lanterns_left - len(held))
+        count = min(len(held), lanterns_left, max(0, lanterns_left - unlit))
+    return held[len(held) - count :] if count > 0 else []
+
+
+def _burning_torches(session, member_id: str) -> list:
+    """The `torch` light effects burning on a member, in the ledger's order.
+
+    Lighting a torch uses the item up, so these are the member's burning torches.
+    """
+    return [
+        effect
+        for effect in session.ledger.active_on(member_id, "light")
+        if effect.definition.params.get("source") == "torch"
+    ]
+
+
+def _carry_lantern_lights(session, giver, recipient, lanterns_left: int, *, burning_first: bool) -> int:
+    """Move to `recipient` the lights of the burning lanterns among the `lanterns_left` that left `giver`.
+
+    `GiveItems`, `TakeItems`, a battle's `give_item` declaration, and `RemoveMember` with `give_to` call this after
+    the lanterns move, with the number of lanterns that left. `_lights_that_left` picks the lights, so a take moves a
+    burning lantern before an unlit one and a give hands over an unlit spare first. Each light keeps its effect id
+    and its expiry, so it burns for the time it had. The lantern is in the event that reports the hand-over, which
+    lists it in `lit_item_ids`, and the player view shows the light on its new carrier, so the move adds no event of
+    its own. Returns how many lights moved.
+    """
+    moving = _lights_that_left(session, giver, lanterns_left, burning_first=burning_first)
+    for effect in moving:
+        effect.target_ref = recipient.id
+    return len(moving)
+
+
+def _douse_lanterns(session, member, effects) -> list[Event]:
+    """Put out the given lantern lights of `member`, with the ledger's release and a player `LightEvent` for each."""
+    events: list[Event] = []
+    for effect in effects:
+        events.extend(session.ledger.release(effect.effect_id, session.registry()))
+        events.append(LightEvent(code="exploration.light.extinguished", character_id=member.id, source="lantern"))
+    return events
+
+
+def _douse_dropped_lanterns(session, member, lanterns_left: int) -> list[Event]:
+    """Put out the lights of the burning lanterns among the `lanterns_left` that `member` dropped, with events.
+
+    A dropped lantern goes out, as [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource] puts one out: the oil
+    left in it is lost. The session has no light that burns on a cell and lights the party, so a lantern on the floor
+    can't go on lighting the party. The member chooses what to drop, so an unlit spare goes before a burning lantern.
+    Each light out gives the ledger's release and a player-visible `LightEvent` at `exploration.light.extinguished`.
+    """
+    return _douse_lanterns(session, member, _lights_that_left(session, member, lanterns_left, burning_first=False))
+
+
+def _settle_lantern_lights(session) -> list[Event]:
+    """Put out each held lantern light whose lantern left its holder some other way, and return the events.
+
+    The hand-overs and the drops move or put out the lights of the lanterns they move. A lantern can also leave a
+    member through a referee's `RemoveItem`, a toll a gate or a trigger takes, or an attack that destroys equipment,
+    and the session calls this after every accepted command to put such a light out, the newest first, with an
+    `exploration.light.extinguished` event. A light that `_mark_lights_without_lanterns` marked isn't held, so it
+    burns on. The call draws nothing.
+    """
+    events: list[Event] = []
+    for member in session.party.members:
+        held = _held_lanterns(session, member)
+        spare = len(held) - _lanterns_carried(member)
+        if spare > 0:
+            events.extend(_douse_lanterns(session, member, held[len(held) - spare :]))
+    return events

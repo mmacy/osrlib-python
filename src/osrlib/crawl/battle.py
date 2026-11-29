@@ -2044,7 +2044,7 @@ def _encounter_rate(member_or_monster, session) -> int:
     """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
     if isinstance(member_or_monster, MonsterInstance):
         return _monster_movement_mode(member_or_monster.template).encounter_rate_feet
-    return member_or_monster.movement_rate(session.ruleset) // 3
+    return _party_members._member_movement_rate(session, member_or_monster) // 3
 
 
 def _haste_multiplier(session, entity_id: str, key: str) -> int:
@@ -2542,12 +2542,16 @@ def _front_rows(session, placement: _Placement) -> frozenset[str]:
 def _hide_rejection(session, member, placement: _Placement) -> Rejection | None:
     """Return why a member can't declare `hide` where `placement` puts them, or None when they can.
 
-    A member whose class has no thief skills gets `battle.declaration.hide_not_a_thief`. A member in the first
-    row toward any group still in the fight (see `_front_rows`) gets `battle.declaration.hide_in_front_rank`. Both
-    have the member's id as `character`, and the checks come in that order. The call reads state and takes no draw.
+    A member whose class has no thief skills gets `battle.declaration.hide_not_a_thief`. A member weakened by *raise
+    dead* gets `session.command.member_weakened`. A member in the first row toward any group still in the fight (see
+    `_front_rows`) gets `battle.declaration.hide_in_front_rank`. Each has the member's id as `character`, and the
+    checks come in that order. The call reads state and takes no draw.
     """
     if not member.definition.thief_skills:
         return Rejection(code="battle.declaration.hide_not_a_thief", params={"character": member.id})
+    weakened = _party_members._weakened_rejection(member)
+    if weakened is not None:
+        return weakened
     if member.id in _front_rows(session, placement):
         return Rejection(code="battle.declaration.hide_in_front_rank", params={"character": member.id})
     return None
@@ -4878,13 +4882,14 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
        `session.command.member_incapacitated` when the recipient can't act. Both have the giver's id as
        `character` and the recipient's id as `target`.
     4. `items.curse.stuck` for a magic item whose curse has been revealed, and `exploration.item.not_carried`
-       for an item the giver doesn't carry, or a declaration with no `item_id`.
+       for an item the giver doesn't carry, or a declaration with no `item_id`. A torch burning in the giver's
+       hand counts as a torch they carry, as for `GiveItems`, and goes only when no unlit torch is left.
     5. `battle.declaration.member_out_of_reach` when the two members stand farther than 5' apart in
        `placement` (see `_reach_rejection`).
 
     The recipient is None when there are rejections. The call reads state and takes no draw.
     """
-    from osrlib.crawl import _items
+    from osrlib.crawl import _items, _light
 
     recipient_id, rejections = _sole_target(declaration, giver.id, required=True)
     if recipient_id is None:
@@ -4898,7 +4903,8 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
             rejection.model_copy(update={"params": {**rejection.params, "character": giver.id, "target": recipient_id}})
             for rejection in rejections
         ]
-    rejections = _items._validate_carried(giver, (declaration.item_id or "",), Coins())
+    burning = {"torch": len(_light._burning_torches(session, giver.id))}
+    rejections = _items._validate_carried(giver, (declaration.item_id or "",), Coins(), burning=burning)
     if rejections:
         return None, rejections
     out_of_reach = _reach_rejection(placement, giver.id, recipient.id)
@@ -7633,7 +7639,7 @@ def _group_run_rate(session, group) -> int:
     combatant = session.combatant(group.monster_ids[0])
     living = _living_monsters(session, group)
     if getattr(combatant, "definition", None) is not None:
-        rate = min(member.movement_rate(session.ruleset) for member in living) if living else 0
+        rate = min(_party_members._member_movement_rate(session, member) for member in living) if living else 0
     else:
         rate = _monster_movement_mode(combatant.template).rate_feet
     return rate * _side_move_multiplier(session, living)

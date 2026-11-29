@@ -441,6 +441,21 @@ class TestDrops:
         assert session.flags["after"] is True
         assert [entry.text for entry in session.journal] == ["The wiring ran to the end."]
 
+    def test_a_zero_coin_grant_loads_and_is_dropped_with_a_note(self):
+        """A grant of no coins is refused when it runs (#606), so a document that holds one still loads."""
+        trigger = TriggerSpec(
+            id="empty",
+            when=FlagSetPattern(key="bell"),
+            consequences=(
+                GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins()),
+                SetFlag(key="after", value=True),
+            ),
+        )
+        session = played(with_triggers(trigger))
+        session.execute(SetFlag(key="bell", value=True))
+        assert notes(session) == ["trigger empty: consequence 0 (grant_coins) dropped (items.coins.nothing_named)"]
+        assert session.flags["after"] is True
+
     def test_a_literal_character_id_lands_as_an_ordinary_rejection(self):
         # Hand-built content that never went through validation: the id flows
         # through untouched and the machinery degrades into a drop-and-note.

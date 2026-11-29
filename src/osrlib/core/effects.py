@@ -1311,10 +1311,30 @@ def _melee_bar_categories(params: Mapping[str, Any]) -> tuple[str, ...]:
     return _names_param(params, "bars_melee_from")
 
 
+def _movement_pct_param(params: Mapping[str, Any]) -> int | None:
+    """The share of its bearer's movement rate, in percent, that an effect leaves them: its `movement_multiplier_pct`.
+
+    *Raise dead*'s weakness has 50, for the OSE SRD's "move at half the normal rate". The value is a whole number from
+    1 to 100, because the param slows its bearer and never speeds them up, and a share of 0, which would mean "can't
+    move", isn't a rule any effect has. None when the params don't have the key.
+
+    Raises:
+        ValueError: If the value isn't a whole number, is a boolean, or is outside 1 to 100.
+    """
+    value = _optional_whole_number_param(params, "movement_multiplier_pct")
+    if value is not None and not 1 <= value <= 100:
+        raise ValueError(f"the movement_multiplier_pct param has to be from 1 to 100, got {value!r}")
+    return value
+
+
 def _check_any_effect_params(params: Mapping[str, Any]) -> None:
-    """Check the params that the crawl reads from an effect of any kind: *haste*'s multipliers and the melee bar."""
+    """Check the params that the crawl reads from an effect of any kind.
+
+    They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, and the melee bar.
+    """
     _optional_whole_number_param(params, "attacks_multiplier")
     _optional_whole_number_param(params, "movement_multiplier")
+    _movement_pct_param(params)
     _melee_bar_categories(params)
 
 

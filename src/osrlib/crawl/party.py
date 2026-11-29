@@ -211,8 +211,10 @@ class Party(_Model):
         everybody. Call [`Character.movement_rate`][osrlib.core.character.Character.movement_rate]
         for one character's rate. For the rate a running session uses, call
         [`exploration_rate`][osrlib.crawl.exploration.exploration_rate]. It takes the same minimum,
-        but first halves the rate of a member who has gone too long without food or water, when the
-        `deprivation_penalties` ruleset option is on.
+        but first slows each member as the session does: half rate while the member is `weakened`,
+        and half again for a member who has gone too long without food or water, when the
+        `deprivation_penalties` ruleset option is on. This method reads only the members and the
+        ruleset, so it can't apply either.
 
         Args:
             ruleset: The ruleset whose encumbrance option applies. Encumbrance is the rule that

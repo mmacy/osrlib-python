@@ -3,6 +3,7 @@
 A drop during an encounter and a battle's `give_item` declaration use the same checks and moves as these commands.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from osrlib.core.combat import incapacitated
@@ -20,11 +21,13 @@ from osrlib.core.items import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._hauling import _DENOMINATIONS, _add_to_pile
+from osrlib.crawl._light import _burning_torches, _carry_lantern_lights, _douse_dropped_lanterns, _lanterns_carried
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _release_instance_effects
-from osrlib.crawl._party_members import _consume_item, _grant_mundane, _member_able, _remove_instance
+from osrlib.crawl._party_members import _consume_item, _find_item, _grant_mundane, _member_able, _remove_instance
 from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, TakeItems, UnequipItem
 from osrlib.crawl.dungeon import DroppedItem, DropPile
 from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent, ItemsTakenEvent
+from osrlib.data import load_equipment
 
 
 def _handle_drop_items(session, command: DropItems) -> tuple[list[Rejection], list[Event]]:
@@ -42,16 +45,23 @@ def _handle_drop_items(session, command: DropItems) -> tuple[list[Rejection], li
     return [], events
 
 
-def _validate_carried(member, item_ids: tuple[str, ...], coins: Coins) -> list[Rejection]:
-    """Guard the item/coin handout shared by drop and give.
+def _validate_carried(
+    member, item_ids: tuple[str, ...], coins: Coins, *, burning: Mapping[str, int] | None = None
+) -> list[Rejection]:
+    """Guard the item/coin handout shared by drop, give, and take.
 
-    The member must carry every named item and coin, and no revealed cursed item
-    may leave its bearer.
+    The command must name at least one item or one coin, so a hand-over always moves something. The member must
+    carry every named item and coin, and no revealed cursed item may leave its bearer.
 
     The instance id of a magic item or a valuable identifies one object, so a command
     that lists it twice requests something the member doesn't carry: the object leaves
     on the first listing, and nothing is left for the second.
+
+    `burning` counts lights that the command can take as items although no item is left for them, keyed by catalog
+    id: a take counts the burning torches in a helpless member's hand as torches.
     """
+    if not item_ids and coins.total_coins == 0:
+        return [Rejection(code="exploration.item.nothing_named", params={"character": member.id})]
     counts: dict[str, int] = {}
     named_instances: set[str] = set()
     for item_id in item_ids:
@@ -66,7 +76,7 @@ def _validate_carried(member, item_ids: tuple[str, ...], coins: Coins) -> list[R
             continue
         counts[item_id] = counts.get(item_id, 0) + 1
     for item_id, needed in counts.items():
-        held = sum(
+        held = (burning or {}).get(item_id, 0) + sum(
             instance.quantity
             for instance in member.inventory.all_instances()
             if not isinstance(instance, MagicItemInstance) and instance.template.id == item_id
@@ -89,7 +99,8 @@ def _handle_give_items(session, command: GiveItems) -> tuple[list[Rejection], li
     recipient, rejections = _member_able(session, command.recipient_id)
     if rejections:
         return rejections, []
-    rejections = _validate_carried(giver, command.item_ids, command.coins)
+    burning = {"torch": len(_burning_torches(session, giver.id))}
+    rejections = _validate_carried(giver, command.item_ids, command.coins, burning=burning)
     if rejections:
         return rejections, []
     events = _apply_give(session, giver, recipient, command.item_ids, command.coins)
@@ -130,7 +141,8 @@ def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], li
     taker, source, rejections = _take_rejections(session, command.character_id, command.from_id)
     if rejections:
         return rejections, []
-    rejections = _validate_carried(source, command.item_ids, command.coins)
+    burning = {"torch": len(_burning_torches(session, source.id))}
+    rejections = _validate_carried(source, command.item_ids, command.coins, burning=burning)
     if rejections:
         return rejections, []
     events = _apply_give(session, source, taker, command.item_ids, command.coins, taken=True)
@@ -151,10 +163,31 @@ def _apply_give(
     releases any worn effects first, then arrives unequipped in the recipient's pack. Mundane items merge into a like
     stack, and coins move purse to purse. The closing event is an `ItemsGivenEvent`, or with `taken` an
     `ItemsTakenEvent` whose `character_id` is the recipient, who took the goods from a helpless giver.
+
+    A lit torch is a light on its bearer, because lighting a torch uses the item up, and a burning lantern is a light
+    that the lantern holds. Which of them a `"torch"` or a `"lantern"` in `item_ids` names depends on who chooses:
+
+    - With `taken`, the taker reaches for what burns. Each `"torch"` takes one of the giver's burning torches while
+      they hold one, because a burning torch is in the hand, and an unlit torch from the pack after that. Each
+      `"lantern"` takes a burning lantern while the giver has one, and an unlit one after that.
+    - Otherwise the giver chooses and keeps their light. Each `"torch"` gives an unlit torch from the pack while they
+      have one, and the burning one in the hand after that. Each `"lantern"` gives an unlit spare first, and a member
+      with two burning lanterns who gives one keeps the older light.
+
+    A light that leaves moves to the recipient with the time it has left. The event's `lit_item_ids` lists each torch
+    and lantern that arrived burning.
     """
     events: list[Event] = []
     given: list = []
+    lit: list[str] = []
+    lanterns_before = _lanterns_carried(giver)
+    burning_torches = _burning_torches(session, giver.id)
     for item_id in item_ids:
+        if item_id == "torch" and burning_torches and (taken or _find_item(giver, "torch") is None):
+            burning_torches.pop().target_ref = recipient.id
+            given.append(load_equipment().get("torch"))
+            lit.append("torch")
+            continue
         magic = giver.inventory.magic_item(item_id)
         if magic is not None:
             events.extend(_release_instance_effects(session, magic))
@@ -184,6 +217,8 @@ def _apply_give(
         moved = getattr(coins, denomination)
         setattr(giver_purse, denomination, getattr(giver_purse, denomination) - moved)
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + moved)
+    lanterns_left = lanterns_before - _lanterns_carried(giver)
+    lit.extend(["lantern"] * _carry_lantern_lights(session, giver, recipient, lanterns_left, burning_first=taken))
     names = _goods_name_fields(given)
     if taken:
         events.append(
@@ -191,6 +226,7 @@ def _apply_give(
                 character_id=recipient.id,
                 from_id=giver.id,
                 item_ids=tuple(item_ids),
+                lit_item_ids=tuple(lit),
                 coins_gp_value=coins.value_gp,
                 coins=coins,
                 **names,
@@ -202,6 +238,7 @@ def _apply_give(
                 character_id=giver.id,
                 recipient_id=recipient.id,
                 item_ids=tuple(item_ids),
+                lit_item_ids=tuple(lit),
                 coins_gp_value=coins.value_gp,
                 coins=coins,
                 **names,
@@ -211,7 +248,12 @@ def _apply_give(
 
 
 def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[Event]:
-    """Remove the dropped goods, onto the cell's pile or scattered (pursuit bait)."""
+    """Remove the dropped goods, onto the cell's pile or scattered (pursuit bait).
+
+    A dropped lantern that was burning goes out. The member chooses what to drop, so an unlit spare lantern goes
+    before a burning one, as in a give.
+    """
+    lanterns_before = _lanterns_carried(member)
     goods = DropPile(coins=command.coins)
     dropped: list = []
     for item_id in command.item_ids:
@@ -249,7 +291,8 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
             coins_gp_value=command.coins.value_gp,
             coins=command.coins,
             **_goods_name_fields(dropped),
-        )
+        ),
+        *_douse_dropped_lanterns(session, member, lanterns_before - _lanterns_carried(member)),
     ]
 
 

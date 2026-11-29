@@ -270,6 +270,8 @@ class TestTheViewsRejectionMap:
     def test_the_map_answers_for_every_pair_as_the_command_does(self):
         game = exploring()
         wren, hild, tam, nim = ids(game, "Wren", "Hild", "Tam", "Nim")
+        for member in game.party.members:
+            assert game.execute(GrantItem(character_id=member.id, item_id="torch")).accepted
         kill_member(game, "Wren")
         grant_condition(game.member(tam), Condition.ASLEEP, None)
         grant_condition(game.member(nim), Condition.PETRIFIED, None)
@@ -298,7 +300,7 @@ class TestTheViewsRejectionMap:
         for source, row in rejections.items():
             for taker, expected in row.items():
                 copy = load_game(document)
-                result = copy.execute(TakeItems(character_id=taker, from_id=source))
+                result = copy.execute(TakeItems(character_id=taker, from_id=source, item_ids=("torch",)))
                 assert result.rejections == expected, (source, taker)
 
     def test_the_map_is_empty_in_a_battle_and_old_views_validate_without_it(self):

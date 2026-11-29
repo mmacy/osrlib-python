@@ -166,9 +166,10 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._hidden import _cache_unfound, _transition_unfound
 from osrlib.crawl._items import _take_rejections
-from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
+from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
+from osrlib.crawl._party_members import _member_movement_rate, _slowed_rate
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
@@ -269,7 +270,9 @@ class EncumbranceBandView(_Model):
     """The heaviest load in the band, in coins. The band includes this value, so a member carrying exactly 400
     coins moves at the 120' rate."""
     movement_rate_feet: int
-    """The movement rate in feet per turn of a member whose load is in the band and above the band before it."""
+    """The movement rate in feet per turn of a member whose load is in the band and above the band before it, halved
+    while the member is weakened by *raise dead* and from two days of deprivation under `deprivation_penalties`, as
+    `MemberView.movement_rate_feet` is."""
 
 
 class EncumbranceView(_Model):
@@ -557,9 +560,11 @@ class MemberView(_Model):
     and `"spells"`. Each value is the d20 roll the member needs, as
     [`Character.saves`][osrlib.core.character.Character.saves] gives it."""
     movement_rate_feet: int = 0
-    """How far the member moves in one exploration turn, in feet, as
-    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns it under the
-    session's ruleset. The party moves at the rate of its slowest living member."""
+    """How far the member moves in one exploration turn, in feet: the rate that
+    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns under the
+    session's ruleset, halved while the weakness that *raise dead* leaves lasts, and halved again
+    from two days without food or water under `deprivation_penalties`. *Haste* doesn't double it.
+    The party moves at the rate of its slowest living member."""
     encumbrance: EncumbranceView | None = None
     """What the member carries and where their movement rate changes, under the session's encumbrance option. See
     [`EncumbranceView`][osrlib.crawl.views.EncumbranceView]. The session always fills it. It's `None` only on a
@@ -1825,16 +1830,16 @@ class SuppliesView(_Model):
     """Whether the party has what [`LightSource`][osrlib.crawl.commands.LightSource] needs to light a carried torch
     or lantern now.
 
-    It's true when a living member who can act carries a torch, or carries a lantern and an oil flask, and either
-    carries a tinder box or stands in a party where a living member already has a flame burning. `LightSource`
-    uses the same carrying check. So while the session is in a mode that accepts
-    `LightSource`, `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
+    It's true when a living member who can act carries a torch, or carries a lantern that isn't burning and an oil
+    flask, and either carries a tinder box or stands in a party where a living member already has a flame burning.
+    `LightSource` uses the same carrying check. So while the session is in a mode that accepts `LightSource`,
+    `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
     this is true, and every one is refused when it's false. The flag doesn't depend on the mode. In an encounter or
     a battle, the session refuses `LightSource` with `session.command.wrong_mode` whatever this flag says, so read
     [`PlayerView.mode`][osrlib.crawl.views.PlayerView.mode] to learn whether the party can light anything this
     moment. When the reserve isn't zero and this is false, the likely cause is that no member who carries a torch
-    or a lantern has a tinder box, that the oil and the lantern are in different packs, or that the carriers can't
-    act.
+    or a lantern has a tinder box, that the oil and the lantern are in different packs, that every lantern with oil
+    beside it is already burning, or that the carriers can't act.
 
     An accepted command strikes the tinder box when the party has no flame, and the strike can fail, so an
     accepted command doesn't always light the source. Setting fire to a flask dropped on the
@@ -3217,7 +3222,10 @@ def _supplies_view(session) -> SuppliesView:
         if not usable and not incapacitated(member):
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
-                _light_carry_rejection(member.id, source, carried, open_flame=open_flame) is None
+                _light_carry_rejection(
+                    member.id, source, carried, open_flame=open_flame, lantern_free=_lantern_free(session, member)
+                )
+                is None
                 for source in ("torch", "lantern")
             )
     reserve = totals["torch"] * _burn_rounds("torch")
@@ -3949,7 +3957,7 @@ def _member_view(session, member) -> MemberView:
         armour_class=shown.armour_class,
         armour_class_ascending=shown.armour_class_ascending,
         saves=member.saves.model_dump(),
-        movement_rate_feet=member.movement_rate(session.ruleset),
+        movement_rate_feet=_member_movement_rate(session, member),
         encumbrance=_encumbrance_view(session, member),
         languages=member.languages,
         spell_book=member.spell_book,
@@ -3977,7 +3985,7 @@ def _encumbrance_view(session, member) -> EncumbranceView:
         carried_coins=tracked_weight_coins(inventory, mode),
         max_load_coins=_max_load_coins(inventory, mode) if tracked else None,
         movement_bands=tuple(
-            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=rate)
+            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=_slowed_rate(session, member, rate))
             for up_to, rate in _movement_bands(inventory, mode)
         ),
         carrying_treasure=member.carrying_treasure,

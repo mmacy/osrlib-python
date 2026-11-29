@@ -1051,6 +1051,8 @@ class PickLock(Command):
         - `exploration.lock.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.lock.not_locked` - the party knows the door has no lock left to pick: a thief unlocked it,
@@ -1150,7 +1152,10 @@ class Search(Command):
     """The member who searches, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The
     chance depends on the member's class, so match the searcher to `kind`. An elf finds secret
     doors on 2 in 6. A dwarf finds room traps and construction tricks on 2 in 6. Every other
-    class has 1 in 6 for secret doors and room traps, and no chance at construction tricks."""
+    class has 1 in 6 for secret doors and room traps, and no chance at construction tricks. A
+    member weakened by *raise dead* has the chance of any class whatever their own class, because
+    the better chances are class abilities. A search with no chance makes no roll, but it still uses
+    up the member's attempt at that kind on the cell and takes the turn."""
     kind: Literal["secret_doors", "room_traps", "construction"]
     """Which kind of hidden feature to look for. `secret_doors` checks the four sides of the
     party's cell, and the cell for hidden caches and hidden transitions. `room_traps` checks the
@@ -1185,6 +1190,8 @@ class InspectTreasure(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
           or matches no available treasure cache on this cell.
         - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
@@ -1246,6 +1253,8 @@ class RemoveTreasureTrap(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
           with no trap, or names a trap the party hasn't found.
@@ -1436,6 +1445,14 @@ class DropItems(Command):
     landing in a pile, and can't be picked back up. Dropped coins tempt intelligent pursuers
     and dropped rations tempt unintelligent ones, which can end the pursuit.
 
+    A dropped lantern that was burning goes out, and its oil is lost, as with
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource]. The member chooses, so each
+    `"lantern"` drops an unlit spare first, and a member with two burning lanterns who drops one
+    keeps the older light. An
+    [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] reports the drop, and a
+    [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.extinguished` follows it
+    for each light put out.
+
     Modes:
         `exploring`, `encounter`
 
@@ -1444,6 +1461,7 @@ class DropItems(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
         - `exploration.item.not_carried` - the member doesn't carry one of the items, or
@@ -1484,7 +1502,12 @@ class GiveItems(Command):
     Use it to spread the load across the party, or to put an item in the hands of the
     member who can use it. `character_id` is the giver, and `recipient_id` is the member
     who takes the goods. A magic item that was equipped releases its effects and arrives
-    unequipped in the recipient's pack. Both members must be alive and able to act.
+    unequipped in the recipient's pack. The giver chooses, so they keep their light while they
+    can: each `"lantern"` gives an unlit spare first, and a member with two burning lanterns who
+    gives one keeps the older light. Each `"torch"` gives an unlit torch from the pack first, and the
+    torch burning in the giver's hand only when no unlit one is left. A burning torch or lantern
+    arrives burning, with the time it has left, and `ItemsGivenEvent.lit_item_ids` lists it. Both
+    members must be alive and able to act.
 
     It's legal in town, while exploring, and during an encounter. In town and while
     exploring, it takes no game time. During an encounter, it uses up the encounter round,
@@ -1507,6 +1530,7 @@ class GiveItems(Command):
         - `session.command.member_incapacitated` - the giver or the recipient can't
           act.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           handed over.
         - `exploration.item.not_carried` - the giver doesn't carry one of the items, or
@@ -1554,7 +1578,11 @@ class TakeItems(Command):
     the goods and acts, and `from_id` is the helpless member. The goods change hands as a
     [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
     equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
-    effects first, and everything arrives unequipped in the taker's pack. The helpless member stays
+    effects first, and everything arrives unequipped in the taker's pack. A burning lantern
+    arrives burning, with its light. The taker reaches for what burns: a `"torch"` in `item_ids`
+    takes a torch burning in the helpless member's hand before an unlit one from their pack, and a
+    `"lantern"` takes a burning lantern before an unlit one. Each light moves to the taker with the
+    time it has left. The helpless member stays
     in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
     hand the goods back once they can act.
 
@@ -1585,6 +1613,7 @@ class TakeItems(Command):
         - `session.command.member_incapacitated` - the taker can't act.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be taken.
         - `exploration.item.not_carried` - the member in `from_id` doesn't carry one of the items,
           or enough of the coins.
@@ -1622,7 +1651,10 @@ class TakeItems(Command):
     """What changes hands, one unit per entry, so repeat an id to take more than one. Name items the
     same way as in [`GiveItems.item_ids`][osrlib.crawl.commands.GiveItems.item_ids]: a catalog id
     for a mundane item, and a per-instance id for a magic item, a gem, or a piece of jewellery. The
-    session refuses a per-instance id named twice with `exploration.item.not_carried`."""
+    session refuses a per-instance id named twice with `exploration.item.not_carried`. Each `"torch"`
+    takes one of the member's burning torches while they have one, and an unlit torch after that, so a
+    burning torch counts as a torch they carry. Each `"lantern"` takes a burning lantern while they have
+    one, and an unlit lantern after that. `ItemsTakenEvent.lit_item_ids` lists what arrived burning."""
     coins: Coins = Coins()
     """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
     purse to the taker's."""
@@ -1658,6 +1690,9 @@ class LightSource(Command):
         - `exploration.item.not_carried` - the member doesn't carry the torch or the
           lantern, or carries a lantern and no oil flask. For `oil_flask`, no dropped
           flask is on the cell, which is always so in town.
+        - `exploration.light.already_burning` - `item_id` is `lantern`, and every lantern
+          the member carries is burning. A torch is used up when it's lit, so a member can light
+          a second torch while one burns.
         - `exploration.light.no_flame` - no flame is burning in the party, and the member
           has no tinder box.
 
@@ -3245,7 +3280,8 @@ class BattleDeclaration(_Model):
     stand in the party's front rank: the first row of the ranks toward any group that hasn't fled
     and has a living member. The session judges that where the members will stand once the round's
     declared moves are made, as it judges a melee attack. It refuses a `hide` by a member whose
-    class has no thief skills with `battle.declaration.hide_not_a_thief`, and a `hide` from the
+    class has no thief skills with `battle.declaration.hide_not_a_thief`, a `hide` by a member
+    weakened by *raise dead* with `session.command.member_weakened`, and a `hide` from the
     front rank with `battle.declaration.hide_in_front_rank`, in that order, after the back-stab
     checks and the check of `move`. Each has the member's id as its `character` param.
 
@@ -3889,7 +3925,8 @@ class ResolveBattleRound(Command):
           [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab]
           gives the order in full.
         - Hide declarations: `battle.declaration.hide_not_a_thief` when the member's class
-          has no thief skills, and `battle.declaration.hide_in_front_rank` when the member will
+          has no thief skills, `session.command.member_weakened` when *raise dead*'s weakness
+          is on the member, and `battle.declaration.hide_in_front_rank` when the member will
           stand in the first row of the party's ranks toward a group still in the fight once
           the round's moves are made. The session checks them in that order, after the
           back-stab checks and the check of `move`, and each has the member's id as its
@@ -4221,6 +4258,8 @@ class GrantCoins(Command):
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `items.coins.nothing_named` - `coins` has no coins. As a trigger's consequence or a
+          quest's reward, the interpreter drops the refused grant with a note.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with the coins' value
@@ -4325,6 +4364,7 @@ class RemoveCoins(Command):
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than
           `coins` asks for.
         - `items.coins.insufficient_value` - the purse is worth less than `value_cp`.
+        - `items.coins.nothing_named` - `coins` has no coins.
 
     Events:
         [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins that left the purse, and, for a
@@ -4561,7 +4601,9 @@ class SetMemberCondition(Command):
       standing but statues has fallen, and the session ends in `game_over`.
     - `blind`: the member can't attack, and a gaze doesn't affect them.
     - `silenced` and `feebleminded`: the member can't cast.
-    - `weakened`: the member can't attack or cast, and no healing restores their hit points.
+    - `weakened`: as *raise dead* leaves a character. The member can't attack, cast, turn undead, or
+      use a thief skill, listens and searches at the chance any class has, moves at half rate, and no
+      healing restores their hit points.
     - `entangled`: the member can't move, and can still attack and cast.
     - `invisible`: in a battle, the monsters can't pick the member as a target. The effect has the kind of the
       *invisibility* spell, `invisibility`, so it ends when the member attacks or casts, as the spell's does.
@@ -4797,8 +4839,9 @@ class RemoveMember(Command):
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
     last prepared spells are deleted. An effect the member cast on another member lasts its full
-    duration. A light the member carried goes out with them. A burning torch leaves with its
-    bearer, and a lantern given to `give_to` arrives unlit. Read
+    duration. A burning torch leaves with its bearer. A burning lantern given to `give_to` arrives
+    burning, with the time it has left, because a lantern's light goes with the lantern. Without
+    `give_to`, the lantern and its light leave with the member. Read
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] afterwards to find
     out whether the party still has light.
 

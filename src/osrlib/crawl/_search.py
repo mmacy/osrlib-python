@@ -25,6 +25,7 @@ from osrlib.crawl._party_location import (
     _level,
     _position,
 )
+from osrlib.crawl._party_members import _weakened_rejection
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
 from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, _edge_ref_parts, cell_ref, edge_ref, step
@@ -340,14 +341,18 @@ def _reveal_hidden(session, dungeon_id: str, level_number: int, level, position:
 def _treasure_trap_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
     """The first steps of the `InspectTreasure` and `RemoveTreasureTrap` checks, which read only the member.
 
-    They ask whether a living member is a thief, then whether the member can act. The two commands make the same
-    steps with the same codes. A living member who isn't a thief gets `exploration.trap.not_a_thief` even when they
-    can't act, and a dead member or an unknown id gets the refusal of `_member_able`.
+    They ask whether a living member is a thief, whether the member can act, and whether *raise dead*'s weakness keeps
+    them from using a class ability. The two commands make the same steps with the same codes. A living member who
+    isn't a thief gets `exploration.trap.not_a_thief` even when they can't act, and a dead member or an unknown id
+    gets the refusal of `_member_able`.
     """
     outsider = readings.living_non_thief(character_id)
     if outsider is not None:
         return outsider, (Rejection(code="exploration.trap.not_a_thief", params={"character": outsider.id}),)
-    return readings.able[character_id]
+    member, rejections = readings.able[character_id]
+    if not rejections and (weakened := _weakened_rejection(member)) is not None:
+        rejections = (weakened,)
+    return member, rejections
 
 
 def _inspect_place(readings: _Readings, feature_id: str) -> tuple[Any, str | None, Sequence[str]]:

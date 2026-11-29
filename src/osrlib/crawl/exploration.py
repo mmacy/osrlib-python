@@ -146,7 +146,7 @@ from osrlib.crawl._movement import (
 )
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _daylight, _level, _location
-from osrlib.crawl._party_members import _consume_item, _find_item
+from osrlib.crawl._party_members import _consume_item, _find_item, _member_movement_rate
 from osrlib.crawl._search import _handle_inspect_treasure, _handle_remove_treasure_trap, _handle_search
 from osrlib.crawl._spells import _handle_cast_spell, _handle_learn_spell, _handle_prepare_spells
 from osrlib.crawl._town import (
@@ -301,16 +301,16 @@ def exploration_rate(session) -> int:
     [`DropItems`][osrlib.crawl.commands.DropItems] or [`GiveItems`][osrlib.crawl.commands.GiveItems].
     In the second case the session is already in `game_over`.
 
-    For one character's movement rate rather than the party's, call
-    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], which this function
-    calls for each member.
+    Each member's rate is their rate for their load, from
+    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], slowed in one order:
+    halved while the member is `weakened`, as *raise dead* leaves them, then halved again under the
+    `deprivation_penalties` ruleset flag for a member two or more days into the worse of their food
+    and water tracks. A slowed member slows the whole party. *Haste* doesn't double this rate. The
+    player view's `MemberView.movement_rate_feet` gives each member's slowed rate.
 
     You don't spend the rate yourself. The session counts each step against it on an odometer and
     advances the clock a turn when the odometer fills. The rate changes as the party's load does,
     so read it again after anything that changes what the party carries.
-
-    Under the `deprivation_penalties` ruleset flag, a member two or more days into the worse of
-    their food and water tracks moves at half rate, which slows the whole party.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -356,12 +356,7 @@ def exploration_rate(session) -> int:
     """
     rates = []
     for member in session.party.living_members():
-        rate = member.movement_rate(session.ruleset)
-        if session.ruleset.deprivation_penalties:
-            state = session.deprivation.get(member.id)
-            if state is not None and state.worst >= 2:
-                rate //= 2
-        rates.append(rate)
+        rates.append(_member_movement_rate(session, member))
     return min(rates, default=0)
 
 

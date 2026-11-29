@@ -77,7 +77,7 @@ from osrlib.core._params import _whole_number_param
 from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.dice import ALLOWED_SIDES
-from osrlib.core.effects import kill
+from osrlib.core.effects import Condition, has_condition, kill
 from osrlib.core.events import Event, HitPointsReportedEvent, LevelDrainedEvent
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.rng import RngStream
@@ -1218,6 +1218,12 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
       class's `detect_construction_tricks` ability, which the dwarf has at 2. Otherwise 0, because
       the SRD gives this chance only to dwarves.
 
+    A character with the `weakened` condition, as *raise dead* leaves one, gets the chance that a
+    character of any class has: 1, or 0 for `"construction"`. The OSE SRD's Raise Dead page says
+    the subject "cannot attack, cast spells, or use other class abilities", and each better chance
+    is a class ability on the class's page, used by choice in a listen or a search. Anyone can still
+    listen or search.
+
     Args:
         character: The character searching. For a thief, the function reads the skill row for
             their level.
@@ -1257,6 +1263,10 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
         ```
     """
     _check_definition(character, definition)
+    if kind not in ("listening", "secret_doors", "room_traps", "construction"):
+        raise ValueError(f"unknown detection kind {kind!r}")
+    if has_condition(character, Condition.WEAKENED):
+        return 0 if kind == "construction" else 1
     if kind == "listening":
         if definition.thief_skills:
             return definition.thief_skills[character.level - 1].hear_noise
@@ -1268,10 +1278,8 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
     if kind == "room_traps":
         chance = _ability_chance(definition, "detect_room_traps")
         return chance if chance is not None else 1
-    if kind == "construction":
-        chance = _ability_chance(definition, "detect_construction_tricks")
-        return chance if chance is not None else 0
-    raise ValueError(f"unknown detection kind {kind!r}")
+    chance = _ability_chance(definition, "detect_construction_tricks")
+    return chance if chance is not None else 0
 
 
 class DrainResult(_Model):

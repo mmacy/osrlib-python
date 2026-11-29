@@ -3,7 +3,7 @@
 from typing import Any
 
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import Condition, has_condition
+from osrlib.core.effects import Condition, _movement_pct_param, has_condition
 from osrlib.core.items import ItemInstance, ItemTemplate, MagicItemInstance, ValuableInstance, _remove_by_identity
 from osrlib.core.validation import Rejection
 
@@ -16,6 +16,71 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     if incapacitated(member):
         return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
     return member, []
+
+
+def _weakened_rejection(member) -> Rejection | None:
+    """The refusal of a class ability for a member weakened by *raise dead*, or `None` when the member isn't weakened.
+
+    The OSE SRD's Raise Dead page says the subject "cannot attack, cast spells, or use other class abilities" until
+    the weakness ends. Attacking, casting, and turning undead have codes of their own. A thief skill that the member
+    chooses to use, picking a lock, finding or removing a treasure trap, and hiding in shadows, gets
+    `session.command.member_weakened`, with the member's id as `character`. The call reads the member and takes no
+    draw.
+    """
+    if has_condition(member, Condition.WEAKENED):
+        return Rejection(code="session.command.member_weakened", params={"character": member.id})
+    return None
+
+
+_WEAKENED_PCT = 50
+"""The share of their rate, in percent, that a `weakened` member moves at: the OSE SRD's Raise Dead page says the
+subject will "move at half the normal rate"."""
+
+
+def _movement_pct(session, member) -> int:
+    """The percentage of their rate that a member's state lets them move at: 100, or less while something slows them.
+
+    The `weakened` condition halves it, whatever set it: *raise dead*, or a referee's `SetMemberCondition`. An effect
+    can also slow its bearer with a `movement_multiplier_pct` param, as *raise dead*'s weakness has 50. The smallest
+    of these counts, because two slowing effects don't slow the member twice. The call reads the member and the
+    ledger and takes no draw.
+    """
+    percentages = [
+        value
+        for effect in session.ledger.active_on(member.id)
+        if (value := _movement_pct_param(effect.definition.params)) is not None
+    ]
+    if has_condition(member, Condition.WEAKENED):
+        percentages.append(_WEAKENED_PCT)
+    return min(percentages, default=100)
+
+
+def _slowed_rate(session, member, rate: int) -> int:
+    """A movement rate for the member's load, slowed by what slows the member, rounded down at each step.
+
+    The steps come in one order everywhere: first the load sets `rate`, then the member's slowing effects take it to
+    `_movement_pct` percent, as *raise dead*'s weakness halves it, then a member two or more days into the worse of
+    their food and water tracks moves at half that under the `deprivation_penalties` flag. *Haste*'s doubling comes
+    last, and the caller applies it, to a member alone or, for a party or a group that moves as one, only when all of
+    them are hasted. The call reads state and takes no draw.
+    """
+    rate = rate * _movement_pct(session, member) // 100
+    if session.ruleset.deprivation_penalties:
+        state = session.deprivation.get(member.id)
+        if state is not None and state.worst >= 2:
+            rate //= 2
+    return rate
+
+
+def _member_movement_rate(session, member) -> int:
+    """How far a party member moves in one exploration turn, in feet: their rate for their load, slowed.
+
+    It's [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] under the session's ruleset,
+    slowed as `_slowed_rate` says, before any *haste*. The party's exploration and running rates, a member's
+    encounter rate in a battle, an NPC adventurer group's running rate, and the player view's
+    `MemberView.movement_rate_feet` all read this, so they agree.
+    """
+    return _slowed_rate(session, member, member.movement_rate(session.ruleset))
 
 
 def _living_member(session, character_id: str) -> Any:
