@@ -4719,7 +4719,9 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             fizzled = (
                 None
                 if group is None
-                else _missile_fizzle(session, declaration.character_id, group)
+                else _missile_fizzle(
+                    session, declaration.character_id, group, attack=_find_wielded(member, declaration.weapon_id)
+                )
                 if missile
                 else _melee_fizzle(
                     session,
@@ -5061,8 +5063,13 @@ def _party_attacks(
             if member.inventory.magic_item(declaration.item_id or "") is not None:
                 continue  # magic items resolve in the magic phase (see the adaptations register)
             _stop_hiding(session, member.id)
+            flask = _party_members._find_item(member, declaration.item_id or "")
             thrown = _missile_fizzle(
-                session, member.id, _group_by_id(session, declaration.target_group_id), item_id=declaration.item_id
+                session,
+                member.id,
+                _group_by_id(session, declaration.target_group_id),
+                attack=flask.template if flask is not None else None,
+                item_id=declaration.item_id,
             )
             events.extend(
                 [thrown] if thrown is not None else _resolve_use_item(session, member, declaration, fire_damaged)
@@ -5078,7 +5085,7 @@ def _party_attacks(
         if is_missile != missile:
             continue
         fizzled = (
-            _missile_fizzle(session, member.id, group)
+            _missile_fizzle(session, member.id, group, attack=weapon)
             if is_missile
             else _melee_fizzle(
                 session,
@@ -5100,8 +5107,10 @@ def _party_attacks(
     return events
 
 
-def _missile_fizzle(session, member_id: str, group, *, item_id: str | None = None) -> DeclarationFizzledEvent | None:
-    """Return the fizzle of a declared shot or throw whose group has nobody left to hit, or None.
+def _missile_fizzle(
+    session, member_id: str, group, *, attack=None, item_id: str | None = None
+) -> DeclarationFizzledEvent | None:
+    """Return the fizzle of a declared shot or throw that can't reach anyone in its group now, or None.
 
     The fizzle is a player-visible `DeclarationFizzledEvent` at `battle.missile.fizzled`, with the group's id and a
     reason, as a melee attack's is (see `_melee_fizzle`):
@@ -5110,6 +5119,9 @@ def _missile_fizzle(session, member_id: str, group, *, item_id: str | None = Non
       fizzles with.
     - `battle.declaration.no_target` when the group has no living, visible monster left in its reachable rank, the
       test the pre-phase refuses a shot with.
+    - `combat.attack.out_of_range` when the group now stands beyond the long range of `attack`, the weapon or the
+      flask, for example because it ran from the party earlier in the round. `validate_attack` refuses a shot past
+      long range with the same code before the round.
 
     With `item_id`, the declaration throws a flask of oil or holy water, and the event has the flask as `item_id`, so
     a client can tell the player that the member still has it. The member spends no ammunition and no flask. The
@@ -5119,6 +5131,12 @@ def _missile_fizzle(session, member_id: str, group, *, item_id: str | None = Non
         reason = "battle.declaration.unknown_group"
     elif not _monster_pool(session, group):
         reason = "battle.declaration.no_target"
+    elif (
+        attack is not None
+        and _range_band_modifier(attack, AttackContext(distance_feet=_member_distance(session, member_id, group)))
+        is None
+    ):
+        reason = "combat.attack.out_of_range"
     else:
         return None
     return DeclarationFizzledEvent(

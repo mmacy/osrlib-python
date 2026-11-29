@@ -401,11 +401,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "battle.missile.fizzled": lambda event: (
         f"{event.actor_id} "
-        + (
-            "finds no group left to hit"
-            if event.reason == "battle.declaration.unknown_group"
-            else "finds nothing left to hit in"
-        )
+        + {
+            "battle.declaration.unknown_group": "finds no group left to hit",
+            "combat.attack.out_of_range": "can't reach",
+        }.get(event.reason or "", "finds nothing left to hit in")
         + (f" {event.group_id or 'the group'}" if event.reason != "battle.declaration.unknown_group" else "")
         + (", and keeps the flask." if event.item_id else ", and makes no attack.")
     ),

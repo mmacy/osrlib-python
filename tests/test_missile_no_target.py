@@ -91,3 +91,23 @@ def test_a_fizzled_throw_or_shot_spends_nothing_and_draws_nothing():
         assert _quantity(game, "Hild", "oil_flask") == _quantity(control, "Hild", "oil_flask") == 2
         assert _quantity(game, "Hild", "crossbow_bolts") == _quantity(control, "Hild", "crossbow_bolts")
         assert state_without_logs(game)["rng_streams"] == state_without_logs(control)["rng_streams"]
+
+
+def test_a_throw_at_a_group_that_ran_past_the_weapons_long_range_fizzles():
+    """Nim's dagger reaches 30'. The goblins run to 85' before the missile step, so the throw fizzles."""
+    from positions_fixtures import battle, group_id, round_, seeds
+
+    for seed in seeds(roster=(NIM, HILD), count=2, distance=25):
+        game = battle(roster=(NIM, HILD), count=2, distance=25, first_seed=seed)
+        game.encounter.groups[0].fleeing = True
+        nim = named(game, "Nim")
+        result = round_(game, declare(nim, "attack", target_group_id=group_id(game), weapon_id="dagger"))
+        events = list(result.events)
+        if not monsters_first(game, events) or game.encounter is None:
+            continue
+        assert game.encounter.groups[0].distance_feet > 30
+        fizzles = [event for event in events if isinstance(event, DeclarationFizzledEvent) and event.actor_id == nim]
+        assert [(event.code, event.reason) for event in fizzles] == [(MISSILE_FIZZLED, "combat.attack.out_of_range")]
+        assert attacks_by(events, nim) == []
+        return
+    raise AssertionError("precondition: no seed had the goblins act first")
