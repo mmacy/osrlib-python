@@ -59,8 +59,9 @@ def test_a_monster_fights_again_in_the_round_its_roll_names():
             adventure=ADVENTURE,
             first_seed=first_seed,
         )
-        # A far group keeps the battle running while the hulk is down.
-        assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=120)).accepted
+        # A far group keeps the battle running while the hulk is down. A skeleton never checks morale, so the hulk's
+        # death, which the whole monster side checks for, can't send it away.
+        assert game.execute(SpawnMonsters(template_id="skeleton", count_fixed=1, distance_feet=120)).accepted
         hold_monsters(game)
         hulk_id = game.encounter.groups[0].monster_ids[0]
         events = play(game, strike(game, named(game, HILD[0]), group=group_id(game)))
