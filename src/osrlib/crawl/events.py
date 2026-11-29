@@ -154,6 +154,7 @@ __all__ = [
     "ObjectiveRevealedEvent",
     "PartyLineMovedEvent",
     "PartyMovedEvent",
+    "PartyRanksChangedEvent",
     "PartyReorderedEvent",
     "ProvisionsEvent",
     "PursuitEvent",
@@ -1731,6 +1732,55 @@ class PartyLineMovedEvent(Event):
     show at that moment."""
 
 
+class PartyRanksChangedEvent(Event):
+    """The party's ranks, or a group's front rank, changed in a battle without a move.
+
+    The movement events, [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent],
+    [`MemberWithdrewEvent`][osrlib.crawl.events.MemberWithdrewEvent], and
+    [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent], state the ranks as each move leaves
+    them. Other things change the ranks too. A member who dies leaves the rows, and the next member
+    takes the place. A group that is wiped out or gets away can make another group the nearest one,
+    which the rows measure toward. A group that splits adds a group with a front rank of its own.
+
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and by
+    [`EngageBattle`][osrlib.crawl.commands.EngageBattle] when the monsters get a free round. The
+    session compares the ranks with the values it last stated to the players, by the player view
+    before the command, by a movement event, or by an earlier one of these events. It checks after
+    each step that can change them: each party member's attack, cast, turning, or device use, each
+    monster group's turn and each of its actions, each slow attack, and the end of the round. When
+    the values differ, this event comes right after the events of the step that changed them. So a
+    battle screen that starts from the player view before the round and applies the movement events,
+    the [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent]s, and these events in order
+    ends with the ranks and distances of the player view after the round. No event comes once the
+    battle has ended, because the positions end with it.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.ranks.changed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["party_ranks_changed"] = "party_ranks_changed"
+    """The event type, `party_ranks_changed`, which identifies this class in serialized form."""
+    code: str = "battle.ranks.changed"
+    """The message code, always `battle.ranks.changed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees who stands where."""
+    ranks: tuple[tuple[str, ...], ...] = ()
+    """The party's ranks toward the nearest group after the change, nearest row first, each row in
+    marching order. It's what [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] would
+    show at that moment, from the same code."""
+    front_rank: tuple[str, ...] = ()
+    """The first row of `ranks`, or empty when `ranks` is empty. It's what
+    [`EncounterView.front_rank`][osrlib.crawl.views.EncounterView.front_rank] would show at that
+    moment."""
+    group_front_ranks: Annotated[Mapping[str, tuple[str, ...]], FrozenMap] = FrozenMap()
+    """For every group in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], keyed by
+    group id, the members in its front rank within 5' of it after the change, in marching order.
+    Each value is what that group's
+    [`EncounterGroupView.front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] would show at
+    that moment, from the same code. The keys are the groups the player view lists, and the values
+    are party member ids, so the field contains no monster id."""
+
+
 class HideAttemptedEvent(Event):
     """A party member tried to hide in shadows during a battle.
 
@@ -3007,6 +3057,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     MemberMovedEvent,
     MemberWithdrewEvent,
     PartyLineMovedEvent,
+    PartyRanksChangedEvent,
     HideAttemptedEvent,
     MonsterFledEvent,
     MonsterEscapedEvent,

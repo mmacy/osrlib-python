@@ -705,11 +705,13 @@ def _digest(game: GameSession) -> str:
     `item_names` and `item_names_plural` and `EquipmentDestroyedEvent`'s `saved_item_names` and
     `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437), and
     `MonsterDefeatedEvent.family_id` and `group_id` (#441). It also leaves out the movement events' `ranks`,
-    `front_rank`, and `group_front_ranks` and every `PartyLineMovedEvent` (#439), which report positions the battle
-    state already contains and take no draw.
+    `front_rank`, and `group_front_ranks`, every `PartyLineMovedEvent`, and every `PartyRanksChangedEvent` (#439).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
-    events = [event for event in events if event["event_type"] != "party_line_moved"]
+    # The rule above leaves out a new field only while it holds its default. The rank fields and these two events are
+    # the exception: they hold values in every battle, but they restate positions and ranks that the battle state
+    # already holds, and they take no draw, so leaving them out can't hide a change in the draws.
+    events = [event for event in events if event["event_type"] not in ("party_line_moved", "party_ranks_changed")]
     for event in events:
         if event["event_type"] == "death" and event["poison"] is False:
             del event["poison"]

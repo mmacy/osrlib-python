@@ -96,6 +96,9 @@ You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.e
   line changes.
 - [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent] when the party line moves back,
   which changes every advance and every group's distance by the same amount.
+- [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] when the party's ranks or
+  a group's front rank change without a move, as when a member dies, right after the events of the
+  step that changed them.
 - [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] when a group fails its morale check
   and flees, and when the turned and afraid members of a group split off as a new group and flee.
 - [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent] when a running group gets away
@@ -445,6 +448,7 @@ from osrlib.crawl.events import (
     MonsterFledEvent,
     MonstersLeftBehindEvent,
     PartyLineMovedEvent,
+    PartyRanksChangedEvent,
     SpellDeclaredEvent,
 )
 from osrlib.crawl.party import _anyone_standing, _stands
@@ -2189,11 +2193,11 @@ def _group_front_ranks(session, placement: _Placement) -> dict[str, tuple[str, .
     return {group.id: tuple(_reachable_front_rank(group, placement)) for group in session.encounter.groups}
 
 
-def _rank_fields(session) -> dict:
-    """The rank fields that a movement event includes, read from the battle as it stands after the move.
+def _current_rank_fields(session) -> dict:
+    """The rank fields read from the battle as it stands: the values the player view would show at this moment.
 
-    They're the values the player view would show at that moment: `ranks` and `front_rank` as in `EncounterView`,
-    and `group_front_ranks` as each `EncounterGroupView.front_rank`. The call reads state and takes no draw.
+    They're `ranks` and `front_rank` as in `EncounterView`, and `group_front_ranks` as each
+    `EncounterGroupView.front_rank`. The call reads state and takes no draw.
     """
     placement = _placement(session)
     ranks = _ranks_toward_nearest(session, placement)
@@ -2202,6 +2206,41 @@ def _rank_fields(session) -> dict:
         "front_rank": tuple(ranks[0]) if ranks else (),
         "group_front_ranks": _group_front_ranks(session, placement),
     }
+
+
+def _rank_fields(session) -> dict:
+    """The rank fields a movement event includes, read after the move, and recorded as stated to the players.
+
+    `_ranks_check` compares the battle against the values recorded here. The call takes no draw.
+    """
+    fields = _current_rank_fields(session)
+    session._ranks_stated = fields
+    return fields
+
+
+def _state_ranks(session) -> None:
+    """Record the rank fields as the players know them when a battle command starts, from the player view."""
+    session._ranks_stated = _current_rank_fields(session)
+
+
+def _ranks_check(session) -> list[Event]:
+    """Report a change of the rank fields that no movement event stated, as a `PartyRanksChangedEvent`.
+
+    The session calls this after each step of a battle command that can change who stands where: each party
+    member's attack, cast, turning, or device use, each monster group's turn and each of its actions, a group
+    split, each slow attack, and the end of the round. It compares the rank fields with the values last stated to
+    the players, by the player view before the command, a movement event, or an earlier one of these events, and
+    returns an event when they differ. So a death, a group wiped out or escaped, or a split shows up right after
+    the events of the step that caused it, whatever the cause. Outside a battle, it returns nothing. The call
+    takes no draw and changes no game state.
+    """
+    if session.battle is None or session.encounter is None or session._ranks_stated is None:
+        return []
+    fields = _current_rank_fields(session)
+    if fields == session._ranks_stated:
+        return []
+    session._ranks_stated = fields
+    return [PartyRanksChangedEvent(**fields)]
 
 
 def _front_rows(session, placement: _Placement) -> frozenset[str]:
@@ -3160,10 +3199,12 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
     session.battle = state
     session.mode = SessionMode.BATTLE
+    _state_ranks(session)
     events: list[Event] = [BattleStartedEvent()]
     for group in session.encounter.groups:
         events.extend(_flee_if_unwilling(session, group))
     events.extend(_split_off_shaken(session))
+    events.extend(_ranks_check(session))
     end_events = _check_ends(session, party_retreating=False)
     if end_events is not None:
         return [*events, *end_events]
@@ -3171,6 +3212,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
         events.extend(_monster_block(session, free_round=True))
         state.round += 1
         events.extend(session.advance_rounds(1))
+        events.extend(_ranks_check(session))
         end_events = _check_ends(session, party_retreating=False)
         if end_events is not None:
             events.extend(end_events)
@@ -4632,6 +4674,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     mirrored = frozenset(
         member.id for member, declaration in by_member.values() if declaration.gaze_defense == "mirror"
     )
+    _state_ranks(session)
     state.round += 1
     events: list[Event] = [BattleRoundEvent(round=state.round)]
 
@@ -4690,6 +4733,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     def party_block() -> list[Event]:
         block: list[Event] = []
         block.extend(_party_movement(session, by_member, trades, formation))
+        block.extend(_ranks_check(session))
         # The movement step ends with the hides, so damage from here on ends an attempt.
         hidden_at = len(block)
         block.extend(
@@ -4788,6 +4832,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             events.extend(
                 _attack_comes_up(session, member, declaration, from_hiding, fired_this_round, fire_damaged_groups)
             )
+            events.extend(_ranks_check(session))
         end = _check_ends(session, party_retreating=False)
         if end is not None:
             events.extend(end)
@@ -4801,6 +4846,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             hider = session.member(member_id)
             if incapacitated(hider) or has_condition(hider, Condition.CONFUSED):
                 _stop_hiding(session, member_id)
+        events.extend(_ranks_check(session))
         end = _check_ends(session, party_retreating=formation == "retreat")
         if end is not None:
             events.extend(end)
@@ -5116,6 +5162,8 @@ def _party_attacks(
     """
     events: list[Event] = []
     for member, declaration in by_member.values():
+        # A change of ranks that the previous member's attack caused comes right after that attack's events.
+        events.extend(_ranks_check(session))
         staff = _strike_staff(member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
@@ -5166,6 +5214,7 @@ def _party_attacks(
             slow_attacks.append((member, declaration, is_missile))
             continue
         events.extend(_attack_comes_up(session, member, declaration, from_hiding, fired, fire_damaged))
+    events.extend(_ranks_check(session))
     return events
 
 
@@ -5724,6 +5773,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
     """
     events: list[Event] = []
     for member, declaration in by_member.values():
+        # A change of ranks that the previous member's magic caused comes right after that magic's events.
+        events.extend(_ranks_check(session))
         if declaration.action not in ("cast", "turn_undead", "use_item", "give_item"):
             continue
         if incapacitated(member) or has_condition(member, Condition.CONFUSED):
@@ -5854,6 +5905,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
         events.extend(_split_off_shaken(session))
         events.extend(_track_concentration(session, member.id, spell, result, state))
         acted.add(member.id)
+    events.extend(_ranks_check(session))
     # Any declaration other than a cast or a hold releases the actor's concentration.
     # That includes a turning, even one that didn't resolve (see the adaptations register).
     for member, declaration in by_member.values():
@@ -5907,6 +5959,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     """
     events: list[Event] = []
     for member, declaration in by_member.values():
+        events.extend(_ranks_check(session))
         if incapacitated(member) or not has_condition(member, Condition.CONFUSED):
             continue
         stance_modifier = _gaze_stance_modifier(member, declaration)
@@ -5971,6 +6024,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                 blow = _party_blow(session, member, target, weapon, context, missile=False)
                 events.extend(blow)
                 events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
+    events.extend(_ranks_check(session))
     return events
 
 
@@ -6226,6 +6280,8 @@ def _monster_block(
     retreat_reach = retreat_reach or {}
     events = _split_off_shaken(session)
     for group in list(session.encounter.groups):
+        # A change of ranks that the previous group's turn caused comes right after that turn's events.
+        events.extend(_ranks_check(session))
         if group.fled or not _living_monsters(session, group):
             continue
         if not free_round:
@@ -6255,6 +6311,7 @@ def _monster_block(
         _note_damage(session, events)
         moved = False
         for action in actions:
+            events.extend(_ranks_check(session))
             ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
             if ready is None:
                 continue
@@ -6290,6 +6347,7 @@ def _monster_block(
                 potion = ready.target
                 events.extend(_magic_items._use_potion(session, actor, actor, potion, magic_item_template(potion)))
             _note_damage(session, events)
+    events.extend(_ranks_check(session))
     return events
 
 

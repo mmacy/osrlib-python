@@ -17,22 +17,32 @@ from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.battle import BattleRoundPreview, preview_battle_round
-from osrlib.crawl.commands import SpawnMonsters
+from osrlib.crawl.commands import EngageBattle, EnterDungeon, ResolveBattleRound, SessionMode, SpawnMonsters
 from osrlib.crawl.events import (
     GroupMovedEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
+    MonsterEscapedEvent,
     PartyLineMovedEvent,
+    PartyRanksChangedEvent,
     parse_any_event,
 )
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import EncounterView, PlayerView
 from osrlib.messages import format_message
 from positions_fixtures import (
     HILD,
     NIM,
+    OSRIC,
+    WREN,
+    HoldPolicy,
+    able,
     attach,
     battle,
+    character,
     close,
+    corridor,
     declare,
     group_id,
     hall,
@@ -226,11 +236,14 @@ class Board:
             self.advance_feet[event.character_id] = event.advance_feet
         elif isinstance(event, GroupMovedEvent):
             self.distance_feet[event.group_id] = event.distance_feet
-        elif not isinstance(event, MemberWithdrewEvent):
+        elif not isinstance(event, (MemberWithdrewEvent, PartyRanksChangedEvent)):
             return
         self.ranks = event.ranks
         self.front_rank = event.front_rank
         self.group_front_rank.update(event.group_front_ranks)
+        # Every living member stands in a row, so a member who has left the rows has died.
+        standing = {member_id for row in self.ranks for member_id in row}
+        self.advance_feet = {member_id: feet for member_id, feet in self.advance_feet.items() if member_id in standing}
 
     def member_distance_feet(self) -> dict[str, dict[str, int]]:
         return {
@@ -437,3 +450,157 @@ class TestTheFieldsOnTheEvents:
         event = parse_any_event({**record, "visibility": "player"})
 
         assert event.ranks == () and event.front_rank == () and event.group_front_ranks == {}
+
+
+# ---------------------------------------------------------------------- changes of rank that no move states
+
+
+def replayed(game, *declared) -> tuple[list, Board]:
+    """Play one round and apply its events to a board read from the view before the round."""
+    board = Board(encounter(game))
+    events = play(game, *declared)
+    for event in events:
+        board.apply(event)
+    return events, board
+
+
+def after(events, kind, *, after_index: int) -> list:
+    return [event for event in events[after_index + 1 :] if isinstance(event, kind)]
+
+
+def passed_by_the_near_group(game) -> tuple[str, str]:
+    """Goblins 5' from the line, and more goblins 60' away. Nim stands 40' forward, past the near goblins.
+
+    Nim is 35' from the near goblins and 20' from the far ones, so the rows toward the two groups differ. The
+    positions are set on the battle state, as `test_monster_reach.py` sets a passed member.
+    """
+    assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60)).accepted
+    near, far = (group.id for group in game.encounter.groups)
+    game.battle.advance_feet[named(game, "Nim")] = 40
+    return near, far
+
+
+class TestChangesOfRankThatNoMoveStates:
+    def test_a_front_rank_member_who_dies_leaves_the_rows_and_the_event_says_so(self):
+        game = battle(distance=5)
+        hild, osric, nim = ids(game, "Hild", "Osric", "Nim")
+        game.member(hild).current_hp = 1
+        for _ in range(12):
+            events, board = replayed(game)
+            deaths = [index for index, event in enumerate(events) if getattr(event, "event_type", "") == "death"]
+            if deaths:
+                break
+        else:
+            raise AssertionError("precondition: the goblins killed Hild")
+        assert events[deaths[0]].target_id == hild
+        (changed,) = after(events, PartyRanksChangedEvent, after_index=deaths[0])
+        assert changed.front_rank == (osric, nim), "Nim steps into Hild's place"
+        assert game.battle is not None, "precondition: the battle goes on"
+        assert as_board(board) == as_view(encounter(game))
+
+    def test_a_group_wiped_out_makes_another_group_the_nearest(self):
+        game = battle(distance=5)
+        hold_monsters(game)
+        hild, osric, nim = ids(game, "Hild", "Osric", "Nim")
+        near, far = passed_by_the_near_group(game)
+        hold_monsters(game)
+        assert encounter(game).ranks[-1] == (nim,), "precondition: toward the near goblins, Nim is in the last row"
+        for monster_id in game.encounter.groups[0].monster_ids:
+            game.combatant(monster_id).current_hp = 1
+        for _ in range(12):
+            events, board = replayed(
+                game, *(declare(member_id, "attack", target_group_id=near) for member_id in (hild, osric))
+            )
+            changed = [event for event in events if isinstance(event, PartyRanksChangedEvent)]
+            if changed:
+                break
+        else:
+            raise AssertionError("precondition: the party killed the near goblins")
+        assert changed[-1].front_rank == (nim,), "Nim is the nearest member to the far goblins"
+        assert as_board(board) == as_view(encounter(game))
+
+    def test_a_group_that_escapes_leaves_the_board_as_the_view_shows_it(self):
+        """The near goblins run and get away. The rows toward them and toward the far goblins agree by then, so the
+        escape itself needs no event, and the board still matches the view in every round."""
+        game = battle(distance=5)
+        near, far = passed_by_the_near_group(game)
+        game.action_policies[far] = HoldPolicy()
+        for index, monster_id in enumerate(game.encounter.groups[0].monster_ids):
+            game.combatant(monster_id).conditions = (
+                ActiveCondition(condition=Condition.AFRAID, effect_id=f"effect-990{index}"),
+            )
+        escaped = False
+        for _ in range(12):
+            events, board = replayed(game)
+            assert as_board(board) == as_view(encounter(game))
+            if any(isinstance(event, MonsterEscapedEvent) for event in events):
+                escaped = True
+                break
+        assert escaped, "precondition: the near goblins got away"
+        assert encounter(game).groups[0].fled
+
+
+SWEEP_SEEDS = range(24)
+"""The seeds of the sweep's battles. Each battle plays up to `SWEEP_ROUNDS` rounds."""
+
+SWEEP_ROUNDS = 4
+
+
+def sweep_battle(seed: int):
+    """Four members with few hit points against goblins, in the hall or the corridor, or None when no battle opens."""
+    members = [character(name, class_id, level=1, hp=3 + seed % 4) for name, class_id in (HILD, OSRIC, NIM, WREN)]
+    game = GameSession.new(Party(members=members), hall() if seed % 2 else corridor(), seed=seed)
+    assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
+    result = game.execute(
+        SpawnMonsters(template_id="goblin", count_fixed=2 + seed % 3, distance_feet=10 + seed % 4 * 10)
+    )
+    if not result.accepted:
+        return None
+    if game.mode is SessionMode.ENCOUNTER:
+        game.execute(EngageBattle())
+    return game if game.mode is SessionMode.BATTLE else None
+
+
+def sweep_plan(game, seed: int, round_number: int) -> list:
+    """A mix of declarations that changes with the seed and the round: holds, closes, attacks, and withdrawals."""
+    target = next(group.id for group in game.encounter.groups if not group.fled)
+    plan = []
+    for index, member_id in enumerate(able(game)):
+        choice = (seed + round_number + index) % 4
+        if choice == 1:
+            plan.append(declare(member_id, "attack", target_group_id=target, move="close"))
+        elif choice == 2:
+            plan.append(declare(member_id, "move", move="close", target_group_id=target))
+        elif choice == 3:
+            plan.append(withdraw(member_id))
+        else:
+            plan.append(declare(member_id))
+    return plan
+
+
+class TestTheEventsStateEveryChangeOfRankAndDistance:
+    def test_a_board_built_from_each_rounds_events_equals_the_view_after_it(self):
+        """Default-policy battles with deaths on both sides: after every round, the board matches the view."""
+        rounds = 0
+        changes = 0
+        for seed in SWEEP_SEEDS:
+            game = sweep_battle(seed)
+            if game is None:
+                continue
+            for round_number in range(SWEEP_ROUNDS):
+                if game.battle is None:
+                    break
+                board = Board(encounter(game))
+                result = game.execute(ResolveBattleRound(declarations=tuple(sweep_plan(game, seed, round_number))))
+                if not result.accepted:
+                    result = game.execute(ResolveBattleRound(declarations=tuple(declare(m) for m in able(game))))
+                assert result.accepted, [rejection.code for rejection in result.rejections]
+                if game.battle is None:
+                    break
+                for event in result.events:
+                    board.apply(event)
+                changes += sum(isinstance(event, PartyRanksChangedEvent) for event in result.events)
+                assert as_board(board) == as_view(encounter(game)), (seed, round_number)
+                rounds += 1
+        assert rounds >= 40, "precondition: the sweep played enough rounds"
+        assert changes > 0, "precondition: some rounds changed the ranks without a move"
