@@ -12,10 +12,20 @@ from pathlib import Path
 
 import pytest
 
+from osrlib.core.clock import TimeUnit
+from osrlib.core.combat import COMBAT_STREAM, AttackContext, attack_roll, validate_attack
+from osrlib.core.effects import Condition, EffectDefinition, ModifierSpec, has_condition
+from osrlib.core.events import AttackRolledEvent, DamageDealtEvent
 from osrlib.core.monsters import MissileSupply, MonsterAttack, spawn_monster
 from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.battle import MonsterAction, group_front_rank
+from osrlib.crawl.commands import AdvanceTime, ResolveBattleRound, SessionMode
 from osrlib.data import load_monsters
-from osrlib.persistence import load_game
+from osrlib.persistence import load_game, save_game
+from test_battle import battle_session, hold_all
+
+HIT_CODES = frozenset({"combat.attack.hit", "combat.attack.auto_hit"})
 
 SRD = Path(__file__).resolve().parents[1] / "srd"
 SAVE_2_16_0 = Path(__file__).parent / "saves" / "manticore_battle_2.16.0.json"
@@ -137,3 +147,210 @@ class TestTheSupply:
             assert (manticore.missiles_spent, manticore.missiles_day) == (0, 0)
             # The save carries the template it was spawned from, so the 2.16.0 manticore keeps its spikes unranged.
             assert manticore.template.attacks[1].attacks[0].range_feet is None
+
+
+# ---------------------------------------------------------------------- resolution
+
+
+class ShootPolicy:
+    """A game's own policy: every living monster shoots one routine at one member."""
+
+    def __init__(self, routine: int, target_index: int = 0) -> None:
+        self.routine = routine
+        self.target_index = target_index
+
+    def choose(self, session, group, stream):
+        target = session.party.living_members()[self.target_index]
+        return [
+            MonsterAction(monster_id=monster_id, kind="shoot", target_id=target.id, routine=self.routine)
+            for monster_id in group.monster_ids
+            if not has_condition(session.combatant(monster_id), Condition.DEAD)
+        ]
+
+
+class HoldPolicy:
+    """A game's own policy: every monster holds."""
+
+    def choose(self, session, group, stream):
+        return [MonsterAction(monster_id=monster_id, kind="hold") for monster_id in group.monster_ids]
+
+
+def _shooting(template_id: str, *, count: int = 1, distance: int = 60, seed: int = 5, routine: int = 1, target=0):
+    session = battle_session(template_id, count=count, distance=distance, seed=seed)
+    assert session.mode is SessionMode.BATTLE
+    for member in session.party.members:
+        # Enough hit points to take a whole volley, so the attacks don't stop at the target's death.
+        member.max_hp = member.current_hp = 400
+    session.action_policies[session.encounter.groups[0].id] = ShootPolicy(routine, target)
+    return session
+
+
+def _group_monsters(session) -> list:
+    return [session.monsters[monster_id] for monster_id in session.encounter.groups[0].monster_ids]
+
+
+def _hold(session) -> list:
+    result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+    assert result.accepted
+    return list(result.events)
+
+
+def _monster_rolls(session, events) -> list[AttackRolledEvent]:
+    return [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id in session.monsters]
+
+
+def _attach(session, target_id: str, definition: EffectDefinition) -> None:
+    effect, _ = session.ledger.attach(
+        definition, target_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+    assert effect is not None
+
+
+class TestAShot:
+    def test_a_manticore_throws_six_spikes_from_60_feet_with_no_range_modifier(self):
+        session = _shooting("manticore")
+        manticore = _group_monsters(session)[0]
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert [event.attack_name for event in rolls] == ["tail spike"] * 6
+        assert all(event.modifier == 0 for event in rolls if event.roll is not None)
+        assert manticore.missiles_spent == 6
+        assert session.encounter.groups[0].distance_feet == 60, "the group shoots from where it stands"
+
+    def test_the_spikes_run_out_after_24_and_regrow_2_each_day(self):
+        session = _shooting("manticore", distance=120)
+        manticore = _group_monsters(session)[0]
+        for _ in range(4):
+            assert len(_monster_rolls(session, _hold(session))) == 6
+        assert manticore.missiles_spent == 24
+
+        assert _monster_rolls(session, _hold(session)) == [], "a manticore with no spikes left makes no shot"
+
+        assert session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY)).accepted
+        assert [event.attack_name for event in _monster_rolls(session, _hold(session))] == ["tail spike"] * 2
+        assert manticore.missiles_spent == 24
+
+    def test_a_skipped_shot_draws_nothing(self):
+        """A blind giant's shot is skipped, and the round draws what it would if the giant had held."""
+        outcomes = []
+        for policy in (ShootPolicy(1), HoldPolicy()):
+            session = _shooting("stone_giant", distance=120)
+            session.action_policies[session.encounter.groups[0].id] = policy
+            giant = _group_monsters(session)[0]
+            _attach(session, giant.id, EffectDefinition(kind="test_blind", condition=Condition.BLIND))
+            events = _hold(session)
+            assert _monster_rolls(session, events) == []
+            outcomes.append(
+                ([event.model_dump(mode="json") for event in events], save_game(session)["payload"]["rng_streams"])
+            )
+        assert outcomes[0] == outcomes[1]
+
+    @pytest.mark.parametrize(("template_id", "routine", "distance"), [("cyclops", 1, 210), ("spitting_cobra", 0, 10)])
+    def test_no_shot_past_the_range(self, template_id, routine, distance):
+        session = _shooting(template_id, distance=distance, routine=routine)
+        session.action_policies[session.encounter.groups[0].id] = ShootPolicy(routine)
+
+        assert _monster_rolls(session, _hold(session)) == []
+
+    def test_no_shot_at_an_invisible_member(self):
+        session = _shooting("cyclops", distance=60)
+        member = session.party.living_members()[0]
+        _attach(session, member.id, EffectDefinition(kind="test_invisible", condition=Condition.INVISIBLE))
+
+        assert _monster_rolls(session, _hold(session)) == []
+
+    def test_a_weakened_giant_throws_no_boulder(self):
+        session = _shooting("frost_giant", distance=60)
+        giant = _group_monsters(session)[0]
+        _attach(session, giant.id, EffectDefinition(kind="test_weak", condition=Condition.WEAKENED))
+
+        assert _monster_rolls(session, _hold(session)) == []
+
+    def test_a_melee_routine_is_no_shot(self):
+        session = _shooting("cyclops", distance=60, routine=0)
+
+        assert _monster_rolls(session, _hold(session)) == []
+
+    def test_every_giant_of_the_group_throws_not_only_the_front_rank(self):
+        session = _shooting("hill_giant", count=1)  # a template with no ranged routine shoots nothing
+        assert _monster_rolls(session, _hold(session)) == []
+
+        session = _shooting("cloud_giant", count=4, distance=100)
+        rolls = _monster_rolls(session, _hold(session))
+        assert len({event.attacker_id for event in rolls}) == 4
+        front = group_front_rank(session, session.encounter.groups[0].id)
+        assert len(front) < 4, "precondition: the corridor fits fewer than four giants abreast"
+
+    def test_protection_from_normal_missiles_stops_spikes_but_not_boulders(self):
+        ward = EffectDefinition(kind="test_ward", modifiers=(ModifierSpec(kind="missile_immunity_nonmagical"),))
+        for template_id, blocked in (("manticore", True), ("stone_giant", False)):
+            for seed in range(20):
+                session = _shooting(template_id, seed=seed)
+                member = session.party.living_members()[0]
+                _attach(session, member.id, ward)
+                events = _hold(session)
+                if any(event.code in HIT_CODES for event in _monster_rolls(session, events)):
+                    break
+            else:
+                pytest.fail(f"precondition: no {template_id} hit in 20 seeds")
+            damage = [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == member.id]
+            assert bool(damage) is not blocked
+
+    def test_a_boulder_rolls_against_a_sleeping_member(self):
+        session = _shooting("stone_giant")
+        member = session.party.living_members()[0]
+        _attach(session, member.id, EffectDefinition(kind="test_asleep", condition=Condition.ASLEEP))
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert [event.code for event in rolls] != ["combat.attack.auto_hit"]
+        assert all(event.roll is not None for event in rolls), "only melee hits a helpless member automatically"
+
+
+class TestAnOldSave:
+    def test_a_manticore_from_a_2_16_0_save_throws_no_spikes(self):
+        game = load_game(json.loads(SAVE_2_16_0.read_text(encoding="utf-8")))
+        group = game.encounter.groups[0]
+        game.action_policies[group.id] = ShootPolicy(1)
+
+        assert _monster_rolls(game, _hold(game)) == [], "its template has no range, so it throws nothing from 60'"
+
+
+class TestTheKernel:
+    """`validate_attack` and `attack_roll` read a monster attack's `range_feet` as one limit with no bands."""
+
+    @staticmethod
+    def _giant_and_boulder():
+        giant = spawn_monster(load_monsters().get("stone_giant"), id="giant-1", stream=RngStreams(2).get("spawn"))
+        orc = spawn_monster(load_monsters().get("orc"), id="orc-1", stream=RngStreams(2).get("spawn"))
+        return giant, orc, giant.template.attacks[1].attacks[0]
+
+    @pytest.mark.parametrize("distance", [5, 30, 150, 300])
+    def test_a_boulder_is_allowed_up_to_its_range(self, distance):
+        giant, orc, boulder = self._giant_and_boulder()
+        assert validate_attack(giant, orc, boulder, AttackContext(distance_feet=distance), ruleset=Ruleset()) == []
+
+    def test_a_boulder_past_its_range_is_out_of_range(self):
+        giant, orc, boulder = self._giant_and_boulder()
+        rejections = validate_attack(giant, orc, boulder, AttackContext(distance_feet=310), ruleset=Ruleset())
+        assert [rejection.code for rejection in rejections] == ["combat.attack.out_of_range"]
+
+    def test_a_melee_attack_past_5_feet_is_still_out_of_reach(self):
+        giant, orc, _ = self._giant_and_boulder()
+        weapon = giant.template.attacks[0].attacks[0]
+        rejections = validate_attack(giant, orc, weapon, AttackContext(distance_feet=30), ruleset=Ruleset())
+        assert [rejection.code for rejection in rejections] == ["combat.attack.out_of_reach"]
+
+    @pytest.mark.parametrize("distance", [10, 290])
+    def test_a_boulder_takes_no_range_modifier(self, distance):
+        giant, orc, boulder = self._giant_and_boulder()
+        rolled = attack_roll(
+            giant,
+            orc,
+            boulder,
+            context=AttackContext(distance_feet=distance),
+            ruleset=Ruleset(),
+            stream=RngStreams(4).get(COMBAT_STREAM),
+        )
+        assert rolled.modifier == 0

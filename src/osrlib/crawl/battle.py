@@ -433,9 +433,11 @@ from osrlib.core.monsters import (
     _area_extent_feet,
     _disease_definition,
     _hit_effect_ability,
+    _missiles_left,
     _paralysis_definition,
     _poison_onset,
     _spares_elves,
+    _spend_missile,
 )
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -672,7 +674,7 @@ class MonsterAction(_Model):
     """The id of the monster or NPC that acts. It has to be one of the `monster_ids` of the group the
     policy is choosing for. The session skips an action with any other id, a party member's included,
     and an action by a monster or NPC that's dead, can't act, is confused, or is turned."""
-    kind: str  # close | breath | melee | hold | npc_shoot | npc_cast | npc_drink
+    kind: str  # close | breath | melee | shoot | hold | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
     - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
@@ -709,6 +711,14 @@ class MonsterAction(_Model):
     - `"breath"` uses the monster's breath weapon on the party. The session skips it for a monster
       with no breath weapon, for one that has used its breath weapon as many times today as its
       daily limit allows, and for an NPC adventurer.
+    - `"shoot"` makes a monster's ranged attack routine, the one `routine` names, at `target_id`, from where the
+      group stands. Every attack in the routine has a
+      [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like a giant's boulder or a manticore's
+      tail spikes. Any monster of the group can shoot, not only its front rank. The attack resolves at the
+      target's own distance to the group, with no range bonus or penalty. The session skips a `"shoot"` by an
+      NPC adventurer, one by a monster that's weakened or blind, one whose routine has an attack without a
+      range, one at a target beyond the routine's range, and one with a supply of missiles, like the
+      manticore's, that has none left today.
     - `"hold"` does nothing.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
@@ -716,10 +726,10 @@ class MonsterAction(_Model):
 
     The session skips an action of any other kind."""
     target_id: str | None = None
-    """The id of the target, for `"melee"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with one
+    """The id of the target, for `"melee"`, `"shoot"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with one
     target. None for an area spell, whose targets depend on the area's size and the party's ranks.
 
-    The session skips a `"melee"` or an `"npc_shoot"` whose target isn't a living party member, and an
+    The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
     the session ignores the field."""
     spell_id: str | None = None
@@ -733,7 +743,7 @@ class MonsterAction(_Model):
     """The instance id of the potion to drink, for `"npc_drink"`. The session skips the drink unless the
     NPC carries a potion with this id."""
     routine: int | None = None
-    """Which of the monster's attack routines a `"melee"` action uses, as an index into its template's
+    """Which of the monster's attack routines a `"melee"` or a `"shoot"` action uses, as an index into its template's
     [`attacks`][osrlib.core.monsters.MonsterTemplate.attacks]. None uses the first routine.
 
     You can name any routine, whatever its [`use`][osrlib.core.monsters.AttackRoutine.use]. The
@@ -6591,8 +6601,8 @@ class _Ready(NamedTuple):
     actor: Any
     """The monster or NPC adventurer that acts."""
     target: Any = None
-    """The member a `melee` or an `npc_shoot` attacks, the potion an `npc_drink` drinks, or the creature in an
-    `npc_cast`'s `target_id`. None for the other kinds, and for an `npc_cast` of an area spell or with no
+    """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the potion an `npc_drink` drinks, or the creature
+    in an `npc_cast`'s `target_id`. None for the other kinds, and for an `npc_cast` of an area spell or with no
     `target_id`."""
     spell: Any = None
     """The spell template an `npc_cast` casts."""
@@ -6632,6 +6642,9 @@ def _ready(
       `_reachable_front_rank`) or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see
       `_in_front_rank`), no ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a
       monster's `routine` is one it can make (see `_routine`). An NPC adventurer ignores `routine`.
+    - A `shoot` is by a monster, not an NPC adventurer, at a `target_id` that's a living, visible party member, with a
+      `routine` that `_shot_rejected` accepts at that member. Any monster of the group can shoot, not only its front
+      rank, as an NPC adventurer can.
     - An `npc_shoot`, an `npc_cast`, or an `npc_drink` is by an NPC adventurer, not a monster.
     - An `npc_shoot` has a `target_id` that's a living, visible party member, and the NPC wields a missile weapon whose
       long range reaches that member.
@@ -6674,6 +6687,11 @@ def _ready(
         if target.id not in reach or not _reachable_targets(session, actor, [target]):
             return None
         if monster and _routine(actor, action.routine) is None:
+            return None
+        return _Ready(actor, target)
+    if action.kind == "shoot":
+        target = _visible_member(session, action.target_id)
+        if not monster or target is None or _shot_rejected(session, actor, target, group, action.routine):
             return None
         return _Ready(actor, target)
     if monster:
@@ -6768,8 +6786,8 @@ def _monster_block(
     evil* bars the monster from the target (see `_reachable_targets`). A monster or NPC that can't act when its
     action comes up doesn't act, whatever its policy chose.
 
-    A `melee` or an `npc_shoot` on a hiding member ends the member's attempt when it resolves, and so does damage
-    to the member (see `_note_damage`), whichever action deals it.
+    A `melee`, a `shoot`, or an `npc_shoot` on a hiding member ends the member's attempt when it resolves, and so does
+    damage to the member (see `_note_damage`), whichever action deals it.
 
     The keyword arguments contain party member ids:
 
@@ -6846,6 +6864,15 @@ def _monster_block(
                 _stop_hiding(session, ready.target.id)
                 events.extend(
                     _resolve_melee(session, actor, ready.target, group, retreating=exposed, routine=action.routine)
+                )
+                _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind == "shoot":
+                exposed = ready.target.id in retreating
+                _stop_hiding(session, ready.target.id)
+                events.extend(
+                    _resolve_monster_shot(
+                        session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                    )
                 )
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_shoot":
@@ -7407,23 +7434,56 @@ weapon. The referee handles any other gaze or breath.
 def _resolve_monster_melee(
     session, monster, target, group, *, retreating: bool, routine: int | None = None
 ) -> list[Event]:
-    """Resolve one of a monster's attack routines against one target, with what each hit does beyond damage.
+    """Resolve one of a monster's attack routines against one target at 5', with what each hit does beyond damage.
 
     `group` is the monster's group, which decides the target's rank-mates for a ring of protection (see
     `_ally_protection_bonus`). `routine` is an index into the template's `attacks`. None resolves the first
     routine, as a confused monster's attack does. An index out of range, negative included, resolves nothing, and
-    so does a `SPECIAL` routine. An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll.
+    so does a `SPECIAL` routine. See `_resolve_routine` for the rest.
     """
-    events: list[Event] = []
     chosen = _routine(monster, routine)
     if chosen is None:
-        return events
+        return []
+    return _resolve_routine(
+        session, monster, target, group, chosen, distance_feet=MELEE_RANGE_FEET, retreating=retreating
+    )
+
+
+def _resolve_monster_shot(session, monster, target, group, *, retreating: bool, routine: int | None) -> list[Event]:
+    """Resolve a monster's ranged attack routine against one target, at the target's own distance to the group.
+
+    `_ready` has checked the routine and the target (see `_shot_rejected`). See `_resolve_routine` for the rest.
+    """
+    chosen = _routine(monster, routine)
+    if chosen is None:
+        return []
+    distance = _member_distance(session, target.id, group)
+    return _resolve_routine(session, monster, target, group, chosen, distance_feet=distance, retreating=retreating)
+
+
+def _resolve_routine(
+    session, monster, target, group, chosen: AttackRoutine, *, distance_feet: int, retreating: bool
+) -> list[Event]:
+    """Resolve each attack of one routine against one target at `distance_feet`, with what each hit does.
+
+    An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. An attack with a `range_feet` is a missile, so it
+    takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
+    `small_missile` is stopped by *protection from normal missiles*. An attack with a `supply` spends one missile
+    for each attack it makes, an attack on a mirror image included, and makes no more once the supply is out. The
+    attacks stop when the target dies.
+    """
+    events: list[Event] = []
     for attack in chosen.attacks:
         if attack.name in _UNROLLED_ATTACK_NAMES:
             continue
         for _ in range(attack.count):
             if has_condition(target, Condition.DEAD):
                 return events
+            if attack.supply is not None:
+                left = _missiles_left(monster, session.clock.days)
+                if left is None or left < 1:
+                    break
+                _spend_missile(monster, session.clock.days)
             if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
                 # Each incoming attack pops an image instead of resolving (RAW).
                 events.extend(
@@ -7431,10 +7491,11 @@ def _resolve_monster_melee(
                 )
                 continue
             context = AttackContext(
-                distance_feet=MELEE_RANGE_FEET,
+                distance_feet=distance_feet,
                 situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster, group),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
+                monster_missile=attack.small_missile,
             )
             result = resolve_attack(
                 monster,
@@ -7463,6 +7524,32 @@ def _routine(monster: MonsterInstance, routine: int | None) -> AttackRoutine | N
     if not 0 <= index < len(routines) or routines[index].use is RoutineUse.SPECIAL:
         return None
     return routines[index]
+
+
+def _ranged_routine(chosen: AttackRoutine | None) -> bool:
+    """Whether every attack of the routine has a `range_feet`, so the monster can make it from where it stands."""
+    return chosen is not None and all(attack.range_feet is not None for attack in chosen.attacks)
+
+
+def _shot_rejected(session, monster, target, group, routine: int | None) -> bool:
+    """Whether the session refuses a monster's `shoot` with this routine at this target, as the action comes up.
+
+    The routine is one `_routine` resolves and `_ranged_routine` accepts, and each attack in it passes
+    `validate_attack` at the target's distance to the group: the monster isn't weakened or blind, and the target
+    stands within the attack's `range_feet`. An attack with a `supply` needs a missile left today. The call reads
+    state and takes no draw.
+    """
+    chosen = _routine(monster, routine)
+    if not _ranged_routine(chosen):
+        return True
+    assert chosen is not None
+    context = AttackContext(distance_feet=_member_distance(session, target.id, group))
+    for attack in chosen.attacks:
+        if validate_attack(monster, target, attack, context, ruleset=session.ruleset):
+            return True
+        if attack.supply is not None and (_missiles_left(monster, session.clock.days) or 0) < 1:
+            return True
+    return False
 
 
 _HIT_EFFECT_KINDS = frozenset({"paralysis", "poison", "disease", "energy_drain", "petrification", "blindness"})

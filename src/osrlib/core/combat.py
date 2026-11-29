@@ -378,6 +378,11 @@ class AttackContext(_Model):
     weapon a missile, and makes [`validate_attack`][osrlib.core.combat.validate_attack]
     reject a melee-only attack. A missile's distance sets its range modifier: +1 at short
     range, 0 at medium, and −1 at long.
+
+    A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet],
+    like a giant's boulder, is a missile at any distance. The OSE SRD gives such an attack one
+    limit and no bands, so it takes no range modifier, and `validate_attack` rejects it past
+    the limit.
     """
 
     situational_modifier: int = 0
@@ -464,8 +469,11 @@ class AttackContext(_Model):
 
     When it's true, *protection from normal missiles* blocks the attack. The attack also
     doesn't hit a paralysed, sleeping, or petrified defender automatically, as a melee attack
-    does. osrlib never sets this for you, because some monster missiles, like a hurled
-    boulder, aren't small.
+    does. The combat functions don't set it from the attack, because some monster missiles,
+    like a hurled boulder, aren't small. A
+    [`GameSession`][osrlib.crawl.session.GameSession] sets it for an attack whose
+    [`small_missile`][osrlib.core.monsters.MonsterAttack.small_missile] is true, like the
+    manticore's tail spikes.
     """
 
 
@@ -1126,6 +1134,13 @@ def _missile_ranges(attack: Attack) -> MissileRanges | None:
 
 
 def _is_missile_use(attack: Attack, context: AttackContext) -> bool:
+    """Return whether the attack is a missile: a missile weapon, or a melee-and-missile weapon past 5'.
+
+    A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet] is a missile at any
+    distance, because the monster throws, shoots, or spits it.
+    """
+    if isinstance(attack, MonsterAttack):
+        return attack.range_feet is not None
     qualities = _qualities(attack)
     if WeaponQuality.MISSILE not in qualities:
         return False
@@ -1135,7 +1150,14 @@ def _is_missile_use(attack: Attack, context: AttackContext) -> bool:
 
 
 def _range_band_modifier(attack: Attack, context: AttackContext) -> int | None:
-    """Return +1/0/−1 for short/medium/long range, or `None` beyond long range."""
+    """Return +1/0/−1 for short/medium/long range, or `None` beyond long range.
+
+    A monster's attack with a `range_feet` has one limit and no bands, so it's 0 up to the limit and `None` beyond.
+    """
+    if isinstance(attack, MonsterAttack):
+        if attack.range_feet is None or context.distance_feet is None:
+            return 0
+        return 0 if context.distance_feet <= attack.range_feet else None
     ranges = _missile_ranges(attack)
     if ranges is None or context.distance_feet is None:
         return 0
@@ -1276,7 +1298,8 @@ def validate_attack(
     - `combat.attack.attacker_incapacitated`: the attacker is dead, turned to stone,
       paralysed, asleep, or weakened. The `condition` param is the condition.
     - `combat.attack.attacker_blind`: the attacker is blind.
-    - `combat.attack.out_of_range`: a missile is aimed past its long range.
+    - `combat.attack.out_of_range`: a missile is aimed past its long range, or a monster's attack past its
+      [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet].
     - `combat.attack.reload`: under the `weapon_reload` ruleset flag, a reload-quality
       weapon, like a crossbow, fired in the previous round too.
     - `combat.attack.out_of_reach`: a melee attack at a distance beyond
