@@ -2743,6 +2743,8 @@ class CarryingTreasureSetEvent(Event):
     """The member the judgment is about."""
     carrying: bool
     """The judgment now: true when the member is carrying a significant amount of treasure."""
+
+
 class TrapStateSetEvent(Event):
     """A referee set a trap's state.
 
