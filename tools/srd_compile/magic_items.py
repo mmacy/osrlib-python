@@ -1081,7 +1081,7 @@ def _compile_swords(srd_dir: Path, derived: dict[str, list[str]]) -> tuple[list[
                 item_id += f"_{_SWORD_POWER_SUFFIXES[suffix]}"
                 power = _page_prose(page, heading=f"Sword {match[1]}, {suffix}")
                 manual = [*manual, *power]
-                # A power's own "+N vs ..." lines, which only the flaming sword's section has.
+                # The "+N vs ..." lines of a power's section. Only the flaming sword's section has them.
                 clauses = [_SECTION_VERSUS.fullmatch(line) for line in power]
                 versus = [_resolve_versus(c[2], int(c[1]), derived) for c in clauses if c is not None]
                 if versus:

@@ -16,7 +16,16 @@ import test_fallen_targets as fallen
 from osrlib.core.events import AttackRolledEvent, DamageAbsorbedEvent, DamageDealtEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.crawl.battle import preview_battle_round
-from osrlib.crawl.commands import DropItems, GiveItems, SessionMode, UnequipItem, UseItem
+from osrlib.crawl.commands import (
+    DamageMember,
+    DropItems,
+    GiveItems,
+    RemoveMember,
+    SessionMode,
+    TakeItems,
+    UnequipItem,
+    UseItem,
+)
 from osrlib.crawl.events import player_copy
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import build_player_view
@@ -192,6 +201,42 @@ class TestTheSwordCommandOutsideABattle:
         assert "exploration.light.extinguished" in [event.code for event in dropped.events]
         assert not _flames(game)
         assert not game.party_light()[0]
+
+    def test_the_light_stays_on_a_dead_bearer_and_moves_to_the_member_who_takes_the_sword(self, monkeypatch):
+        """A light on a dead member lights nobody, and the sword's light follows it when it is taken."""
+        _armed(monkeypatch)
+        game = positions_fixtures.session(3, (HILD, OSRIC))
+        hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+        instance = _sword(game)
+        assert game.execute(UseItem(character_id=hild, item_id=instance.instance_id)).accepted
+
+        assert game.execute(DamageMember(character_id=hild, amount=1_000)).accepted
+
+        (flame,) = _flames(game)
+        assert flame.target_ref == hild
+        assert not game.party_light()[0]
+
+        assert game.execute(TakeItems(character_id=osric, from_id=hild, item_ids=(instance.instance_id,))).accepted
+
+        (flame,) = _flames(game)
+        assert flame.target_ref == osric
+        assert game.party_light()[0]
+
+    @pytest.mark.parametrize("give", [False, True])
+    def test_a_bearer_who_leaves_takes_the_light_away_or_hands_it_on(self, monkeypatch, give):
+        _armed(monkeypatch)
+        game = positions_fixtures.session(3, (HILD, OSRIC))
+        hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+        assert game.execute(UseItem(character_id=hild, item_id=_sword(game).instance_id)).accepted
+
+        left = game.execute(RemoveMember(character_id=hild, give_to=osric if give else None))
+
+        assert left.accepted
+        if give:
+            (flame,) = _flames(game)
+            assert flame.target_ref == osric
+        else:
+            assert not _flames(game), "the light leaves with the member, as every light a member carries does"
 
 
 class TestTheFlamingSwordInABattle:

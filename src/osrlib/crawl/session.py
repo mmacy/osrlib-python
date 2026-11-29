@@ -3045,6 +3045,10 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
     events: list[Event] = []
     if recipient is not None:
         events.extend(_hand_over_everything(session, member, recipient))
+        from osrlib.crawl._magic_items import _carry_sword_flames
+
+        # A burning sword's light goes to the recipient with the sword, before the member's effects leave.
+        events.extend(_carry_sword_flames(session))
     elif session.treasure_snapshot_cp is not None:
         # The coins and valuables leave the party's total, so the baseline the return award
         # measures against drops by the same amount, and the award doesn't change.

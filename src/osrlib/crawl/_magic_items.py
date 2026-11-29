@@ -753,10 +753,11 @@ def _carry_sword_flames(session) -> list[Event]:
     """Keep each commanded sword's light on the member who carries the sword, and return the events.
 
     The session calls this after every accepted command, so every way a sword changes hands passes through it: a
-    give, a take, a battle's `give_item`, a member's departure with `give_to`, a drop, a sale, and a referee's
-    removal. A light whose sword another member now carries moves to that member, keeping its effect id. The moving
-    sword is in the event that reports the hand-over, and the player view shows the light on its new carrier, so the
-    move adds no event. A light whose sword no member carries goes out, with a player-visible `LightEvent` at
+    give, a take, a battle's `give_item`, a drop, a sale, and a referee's removal. `RemoveMember` with `give_to` also
+    calls it after the hand-over, before the departing member's effects end. A light whose sword another member now
+    carries moves to that member, keeping its effect id. The moving sword is in the event that reports the
+    hand-over, and the player view shows the light on its new carrier, so the move adds no event. A light whose
+    sword has left the party goes out, with a player-visible `LightEvent` at
     `exploration.light.extinguished` on the member it was on, because the session has no light that burns on a cell
     and lights the party. A light from a save that names no sword stays where it is. The call takes no draw.
     """
