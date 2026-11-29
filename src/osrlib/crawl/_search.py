@@ -11,7 +11,7 @@ from osrlib.core.classes import detection_chance, detection_check, thief_skill_c
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _areas_at_door, _record_trap_door, _resolve_trap
-from osrlib.crawl._doors import _door_state, _materialize_door
+from osrlib.crawl._doors import _door_state, _materialize_door, _read_door_state
 from osrlib.crawl._feature_handles import _authored_feature_id, _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import (
@@ -26,7 +26,7 @@ from osrlib.crawl._party_location import (
 )
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
-from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, cell_ref, step
+from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, cell_ref, edge_ref, step
 from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, TrapEvent
 
 
@@ -132,6 +132,58 @@ def _refund_trap_search(session, dungeon_id: str, level_number: int, position: P
         session.dungeon_state.search_attempts.pop(f"{cell_ref(dungeon_id, level_number, cell)}:room_traps", None)
 
 
+def _room_trap_candidates(
+    session, dungeon_id: str, level_number: int, level, position: Position
+) -> list[tuple[AreaSpec, Direction | None]]:
+    """The room traps a `room_traps` search on `position` can find, each with the door it is found through.
+
+    The door is `None` for the trap of the area the cell belongs to. A door trap threatens from the corridor side
+    too: the cell's door edges count as part of it, so an open-trigger trap in the area beyond is findable before
+    the door is ever opened. An undiscovered secret door stays blank wall, since finding the trap would leak the
+    door. The walk shares `_areas_at_door` with the spring path, so a door trap is findable from exactly the cells
+    it can spring from. `_reveal` searches with it, and `_room_trap_search_cells` gives back searches with it, so
+    the two can't disagree. It reads the traps' authored specs only, never whether a trap is found or sprung.
+    """
+    candidates: list[tuple[AreaSpec, Direction | None]] = []
+    own = level.area_at(position)
+    if own is not None and own.trap is not None:
+        candidates.append((own, None))
+    for direction in Direction:
+        edge = level.edge(position, direction)
+        if edge.kind is not EdgeKind.DOOR:
+            continue
+        ref = edge_ref(dungeon_id, level_number, position, direction)
+        if edge.door.kind == "secret" and not _read_door_state(session, edge, ref).discovered:
+            continue
+        for area in _areas_at_door(level, position, direction):
+            if area is not own and area.trap is not None and area.trap.trigger == "open":
+                candidates.append((area, direction))
+    return candidates
+
+
+def _room_trap_search_cells(session, dungeon_id: str, level_number: int, level, area: AreaSpec) -> list[Position]:
+    """The cells, in `(x, y)` order, where a `room_traps` search can find `area`'s trap now.
+
+    A search finds the trap of the area its cell belongs to, and an open-trigger trap through a known door of its
+    cell, so the cells are among the area's own cells and the cells across their doors.
+    `_room_trap_candidates` decides each one, as it does for a search.
+    """
+    owned = [cell for cell in area.cells if level.area_at(cell) is area]
+    cells = set(owned)
+    for cell in owned:
+        for direction in Direction:
+            beyond = step(cell, direction)
+            if level.edge(cell, direction).kind is EdgeKind.DOOR and level.in_bounds(beyond):
+                cells.add(beyond)
+    return sorted(
+        cell
+        for cell in cells
+        if any(
+            candidate is area for candidate, _ in _room_trap_candidates(session, dungeon_id, level_number, level, cell)
+        )
+    )
+
+
 def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str], list[str]]:
     """Reveal every hidden feature of one kind on the party's cell, and no other cell.
 
@@ -169,28 +221,11 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
         # trap in the searcher's area. Only this walk computes the door's direction.
         # A renderer that had to work it out again would also have to repeat the
         # guards below, so the search records it on the token and on the event.
-        candidates: list[tuple[AreaSpec, Direction | None]] = []
-        own = level.area_at(position)
-        if own is not None and own.trap is not None:
-            candidates.append((own, None))
-        # A door trap threatens from the corridor side too: the searched cell's
-        # door edges count as part of it, so an open-trigger trap in the area
-        # beyond is findable before the door is ever opened. An undiscovered
-        # secret door stays blank wall, since finding the trap would leak the door.
-        # The walk shares `_areas_at_door` with the spring path, so a door trap
-        # is findable from exactly the cells it can spring from.
-        for direction in Direction:
-            edge = level.edge(position, direction)
-            if edge.kind is not EdgeKind.DOOR:
-                continue
-            if edge.door.kind == "secret" and not _door_state(session, direction).discovered:
-                continue
-            for area in _areas_at_door(level, position, direction):
-                if area is not own and area.trap is not None and area.trap.trigger == "open":
-                    candidates.append((area, direction))
+        dungeon_id, level_number, _ = _dungeon_coords(session)
+        candidates = _room_trap_candidates(session, dungeon_id, level_number, level, position)
         for candidate, direction_found in candidates:
             trap_ref = _area_ref(session, candidate.id)
-            if trap_ref not in state.found_traps and trap_ref not in state.sprung_traps:
+            if trap_ref not in (*state.found_traps, *state.sprung_traps, *state.removed_traps):
                 state.found_traps.append(trap_ref)
                 if direction_found is not None:
                     _record_trap_door(session, trap_ref, _edge_ref(session, direction_found))

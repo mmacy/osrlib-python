@@ -206,6 +206,23 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "SetTrapState":
+            # Room traps by area and treasure traps by cache, with ids that name no trap and no area or feature,
+            # so the fuzz reaches every state change and every refusal.
+            trap_names = st.one_of(
+                st.builds(dict, area_id=st.sampled_from(["pit_room", "room_a", "vault", "nowhere"])),
+                st.builds(dict, feature_id=st.sampled_from(["chest", "niche", "vault", "nowhere"])),
+            )
+            samples.append(
+                st.builds(
+                    lambda names, cls=command_class, **fields: cls(**names, **fields),
+                    trap_names,
+                    dungeon_id=st.sampled_from(["delve", "warren", "keep"]),
+                    level_number=st.integers(min_value=1, max_value=2),
+                    state=st.sampled_from(["armed", "disarmed", "sprung"]),
+                )
+            )
+            continue
         if name == "SellTreasure":
             samples.append(
                 st.builds(

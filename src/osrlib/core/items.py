@@ -98,6 +98,7 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_v
 import osrlib.core
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _whole_number_param
+from osrlib.core._presentations import _armour_class_disagreement
 from osrlib.core.classes import ArmourPolicyKind, ClassDefinition, WeaponPolicyKind
 from osrlib.core.dice import parse
 from osrlib.core.effects import ModifierSpec
@@ -505,7 +506,8 @@ class ArmourTemplate(_Model):
     Both armour class formats are here because the tabletop rules print both: the
     descending scale, where lower is better and unarmoured is 9, and the ascending scale in
     brackets, where higher is better and unarmoured is 10. You choose which one to show
-    players. The rules give the same result either way.
+    players. The rules give the same result either way. The two add up to 19, and constructing
+    body armour whose `ac` and `ac_ascending` don't raises `pydantic.ValidationError`.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -548,7 +550,7 @@ class ArmourTemplate(_Model):
     ac: int | None = None
     """Body armour's armour class on the descending scale. `None` on the shield."""
     ac_ascending: int | None = None
-    """The same protection on the ascending scale. `None` on the shield."""
+    """The same protection on the ascending scale, which is 19 minus `ac`. `None` on the shield."""
     ac_bonus: int | None = None
     """The shield's bonus to armour class, 1 on the compiled shield. It lowers descending AC and raises ascending AC
     by that much. `None` on body armour.
@@ -580,6 +582,9 @@ class ArmourTemplate(_Model):
                 raise ValueError("a shield has an AC bonus only, not base AC values or a category")
         elif not all(body_fields):
             raise ValueError("body armour needs descending AC, ascending AC, and a basic-encumbrance category")
+        problem = _armour_class_disagreement(self.ac, self.ac_ascending)
+        if problem:
+            raise ValueError(f"{self.id}: {problem}")
         return self
 
     @property
@@ -1185,7 +1190,7 @@ class MagicItemTemplate(_Model):
     `AC 9 [10]`. `None` on every other item.
     """
     ac_set_ascending: int | None = None
-    """The same forced armour class on the ascending scale."""
+    """The same forced armour class on the ascending scale. When both are set, it is 19 minus `ac_set`."""
     versus: tuple[VersusBonus, ...] = ()
     """Bonuses against particular enemies. See [`VersusBonus`][osrlib.core.items.VersusBonus]."""
     cursed: bool = False
@@ -1244,6 +1249,13 @@ class MagicItemTemplate(_Model):
     @classmethod
     def _plural_defaults_to_regular_ending(cls, value: str, info: ValidationInfo) -> str:
         return value or _item_plural(info.data.get("display_name", ""))
+
+    @model_validator(mode="after")
+    def _forced_armour_class_presentations_agree(self) -> MagicItemTemplate:
+        problem = _armour_class_disagreement(self.ac_set, self.ac_set_ascending, names=("ac_set", "ac_set_ascending"))
+        if problem:
+            raise ValueError(f"{self.id}: {problem}")
+        return self
 
     @field_validator("charges_dice", "quantity_dice")
     @classmethod

@@ -140,7 +140,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _party_location, _party_members, _treasure
+from osrlib.crawl import _doors, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -178,10 +178,11 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetTrapState,
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, _level_key_parts, edge_ref
+from osrlib.crawl.dungeon import DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -207,6 +208,7 @@ from osrlib.crawl.events import (
     QuestActivatedEvent,
     QuestCompletedEvent,
     TimeAdvancedEvent,
+    TrapStateSetEvent,
     TriggerFiredEvent,
     XpAwardedEvent,
 )
@@ -1059,8 +1061,6 @@ class GameSession:
 
     @dungeon_state.setter
     def dungeon_state(self, state: DungeonState) -> None:
-        from osrlib.crawl import _doors
-
         state._start_doors_from(lambda ref: _doors._new_door_state(self.adventure, ref))
         self._dungeon_state = state
 
@@ -3096,9 +3096,6 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
         level = dungeon.level(command.level_number)
     except ValueError:
         return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    from osrlib.crawl import _doors, _search
-    from osrlib.crawl.dungeon import EdgeKind
-
     edge = level.edge((command.x, command.y), command.direction)
     if edge.kind is not EdgeKind.DOOR:
         return [Rejection(code="session.command.no_door", params={"x": command.x, "y": command.y})], []
@@ -3134,6 +3131,74 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     if command.unlocked is not None:
         state.unlocked = command.unlocked
     return [], events
+
+
+def _current_trap_state(dungeon_state: DungeonState, ref: str) -> Literal["armed", "disarmed", "sprung"]:
+    """The `SetTrapState` state a trap is in. A removed trap reads as disarmed, as the views read it."""
+    if ref in dungeon_state.removed_traps:
+        return "disarmed"
+    if ref in dungeon_state.sprung_traps:
+        return "sprung"
+    return "armed"
+
+
+def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple[list[Rejection], list[Event]]:
+    try:
+        dungeon = session.adventure.dungeon(command.dungeon_id)
+        level = dungeon.level(command.level_number)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
+    area = None
+    if command.area_id is not None:
+        area = next((candidate for candidate in level.areas if candidate.id == command.area_id), None)
+        if area is None:
+            return [Rejection(code="session.command.unknown_area", params={"area": command.area_id})], []
+        trap, trap_id = area.trap, area.id
+    else:
+        # The command's validator sets exactly one of the two ids.
+        feature_id = command.feature_id or ""
+        features = (*level.features, *(feature for candidate in level.areas for feature in candidate.features))
+        feature = next((candidate for candidate in features if candidate.id == feature_id), None)
+        if feature is None:
+            return [Rejection(code="session.command.unknown_feature", params={"feature": feature_id})], []
+        trap, trap_id = feature.trap, feature.id
+    if trap is None:
+        return [Rejection(code="session.command.no_trap", params={"trap": trap_id})], []
+    state = session.dungeon_state
+    ref = f"{command.dungeon_id}:{command.level_number}:{trap_id}"
+    previous = _current_trap_state(state, ref)
+    if previous == command.state and not (command.state == "armed" and ref in state.found_traps):
+        return [], []
+    # The party knows of a trap once the player view shows it a state for the trap.
+    known = ref in state.found_traps or (previous != "armed" and ref not in state.unnoticed_traps)
+    for records in (state.removed_traps, state.sprung_traps):
+        if ref in records:
+            records.remove(ref)
+    if command.state == "armed":
+        if ref in state.unnoticed_traps:
+            state.unnoticed_traps.remove(ref)
+        if known:
+            # The players saw this trap, so they see it reset: the party forgets it, and the attempts spent on it
+            # come back. For a trap they never knew of, nothing they can see changes, because an attempt that came
+            # back would tell them that the cell or the cache is trapped.
+            if ref in state.found_traps:
+                state.found_traps.remove(ref)
+            state.trap_doors.pop(ref, None)
+            if area is not None:
+                for cell in _search._room_trap_search_cells(
+                    session, command.dungeon_id, command.level_number, level, area
+                ):
+                    state.search_attempts.pop(
+                        f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps", None
+                    )
+            else:
+                state.inspect_attempts.pop(ref, None)
+                state.removal_attempts.pop(ref, None)
+    else:
+        (state.removed_traps if command.state == "disarmed" else state.sprung_traps).append(ref)
+        if not known and ref not in state.unnoticed_traps:
+            state.unnoticed_traps.append(ref)
+    return [], [TrapStateSetEvent(trap_ref=ref, kind=trap.kind, state=command.state, previous_state=previous)]
 
 
 def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list[Rejection], list[Event]]:
@@ -3221,6 +3286,7 @@ _REFEREE_HANDLERS = {
     SpawnMonsters: _handle_spawn_monsters,
     SpawnNpcParty: _handle_spawn_npc_party,
     SetDoorState: _handle_set_door_state,
+    SetTrapState: _handle_set_trap_state,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

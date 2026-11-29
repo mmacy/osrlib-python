@@ -112,6 +112,7 @@ The commands, grouped by what the party is doing:
   [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem],
   [`SetFlag`][osrlib.crawl.commands.SetFlag],
   [`SetDoorState`][osrlib.crawl.commands.SetDoorState],
+  [`SetTrapState`][osrlib.crawl.commands.SetTrapState],
   [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
   [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime],
   [`RollDice`][osrlib.crawl.commands.RollDice],
@@ -258,6 +259,7 @@ __all__ = [
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
+    "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
     "TakeTreasure",
@@ -1011,8 +1013,9 @@ class InspectTreasure(Command):
     The party must be exploring a dungeon (see
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), and it needs light: infravision
     isn't enough. Only a member with thief skills can find a treasure trap, and each member
-    gets one attempt at each cache. Remove a trap found here with
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Until then, finding
+    gets one attempt at each cache, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap the party knew of on it again.
+    Remove a trap found here with [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Until then, finding
     the trap doesn't disarm it, and it still gets its chance to spring on every
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure]. Only an authored cache can be
     trapped. Inspecting an available cache the engine generated always finds nothing. A
@@ -1067,7 +1070,8 @@ class RemoveTreasureTrap(Command):
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]), and it needs light: infravision
     isn't enough. A member must already have found the trap with
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. Only a member with thief
-    skills can try, and each member gets one attempt at each trap. A failed attempt springs
+    skills can try, and each member gets one attempt at each trap, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms the trap again. A failed attempt springs
     the trap on the thief who tried, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs]
     is off. With the flag off, the trap stays armed and found, and another thief in the party
@@ -4459,6 +4463,89 @@ class SetDoorState(Command):
     lock."""
 
 
+class SetTrapState(Command):
+    """Referee: arm, disarm, or spring a room trap or a treasure trap on any level of any dungeon.
+
+    Use it to record a ruling the rules can't model: a pressure plate wedged with a spike, a
+    tripwire cut from a distance, a trap reset by the dungeon's keepers, or a trap a monster sprang
+    before the party arrived. Name the trap by the level it's on and by its area, for a room trap,
+    or by its cache, for a treasure trap. The trap doesn't have to be near the party. The command
+    rolls nothing, spends no time, and resolves no trap effect. This command is legal in every
+    mode, `game_over` and `victory` included.
+
+    Set `state` to one of these:
+
+    - `"disarmed"`: the trap never springs. A room trap no longer rolls when the party enters its
+      area or opens one of its doors, and a treasure trap no longer rolls when the party opens its
+      cache. A disarmed treasure trap is in the state a thief's
+      [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] leaves it in.
+    - `"sprung"`: the trap has gone off and never springs again. It's in the state the trap is in
+      after its spring roll succeeds, but no effect resolves and no one is hit.
+    - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
+      [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
+
+    The player view shows the current state of every trap the party knows of, for all three states,
+    and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has
+    found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap
+    the party knows of changes what the players see at once:
+
+    - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
+    - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
+      rolls again. The attempts the members spent on it come back: each member's `room_traps`
+      [`Search`][osrlib.crawl.commands.Search] on the cells where a search can find the room trap,
+      and each thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and
+      `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
+
+    A ruling on a trap the party doesn't know of changes nothing the players can see, and no
+    attempt comes back. A search or an inspection can't find a trap this command disarmed or sprang,
+    as neither can find a trap that has sprung. The command isn't a way to reset a known trap in
+    secret, because the players see the reset.
+
+    Setting the state the trap already has changes nothing and emits no event. The exception is
+    `"armed"` on an armed trap that the party has found: the party forgets it, the attempts come
+    back, and the command emits its event.
+
+    An adventure document can contain this command as an authored consequence, so a trigger can
+    set a trap's state when a flag is set.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
+          `level_number` matches no level in it.
+        - `session.command.unknown_area` - `area_id` matches no area on that level.
+        - `session.command.unknown_feature` - `feature_id` matches no feature on that level.
+        - `session.command.no_trap` - the area or the feature has no trap.
+
+    Events:
+        A [`TrapStateSetEvent`][osrlib.crawl.events.TrapStateSetEvent] at referee visibility when
+        the state changes, and otherwise none.
+    """
+
+    command_type: Literal["set_trap_state"] = "set_trap_state"
+    dungeon_id: str
+    """Which dungeon the trap is in, by [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec]. It
+    doesn't have to be the dungeon the party is in."""
+    level_number: int = Field(ge=1)
+    """Which level of that dungeon, counting from 1."""
+    area_id: str | None = None
+    """The [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec] of the area whose room trap to set, or
+    `None` to name a treasure trap with `feature_id` instead. Set exactly one of the two."""
+    feature_id: str | None = None
+    """The [`FeatureSpec.id`][osrlib.crawl.dungeon.FeatureSpec] of the cache whose treasure trap to
+    set, as the adventure document writes it, or `None` to name a room trap with `area_id`
+    instead. It's the authored id, not the `feature:` handle that the player view shows."""
+    state: Literal["armed", "disarmed", "sprung"]
+    """The state to put the trap in: `"armed"`, `"disarmed"`, or `"sprung"`. It has no default."""
+
+    @model_validator(mode="after")
+    def _area_or_feature(self) -> SetTrapState:
+        if (self.area_id is None) == (self.feature_id is None):
+            raise ValueError("set exactly one of area_id or feature_id")
+        return self
+
+
 class PlaceParty(Command):
     """Referee: move the party straight to a dungeon cell or to town.
 
@@ -4990,6 +5077,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RemoveMember,
     ExchangeCoins,
     SetCarryingTreasure,
+    SetTrapState,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -5038,6 +5126,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     EndEncounter,
     RemoveItem,
     RemoveCoins,
+    SetTrapState,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -5089,7 +5178,8 @@ ConsequenceCommand = Annotated[
     | AdvanceTime
     | EndEncounter
     | RemoveItem
-    | RemoveCoins,
+    | RemoveCoins
+    | SetTrapState,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

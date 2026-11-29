@@ -750,13 +750,14 @@ class TrapSpec(_Model):
 
     A trap doesn't always spring. Each time the party does the thing that springs it, the session
     rolls a d6, and the trap springs on a 1 or 2, the OSE SRD's 2-in-6 rule. A trap that has sprung
-    never springs again. The party can find a trap before it springs: a room trap with a
-    [`Search`][osrlib.crawl.commands.Search] for room traps, and a treasure trap with a thief's
+    never springs again, unless a referee arms it again with
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState]. The party can find a trap before it springs:
+    a room trap with a [`Search`][osrlib.crawl.commands.Search] for room traps, and a treasure trap with a thief's
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. A room trap that the party has found
     no longer springs, so the party walks around it. For a treasure trap that the party has found,
     the session still rolls when the party opens the cache, until a thief takes it out with
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. There is no way to disarm a room
-    trap.
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Only a referee disarms a room trap, with
+    `SetTrapState`.
 
     The traps you write are the only traps in the game. Treasure the session rolls is never trapped.
 
@@ -1162,7 +1163,8 @@ class FeatureSpec(_Model):
     party opens the cache. A thief finds it with
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and takes it out with
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. Each character gets one try at
-    each. A failed removal springs the trap, unless
+    each, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap the party
+    knew of again. A failed removal springs the trap, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off."""
 
     @model_validator(mode="after")
@@ -1985,6 +1987,7 @@ class DungeonState(_Model):
         removed_traps: Treasure traps a thief has taken out.
         found_traps: Traps the party has found.
         trap_doors: The doors at which the party learned of a room trap.
+        unnoticed_traps: Traps a referee disarmed or sprang before the party knew of them.
         found_tricks: Construction tricks the party has found.
         emptied_caches: Authored caches the party has emptied.
         piles: What is lying on the floor, by cell.
@@ -2024,11 +2027,12 @@ class DungeonState(_Model):
     [`door`][osrlib.crawl.dungeon.DungeonState.door]."""
     sprung_traps: list[str] = []
     """The traps that have sprung, as area or feature references. A sprung trap never springs
-    again."""
+    again, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms it."""
     removed_traps: list[str] = []
-    """The treasure traps a thief has taken out with
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], as feature references. A removed
-    trap never springs. Room traps never appear here, because there is no way to disarm one."""
+    """The disarmed traps, as area or feature references: treasure traps a thief has taken out with
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], and room traps and treasure traps
+    that a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] disarmed. A removed trap
+    never springs, until `SetTrapState` arms it again."""
     found_traps: list[str] = []
     """The traps the party has found, as area or feature references: room traps from a
     [`Search`][osrlib.crawl.commands.Search], and treasure traps from a thief's
@@ -2043,6 +2047,12 @@ class DungeonState(_Model):
     [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A save from osrlib 2.11.0 has
     none, so a trap that such a save found or sprung at a door shows on that door only once the party
     walks the trapped area's cell beside it."""
+    unnoticed_traps: list[str] = []
+    """The traps that a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] disarmed or
+    sprang while the party didn't know of them, as area or feature references. The party knows of a
+    trap once it has found it, seen it spring, or removed it. The player view shows no trap state for
+    a trap here, so the players don't learn of a trap they never met. Each one is also in
+    `removed_traps` or `sprung_traps`. Arming the trap again with `SetTrapState` takes it off this list."""
     found_tricks: list[str] = []
     """The construction tricks the party has found with a
     [`Search`][osrlib.crawl.commands.Search] for construction, as feature references."""
@@ -2080,13 +2090,20 @@ class DungeonState(_Model):
     """Which characters have searched each cell for each kind of thing, as lists of character ids
     keyed `"{cell_ref}:{kind}"`. The kind is the `kind` of the
     [`Search`][osrlib.crawl.commands.Search], like `"cell:crypt:1:2,3:secret_doors"`. Each character
-    gets one try for each kind on each cell."""
+    gets one try for each kind on each cell. Discovering a secret door gives back the `room_traps` tries on both
+    cells it joins, and arming a room trap the party knew of with
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells where a search
+    can find that trap."""
     inspect_attempts: dict[str, list[str]] = {}
     """Which characters have inspected each cache for traps, as lists of character ids keyed by
-    feature reference. Each character gets one try at each cache."""
+    feature reference. Each character gets one try at each cache, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms the cache's trap again after the party
+    knew of it."""
     removal_attempts: dict[str, list[str]] = {}
     """Which characters have tried to remove each treasure trap, as lists of character ids keyed by
-    feature reference. Each character gets one try at each trap. A failed try springs the trap, unless
+    feature reference. Each character gets one try at each trap, until a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms it again after the party knew of it. A
+    failed try springs the trap, unless
     [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off."""
     lock_failures: dict[str, dict[str, int]] = {}
     """Which thieves failed to pick each lock, keyed by [`edge_ref`][osrlib.crawl.dungeon.edge_ref].

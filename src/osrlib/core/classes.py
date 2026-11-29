@@ -74,6 +74,7 @@ from pydantic import ConfigDict, Field, model_validator
 import osrlib.core
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _whole_number_param
+from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.dice import ALLOWED_SIDES
 from osrlib.core.effects import kill
@@ -236,8 +237,12 @@ class ProgressionRow(_Model):
     thac0: int = Field(ge=2, le=20)
     """The d20 roll needed to hit armour class 0, for descending armour class."""
 
-    attack_bonus: int = Field(ge=0)
-    """The bonus added to an attack roll, for ascending armour class. It describes the same attack as `thac0`."""
+    attack_bonus: int = Field(ge=-1)
+    """The bonus added to an attack roll, for ascending armour class. It describes the same attack as `thac0`.
+
+    It is 19 minus `thac0`, from -1 for a THAC0 of 20, as the SRD prints `THAC0 20 [-1]` for a normal human, to
+    17 for a THAC0 of 2. A row whose two values disagree raises `pydantic.ValidationError` when it is built.
+    """
 
     saves: SavingThrows
     """The saving throw targets at this level. See [`SavingThrows`][osrlib.core.classes.SavingThrows]."""
@@ -248,6 +253,13 @@ class ProgressionRow(_Model):
     The first entry is for first-level spells, the second for second-level spells, and so on. An entry is 0 when the
     class can't yet memorize spells of that level, as with a first-level cleric. Empty for a class that casts no spells.
     """
+
+    @model_validator(mode="after")
+    def _attack_presentations_agree(self) -> ProgressionRow:
+        problem = _attack_bonus_disagreement(self.thac0, self.attack_bonus)
+        if problem:
+            raise ValueError(f"level {self.level}: {problem}")
+        return self
 
 
 class XpTier(_Model):

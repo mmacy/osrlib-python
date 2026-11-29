@@ -745,8 +745,8 @@ class EdgeView(_Model):
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The state of a room trap the party knows is on this door, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
-    [`Search`][osrlib.crawl.commands.Search] has found it, and `"sprung"` once it has gone off. No
-    command removes a room trap, so a door never shows `"removed"`.
+    [`Search`][osrlib.crawl.commands.Search] has found it, `"sprung"` once it has gone off, and `"removed"` once a
+    referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed it.
 
     Only a room trap that springs when someone opens a door of its area
     ([`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] `"open"`) shows on a door, and only
@@ -764,9 +764,9 @@ class EdgeView(_Model):
 
     A trapped area's other doors stay `None` until the party walks the area's cell beside them,
     because the party can't yet know that they lead into the same area. When a door has known traps
-    of the areas on both of its sides, `"sprung"` wins over `"found"`. The field never names or
-    describes the area. It's `None` on every edge that isn't a door, including an undiscovered
-    secret door, which the view shows as a wall."""
+    of the areas on both of its sides, `"removed"` wins over `"sprung"`, and `"sprung"` wins over
+    `"found"`. The field never names or describes the area. It's `None` on every edge that isn't a
+    door, including an undiscovered secret door, which the view shows as a wall."""
     listen_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor] at this door now, for each
     party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
@@ -909,8 +909,8 @@ class EnteredAreaView(_Model):
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The room trap's state as the party knows it, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
-    [`Search`][osrlib.crawl.commands.Search] has found it, and `"sprung"` once it has gone off. No
-    command removes a room trap, so a room never shows `"removed"`.
+    [`Search`][osrlib.crawl.commands.Search] has found it, `"sprung"` once it has gone off, and `"removed"` once a
+    referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed it.
 
     It's `None` while the party hasn't met the room's trap, and for a room with no trap, so a room
     the players know nothing about looks the same whether or not it's trapped. The view lists an area
@@ -945,7 +945,13 @@ class MapFeatureView(_Model):
     [`LevelSpec.area_at`][osrlib.crawl.dungeon.LevelSpec.area_at] returns. It never names an area
     the party hasn't entered."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
-    """The party's known trap state, or `None` when the party knows no trap state."""
+    """The party's known trap state, or `None` when the party knows no trap state.
+
+    It's `"found"` once a thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] has found the cache's
+    trap, `"sprung"` once the trap has gone off, and `"removed"` once a thief's
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] or a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed it. A trap that `SetTrapState` disarms or
+    springs before the party knows of it stays `None`, and so does a trap that `SetTrapState` arms again."""
     emptied: bool = False
     """True for an authored treasure cache the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
@@ -965,7 +971,8 @@ class MapFeatureView(_Model):
     that the session lets the member try. The codes you'll meet are these:
 
     - `exploration.search.already_tried`, for a thief who has inspected this cache before. Each thief inspects a
-      cache once, and the refusal never lifts.
+      cache once, and the refusal lifts only when a referee's
+      [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms a trap on the cache that the party knew of.
     - `exploration.trap.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
@@ -990,7 +997,8 @@ class MapFeatureView(_Model):
     - `exploration.feature.unknown`, for every thief, while the party hasn't found a trap on the cache. A cache with
       no trap gets the same rejection, so the map doesn't show the players whether a cache is trapped.
     - `exploration.search.already_tried`, for a thief who has tried to remove this trap before. Each thief tries
-      once, and the refusal never lifts. It appears only when
+      once, and the refusal lifts only when a referee's `SetTrapState` arms the trap again. The party
+      knows of this trap, because it found the trap before the removal. It appears only when
       [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off, because
       with it on, a failed removal springs the trap.
     - `exploration.trap.already_resolved`, for every thief, once the trap has been removed or has sprung.
@@ -3102,6 +3110,8 @@ def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", 
     if not trapped:
         return None
     state = session.dungeon_state
+    if ref in state.unnoticed_traps:
+        return None
     if ref in state.removed_traps:
         return "removed"
     if ref in state.sprung_traps:
