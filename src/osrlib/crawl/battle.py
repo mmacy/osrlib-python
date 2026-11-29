@@ -605,7 +605,7 @@ class BattleState(_Model):
     A round counts when a melee attack, a breath, or an NPC adventurer's shot of the group comes up in the group's
     turn, the monsters' free round after a surprise included. The giant shrew's initiative reads it: "Always win
     initiative in the round of their first attack. +1 to initiative in the round of their second attack." A save
-    from osrlib 2.16.0 or earlier loads with it empty."""
+    from osrlib 2.17.0 or earlier loads with it empty."""
     fired_last_round: list[str] = []
     """The ids of the party members who, in the last round, fired a weapon that has to be reloaded.
     [`validate_attack`][osrlib.core.combat.validate_attack] reads it to apply the reload rule under the

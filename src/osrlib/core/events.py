@@ -316,7 +316,7 @@ class InitiativeRolledEvent(Event):
     fixed: tuple[FixedInitiative, ...] = ()
     """One [`FixedInitiative`][osrlib.core.events.FixedInitiative] for each combatant whose place needed no roll, in
     the order `roll_initiative` received them. Such a combatant has no entry in `entries`, and its side's roll, if
-    the side rolled, doesn't move it. Empty when everyone rolled, and in an event recorded by osrlib 2.16.0 or
+    the side rolled, doesn't move it. Empty when everyone rolled, and in an event recorded by osrlib 2.17.0 or
     earlier."""
 
 

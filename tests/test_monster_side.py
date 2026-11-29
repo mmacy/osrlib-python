@@ -337,6 +337,32 @@ class TestTheInitiativeData:
             MonsterAbility(tag="initiative", name="Initiative", prose="", params={"modifier": "fast"})
         assert MonsterAbility(tag="initiative", name="Initiative", prose="", manual=True, params={"place": "middle"})
 
+    def test_a_fixed_participant_never_joins_a_roll_off(self):
+        from osrlib.core.combat import Participant, roll_initiative
+        from osrlib.core.ruleset import Ruleset
+
+        class Scripted:
+            def __init__(self, values):
+                self.values, self.draws = list(values), 0
+
+            def randbelow(self, n):
+                self.draws += 1
+                return self.values.pop(0) % n
+
+        participants = [
+            Participant(key="viper", side="monsters", fixed="first"),
+            Participant(key="a", side="party"),
+            Participant(key="b", side="party"),
+            Participant(key="zombie", side="monsters", fixed="last"),
+        ]
+        stream = Scripted([3, 3, 0, 5])  # a and b both 4, then the roll-off: a 1, b 6
+
+        result = roll_initiative(participants, ruleset=Ruleset(individual_initiative=True), stream=stream)
+
+        assert stream.draws == 4
+        assert result.order == ("viper", "b", "a", "zombie")
+        assert [entry.key for entry in result.entries] == ["a", "b"]
+
     def test_a_fixed_participant_takes_no_draw(self):
         from osrlib.core.combat import COMBAT_STREAM, Participant, roll_initiative
         from osrlib.core.rng import RngStreams
