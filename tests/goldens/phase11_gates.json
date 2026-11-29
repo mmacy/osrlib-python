@@ -43,22 +43,6 @@
       "source": null
     },
     {
-      "command_type": "set_door_state",
-      "direction": "south",
-      "discovered": null,
-      "dungeon_id": "warren",
-      "held_turns": null,
-      "hold_caster_level": null,
-      "level_number": 1,
-      "open": null,
-      "source": null,
-      "unlocked": true,
-      "wedged": null,
-      "wizard_lock_level": null,
-      "x": 2,
-      "y": 0
-    },
-    {
       "command_type": "move_party",
       "direction": "east",
       "source": null
@@ -122,6 +106,22 @@
       "command_type": "move_party",
       "direction": "west",
       "source": null
+    },
+    {
+      "command_type": "set_door_state",
+      "direction": "south",
+      "discovered": null,
+      "dungeon_id": "warren",
+      "held_turns": null,
+      "hold_caster_level": null,
+      "level_number": 1,
+      "open": null,
+      "source": null,
+      "unlocked": true,
+      "wedged": null,
+      "wizard_lock_level": null,
+      "x": 2,
+      "y": 0
     },
     {
       "command_type": "open_door",
@@ -481,7 +481,7 @@
         "held_until_round": null,
         "hold_caster_level": null,
         "known_held": false,
-        "known_not_locked": false,
+        "known_not_locked": true,
         "known_wizard_locked": false,
         "open": false,
         "opened_by_party": false,
@@ -541,16 +541,6 @@
     },
     {
       "after_commands": 6,
-      "code": "exploration.door.locked",
-      "command": {
-        "command_type": "open_door",
-        "direction": "south",
-        "source": null
-      },
-      "params": {}
-    },
-    {
-      "after_commands": 7,
       "code": "exploration.door.gate_refused",
       "command": {
         "command_type": "open_door",
@@ -563,7 +553,7 @@
       }
     },
     {
-      "after_commands": 13,
+      "after_commands": 12,
       "code": "exploration.transition.gate_refused",
       "command": {
         "command_type": "use_stairs",
@@ -574,7 +564,7 @@
       }
     },
     {
-      "after_commands": 13,
+      "after_commands": 12,
       "code": "exploration.door.gate_refused",
       "command": {
         "command_type": "open_door",
@@ -587,7 +577,7 @@
       }
     },
     {
-      "after_commands": 17,
+      "after_commands": 16,
       "code": "exploration.move.blocked",
       "command": {
         "command_type": "move_party",
@@ -599,7 +589,7 @@
       }
     },
     {
-      "after_commands": 17,
+      "after_commands": 16,
       "code": "exploration.door.gate_refused",
       "command": {
         "command_type": "open_door",
@@ -610,6 +600,16 @@
         "direction": "east",
         "refusal": "The sanctum door has no handle on this side."
       }
+    },
+    {
+      "after_commands": 17,
+      "code": "exploration.door.locked",
+      "command": {
+        "command_type": "open_door",
+        "direction": "south",
+        "source": null
+      },
+      "params": {}
     }
   ],
   "transcript": [

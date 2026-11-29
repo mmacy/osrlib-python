@@ -2272,7 +2272,8 @@ class DoorState(_Model):
     [`PickLock`][osrlib.crawl.commands.PickLock] that finds no lock sets it, and so does an
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] that opens the door or a
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] attempt at a stuck door, whether or not the door gives, because
-    both commands refuse a locked door. Only a door whose
+    both commands refuse a locked door. A [`CloseDoor`][osrlib.crawl.commands.CloseDoor] sets it too, because the
+    party saw the open door's edge as it shut it. Only a door whose
     [`DoorSpec.locked`][osrlib.crawl.dungeon.DoorSpec.locked] is false gets it, and nothing clears it, because a
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can't lock such a door. For a door with a lock, `unlocked`
     records what the party knows instead. While it's true,

@@ -799,17 +799,17 @@ class OpenDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
-          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
-          code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door. A hold the party doesn't
           know of gets `exploration.door.stuck` instead.
         - `exploration.door.stuck` - the door is stuck. Force it with
           [`ForceDoor`][osrlib.crawl.commands.ForceDoor].
         - `exploration.door.gate_refused` - the door has an authored
           condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party doesn't
-          meet. The rejection includes the gate's authored refusal text. The session checks
-          the gate after every other check, so this code means the gate is the only obstacle.
+          meet. The rejection includes the gate's authored refusal text.
+        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
+          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
+          code too. The session checks the lock after every other check, so none of the refusals above tells the
+          players whether the door has a lock, and this one means the lock is the only obstacle.
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
@@ -897,7 +897,9 @@ class CloseDoor(Command):
 
     Events:
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
-        `exploration.door.closed`.
+        `exploration.door.closed`. The party saw the open door's edge, so at a door with no lock the session records
+        [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], and a
+        [`PickLock`][osrlib.crawl.commands.PickLock] there is refused with `exploration.lock.not_locked`.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -934,9 +936,6 @@ class ForceDoor(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
-          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
-          passes gets this code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
           least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
           party doesn't know of, the attempt is accepted and fails as at a stuck door, after the roll a stuck door
@@ -947,6 +946,10 @@ class ForceDoor(Command):
           condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party doesn't
           meet. The session checks the gate before the attempt, so a refused attempt
           makes no noise, alerts nobody, and costs no roll.
+        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
+          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
+          passes gets this code too. The session checks the lock last, as `OpenDoor` does, so none of the refusals
+          above tells the players whether the door has a lock, and no key turns at a door refused before this check.
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
@@ -1080,7 +1083,8 @@ class PickLock(Command):
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.lock.not_locked` - the party knows the door has no lock left to pick: a thief unlocked it,
-          or the party learned that the door has no lock.
+          the party learned that the door has no lock, or the door stands open and has no lock, which the party
+          can see.
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to pick a lock.
         - `exploration.lock.locked_out` - this member already failed at this lock at
