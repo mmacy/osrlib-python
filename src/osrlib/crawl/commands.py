@@ -2873,8 +2873,10 @@ class Evade(Command):
     check or because its living members are all turned or afraid, doesn't pursue. A group
     that stops pursuing during the chase drops out of it, and when no group is left, the
     party gets away at once. The party gets away at once when no monster pursues it,
-    or when it runs faster than the slowest monster that pursues it. Otherwise a pursuit
-    starts, and each [`Wait`][osrlib.crawl.commands.Wait] or
+    or when it runs faster than the slowest monster that pursues it. A monster runs at the
+    fastest of its movement modes that works in a dungeon, so a bat runs at its flying rate,
+    and a swimming mode never counts. Otherwise a pursuit starts, and each
+    [`Wait`][osrlib.crawl.commands.Wait] or
     [`DropItems`][osrlib.crawl.commands.DropItems] runs one round of it. `drop` scatters
     bait as the party runs: coins tempt intelligent monsters, and food tempts unintelligent
     ones. Once battle has started, the party can't evade. The OSE SRD allows evasion only

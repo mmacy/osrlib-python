@@ -1133,11 +1133,74 @@ The SRD gives no rule for what a keyed room holds when a party comes back to it.
 
 Locked by `test_keyed_areas.py` and `test_end_encounter.py::TestResolvingTheArea`.
 
+### A monster moves in its fastest mode that works in a dungeon
+
+The SRD's Game Statistics (Monsters) page says "If the monster has multiple modes of movement (e.g. walking, flying, climbing), they are listed individually, separated by slashes." It doesn't say which mode a monster uses when, so osrlib chooses: in an encounter, a battle, and a chase, a monster moves in the fastest of its modes that works in a dungeon. One rule sets the rate for a group that closes on the party, a group that flees a battle, and a group that pursues the party, so a monster moves at the same speed in all three.
+
+- A mode works in a dungeon when it has no descriptor, or when its descriptor is `flying` or `gliding`, ignoring letter case. A normal bat, "Nocturnal, flying mammals that roost in caves or ruins", at 9' (3') / 120' (40') flying, closes on the party at 40' a round and pursues it at 120'.
+- A mode with any other descriptor never counts, because it needs something the dungeon doesn't model. A monster with no mode that counts moves in the first mode its stat block prints.
+- When two modes that count are equally fast, the one printed first counts.
+- The same rule applies to a template an adventure bundles. A mode such as `climbing` or `burrowing`, which no built-in template has, doesn't count.
+- NPC adventurers move at their own movement rates, which have no modes.
+
+The compiled monster data has these descriptors:
+
+| Descriptor | Modes | Example | Counts in a dungeon | Reading |
+| --- | --- | --- | --- | --- |
+| None | 224 | `orc`, 120' (40') | Yes | The monster's ordinary movement. |
+| `flying` | 41 | `normal_bat`, 120' (40') flying | Yes | A flier crosses a room or a corridor in the air. |
+| `gliding` | 2 | `draco`, 210' (70') gliding | Yes | The draco has "skin flaps between legs that enable gliding" and "sometimes shelter in caves". The sea dragon's gliding is "Leap out of the water and glide for up to 6 rounds", which needs water, but its gliding and its swimming are both 180' (60'), so its rate is the same either way. |
+| `swimming` | 10 | `water_elemental_lesser`, 180' (60') swimming | No | osrlib doesn't model water in a dungeon. |
+| `in water` | 1 | `lizard_man`, 120' (40') in water | No | The same reading as swimming. |
+| `in webs` | 1 | `black_widow`, 120' (40') in webs | No | The black widow is faster only in the webs of its "web-filled lairs", and osrlib doesn't model where webs are. |
+| `in human form` | 1 | `devil_swine`, 120' (40') in human form | No | It's a form, not a way of moving. The devil swine's ordinary 180' (60') is faster anyway. |
+
+In osrlib 2.16.0 and before, a monster always moved in its mode with no descriptor, or its first mode when it had none, so a flying mode never counted. These templates now move faster, with their old and new rates:
+
+| Template | Rate in 2.16.0 | Rate now |
+| --- | --- | --- |
+| `black_dragon` | 90' (30') | 240' (80') flying |
+| `blue_dragon` | 90' (30') | 240' (80') flying |
+| `cave_locust` | 60' (20') | 180' (60') flying |
+| `chimera` | 120' (40') | 180' (60') flying |
+| `cockatrice` | 90' (30') | 180' (60') flying |
+| `djinni_lesser` | 90' (30') | 240' (80') flying |
+| `draco` | 120' (40') | 210' (70') gliding |
+| `efreeti_lesser` | 90' (30') | 240' (80') flying |
+| `gargoyle` | 90' (30') | 150' (50') flying |
+| `giant_bat` | 30' (10') | 180' (60') flying |
+| `giant_roc` | 60' (20') | 480' (160') flying |
+| `giant_vampire_bat` | 30' (10') | 180' (60') flying |
+| `gold_dragon` | 90' (30') | 240' (80') flying |
+| `green_dragon` | 90' (30') | 240' (80') flying |
+| `griffon` | 120' (40') | 360' (120') flying |
+| `harpy` | 60' (20') | 150' (50') flying |
+| `hippogriff` | 180' (60') | 360' (120') flying |
+| `insect_swarm_2` | 30' (10') | 60' (20') flying |
+| `insect_swarm_3` | 30' (10') | 60' (20') flying |
+| `insect_swarm_4` | 30' (10') | 60' (20') flying |
+| `large_roc` | 60' (20') | 480' (160') flying |
+| `manticore` | 120' (40') | 180' (60') flying |
+| `normal_bat` | 9' (3') | 120' (40') flying |
+| `pegasus` | 240' (80') | 480' (160') flying |
+| `pixie` | 90' (30') | 180' (60') flying |
+| `red_dragon` | 90' (30') | 240' (80') flying |
+| `robber_fly` | 90' (30') | 180' (60') flying |
+| `small_roc` | 60' (20') | 480' (160') flying |
+| `spectre` | 150' (50') | 300' (100') flying |
+| `sprite` | 60' (20') | 180' (60') flying |
+| `stirge` | 30' (10') | 180' (60') flying |
+| `white_dragon` | 90' (30') | 240' (80') flying |
+| `wraith` | 120' (40') | 240' (80') flying |
+| `wyvern` | 90' (30') | 240' (80') flying |
+
+Locked by `test_pursuit_rates.py`, whose test of the descriptors fails when the compiled data gains a descriptor that this table doesn't read.
+
 ### Evasion and pursuit
 
 When the party evades, the engine compares the two sides' speeds, and a pursuit runs round by round until it ends.
 
-- The party's speed is its slowest member's running rate, in full feet per round. The pursuers' speed is their slowest base ground movement: the mode with no descriptor, or else the first one printed, so a flying mode doesn't count. Taking the slowest pursuer mirrors taking the slowest member, and the engine doesn't model a pack that strings out.
+- The party's speed is its slowest member's running rate, in full feet per round. The pursuers' speed is their slowest group's running rate: a monster group runs at the full rate of its mode, chosen as [A monster moves in its fastest mode that works in a dungeon](#a-monster-moves-in-its-fastest-mode-that-works-in-a-dungeon) describes. Taking the slowest pursuer mirrors taking the slowest member, and the engine doesn't model a pack that strings out.
 - A party with nobody able to act can't run. The SRD's evasion rule says "The evasion automatically succeeds, unless the fleeing side is forced to stop", and says nothing about a fleeing side with members who can't move themselves. When every living member is paralysed, petrified, or asleep, the session refuses `Evade` with `encounter.evade.nobody_able_to_act` for every drop, and the refusal draws nothing, takes no time, and changes nothing. When at least one member can act, the members who can act carry the ones who are paralysed, petrified, or asleep at the party's usual rate, with no cost in speed or encumbrance (osrlib's reading). They can't carry a member who is entangled: the SRD's Web page says "Entangled creatures can’t move", so while a living member is caught in a *web* the session refuses `Evade` with `encounter.evade.cannot_move`, the reason `entangled`, and the member's id, as `MoveParty` refuses with `exploration.move.cannot_move`. A party whose running rate is 0 can't run either. The SRD's Time, Weight, Movement page says of the maximum load "Characters carrying more than this cannot move", so the session refuses `Evade` with `encounter.evade.cannot_move`, the reason `overloaded`, and the member's id when a living member would still carry more than the maximum load once the drop is made. When more than one member is entangled or overloaded, the rejection names the first in marching order. `Evade(drop="treasure")` scatters the coins before the party runs, so a member overloaded only by coins can run with that drop. If nobody in the party can act during a pursuit that's already running, or a living member is caught in a *web*, the party stops, its speed is 0, and the pursuers close the gap at their own speed until they reach it.
 - The party can drop bait. `Evade(drop="treasure")` scatters every living member's coins, and `"food"` drops one ration per member (osrlib's reading). During the pursuit, `DropItems` drops new bait each round. Only living members' coins and rations count, and a member who can't act still counts. `EncounterView.evade_rejections` in the player view states, from the same check the command makes, which of these drops the session would accept now.
 - `Wait`, `DropItems`, `UseItem`, `GiveItems`, and `TakeItems` each take the encounter round, and during a pursuit that round is a pursuit round. So the party keeps running while a member drinks a potion or hands something over, and the gap changes as it does in any round of the chase.
@@ -1228,7 +1291,7 @@ The Combat page says "Movement rate: Combatants can move up to their encounter m
 - A declaration with `move="close"`, with `action="move"` or `action="attack"`, moves only the member who declares it, toward the group in `target_group_id`. The member stops 5' from that group. They stop sooner rather than come within 5' of another group that hasn't fled and has a living member, so no member passes a group. A close never takes a member back. A member already within 5' of the group doesn't move, and the session reports no event for them.
 - A fighting withdrawal or a retreat that not every declarer makes moves its member back alone (see [A member who withdraws alone](#a-member-who-withdraws-alone)).
 - In the party's movement step, the members who fall back alone move first and the members who close move next, each in marching order. A `MemberMovedEvent` (`battle.member.moved`) reports each member whose advance changes. A member who can't move stays where they are.
-- A monster group moves as one body, because its monsters share one stat block. The first `MonsterAction` with `kind="close"` in the group's actions, by a monster that can move, moves the group, at that monster's encounter rate.
+- A monster group moves as one body, because its monsters share one stat block. The first `MonsterAction` with `kind="close"` in the group's actions, by a monster that can move, moves the group, at that monster's encounter rate in the mode chosen as [A monster moves in its fastest mode that works in a dungeon](#a-monster-moves-in-its-fastest-mode-that-works-in-a-dungeon) describes.
 
 Locked by `test_member_positions.py::TestACloseMovesOnlyTheMember` and `TestFallingBackAlone`, and `test_battle.py::TestAFormationMoveNeedsEveryDeclarer`.
 

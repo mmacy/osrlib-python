@@ -1333,33 +1333,16 @@ def _group_pursues(session, group: EncounterGroup) -> bool:
 
 
 def _pursuer_rate(session, groups) -> int:
-    """The slowest pursuing group's running rate per round, from its base ground movement mode.
+    """The slowest pursuing group's running rate per round, from each group's `_group_run_rate`.
 
     The slowest pursuer sets the pace, the way the slowest party member sets the
-    party's. The engine doesn't model a group spreading out. The base ground mode
-    is the mode with no descriptor, or else the first one printed, so a flying
-    mode doesn't count.
+    party's. The engine doesn't model a group spreading out. A monster group runs
+    in the fastest of its movement modes that works in a dungeon, as
+    `_monster_movement_mode` picks it, so a flying mode counts.
     """
-    rates = []
-    for group in groups:
-        for monster_id in group.monster_ids:
-            combatant = session.combatant(monster_id)
-            if getattr(combatant, "definition", None) is not None:
-                # NPC adventurers run at their movement rates. The slowest of
-                # the group paces it, like the party's rule.
-                rates.append(
-                    min(
-                        session.combatant(npc_id).movement_rate(session.ruleset)
-                        for npc_id in group.monster_ids
-                        if getattr(session.combatant(npc_id), "definition", None) is not None
-                    )
-                )
-            else:
-                modes = combatant.template.movement
-                base = next((mode for mode in modes if mode.descriptor is None), modes[0])
-                rates.append(base.rate_feet)
-            break  # one rate per group: monsters share a stat block
-    return min(rates, default=0)
+    from osrlib.crawl.battle import _group_run_rate
+
+    return min((_group_run_rate(session, group) for group in groups), default=0)
 
 
 def _group_intelligent(session, group: EncounterGroup) -> bool:

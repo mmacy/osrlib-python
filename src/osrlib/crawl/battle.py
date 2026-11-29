@@ -434,6 +434,8 @@ from osrlib.core.monsters import (
     MonsterAbility,
     MonsterAttack,
     MonsterInstance,
+    MonsterTemplate,
+    MovementMode,
     RoutineUse,
     _area_extent_feet,
     _attack_penalty_bonus,
@@ -1997,12 +1999,38 @@ def _group_morale_score(session, group) -> int | None:
     return combatant.template.morale
 
 
+_DUNGEON_MOVEMENT_DESCRIPTORS = frozenset({"flying", "gliding"})
+"""The descriptors of the movement modes a monster can use in a dungeon besides its mode with no descriptor.
+
+A mode with any other descriptor needs something the dungeon doesn't have: water for `"swimming"` and `"in water"`, the
+monster's own webs for `"in webs"`, or a change of form for `"in human form"`. The adaptations register lists every
+descriptor in the built-in data and the reading for each.
+"""
+
+
+def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
+    """The movement mode a monster closes, flees, and pursues in: the fastest one it can use in a dungeon.
+
+    The usable modes are the one with no descriptor and those whose descriptor, ignoring case, is in
+    `_DUNGEON_MOVEMENT_DESCRIPTORS`. When two usable modes are equally fast, the one printed first counts. A template
+    with no usable mode, such as one that only swims, moves in the first mode printed. `_encounter_rate`,
+    `_group_run_rate`, and through it every chase rule read this, so a monster moves at one rate in a battle and a
+    chase. The call draws nothing.
+    """
+    usable = [
+        mode
+        for mode in template.movement
+        if mode.descriptor is None or mode.descriptor.strip().lower() in _DUNGEON_MOVEMENT_DESCRIPTORS
+    ]
+    if not usable:
+        return template.movement[0]
+    return max(usable, key=lambda mode: mode.rate_feet)
+
+
 def _encounter_rate(member_or_monster, session) -> int:
-    """Encounter (per-round) rate: printed rate ÷ 3."""
+    """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
     if isinstance(member_or_monster, MonsterInstance):
-        modes = member_or_monster.template.movement
-        base = next((mode for mode in modes if mode.descriptor is None), modes[0])
-        return base.encounter_rate_feet
+        return _monster_movement_mode(member_or_monster.template).encounter_rate_feet
     return member_or_monster.movement_rate(session.ruleset) // 3
 
 
@@ -7203,7 +7231,7 @@ def _monster_block(
                 # where it is. Flight resumes only if someone can move again.
                 continue
             events.extend(_leave_helpless_behind(session, group))
-            rate = _pursuer_full_rate(session, group)
+            rate = _group_run_rate(session, group)
             group.distance_feet += rate
             events.append(
                 GroupMovedEvent(group_id=group.id, distance_feet=group.distance_feet, **_rank_fields(session))
@@ -7561,14 +7589,18 @@ def _group_runs(session, group) -> bool:
     return group.fleeing or _group_all_shaken(session, group)
 
 
-def _pursuer_full_rate(session, group) -> int:
+def _group_run_rate(session, group) -> int:
+    """How far a group runs in one round at full speed, in feet: when it flees a battle, and in a chase.
+
+    A monster group runs at the full rate of the mode `_monster_movement_mode` picks from its stat block, which its
+    monsters share. An NPC adventurer group runs at the movement rate of its slowest living member, as the party runs at
+    its slowest member's, and a group with no living member has 0. The call draws nothing.
+    """
     combatant = session.combatant(group.monster_ids[0])
     if getattr(combatant, "definition", None) is not None:
         living = _living_monsters(session, group)
         return min(member.movement_rate(session.ruleset) for member in living) if living else 0
-    modes = combatant.template.movement
-    base = next((mode for mode in modes if mode.descriptor is None), modes[0])
-    return base.rate_feet
+    return _monster_movement_mode(combatant.template).rate_feet
 
 
 def _leave_helpless_behind(session, group) -> list[Event]:
