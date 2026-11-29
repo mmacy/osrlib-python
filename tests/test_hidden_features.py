@@ -339,7 +339,11 @@ class TestAHiddenCacheShowsNothing:
         compare_worlds(hidden, plain, script, seed=seed_where_nothing_is_found(hidden, script))
 
     def test_in_a_guarded_area_against_none(self):
-        """Hidden wins over the guard of a keyed area's monsters until the party finds the cache."""
+        """Hidden wins over the guard of a keyed area's monsters the party has met, until the party finds the cache.
+
+        The script meets the goblins first, so the guard is in force, and the unfound cache gets neither
+        `exploration.feature.guarded` nor a place in `features_here`, either of which would say it exists.
+        """
         goblins = KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=2),), aware=True)
 
         def world(*features):
@@ -452,9 +456,11 @@ class TestSearchingForACache:
             raise AssertionError("no seed on which a member finds the cache")
         view = session.view(Visibility.PLAYER)
         assert [feature.kind for feature in view.explored[0].features] == ["treasure_cache"]
-        assert view.features_here == ()
-        result = session.execute(TakeTreasure(feature_id="flagstone"))
-        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.unknown"]
+        # The party has met the goblins, so once found the cache is guarded like any other cache in their den.
+        cache = view.explored[0].features[0]
+        assert view.features_here == (cache.id,) and cache.guarded
+        result = session.execute(TakeTreasure(feature_id=cache.id))
+        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
 
 
 # ---------------------------------------------------------------------------------------------- the referee side

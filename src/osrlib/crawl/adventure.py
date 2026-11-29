@@ -932,6 +932,10 @@ def _validate_consequence(
             elif not any(transition.hidden for transition in transitions):
                 errors.append(f"{site} names the transition at {where}, which isn't hidden")
     elif isinstance(consequence, ResolveArea):
+        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        if level is None:
+            errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
+        else:
             area = next((area for area in level.areas if area.id == consequence.area_id), None)
             if area is None:
                 errors.append(f"{site} references unknown area {consequence.area_id!r}")
