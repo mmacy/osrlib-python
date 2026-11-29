@@ -58,7 +58,7 @@ def ref(direction: Direction) -> str:
 
 
 def party(*, fighter_level: int = 7, wizard_level: int = 4, elf_level: int | None = None) -> Party:
-    book = (*SPELLS, "light_mu")
+    book = (*SPELLS, "light_mu", "dispel_magic")
     wren = character("Wren", "magic_user", level=wizard_level).model_copy(update={"spell_book": book})
     members = [character("Tam", "thief"), character("Hild", "fighter", level=fighter_level), wren]
     if elf_level is not None:

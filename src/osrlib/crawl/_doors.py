@@ -19,7 +19,7 @@ from osrlib.crawl._party_location import _area_ref, _edge_ref, _level, _position
 from osrlib.crawl._party_members import _consume_item, _consumed_item_id, _find_item, _member_able
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import CloseDoor, ForceDoor, ListenAtDoor, OpenDoor, PickLock, WedgeDoor
-from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, door_ref, step
+from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, door_ref, edge_ref, step
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, ItemConsumedEvent, ListenedEvent
 from osrlib.crawl.gates import first_holder
 
@@ -185,6 +185,27 @@ def _end_hold(state: DoorState) -> None:
     state.known_held = False
 
 
+def _ref_event(ref: str, code: str, *, known: bool, at: tuple[tuple[int, int], Direction] | None = None) -> DoorEvent:
+    """A door event for the door at the edge reference `ref`: a player event when the party knew of what changed.
+
+    The event names the door from `at`, a cell and the side of it the door is on, or else from the cell on the
+    door's south or east side, as a door that swings shut is named.
+    """
+    if at is None:
+        _, _, cell, side = ref.rsplit(":", 3)
+        x_text, y_text = cell.split(",", 1)
+        position, side_name = (int(x_text), int(y_text)), side
+    else:
+        position, side_name = at[0], at[1].value
+    return DoorEvent(
+        code=code,
+        x=position[0],
+        y=position[1],
+        direction=side_name,
+        visibility=Visibility.PLAYER if known else Visibility.REFEREE,
+    )
+
+
 def _expire_holds(session) -> list[Event]:
     """End each *hold portal* whose last round the clock has reached, and return a `hold_ended` event for each.
 
@@ -199,17 +220,56 @@ def _expire_holds(session) -> list[Event]:
             continue
         known = state.known_held
         _end_hold(state)
-        _, _, cell, side = ref.rsplit(":", 3)
-        x_text, y_text = cell.split(",", 1)
-        events.append(
-            DoorEvent(
-                code="exploration.door.hold_ended",
-                x=int(x_text),
-                y=int(y_text),
-                direction=side,
-                visibility=Visibility.PLAYER if known else Visibility.REFEREE,
+        events.append(_ref_event(ref, "exploration.door.hold_ended", known=known))
+    return events
+
+
+def _dispel_doors(session, cell: str, caster_level: int, pct_per_level: int) -> list[Event]:
+    """*Dispel magic* at a cell: end the holds and wizard locks on the doors on the cell's sides, and return the events.
+
+    The OSE SRD's *Dispel Magic* "ends spell effects within a 20' cube area", and a cast at a cell centres that cube
+    on the cell, so it covers the four doors on the cell's sides, a secret door the party hasn't found included.
+    Each hold and each wizard lock is a spell effect of its caster's level, so it gets the roll a ledger effect gets:
+    "Effects created by lower level casters are automatically dispelled. Effects created by higher level casters have
+    a 5% chance per level difference of not being dispelled." A hold or a lock of a higher-level caster takes one d%
+    on the magic stream, in the order north, east, south, west, the hold before the lock, and nothing else is rolled.
+    An ended hold reports `exploration.door.hold_ended`, and an ended lock `exploration.door.wizard_lock_dispelled`,
+    each a player event when the party knew of it and a referee event otherwise.
+    """
+    from osrlib.core.dice import roll
+    from osrlib.core.spells import MAGIC_STREAM
+    from osrlib.crawl._feature_handles import _parse_cell_location
+
+    parsed = _parse_cell_location(session, cell)
+    if parsed is None:
+        return []
+    dungeon_id, level_number, position = parsed
+    level = session.adventure.dungeon(dungeon_id).level(level_number)
+
+    def survives(effect_level: int) -> bool:
+        if effect_level <= caster_level:
+            return False
+        chance = pct_per_level * (effect_level - caster_level)
+        return roll("d%", session.streams.get(MAGIC_STREAM)).total <= chance
+
+    events: list[Event] = []
+    for direction in Direction:
+        edge = level.edge(position, direction)
+        if edge.kind is not EdgeKind.DOOR:
+            continue
+        ref = edge_ref(dungeon_id, level_number, position, direction)
+        state = _read_door_state(session, edge, ref)
+        if _held(session, state) and not survives(state.hold_caster_level or 1):
+            stored = _store_door_state(session, edge, ref)
+            known = stored.known_held
+            _end_hold(stored)
+            events.append(_ref_event(ref, "exploration.door.hold_ended", known=known, at=(position, direction)))
+        if state.wizard_lock_level is not None and not survives(state.wizard_lock_level):
+            stored = _store_door_state(session, edge, ref)
+            known = _lift_wizard_lock(session, ref, stored)
+            events.append(
+                _ref_event(ref, "exploration.door.wizard_lock_dispelled", known=known, at=(position, direction))
             )
-        )
     return events
 
 

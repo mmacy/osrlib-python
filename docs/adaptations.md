@@ -905,6 +905,16 @@ The three door spells are cast at a door and change its [`DoorState`][osrlib.cra
 
 Locked by `test_door_spells.py`.
 
+### Dispel magic ends holds and wizard locks on the doors of its cell
+
+The OSE SRD's *Dispel Magic* "ends spell effects within a 20’ cube area", and "Effects created by lower level casters are automatically dispelled. Effects created by higher level casters have a 5% chance per level difference of not being dispelled." *Hold portal* "Magically prevents a portal (e.g. door, gate, etc.) from being opened", and the *Wizard Lock* page says "The magical lock is permanent". Both are spell effects, so a dispel can end them.
+
+- A dispel's area is the targets the cast names, as it is for the effects in the ledger. A dispel cast at a cell reference centres its 20’ cube on that 10’ cell, so it reaches the four doors on the cell's sides, a secret door the party hasn't found included (osrlib's reading). A dispel cast at a creature, or with no target, reaches no door. A battle declaration of *dispel magic* names a group, so it reaches no door either.
+- Each hold and each wizard lock gets the roll a ledger effect gets, at the level of its caster: the hold's `hold_caster_level` and the lock's `wizard_lock_level`. An effect of the dispelling caster's level or lower ends with no roll. An effect of a higher-level caster takes one d% on the magic stream and survives on a roll at or under 5% for each level of difference. The rolls go north, east, south, west, the hold before the lock, after the kernel's own rolls, so a dispel draws more only when a door it reaches has a hold or a lock of a higher-level caster.
+- An ended hold reports `exploration.door.hold_ended`, and an ended wizard lock reports `exploration.door.wizard_lock_dispelled`. Each is a player event when the party knew of the hold or the lock, and a referee event otherwise, as the masking rules for an unknown hold and an unknown lock require. An ended lock that the party knew of gives back the picks made at it, as a lifted one does.
+
+Locked by `test_dispel_doors.py`.
+
 ### Searching and traps
 
 A search covers the party's current cell, costs a turn, and reveals every matching hidden feature on the cell. A `room_traps` search also reaches the cells beyond the cell's doors and the threshold the party can see into. Finding a trap protects the party from a room trap but not from a treasure trap.

@@ -2045,8 +2045,8 @@ class DoorState(_Model):
     a door that has never been held. The door is held while the clock reads less than this. A cast of *hold portal*
     sets it 2d6 turns ahead, rolled on the effects stream when the spell is cast, and a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets it with `held_turns`. A *knock*, a member who breaks the
-    hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], and a `SetDoorState` with `held_turns=0` end the hold
-    and set it back to `None`, and so does the clock reaching it, which emits a
+    hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], a *dispel magic* at a cell beside the door, and a
+    `SetDoorState` with `held_turns=0` end the hold and set it back to `None`, and so does the clock reaching it, which emits a
     [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended`: a player event when the party knew
     of the hold, and a referee event otherwise.
 
@@ -2068,8 +2068,9 @@ class DoorState(_Model):
     wizard_lock_level: int | None = Field(default=None, ge=1)
     """The level of the caster of a *wizard lock* on the door, or `None` for a door with no wizard lock. The lock is
     permanent. A party member's cast of *wizard lock* sets it, a door whose
-    [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level] is set starts with it, and a
-    referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets or lifts it. A *knock* opens the door and
+    [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level] is set starts with it, a
+    referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets or lifts it, and a *dispel magic* at a cell
+    beside the door can end it. A *knock* opens the door and
     leaves the lock, which applies again once the door is shut. A save from osrlib 2.16.0 or earlier loads with it
     `None`."""
     wizard_lock_caster_id: str | None = None

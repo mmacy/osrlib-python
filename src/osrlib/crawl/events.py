@@ -413,6 +413,7 @@ class DoorEvent(Event):
             "exploration.door.wizard_locked",
             "exploration.door.wizard_lock_passed",
             "exploration.door.wizard_lock_lifted",
+            "exploration.door.wizard_lock_dispelled",
         }
     )
     """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered open and `.stuck`
@@ -424,7 +425,9 @@ class DoorEvent(Event):
     it, `.wizard_locked` for a *wizard lock* cast on it, `.wizard_lock_passed` for a member who passed a wizard lock
     while opening the door, and `.hold_broken` for a member who forced a held door open. A referee's `SetDoorState`
     emits `.held` and `.wizard_locked` when it places a hold or a wizard lock, and `.hold_ended` and
-    `.wizard_lock_lifted` when it removes one."""
+    `.wizard_lock_lifted` when it removes one. A hold that runs out, or that a *dispel magic* ends, reports
+    `.hold_ended`, and a wizard lock that a *dispel magic* ends reports `.wizard_lock_dispelled`. Each is a player
+    event when the party knew of the hold or the lock, and a referee event otherwise."""
 
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""

@@ -1,8 +1,9 @@
 """The spell commands outside battle: `PrepareSpells`, `LearnSpell`, and `CastSpell`.
 
-The crawl adds two results to a cast that the spell kernel in `osrlib.core.spells` doesn't handle: a *silence 15'
-radius* whose target saves anchors to the party's cell, and *remove curse* lifts the curses on its target's items.
-`_cast_outcomes` adds both, and every cast in a session calls it once the kernel has resolved the cast: `CastSpell`,
+The crawl adds results to a cast that the spell kernel in `osrlib.core.spells` doesn't handle: a *silence 15'
+radius* whose target saves anchors to the party's cell, *remove curse* lifts the curses on its target's items, a
+*dispel magic* at a cell ends the holds and wizard locks on its doors, and the door spells act on their door.
+`_cast_outcomes` adds them, and every cast in a session calls it once the kernel has resolved the cast: `CastSpell`,
 a scroll read outside a battle, a `cast` declaration and a scroll read in a battle, an NPC adventurer's cast, and the
 temple's services. The temple's healing and scroll reading also use `_cast_context`. Every level drain in a session
 runs through `_drain_character`, because a drain looks up each memorized spell.
@@ -10,6 +11,7 @@ runs through `_drain_character`, because a drain looks up each memorized spell.
 
 from collections.abc import Callable, Sequence
 
+from osrlib.core._params import _whole_number_param
 from osrlib.core.character import Character
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
@@ -35,7 +37,7 @@ from osrlib.core.spells import (
     validate_cast,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl._doors import _door_spell_outcome, _door_spell_rejections
+from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_rejections
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
@@ -291,6 +293,9 @@ def _cast_outcomes(
       `_stationary_silence`).
     - *Remove curse* frees each member it targets from the cursed items they carry (see `_lift_curses`). The reversed
       spell, *curse*, frees nothing. `result.reversed` says which form the kernel cast.
+    - A *dispel magic* at a cell ends the holds and wizard locks on the doors on that cell's sides, with the
+      survival roll a ledger effect gets (see `_doors._dispel_doors`). Only a cell target reaches a door, and a
+      cell is a target only of `CastSpell` and a scroll read with `UseItem`, so a cast in a battle reaches none.
     - A `door` effect, as *knock*'s, *hold portal*'s, and *wizard lock*'s, acts on each door it targets (see
       `_doors._door_spell_outcome`). The session knows the effect by its data, the `door_effect` param, so a spell an
       adventure bundles with the same effect does the same. A door is a target only outside a battle, so only
@@ -310,6 +315,13 @@ def _cast_outcomes(
             if getattr(target, "definition", None) is not None:
                 events.extend(_lift_curses(session, target))
     effect = None if result.manual else spell.mode(result.mode, reversed=result.reversed).effect
+    cells = [target for target in targets if isinstance(target, str) and target.startswith("cell:")]
+    if effect is not None and effect.kind == "dispel" and cells:
+        caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
+        level = caster_level if caster_level is not None else session.member(caster_id).level
+        pct = _whole_number_param(effect.params, "survival_pct_per_level", 5)
+        for cell in cells:
+            events.extend(_dispel_doors(session, cell, level, pct))
     if effect is not None and effect.kind == "door":
         caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
         level = caster_level if caster_level is not None else session.member(caster_id).level
