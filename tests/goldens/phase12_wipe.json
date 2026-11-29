@@ -24,6 +24,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Fume Vault",
       "dungeon_id": null,
@@ -46,6 +47,7 @@
       "y": 0
     },
     {
+      "area_name": "Fume-filled chamber",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "vault",
@@ -260,7 +262,7 @@
   "transcript": [
     "The party enters The Fume Vault (level 1).",
     "The party moves to (1, 0), facing east.",
-    "The party enters area gas_room (level 1).",
+    "The party enters the area \"Fume-filled chamber\" (level 1).",
     "Detection roll (trap_spring): 2 vs 2-in-6. Success.",
     "A trap springs (vault:1:gas_room) on character-0001!",
     "character-0001 is dead.",

@@ -64,8 +64,8 @@ You do not need to read `session.event_log` to capture reactions from listeners.
   The party moves to (1, 0), facing east.
 > move e
   The party moves to (2, 0), facing east.
-  The party enters area guard_room (level 1).
-  Encounter: 2 goblins at 20'; the monsters are surprised.
+  The party enters the area "Guard room" (level 1).
+  Encounter: 2 goblins at 10'; the monsters are surprised.
   The monsters' bearing: hostile.
 ```
 

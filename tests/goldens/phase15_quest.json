@@ -133,6 +133,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -190,6 +191,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Nine",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -249,6 +251,7 @@
       "y": 0
     },
     {
+      "area_name": "Crypt of the Ninth",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -518,11 +521,11 @@
     "A new quest: The Votive Idol. Sister Halda wants the ninth idol back in the temple, rite and all.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Nine\" (level 1).",
     "character-0001 acquires votive_idol.",
     "Quest The Votive Idol: objective Recover the idol is done. The idol comes out of its niche as if it were waiting.",
     "The party moves to (3, 0), facing east.",
-    "The party enters area crypt (level 1).",
+    "The party enters the area \"Crypt of the Ninth\" (level 1).",
     "Quest The Votive Idol: a new objective, Speak the rite. The slab wants words said over it before the idol may leave.",
     "Flag barrow.rite = 'spoken'.",
     "Quest The Votive Idol: objective Speak the rite is done. The rite is spoken, and the cold goes out of the air.",

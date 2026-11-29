@@ -345,6 +345,12 @@ class LocationEnteredEvent(Event):
     [`PlayerView.dungeons`][osrlib.crawl.views.PlayerView.dungeons]. It's empty on an area entry, for
     a dungeon whose author gave it no name, and on an event loaded from a save written before the field
     existed."""
+    area_name: str = ""
+    """On an area entry, the area's [`AreaSpec.name`][osrlib.crawl.dungeon.AreaSpec.name], like `"Guard room"`,
+    without the spaces at either end. The player view shows the same name in
+    [`EnteredAreaView.name`][osrlib.crawl.views.EnteredAreaView.name] from the moment the party walks a cell of the
+    area, which is the moment of this event. It's empty on the other entries, for an area whose author gave it no
+    name, and on an event written by osrlib 2.18.0 or earlier. `display_name` stays empty on an area entry."""
     level_number: int | None = None
     """The level the party is on, for area, level, and dungeon entries, and `None` for town."""
     dungeon_id: str | None = None

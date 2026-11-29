@@ -881,6 +881,7 @@
   "defeated_monsters": [],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -921,6 +922,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -1711,6 +1713,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -1724,6 +1727,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -1755,6 +1759,7 @@
       "y": 0
     },
     {
+      "area_name": "Looted vault",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -3752,6 +3757,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -3765,6 +3771,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -3787,6 +3794,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -3827,6 +3835,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -4071,6 +4080,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -4102,6 +4112,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4133,6 +4144,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4252,6 +4264,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4292,6 +4305,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -4975,7 +4989,7 @@
     "A new quest: The Jade Idol. The temple wants the Jade Idol off the barrow king's altar and back on its own.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "Treasure generated at cache-0001 (C): no coin, 6 valuable(s), 0 magic item(s).",
     "Surprise (monsters): rolled 2, surprised on 1-2. Surprised.",
     "Surprise (party): rolled 4, surprised on 1-3. Not surprised.",
@@ -5021,11 +5035,11 @@
     "character-0004 acquires valuable-0004 and valuable-0001.",
     "The party moves to (3, 0), facing east.",
     "The party moves to (4, 0), facing east.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "The party descends to level 2 of The Barrow.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area vault (level 2).",
+    "The party enters the area \"Looted vault\" (level 2).",
     "Treasure generated at cache-0002 (unguarded): 1100 sp in coin, 0 valuable(s), 0 magic item(s).",
     "character-0001 acquires 275 sp in coin.",
     "character-0002 acquires 275 sp in coin.",
@@ -5142,9 +5156,9 @@
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
     "The party climbs to level 1 of The Barrow.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "The party moves to (3, 0), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
@@ -5167,17 +5181,17 @@
     "The party enters The Barrow (level 1).",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (3, 0), facing east.",
     "The party moves to (4, 0), facing east.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "character-0001 acquires 13 gp in coin.",
     "character-0002 acquires jade-idol and 13 gp in coin.",
     "character-0003 acquires 12 gp in coin.",
     "character-0004 acquires 12 gp in coin.",
     "Quest The Jade Idol: objective Recover the idol is done. The idol comes up out of the hollow, cold as well-water.",
     "The party moves to (3, 0), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",

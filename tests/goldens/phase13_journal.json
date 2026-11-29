@@ -66,6 +66,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Delve",
       "dungeon_id": null,

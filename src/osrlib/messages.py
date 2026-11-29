@@ -74,6 +74,10 @@ def _entered(event: Any) -> str:
     another dungeon still includes the dungeon's name, because the level number alone wouldn't
     show the change of dungeon.
 
+    An area entry names the area by its `area_name` in quotation marks, as in `The party enters the area "Guard
+    room" (level 1).`, because an author writes area names in sentence case. An area entry without one, from an
+    older save or for an area with no authored name, names the area by its id.
+
     The line names the town or the dungeon by the event's `display_name`. An event without one, from
     a save written before the field existed or for a dungeon with no authored name, names a dungeon
     by its id and the town by the word alone. A name that is only spaces counts as none, and a line
@@ -90,6 +94,11 @@ def _entered(event: Any) -> str:
         return _sentence(f"The party {verb} to level {event.level_number} of {place}")
     if event.location_kind == "level" and event.level_number is not None:
         return _sentence(f"The party enters level {event.level_number} of {place}")
+    area_name = getattr(event, "area_name", "").strip()
+    if event.location_kind == "area" and area_name:
+        return f'The party enters the area "{area_name}"' + (
+            f" (level {event.level_number})." if event.level_number is not None else "."
+        )
     kind = "" if name else f"{event.location_kind} "
     return (
         f"The party enters {kind}{place}"

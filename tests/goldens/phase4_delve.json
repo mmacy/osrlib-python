@@ -1712,6 +1712,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -1822,6 +1823,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -1863,6 +1865,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -1904,6 +1907,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -2077,6 +2081,7 @@
       "y": 1
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -4206,6 +4211,7 @@
       "y": 1
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -4249,6 +4255,7 @@
       "y": 1
     },
     {
+      "area_name": "Crypt",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -5583,6 +5590,7 @@
       "y": 1
     },
     {
+      "area_name": "Kennel",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -5803,6 +5811,7 @@
       "y": 1
     },
     {
+      "area_name": "Second kennel",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -6668,6 +6677,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -6699,6 +6709,7 @@
       "y": 1
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -6776,6 +6787,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -7186,15 +7198,15 @@
     "character-0001 lights a torch.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 3 vs 2-in-6. Failure.",
     "The party moves to (1, 0), facing north.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 3 vs 2-in-6. Failure.",
     "The party moves to (1, 0), facing north.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 1 vs 2-in-6. Success.",
     "A trap springs (halls:1:pit_hall) on character-0001!",
     "character-0001 takes 1 damage.",
@@ -7211,7 +7223,7 @@
     "character-0001 uses up iron_spikes.",
     "An iron spike wedges the door south of (3, 0).",
     "The party moves to (3, 1), facing south.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "Treasure generated at cache-0001 (C): 2000 sp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): no roll, surprised on 1-2. Not surprised.",
@@ -7353,7 +7365,7 @@
     "The party moves to (1, 0), facing east.",
     "The door south of (1, 0) opens.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area crypt (level 2).",
+    "The party enters the area \"Crypt\" (level 2).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 2, surprised on 1-2. Surprised.",
     "Encounter: 4 skeletons at 10'; the party is surprised.",
@@ -7434,7 +7446,7 @@
     "The door north of (1, 1) swings shut behind the party.",
     "The party moves to (3, 0), facing east.",
     "The party moves to (3, 1), facing south.",
-    "The party enters area kennel_a (level 2).",
+    "The party enters the area \"Kennel\" (level 2).",
     "Treasure generated at cache-0002 (C): 1000 sp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 6, surprised on 1-2. Not surprised.",
@@ -7455,7 +7467,7 @@
     "The party moves to (4, 0), facing east.",
     "The party moves to (5, 0), facing east.",
     "The party moves to (5, 1), facing south.",
-    "The party enters area kennel_b (level 2).",
+    "The party enters the area \"Second kennel\" (level 2).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 6, surprised on 1-2. Not surprised.",
     "Encounter: 3 goblins at 10'.",
@@ -7562,7 +7574,7 @@
     "The party climbs to level 1 of The Halls.",
     "The party moves to (5, 1), facing west.",
     "The party moves to (4, 1), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (3, 1), facing west.",
     "The party moves to (3, 0), facing north.",
     "The party moves to (2, 0), facing west.",

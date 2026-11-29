@@ -887,6 +887,7 @@ _allow(
     "the place the party enters, which the player view lists from then on",
     "LocationEnteredEvent.location_id",
     "LocationEnteredEvent.display_name",
+    "LocationEnteredEvent.area_name",
     "LocationEnteredEvent.dungeon_id",
     "LocationEnteredEvent.transition_ref",
 )
