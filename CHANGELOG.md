@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A bag of holding weighs the smaller of what it holds and 600 coins, so a load never weighs more with a bag than without one (#525). The OSE SRD's page says "When full: The bag weighs 600 coins" and states no weight for a partly filled bag. In 2.16.0 a bag with anything in it weighed 600 coins, so a member with 300 gp and a bag carried 600 coins of weight, and under detailed encumbrance moved at 90' instead of 120'. Movement rates change in a game where a member carries a bag of holding with less than 600 coins of treasure in it.
+- A battle round no longer raises `ValueError` when an energy drain takes the spell a member declared (#555). A wight's hit on a member who declared a cast disrupts the cast, and the drain lowers the member's level, so the member forgets the spells the new level can't hold. When the declared spell was among them, [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] raised `ValueError: ... has no memorized copy of ... to disrupt` out of [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] in 2.16.0 and before, and the round was lost. The member now gets the [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at `magic.cast.disrupted` that any disrupted cast gets, and loses nothing more. No draw changes.
 
 ## [2.16.0] - 2026-11-29
 
