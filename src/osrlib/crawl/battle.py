@@ -7685,7 +7685,7 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
         if ability is not None:
             events.extend(_apply_hit_effect(session, monster, target, kind, ability.params))
         elif kind.endswith(_HULL_DAMAGE_SUFFIX):
-            continue  # damage to a vessel's hull, which a creature hasn't got
+            continue  # damage to a vessel's hull, and a creature has no hull
         else:
             events.append(
                 HitEffectDueEvent(monster_id=monster.id, target_id=target.id, attack_name=attack.name, effect=kind)
