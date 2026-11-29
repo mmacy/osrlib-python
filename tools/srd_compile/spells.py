@@ -35,6 +35,11 @@ usage it binds, through `_LEAD_IN_VERBS`, and `_SPELL_MECHANICS` contains a writ
 for every other mode of such a form. The forms in `_PROSE_DIVISIONS` describe several usages in
 one passage, so the compiler divides the passage among their modes in the page's own words
 and fails if the page no longer reads the way the division expects.
+
+Each manual mode's `manual_target`, which says whether a cast names nothing, the caster, a creature, or an
+object or place, comes from `overrides/spells.json`. Each override's `reason` quotes the page's **Range** line and
+the sentence that says what the spell affects, and `check_manual_targets` fails the compile when a manual mode has
+no value or an automated mode has one.
 """
 
 import re
@@ -1491,3 +1496,35 @@ def compile_spells(srd_dir: Path, monster_entries: list[dict[str, object]]) -> d
 def source_pages(srd_dir: Path) -> tuple[str, ...]:
     """Return every SRD page the spell compiler reads."""
     return (*(filename for _, filename, _, _ in _manifest(srd_dir)), *LIST_PAGES)
+
+
+def check_manual_targets(spells: list[dict[str, object]]) -> None:
+    """Check that every manual mode states its `manual_target`, and that no automated mode does.
+
+    The `manual_target` of each manual mode comes from `overrides/spells.json`, whose `reason` gives the page's
+    **Range** line and the sentence that says what the spell affects. The compiler runs this after it applies the
+    overrides, so a new manual mode can't compile without a classification, and an override whose path names an
+    automated mode or a mode the page no longer has fails here or in `apply_overrides`.
+
+    Raises:
+        ValueError: If a manual mode has no `manual_target`, or an automated mode has one.
+    """
+    missing = []
+    misplaced = []
+    for entry in spells:
+        reversed_form = entry.get("reversed_form")
+        forms = [("modes", entry["modes"])]
+        if isinstance(reversed_form, dict):
+            forms.append(("reversed_form.modes", reversed_form["modes"]))
+        for path, modes in forms:
+            assert isinstance(modes, list)
+            for index, mode in enumerate(modes):
+                where = f"{entry['id']} {path}.{index} ({mode['key']})"
+                if mode["manual"] and mode.get("manual_target") is None:
+                    missing.append(where)
+                elif not mode["manual"] and mode.get("manual_target") is not None:
+                    misplaced.append(where)
+    if missing:
+        raise ValueError(f"manual modes with no manual_target in overrides/spells.json: {missing}")
+    if misplaced:
+        raise ValueError(f"automated modes with a manual_target: {misplaced}")

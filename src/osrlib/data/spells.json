@@ -136,13 +136,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Causes corpses or skeletons to rise as undead skeletons or zombies.\nObedient: Created undead obey the caster’s commands.\nSpecial abilities: They are unable to use any special abilities (including spell casting) that they possessed in life.\nDuration: The reanimating magic remains active until dispelled or until the undead are slain.\nNumber: The spell animates up to 1 Hit Die of zombies or skeletons per level of the caster:\nSkeletons: Have AC 7 [12] and HD equal to those the creature had in life.\nZombies: Have AC 8 [11] and HD one greater than the creature had in life.\nClassed characters: If a PC or NPC with levels in a class is reanimated by this spell, the levels are not counted as HD. For example, the reanimated corpse of a 5th level fighter would have 2 HD (1 HD as a normal human, +1 for being reanimated as a zombie).",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Animate Dead",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -185,6 +188,7 @@
           },
           "key": "shell",
           "manual": false,
+          "manual_target": null,
           "prose": "Wreathes the caster in an anti-magic barrier.\nBlocks magic: The barrier blocks all spells and spell effects in both directions, including spells cast by the caster.\nDismissing: At any time the caster wishes, they may dismiss the barrier, ending the spell.",
           "save": null,
           "targeting": {
@@ -271,6 +275,7 @@
           },
           "key": "battle",
           "manual": false,
+          "manual_target": null,
           "prose": "Battle: Allies within a 20’ square area who are not yet in melee gain a +1 bonus to attack and damage rolls and a +1 bonus to morale.",
           "save": null,
           "targeting": {
@@ -292,13 +297,16 @@
           "effect": null,
           "key": "ritual",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Ritual: Casting bless may also form part of rituals of purification or consecration, at the referee’s discretion.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Bless",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.1.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -352,6 +360,7 @@
             },
             "key": "battle",
             "manual": false,
+            "manual_target": null,
             "prose": "Incurs a -1 penalty to morale checks, attack rolls, and damage rolls of enemies within a 20’ square area. A save versus spells is allowed to resist the blight.",
             "save": {
               "category": "spells",
@@ -413,6 +422,7 @@
           },
           "key": "individual",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell places a charm upon a single creature of more than 3 HD. Each subject must make a save versus spells or be charmed as follows:\nFriendship: Charmed creatures regard the caster as a close friend and will come to the caster’s defence.\nCommands: If they share a language, the caster may give charmed creatures commands, which they will obey.\nSubject’s nature: Charmed creatures may resist commands that contradict their habits or alignment.\nSuicidal commands: Are always refused.\nRestrictions: Undead are not affected.\nDuration: The charm lasts indefinitely, but the subject is allowed to make further saves versus spells at intervals, depending on its INT score. If one of these saves succeeds, the spell ends.\nINT 3–8: New save once every month.\nINT 9–12: New save each week.\nINT 13–18: New save once every day.",
           "save": {
             "category": "spells",
@@ -447,6 +457,7 @@
           },
           "key": "group",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell places a charm upon 3d6 creatures of 3 HD or less. Each subject must make a save versus spells or be charmed as follows:\nFriendship: Charmed creatures regard the caster as a close friend and will come to the caster’s defence.\nCommands: If they share a language, the caster may give charmed creatures commands, which they will obey.\nSubject’s nature: Charmed creatures may resist commands that contradict their habits or alignment.\nSuicidal commands: Are always refused.\nRestrictions: Undead are not affected.\nDuration: The charm lasts indefinitely, but the subject is allowed to make further saves versus spells at intervals, depending on its INT score. If one of these saves succeeds, the spell ends.\nINT 3–8: New save once every month.\nINT 9–12: New save each week.\nINT 13–18: New save once every day.",
           "save": {
             "category": "spells",
@@ -511,6 +522,7 @@
           },
           "key": "charm",
           "manual": false,
+          "manual_target": null,
           "prose": "A single human, demihuman, or human-like monster (see Persons) must save versus spells or be charmed, as follows:\nFriendship: The subject regards the caster as a close friend and will come to the caster’s defence.\nCommands: If they share a language, the caster may give the charmed creature commands, which they will obey.\nSubject’s nature: The subject may resist commands that contradict their habits or alignment.\nSuicidal commands: Are always refused.\nRestrictions: Undead and human-like monsters of greater than 4+1 HD (see Hit point modifiers) are not affected.\nDuration: The charm lasts indefinitely, but the subject is allowed to make further saves versus spells at intervals, depending on their INT score. If one of these saves succeeds, the spell ends.\nINT 3–8: New save once every month.\nINT 9–12: New save each week.\nINT 13–18: New save once every day.",
           "save": {
             "category": "spells",
@@ -563,13 +575,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster gains the ability to see through the eyes of other living creatures.\nFocus for 1 turn: To establish a connection with a creature, the caster must focus their concentration in one particular direction for one turn.\nAfter this turn: The visual perceptions of one creature within range in that direction are relayed to the caster.\nSwitching: Once a connection is established, the caster may choose to maintain it or to change to another subject.\nObstructions: Clairvoyance is obstructed by a thin layer of lead or by rock of 2’ thick or greater.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Clairvoyance",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -601,13 +616,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A poisonous fog streams from the caster’s fingertips, filling a 30’ diameter area.\nMovement: The fog moves at 60’ (20’), driven by the wind or, in still conditions, away from the caster.\nSinking: Because the fog is denser than air, it sinks to the lowest point, flowing down hills, into holes, and so forth.\nDamage: All creatures in contact with the fog suffer 1 damage per round.\nCreatures with less than 5 Hit Dice: Must also save versus death (once per round of contact) or die.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Cloudkill",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -639,13 +657,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "caster",
           "prose": "This spell allows the caster to contact a divine power and ask questions.\nQuestions: The caster may ask three questions per casting. Once per year, the caster may instead ask six questions.\nAnswers: Each question receives a simple “yes” or “no” answer.\nUsage limit: Commune may only be cast once per week. If the referee feels this spell is being overused, its usage may be limited to once per month.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Commune",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -695,6 +716,7 @@
           },
           "key": "confuse",
           "manual": false,
+          "manual_target": null,
           "prose": "3d6 creatures within a 30’ radius area are stricken with delusions and become unable to control their actions.\nSubjects of 2+1 HD or greater: May save versus spells each round to resist the spell’s effect, acting with free will that round if they make the save.\nSubjects of 2 HD or lower: May not make a saving throw.\nBehaviour: Roll on the following table separately for each affected subject each round to determine how that subject acts that round:\nSubject Behaviour\n| 2d6 | Behaviour |\n| --- | --- |\n| 2-5 | Attack caster’s group |\n| 6-8 | No action |\n| 9-12 | Attack subject’s group |",
           "save": null,
           "targeting": {
@@ -750,13 +772,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A 16 Hit Dice elemental—a being formed of pure elemental matter—is summoned from an elemental plane of the caster’s choice (air, earth, fire, water) to do the caster’s bidding.\nMaterials: The summons requires a large volume of the appropriate element.\nConcentration: Is required to command an elemental.\nDismissing: While control over the elemental is maintained, the caster may dismiss it at any time, sending it back to its plane of origin.\nDisruption: If the caster moves at more than half speed or their concentration is disturbed, the command over the elemental ends. It is, henceforth, a free-willed entity and will immediately try to kill the caster and any who get in its way.\nDispelling: A conjured elemental may be dispelled by dispel magic or dispel evil.\nRestrictions: The caster may summon at most one elemental from each plane in a single day.\nAir Elemental\nHuge vortexes of whirling air.\nAC -2 [21], HD 16* (72hp), Att 1 × blow (3d8), THAC0 8 [+11], MV 360’ (120’) flying, SV D2 W3 P4 B3 S6 (16), ML 10, AL Neutral, XP 2,300\nSize: 32’ tall, 8’ across.\nWhirlwind: Creatures with less than 2HD swept aside (save versus death).\nMundane damage immunity: Can only be harmed by magical attacks.\nHarm flying creatures: Inflict extra 1d8 damage.\nEarth Elemental\nHuge, humanoid figures of earth or stone.\nAC -2 [21], HD 16* (72hp), Att 1 × blow (3d8), THAC0 8 [+11], MV 60’ (20’), SV D2 W3 P4 B3 S6 (16), ML 10, AL Neutral, XP 2,300\nSize: 16’ tall.\nBlocked by water: Cannot cross a channel wider than own height.\nMundane damage immunity: Can only be harmed by magical attacks.\nHarm creatures on the ground: Inflict extra 1d8 damage.\nFire Elemental\nWhirling columns of fire.\nAC -2 [21], HD 16* (72hp), Att 1 × blow (3d8), THAC0 8 [+11], MV 120’ (40’), SV D2 W3 P4 B3 S6 (16), ML 10, AL Neutral, XP 2,300\nSize: 16’ tall, 16’ across.\nBlocked by water: Cannot cross a channel wider than own diameter.\nMundane damage immunity: Can only be harmed by magical attacks.\nHarm cold-based creatures: Inflict extra 1d8 damage.\nWater Elemental\nHuge waves of water.\nAC -2 [21], HD 16* (72hp), Att 1 × blow (3d8), THAC0 8 [+11], MV 60’ (20’) / 180’ (60’) swimming, SV D2 W3 P4 B3 S6 (16), ML 10, AL Neutral, XP 2,300\nSize: 8’ tall, 32’ across.\nWater-bound: Must remain within 60’ of water.\nMundane damage immunity: Can only be harmed by magical attacks.\nHarm creatures in water: Inflict extra 1d8 damage.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Conjure Elemental",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -788,13 +813,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "caster",
           "prose": "A channel of communication is opened to a higher plane of existence, allowing the caster to ask powerful, otherworldly beings for advice and knowledge on any subject.\nPlane: The caster must choose which plane of existence to contact: communion with beings of the 3rd to 12th planes is possible via this spell. Higher numbered planes are home to more powerful and knowledgeable beings.\nQuestions: The caster may then ask a number of simple yes/no questions equal to the number of the plane contacted. The referee plays the role of the contacted being, responding to the caster’s questions.\nAnswers: For each question asked, there is a chance of the contacted being not knowing the answer or of answering untruthfully: see the table below. It is impossible to detect whether the entity is lying.\nRestrictions: Casting contact higher plane is a great and perilous deed.\nUsage limit: It may be cast at most once per week. (The referee may limit the spell’s usage to even less frequently, if desired.)\nInsanity: Communion with otherworldly beings of great power can shatter the caster’s sanity. The basic chance is shown in the table below. For every level of the caster above 11, this chance is reduced by 5%. If the caster is driven insane as a result of the communion, the recovery time is a number of weeks equal to the number of the plane contacted.\nContact Higher Plane Questions\n| Plane | #Qs | Don’t Know | Truth | Insanity |\n| --- | --- | --- | --- | --- |\n| 3rd | 3 | 75% | 50% | 5% |\n| 4th | 4 | 70% | 55% | 10% |\n| 5th | 5 | 65% | 60% | 15% |\n| 6th | 6 | 60% | 65% | 20% |\n| 7th | 7 | 50% | 70% | 25% |\n| 8th | 8 | 40% | 75% | 30% |\n| 9th | 9 | 30% | 80% | 35% |\n| 10th | 10 | 20% | 85% | 40% |\n| 11th | 11 | 10% | 90% | 45% |\n| 12th | 12 | 5% | 95% | 50% |",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Contact Higher Plane",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -837,6 +865,7 @@
           },
           "key": "illuminate",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjuring light: In a 30’ radius. The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are affected). The spell may be cast upon an object, in which case, the light moves with the object.",
           "save": null,
           "targeting": {
@@ -863,6 +892,7 @@
           },
           "key": "blind",
           "manual": false,
+          "manual_target": null,
           "prose": "Blinding a creature: By casting the spell upon its eyes. If the target fails a saving throw versus spells, it is blinded. A blind creature cannot attack.",
           "save": {
             "category": "spells",
@@ -895,6 +925,7 @@
           },
           "key": "cancel",
           "manual": false,
+          "manual_target": null,
           "prose": "Cancelling darkness: Continual light may cancel a continual darkness spell (see below).",
           "save": null,
           "targeting": {
@@ -938,6 +969,7 @@
             },
             "key": "darken",
             "manual": false,
+            "manual_target": null,
             "prose": "Creates a 30’ radius area of magical blackness, preventing both normal sight and infravision. Light sources brought within the area of darkness do not illuminate it.",
             "save": null,
             "targeting": {
@@ -964,6 +996,7 @@
             },
             "key": "blind",
             "manual": false,
+            "manual_target": null,
             "prose": "Like continual light, it may alternatively be used to blind creatures.",
             "save": {
               "category": "spells",
@@ -996,6 +1029,7 @@
             },
             "key": "cancel",
             "manual": false,
+            "manual_target": null,
             "prose": "Like continual light, it may alternatively be used to dispel a continual light spell.",
             "save": null,
             "targeting": {
@@ -1051,6 +1085,7 @@
           },
           "key": "illuminate",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjuring light: In a 30’ radius. The magical light is sufficient for reading, but is not as bright as daylight. The spell may be cast upon an object, in which case the light moves with the object.",
           "save": null,
           "targeting": {
@@ -1077,6 +1112,7 @@
           },
           "key": "blind",
           "manual": false,
+          "manual_target": null,
           "prose": "Blinding a creature: By casting the spell upon its eyes. If the target fails a saving throw versus spells, it is blinded. A blind creature cannot attack.",
           "save": {
             "category": "spells",
@@ -1109,6 +1145,7 @@
           },
           "key": "cancel",
           "manual": false,
+          "manual_target": null,
           "prose": "Cancelling darkness: Continual light may cancel a continual darkness spell (see below).",
           "save": null,
           "targeting": {
@@ -1152,6 +1189,7 @@
             },
             "key": "darken",
             "manual": false,
+            "manual_target": null,
             "prose": "Creates a 30’ radius area of magical blackness, preventing both normal sight and infravision. Light sources brought within the area of darkness do not illuminate it.",
             "save": null,
             "targeting": {
@@ -1178,6 +1216,7 @@
             },
             "key": "blind",
             "manual": false,
+            "manual_target": null,
             "prose": "Like continual light, it may alternatively be used to blind creatures.",
             "save": {
               "category": "spells",
@@ -1210,6 +1249,7 @@
             },
             "key": "cancel",
             "manual": false,
+            "manual_target": null,
             "prose": "Like continual light, it may alternatively be used to dispel a continual light spell.",
             "save": null,
             "targeting": {
@@ -1254,13 +1294,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "By concentrating (no movement allowed), the caster causes one of the following conditions to manifest in the surrounding area. This spell only functions outdoors.\nCalm: Clears bad weather (though side-effects—e.g. mud after rain—remain.)\nExtreme heat: Dries up snow or mud (including transmute rock to mud). Creatures in the area move at half normal rate.\nFog: Visibility drops to 20’. Creatures in the fog move at half their normal rate. At the referee’s option, they may also have a chance of getting lost.\nHigh winds: Movement rates are halved. Missile fire and flight are impossible. High winds may be used to increase the sailing speed of ships by 50%, if they travel with the wind. In sandy areas, may cause a sandstorm, reducing visibility to 20’.\nRain: -2 penalty to missile attacks. Mud forms in 3 turns, halving movement rates.\nSnow: Visibility drops to 20’. Movement rates are halved. Bodies of water may freeze. After the snow thaws, mud remains and still impedes movement.\nTornado: Conjures a whirlwind that the caster directs, moving 120’ per round and attacking as directed (see stats below). Ships caught in a tornado have a 75% chance of suffering 12 points of hull damage.\nTornado\nA whirling column of air, 24’ high and 6’ across, that wreaks havoc for flying creatures and ships.\nAC 0 [19], HD 12* (54hp), Att 1 × blow (2d8), THAC0 10 [+9], MV 360’ (120’) flying, SV D6 W7 P8 B8 S10 (12), ML 10, AL Neutral, XP 1,900\nWhirlwind: Creatures with less than 2HD swept aside (save versus death).\nMundane damage immunity: Can only be harmed by magical attacks.\nHarm flying creatures: Inflict extra 1d8 damage.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Control Weather",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240 yards around the caster",
       "range_spec": {
         "feet": 720,
@@ -1292,13 +1335,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Conjures food from thin air.\nVolume: Food sufficient for twelve humans and twelve mounts for one day is conjured.\nHigher level casters: If the caster is higher than 8th level, food sufficient for an additional 12 humans and mounts is produced for each level beyond 8th.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Create Food",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "Appears in the caster’s presence",
       "range_spec": {
         "feet": null,
@@ -1330,13 +1376,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "This spell causes a magical fount to spring forth from the ground or a wall.\nVolume: The fount produces approximately 50 gallons of water—enough to sustain twelve humans and twelve mounts for one day.\nHigher level casters: If the caster is higher than 8th level, water sufficient for an additional twelve humans and mounts is produced for each level beyond 8th.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Create Water",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "Touch",
       "range_spec": {
         "feet": null,
@@ -1377,6 +1426,7 @@
           },
           "key": "cure",
           "manual": false,
+          "manual_target": null,
           "prose": "Cure a subject of any disease: Including those of magical origin.",
           "save": null,
           "targeting": {
@@ -1396,13 +1446,16 @@
           "effect": null,
           "key": "kill_green_slime",
           "manual": true,
+          "manual_target": "creature",
           "prose": "Kill green slime: This monster is killed instantly.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Cure Disease",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.1.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -1442,6 +1495,7 @@
             },
             "key": "afflict",
             "manual": false,
+            "manual_target": null,
             "prose": "The victim must save versus spells or be afflicted with a horrid disease of withering:\nDeath: Within 2d12 days.\nAttack penalty: -2 to attack rolls.\nNatural healing: Takes twice the usual amount of time.\nMagical healing: Is utterly ineffective.\nCuring: This disease can be cured with a casting of cure disease.",
             "save": {
               "category": "spells",
@@ -1499,6 +1553,7 @@
           },
           "key": "heal",
           "manual": false,
+          "manual_target": null,
           "prose": "Healing a living subject: Restores 1d6+1 hit points of damage. This cannot raise the subject’s hit points above their normal maximum.",
           "save": null,
           "targeting": {
@@ -1527,6 +1582,7 @@
           },
           "key": "cure_paralysis",
           "manual": false,
+          "manual_target": null,
           "prose": "Curing paralysis: Paralysing effects are negated.",
           "save": null,
           "targeting": {
@@ -1569,6 +1625,7 @@
             },
             "key": "harm",
             "manual": false,
+            "manual_target": null,
             "prose": "Inflicts 1d6+1 hit points of damage to a touched creature. In combat, a melee attack roll is required.",
             "save": null,
             "targeting": {
@@ -1622,6 +1679,7 @@
           },
           "key": "heal",
           "manual": false,
+          "manual_target": null,
           "prose": "The caster’s touch heals 2d6+2 hit points of damage in one living subject. This cannot raise the subject’s hit points above their normal maximum.",
           "save": null,
           "targeting": {
@@ -1664,6 +1722,7 @@
             },
             "key": "harm",
             "manual": false,
+            "manual_target": null,
             "prose": "Inflicts 2d6+2 hit points of damage to a touched creature. In combat, a melee attack roll is required.",
             "save": null,
             "targeting": {
@@ -1717,6 +1776,7 @@
           },
           "key": "kill",
           "manual": false,
+          "manual_target": null,
           "prose": "Up to 4d8 Hit Dice of creatures within a 60’ cube area must save versus death or die, instantly.\nRestrictions: Undead and creatures with greater than 7 Hit Dice are unaffected.",
           "save": {
             "category": "death",
@@ -1771,13 +1831,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Objects under an evil enchantment and living beings with evil intentions are caused to magically glow.\nIntent only: The caster cannot read the thoughts of creatures with evil intent.\nDefinition of evil: The referee must judge what is classified as evil. Beings of chaotic alignment do not always have evil intent. Traps and poisons, while potentially harmful, are not evil.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Detect Evil",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -1809,13 +1872,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Objects under an evil enchantment and living beings with evil intentions are caused to magically glow.\nIntent only: The caster cannot read the thoughts of creatures with evil intent.\nDefinition of evil: The referee must judge what is classified as evil. Beings of chaotic alignment do not always have evil intent. Traps and poisons, while potentially harmful, are not evil.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Detect Evil",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -1847,13 +1913,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Invisible creatures or items in range are revealed to the caster.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Detect Invisible",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’ per level",
       "range_spec": {
         "feet": null,
@@ -1885,13 +1954,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Enchanted objects, areas, or creatures are caused to glow. Both permanent and temporary enchantments are revealed.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Detect Magic",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -1923,13 +1995,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Enchanted objects, areas, or creatures are caused to glow. Both permanent and temporary enchantments are revealed.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Detect Magic",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -1961,13 +2036,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster or a single creature is instantly transferred to another location up to 360’ distant. The destination may be selected in two ways:\n1. Known location: A location, within 360’, known to the caster.\n2. An unknown location: Specified by a series of offsets (e.g. 120’ north, 160’ east, 80’ up) totalling not more than 360’.\nStipulations: The following apply:\nOccupied destination: The spell has no effect if the destination is occupied by a solid object.\nIf the target is unwilling: It may save versus spells to resist the teleportation.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Dimension Door",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -2009,6 +2087,7 @@
           },
           "key": "kill",
           "manual": false,
+          "manual_target": null,
           "prose": "The material form of a single, non-magical creature or object is instantly and permanently destroyed.\nIf a creature is targeted: It may save versus death to resist disintegration.\nExamples of objects: The following might be targeted: a tree, a ship, a 10’ section of wall.",
           "save": {
             "category": "death",
@@ -2061,13 +2140,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell has three uses:\n1. Ward: By concentrating and remaining stationary, enchanted or undead monsters that come within range may be banished or destroyed. Each monster may save versus spells to avoid banishment or destruction. If a monster’s save succeeds, it flees the affected area.\n2. Target single monster: Instantly banish or destroy a single enchanted or undead monster within range. The monster may save versus spells (with a -2 penalty) to avoid banishment or destruction. If the monster’s save succeeds, it flees the affected area.\n3. Dispel curse: Instantly dispel the hold that a cursed item has over a being within range.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Dispel Evil",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -2108,6 +2190,7 @@
           },
           "key": "dispel",
           "manual": false,
+          "manual_target": null,
           "prose": "Dispel magic ends spell effects within a 20’ cube area.\nCaster levels: Effects created by lower level casters are automatically dispelled. Effects created by higher level casters have a 5% chance per level difference of not being dispelled.\nMagic items: Are unaffected.",
           "save": null,
           "targeting": {
@@ -2158,13 +2241,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell grants the caster the ability to perceive and understand the thoughts of other living creatures.\nFocus for 1 turn: To pick up thoughts, the caster must focus their concentration in one direction for one turn.\nAfter this turn: The thoughts of all creatures within range in that direction can be perceived.\nMultiple creatures: If multiple creatures are within range in the direction being focused on, the caster perceives an incomprehensible mix of all their thoughts. If the caster focuses for an additional turn, they can filter out and understand a single creature’s thoughts.\nMeaning: The caster can magically understand thoughts in languages they do not speak.\nObstructions: ESP' is obstructed by a thin layer of lead or by rock of 2’ thick or greater.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "ESP",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -2206,6 +2292,7 @@
           },
           "key": "feeblemind",
           "manual": false,
+          "manual_target": null,
           "prose": "An arcane spell caster (e.g. a magic-user or elf) within range must save versus spells (at a -4 penalty) or become an imbecile, unable to think clearly or cast spells.",
           "save": {
             "category": "spells",
@@ -2258,13 +2345,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Trapped areas are caused to magically glow with a faint blue light.\nMagical and mechanical traps: Are both revealed.\nNo knowledge: About the nature of traps or how to deactivate them is gained.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Find Traps",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -2306,6 +2396,7 @@
           },
           "key": "damage",
           "manual": false,
+          "manual_target": null,
           "prose": "Flame streaks towards a point within range and detonates in a 20’ radius sphere.\nDamage: Creatures caught in the fire ball suffer 1d6 damage per level of the caster, with a successful save versus spells indicating half damage.",
           "save": {
             "category": "spells",
@@ -2360,13 +2451,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "Conjures an invisible disc of magical force that can be used to carry loads.\nDimensions: The disc is shaped like a round shield: around 3 feet across and slightly concave.\nLoad: It can hold a maximum load of 5,000 coins (500 pounds).\nMotion: The disc floats at waist height, following the caster as they move.\nEnd: Anything placed on the disc is dropped when it disappears at the end of the spell’s duration.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Floating Disc",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "6’",
       "range_spec": {
         "feet": 6,
@@ -2408,6 +2502,7 @@
           },
           "key": "grant",
           "manual": false,
+          "manual_target": null,
           "prose": "The subject gains the ability to fly through the air.\nMovement rate: Up to 360’ (120’).\nFree movement: Is possible in any direction, including the ability to levitate and to hover in mid-air.",
           "save": null,
           "targeting": {
@@ -2456,13 +2551,17 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster commands a subject to perform or avoid performing a specific action.\nExamples: Bringing a specific item to the caster, eating or drinking without restraint, keeping a certain fact secret.\nImpossible or deadly tasks: The prescribed geas must not be impossible or directly deadly—if such a geas is cast, it affects the caster, instead.\nSaving throw: The subject may save versus spells, to avoid coming under the spell’s effect.\nIf the save fails: The subject must follow the stipulated course of action or suffer gradually increasing (and eventually fatal) penalties determined by the referee (e.g. penalties to attack, ability score reductions, inability to memorize spells, physical torment and feebleness, etc.).",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Geas",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target",
+        "reversed_form.modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -2486,6 +2585,7 @@
             "effect": null,
             "key": "cast",
             "manual": true,
+            "manual_target": "creature",
             "prose": "Can dispel an active geas spell and any incurred penalties. A geas placed by a lower level caster is automatically dispelled. A geas created by a higher level caster has a 5% chance per level difference of not being dispelled.",
             "save": null,
             "targeting": null
@@ -2520,13 +2620,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell doubles the size and strength of a single animal.\nDamage: The damage inflicted by the animal’s attacks is doubled.\nLoad: The amount of weight the animal can carry is doubled.\nRestrictions: This spell may be used on normal or giant animals, but intelligent animals, magical animals, and fantastic monsters are unaffected.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Growth of Animal",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -2558,13 +2661,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A dense, thorny thicket of vines and brambles overwhelms an area of normal woodland or scrub within range.\nArea: An area of up to 3,000 square feet—selected by the caster—is affected (e.g. 150’ × 20’, 100’ × 30’, etc.).\nPassage: Only very large creatures can force their way through.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Growth of Plants",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -2596,13 +2702,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Hallucinatory terrain either conjures an illusory terrain feature (e.g. a hill, wood, marsh, etc.) or hides an existing terrain feature.\nArea: The illusion must fit completely within the spell’s range.\nTouching: If an intelligent being touches the illusion, it vanishes, ending the spell.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Hallucinatory Terrain",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -2645,6 +2754,7 @@
           },
           "key": "haste",
           "manual": false,
+          "manual_target": null,
           "prose": "Up to 24 creatures in a 30’ radius area are enchanted to be able to move and act twice as quickly as normal:\nMovement: Subjects’ maximum movement rates are doubled.\nAttacks: Subjects may make double the normal number of attacks per round.\nSpells: The number of spells a subject may cast per round is not doubled.\nMagical devices: The use of devices such as wands is also not doubled.",
           "save": null,
           "targeting": {
@@ -2704,6 +2814,7 @@
           },
           "key": "individual",
           "manual": false,
+          "manual_target": null,
           "prose": "Against an individual: The target’s saving throw is penalised by -2.\nRestrictions: Undead are not affected.",
           "save": {
             "category": "spells",
@@ -2736,6 +2847,7 @@
           },
           "key": "group",
           "manual": false,
+          "manual_target": null,
           "prose": "Against a group: 1d4 individuals in the group are targeted.\nRestrictions: Undead are not affected.",
           "save": {
             "category": "spells",
@@ -2798,6 +2910,7 @@
           },
           "key": "individual",
           "manual": false,
+          "manual_target": null,
           "prose": "Against an individual: The target’s saving throw is penalised by -2.\nRestrictions: Undead and human-like monsters of greater than 4+1 HD (see Hit point modifiers) are not affected.",
           "save": {
             "category": "spells",
@@ -2831,6 +2944,7 @@
           },
           "key": "group",
           "manual": false,
+          "manual_target": null,
           "prose": "Against a group: 1d4 individuals in the group are targeted.\nRestrictions: Undead and human-like monsters of greater than 4+1 HD (see Hit point modifiers) are not affected.",
           "save": {
             "category": "spells",
@@ -2893,6 +3007,7 @@
           },
           "key": "individual",
           "manual": false,
+          "manual_target": null,
           "prose": "Against an individual: The target’s saving throw is penalised by -2.\nRestrictions: Undead and human-like monsters of greater than 4+1 HD (see Hit point modifiers) are not affected.",
           "save": {
             "category": "spells",
@@ -2926,6 +3041,7 @@
           },
           "key": "group",
           "manual": false,
+          "manual_target": null,
           "prose": "Against a group: 1d4 individuals in the group are targeted.\nRestrictions: Undead and human-like monsters of greater than 4+1 HD (see Hit point modifiers) are not affected.",
           "save": {
             "category": "spells",
@@ -2978,13 +3094,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Magically prevents a portal (e.g. door, gate, etc.) from being opened.\nOpening by magic: A knock spell opens the held portal instantly.\nOpening by force: Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Hold Portal",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -3026,6 +3145,7 @@
           },
           "key": "grant",
           "manual": false,
+          "manual_target": null,
           "prose": "Grants infravision to 60’.",
           "save": null,
           "targeting": {
@@ -3074,13 +3194,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Cast above ground, this spell conjures a 60’ diameter swarm of flying insects with the following properties:\nMovement: 20’ per round. While the swarm is within range, the caster is able to direct its movements.\nVision: Within the area of the swarm is obscured.\nCreatures of 2 HD or less: Are driven away, if caught within the swarm.\nConcentration: If the caster moves or loses concentration, the swarm dissipates, ending the spell.\nRestrictions: The spell has no effect if cast underground.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Insect Plague",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "480’",
       "range_spec": {
         "feet": 480,
@@ -3122,6 +3245,7 @@
           },
           "key": "invisibility",
           "manual": false,
+          "manual_target": null,
           "prose": "The caster or another creature or object within range becomes invisible:\nIf cast on a creature: Any gear the subject is carrying is also rendered invisible (this includes clothing and armour). Items subsequently put down become visible. If the subject attacks or casts a spell, the invisibility is broken, ending the spell.\nIf cast on an object: The invisibility is permanent.\nLight sources: If a light source is made invisible (either as part of a creature’s gear or as an individual object), the light it casts is unaffected.",
           "save": null,
           "targeting": {
@@ -3180,6 +3304,7 @@
           },
           "key": "invisibility",
           "manual": false,
+          "manual_target": null,
           "prose": "A selected creature and all creatures within 10’ of it become invisible:\nArea: The 10’ radius area of the spell’s effect moves with the chosen creature.\nExiting the area: Subjects that move more than 10’ away from the chosen creature become visible.\nEntering the area: Creatures that move into the area after the spell is cast do not become invisible.\nGear: Any gear a subject is carrying is also rendered invisible. Items subsequently put down become visible. Carried light sources become invisible but the emitted light does not.\nBreaking the invisibility: If a subject attacks or casts a spell, the invisibility is broken for that subject.",
           "save": null,
           "targeting": {
@@ -3230,13 +3355,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "An invisible stalker (see below) is summoned to the caster’s presence and magically bound to perform a mission of the caster’s choosing.\nWording: The caster must be careful with the wording of the mission. Invisible stalkers are treacherous and, unless the assigned mission can be easily and quickly accomplished, will follow the letter of the command while twisting the intent.\nDuration: The creature is bound to attempt the mission until it succeeds or is destroyed.\nBanishing: The spell dispel evil will banish an invisible stalker, ending the spell.\nInvisible Stalker\nHighly intelligent, magical creatures summoned from another plane of existence to perform tasks for powerful magic-users.\nAC 3 [16], HD 8* (36hp), Att 1 × blow (4d4), THAC0 12 [+7], MV 120’ (40’), SV D8 W9 P10 B10 S12 (F8), ML 12, AL Neutral, XP 1,200\nTracking: Without fault.\nSurprise: On a 1–5, unless target can detect invisibility.\nIf killed: Returns to plane of origin.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Invisible Stalker",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "Summoned to caster’s presence",
       "range_spec": {
         "feet": null,
@@ -3268,13 +3396,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Causes locked, barred, secured, or stuck doors, gates, chests, and so forth to open.\nMagically held doors: Are affected (e.g. hold portal, wizard lock).\nSecret doors: May be opened, but they must be known to the caster.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Knock",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -3306,13 +3437,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "Reveals the alignment of one character, monster, object, or area within range. (Most objects or areas do not have an alignment, but magic items or holy places may.)",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Know Alignment",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -3354,6 +3488,7 @@
           },
           "key": "grant",
           "manual": false,
+          "manual_target": null,
           "prose": "This enchantment allows the caster to move up and down through the air:\nVertical: Vertical movement as desired, at up to 20’ per round.\nHorizontal: The caster can move laterally by pushing against solid objects.\nWeight: A normal amount of weight can be carried while levitating.",
           "save": null,
           "targeting": {
@@ -3413,6 +3548,7 @@
           },
           "key": "illuminate",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjuring light: In a 15’ radius. The magical light is sufficient for reading, but is not as bright as daylight. The spell may be cast upon an object, in which case the light moves with the object.",
           "save": null,
           "targeting": {
@@ -3439,6 +3575,7 @@
           },
           "key": "blind",
           "manual": false,
+          "manual_target": null,
           "prose": "Blinding a creature: By casting the spell upon its eyes. If the target fails a saving throw versus spells, it is blinded for the duration. A blind creature cannot attack.",
           "save": {
             "category": "spells",
@@ -3471,6 +3608,7 @@
           },
           "key": "cancel",
           "manual": false,
+          "manual_target": null,
           "prose": "Cancelling darkness: Light may cancel a darkness spell (see below).",
           "save": null,
           "targeting": {
@@ -3514,6 +3652,7 @@
             },
             "key": "darken",
             "manual": false,
+            "manual_target": null,
             "prose": "Creates a 15’ radius area of magical blackness, preventing normal sight (but not infravision).",
             "save": null,
             "targeting": {
@@ -3540,6 +3679,7 @@
             },
             "key": "blind",
             "manual": false,
+            "manual_target": null,
             "prose": "Like light, it may alternatively be used to blind creatures.",
             "save": {
               "category": "spells",
@@ -3572,6 +3712,7 @@
             },
             "key": "cancel",
             "manual": false,
+            "manual_target": null,
             "prose": "Like light, it may alternatively be used to dispel a light spell.",
             "save": null,
             "targeting": {
@@ -3627,6 +3768,7 @@
           },
           "key": "illuminate",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjuring light: In a 15’ radius. The magical light is sufficient for reading, but is not as bright as daylight. The spell may be cast upon an object, in which case the light moves with the object.",
           "save": null,
           "targeting": {
@@ -3653,6 +3795,7 @@
           },
           "key": "blind",
           "manual": false,
+          "manual_target": null,
           "prose": "Blinding a creature: By casting the spell upon its eyes. If the target fails a saving throw versus spells, it is blinded for the duration. A blind creature cannot attack.",
           "save": {
             "category": "spells",
@@ -3685,6 +3828,7 @@
           },
           "key": "cancel",
           "manual": false,
+          "manual_target": null,
           "prose": "Cancelling darkness: Light may cancel a darkness spell (see below).",
           "save": null,
           "targeting": {
@@ -3728,6 +3872,7 @@
             },
             "key": "darken",
             "manual": false,
+            "manual_target": null,
             "prose": "Creates a 15’ radius area of magical blackness, preventing normal sight (but not infravision).",
             "save": null,
             "targeting": {
@@ -3754,6 +3899,7 @@
             },
             "key": "blind",
             "manual": false,
+            "manual_target": null,
             "prose": "Like light, it may alternatively be used to blind creatures.",
             "save": {
               "category": "spells",
@@ -3786,6 +3932,7 @@
             },
             "key": "cancel",
             "manual": false,
+            "manual_target": null,
             "prose": "Like light, it may alternatively be used to dispel a light spell.",
             "save": null,
             "targeting": {
@@ -3841,6 +3988,7 @@
           },
           "key": "damage",
           "manual": false,
+          "manual_target": null,
           "prose": "A bolt of lightning 60’ long and 5’ wide blasts from a point within range.\nDamage: Creatures caught in the lightning bolt suffer 1d6 damage per level of the caster, with a successful save versus spells indicating half damage.\nBouncing: If the lightning bolt hits a solid barrier before its full length is reached, it is reflected and travels for any remaining distance of its full length in the direction of the caster.",
           "save": {
             "category": "spells",
@@ -3896,13 +4044,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "The caster can sense the direction (but not distance) of an object. One of two types of object may be located:\nGeneral class: An object of a general class (e.g. a stairway, an altar, etc). In this case, the nearest object of that type is located.\nSpecific object: A specific object which the caster can clearly visualise in all aspects.\nRestrictions: This spell cannot be used to locate creatures.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Locate Object",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -3934,13 +4085,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "The caster can sense the direction (but not distance) of an object. One of two types of object may be located:\n1. General class: An object of a general class (e.g. a stairway, an altar, etc). In this case, the nearest object of the type is located.\n2. Specific object: A specific object known to the caster.\nRestrictions: This spell cannot be used to locate creatures.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Locate Object",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’ +10’ per level",
       "range_spec": {
         "feet": 60,
@@ -3972,13 +4126,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "This spell reduces the depth of a body of water by half for the duration. An area of up to 10,000 square feet may be affected.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Lower Water",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -4010,13 +4167,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "The caster’s body enters a comatose trance as their life-force is transferred into a receptacle (any inanimate object within 30’), known as a magic jar. From there, the caster may attempt to possess the bodies of other creatures.\nWhen the caster’s life-force is in the magic jar:\nPossession: The caster may attempt to possess the body of another creature within 120’. The victim may save versus spells to resist possession. If the save is successful, the caster may not make another attempt to possess that victim for one turn. If the save fails, the caster’s life-force leaves the magic jar and enters the victim, possessing it.\nReturning: The caster may choose to return to their own body at any time, ending the spell.\nIf the magic jar is destroyed: The caster dies.\nIf the caster’s own body is destroyed: Their life-force is stranded in the magic jar.\nWhen the caster’s life-force is possessing a victim:\nControl: The caster gains full control over the victim’s body, but is not able to make the victim cast spells.\nIf the magic jar is destroyed: The spell ends and the caster’s life-force is trapped in the possessed body.\nIf the possessed victim is killed: The caster’s life-force returns to the magic jar.\nDispelling: Dispel evil forces the caster’s life-force back into the magic jar.\nIf the caster’s own body is destroyed: Their life-force is stranded in the body of the creature being possessed.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Magic Jar",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -4061,6 +4221,7 @@
           },
           "key": "missiles",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell conjures a glowing dart of energy that the caster may choose to shoot at a visible target within range.\nHit: The missile hits unerringly (no attack roll or saving throw is required).\nDamage: The missile inflicts 1d6+1 damage.\nHigher level casters: May conjure more missiles: two additional missiles are conjured per five experience levels the caster has gained (i.e. three missiles at 6th–10th level, five missiles at 11th–15th level, etc.). Multiple missiles may be directed at a single target.",
           "save": null,
           "targeting": {
@@ -4109,13 +4270,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "Up to 100 human-sized creatures within a 120’ radius area are veiled by illusion to appear as a copse of trees or orchard.\nMoving through: Once the illusion is in place, even creatures moving among the veiled subjects are deceived.\nSubjects who leave the affected area: Cease to be veiled.\nDismissing: The caster may dismiss the illusion in its entirety at any time.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Massmorph",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -4157,6 +4321,7 @@
           },
           "key": "images",
           "manual": false,
+          "manual_target": null,
           "prose": "1d4 illusory images of the caster appear.\nBehaviour: The mirror images look and behave exactly as the caster.\nAttacks on the caster: Destroy one of the mirror images (even if the attack misses).",
           "save": null,
           "targeting": {
@@ -4205,13 +4370,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Earth (but not stone) within range is rearranged as the caster wishes.\nMovement rate: The caster can move earth in the area at up to 60’ per turn.\nExcavations: The range of the spell also extends downwards, allowing excavations to be made.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Move Earth",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -4255,6 +4423,7 @@
           },
           "key": "neutralize",
           "manual": false,
+          "manual_target": null,
           "prose": "Characters: Neutralize the effects of poison on a character. A character who has died from poisoning can be revived, if neutralize poison is cast within ten rounds.",
           "save": null,
           "targeting": {
@@ -4274,13 +4443,16 @@
           "effect": null,
           "key": "items",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Items: Remove poison from an item.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Neutralize Poison",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.1.manual_target"
+      ],
       "range": "The caster or a creature or object touched",
       "range_spec": {
         "feet": null,
@@ -4312,13 +4484,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A body of water parts, revealing a pathway across the bottom.\nSize: The path is 10’ wide and up to 120’ long.\nDismissing: The caster may end the spell any time they wish.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Part Water",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -4350,13 +4525,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A 5’ diameter hole is temporarily opened in solid rock or stone, forming a passageway up to 10’ deep.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Pass-Wall",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -4388,13 +4566,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A visual illusion of the caster’s choosing manifests in a 20’ cube area. Three types of illusions may be created:\n1. An illusionary monster: That can be directed to attack. The monster has an Armour Class of 9 [10] and will vanish if hit in combat.\n2. An illusionary attack: For example, an avalanche, a falling ceiling, a magic missile, etc. Targets who save versus spells are unaffected.\n3. A scene: Either changing the appearance of the affected area or creating the appearance of something new. The scene disappears if touched.\nStipulations: The following apply:\nConcentration: Is required to maintain the illusion. If the caster moves or loses concentration, the spell ends.\nIllusionary monsters or attacks: May appear to be harmful but no real damage is ever inflicted. A character who appears to die actually falls unconscious, a character turned to stone will actually be paralysed, and so on. Such effects last for 1d4 turns.\nIllusions from imagination: If the illusion is of something the caster has not personally seen, the referee should grant targets a bonus to any applicable saving throws.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Phantasmal Force",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -4426,13 +4607,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "A living subject is changed into another type of creature, as chosen by the caster:\nHD: The spell fails if the new form’s HD is more than twice the subject’s HD.\nHit points: The transformation does not alter the subject’s hit points.\nAbilities: The subject truly becomes the new form: all special abilities are acquired, along with behavioural patterns, tendencies, and intelligence.\nSpecific individuals: The spell cannot be used to duplicate a specific individual.\nReversion: If the subject dies, it returns to its original form.\nAn unwilling subject: May save versus spells to negate the effect.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Polymorph Others",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -4464,13 +4648,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "caster",
           "prose": "The caster transforms themselves into another being:\nHD: The new form may not have higher Hit Dice than the caster’s level.\nStats: The transformation does not alter the caster’s hit points, saving throws, attack probabilities, or intelligence.\nPhysical capabilities: Of the new form (e.g. strength, physical attack forms, modes of movement) are acquired.\nNon-physical special abilities: (e.g. immunities, breath weapons, spell casting) are not acquired.\nCasting spells: While polymorphed, the caster is unable to cast spells.\nSpecific individuals: The spell cannot be used to duplicate a specific individual.\nReversion: If the caster dies while polymorphed, they return to their original form.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Polymorph Self",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -4502,13 +4689,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "An illusory duplicate of the caster appears within range.\nDuplicate: The image is an exact duplicate of the caster that can only be differentiated by touch.\nSubsequent spells cast: Appear to originate from the image. (Targets must still be visible to the caster, however.)\nSpells and missiles: The image appears unaffected by spells or missile weapons.\nMelee or touch: If the image is touched or hit in melee, it disappears.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Projected Image",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -4575,6 +4765,7 @@
           },
           "key": "ward",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell wards the caster and all allies within 10’ from attacks by creatures of another alignment, as follows:\nBonuses: Those warded gain a +1 bonus to saving throws against attacks or special abilities of affected creatures.\nAffected creatures’ attacks: Against those warded are penalised by -1.\nEnchanted, constructed, or summoned creatures: The spell additionally prevents such creatures from making melee attacks against those warded, though they may still make ranged attacks. If any of the warded party engages such a creature in melee, this protection is broken (those warded still gain the save and attack bonuses mentioned above).",
           "save": null,
           "targeting": {
@@ -4660,6 +4851,7 @@
           },
           "key": "ward",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell wards the caster and all allies within 10’ from attacks by creatures of another alignment, as follows:\nBonuses: Those warded gain a +1 bonus to saving throws against attacks or special abilities of affected creatures.\nAffected creatures’ attacks: Against those warded are penalised by -1.\nEnchanted, constructed, or summoned creatures: The spell additionally prevents such creatures from making melee attacks against those warded, though they may still make ranged attacks. If any of the warded party engages such a creature in melee, this protection is broken (those warded still gain the save and attack bonuses mentioned above).",
           "save": null,
           "targeting": {
@@ -4744,6 +4936,7 @@
           },
           "key": "ward",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell wards the caster from attacks by creatures of another alignment, as follows:\nBonuses: The caster gains a +1 bonus to saving throws against attacks or special abilities of affected creatures.\nAffected creatures’ attacks: Against the caster are penalised by -1.\nEnchanted, constructed, or summoned creatures: The spell additionally prevents such creatures from attacking the caster in melee, though they may still make ranged attacks. If the caster engages such a creature in melee, this protection is broken (the caster still gains the save and attack bonuses mentioned above).",
           "save": null,
           "targeting": {
@@ -4826,6 +5019,7 @@
           },
           "key": "ward",
           "manual": false,
+          "manual_target": null,
           "prose": "This spell wards the caster from attacks by creatures of another alignment, as follows:\nBonuses: The caster gains a +1 bonus to saving throws against attacks or special abilities of affected creatures.\nAffected creatures’ attacks: Against the caster are penalised by -1.\nEnchanted, constructed, or summoned creatures: The spell additionally prevents such creatures from attacking the caster in melee, though they may still make ranged attacks. If the caster engages such a creature in melee, this protection is broken (the caster still gains the save and attack bonuses mentioned above).",
           "save": null,
           "targeting": {
@@ -4892,6 +5086,7 @@
           },
           "key": "ward",
           "manual": false,
+          "manual_target": null,
           "prose": "A single subject in range gains complete immunity to small, non-magical missiles (e.g. no protection is granted against hurled boulders or enchanted missiles).",
           "save": null,
           "targeting": {
@@ -4940,13 +5135,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Poisoned, rotten, spoiled, or contaminated food and water are purified. One of the following may be affected:\nDrink: 6 quarts.\nRations: One ration (iron or standard).\nUnpreserved food: A quantity sufficient for 12 people.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Purify Food and Water",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -4978,13 +5176,17 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster commands a single subject to perform a specific quest or task.\nExamples: Rescuing a prisoner, killing a specific monster, bringing a magic item to the caster, or going on a journey to a holy site.\nSuicidal quests: The prescribed quest must not be obviously suicidal.\nSaving throw: The subject may save versus spells, with success indicating that the quest has no effect.\nRefusal: Otherwise, the subject must undertake the quest or fall under a curse (per the curse spell, with the exact nature of the curse determined by the referee).\nCompletion: Once the task is completed, the spell ends.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Quest",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target",
+        "reversed_form.modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -5008,6 +5210,7 @@
             "effect": null,
             "key": "cast",
             "manual": true,
+            "manual_target": "creature",
             "prose": "Can dispel an active quest spell. If the character who cast the quest spell to be nullified is higher level than the character casting remove quest, there is a chance of the spell having no effect. The probability of failure is 5% per level the caster is below the caster of quest.",
             "save": null,
             "targeting": null
@@ -5052,6 +5255,7 @@
           },
           "key": "restore_life",
           "manual": false,
+          "manual_target": null,
           "prose": "Restore life: To a recently deceased human or demihuman. See below.\nRestoring life: When used to restore life, the following stipulations apply:\nTime limit: The caster can raise a person that has been dead for no longer than four days per level of the caster above 7th. For example, a 10th level caster can revive a character that has been dead for twelve days (three levels above 7th × four days).\nWeakness: Returning from death is an ordeal. Until the subject gets two full weeks of bed rest, they have 1 hit point, move at half the normal rate, cannot carry heavy items, and cannot attack, cast spells, or use other class abilities. This period of weakness may not be shortened by any magical healing.",
           "save": null,
           "targeting": {
@@ -5081,6 +5285,7 @@
           },
           "key": "destroy_undead",
           "manual": false,
+          "manual_target": null,
           "prose": "Destroy undead: A single undead monster is destroyed, if it fails a saving throw versus spells.",
           "save": {
             "category": "spells",
@@ -5124,6 +5329,7 @@
             },
             "key": "kill",
             "manual": false,
+            "manual_target": null,
             "prose": "Directs a ray of deadly magic at a single target. If the target fails a saving throw versus death, it dies instantly. Casting finger of death is a chaotic act; it will only be used by lawful casters in desperate situations.",
             "save": {
               "category": "death",
@@ -5172,13 +5378,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "caster",
           "prose": "The caster gains the ability to understand written information in any language, including coded messages or symbols (e.g. on treasure maps). No ability to speak unknown languages is conferred.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Read Languages",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -5210,13 +5419,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "caster",
           "prose": "Allows the caster to decipher magical script or runes, as follows:\nScrolls: The magical script of a scroll of arcane spells can be understood. The caster is then able to activate the scroll at any time in the future.\nSpell books: A spell book written by another arcane spell caster can be deciphered.\nInscriptions: Runes or magical words inscribed on an object or surface can be understood.\nReading again: Once the caster has used this spell to decipher a magical inscription, they can always understand that script again without read magic.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Read Magic",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "The caster",
       "range_spec": {
         "feet": null,
@@ -5248,13 +5460,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "A dead character is returned to life in a new physical form that manifests in the presence of the caster. The character’s new body is not necessarily the same as the original; it is determined by rolling on the Reincarnated Class table below.\nThe roll indicates either a character class or a monster:\nCharacter class: The character is of experience level 1d6 (or at most the same level as the character achieved before death). The reincarnated character can continue to gain experience and advance as normal, in the new class.\nMonster: The type should be determined by the referee. The monster should be at least partially intelligent, have Hit Dice no greater than the level of the character being reincarnated (at most 6 HD), and be of the same alignment. The tables below may be used, or the referee may create their own tables. Monsters cannot gain experience or advance in level.\nReincarnated Class\n| d10 | Reincarnation |\n| --- | --- |\n| 1 | Cleric |\n| 2 | Dwarf |\n| 3 | Elf |\n| 4 | Fighter |\n| 5 | Halfling |\n| 6 | Magic-user |\n| 7 | Thief |\n| 8 | Monster (roll on alignment table) |\n| 9–10 | Same class |\nLawful Monsters\n| d6 | Reincarnation | HD |\n| --- | --- | --- |\n| 1 | Gnome | 1 |\n| 2 | Neanderthal | 2 |\n| 3 | Pegasus | 2 |\n| 4 | Blink dog | 4 |\n| 5 | Unicorn | 4 |\n| 6 | Roc, small | 6 |\nNeutral Monsters\n| d6 | Reincarnation | HD |\n| --- | --- | --- |\n| 1 | Pixie or sprite | 1 |\n| 2 | Lizard man | 2 |\n| 3 | Rock baboon | 2 |\n| 4 | Ape, white | 4 |\n| 5 | Centaur | 4 |\n| 6 | Werebear | 6 |\nChaotic Monsters\n| d10 | Reincarnation | HD |\n| --- | --- | --- |\n| 1 | Goblin | 1 |\n| 2 | Hobgoblin | 1 |\n| 3 | Kobold | 1 |\n| 4 | Orc | 1 |\n| 5 | Gnoll | 2 |\n| 6 | Bugbear | 3 |\n| 7 | Wererat | 3 |\n| 8 | Ogre | 4 |\n| 9 | Werewolf | 4 |\n| 10 | Minotaur | 6 |\nAlternative Reincarnation Tables\nStandard classes and monsters are listed in the tables. If other classes or monsters are in use, the referee may wish to create alternative reincarnation tables.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Reincarnation",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "Appears in the caster’s presence",
       "range_spec": {
         "feet": null,
@@ -5286,13 +5501,17 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell removes a single curse from the subject. It may allow a character to discard a cursed magic item.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Remove Curse",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target",
+        "reversed_form.modes.0.manual_target"
+      ],
       "range": "The caster or a creature touched",
       "range_spec": {
         "feet": null,
@@ -5316,6 +5535,7 @@
             "effect": null,
             "key": "cast",
             "manual": true,
+            "manual_target": "creature",
             "prose": "Places a deleterious effect upon a creature, if it fails a save versus spells.\nEffects: The exact form and effects of the curse are determined by the caster.\nMaximum possible effects include: A –2 penalty to saving throws, a –4 penalty to attack rolls, reducing an ability score by 50%.\nMultiple curses: May afflict a creature, as long as each has a different effect.\nReferee judgement: The referee should judge the effects of this spell and may turn overly powerful curses back onto the caster!",
             "save": null,
             "targeting": null
@@ -5350,13 +5570,17 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell removes a single curse from the subject. It may allow a character to discard a cursed magic item.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Remove Curse",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target",
+        "reversed_form.modes.0.manual_target"
+      ],
       "range": "The caster or a creature touched",
       "range_spec": {
         "feet": null,
@@ -5380,6 +5604,7 @@
             "effect": null,
             "key": "cast",
             "manual": true,
+            "manual_target": "creature",
             "prose": "Places a deleterious effect upon a creature, if it fails a save versus spells.\nEffects: The exact form and effects of the curse are determined by the caster.\nMaximum possible effects include: A –2 saving throw penalty, a –4 attack roll penalty, reducing an ability score by 50%.\nMultiple curses: May afflict a creature, as long as each has a different effect.\nReferee judgement: The referee should judge the effects of this spell and may turn overly powerful curses back onto the caster!",
             "save": null,
             "targeting": null
@@ -5426,6 +5651,7 @@
           },
           "key": "remove",
           "manual": false,
+          "manual_target": null,
           "prose": "The creature touched is calmed and purged of fear.\nMagically induced fear: Is dispelled if the subject makes a saving throw versus spells, with a +1 bonus per level of the caster.",
           "save": null,
           "targeting": {
@@ -5465,6 +5691,7 @@
             },
             "key": "frighten",
             "manual": false,
+            "manual_target": null,
             "prose": "Causes a target within 120’ to flee for the duration unless they save versus spells.",
             "save": {
               "category": "spells",
@@ -5547,6 +5774,7 @@
           },
           "key": "resist",
           "manual": false,
+          "manual_target": null,
           "prose": "All creatures within range are protected from cold, as follows:\nNormal cold: Unharmed by non-magical freezing temperatures.\nSave bonus: Gain a +2 bonus to saving throws versus cold-based effects (e.g. magic or breath attacks).\nCold-based damage: Is reduced by 1 point per damage die rolled. (Each die inflicts a minimum of 1 damage.)",
           "save": null,
           "targeting": {
@@ -5627,6 +5855,7 @@
           },
           "key": "resist",
           "manual": false,
+          "manual_target": null,
           "prose": "A single creature is bestowed with supernatural resistance to fire, as follows:\nNormal heat: Unharmed by non-magical heat or fire.\nSave bonus: Gain a +2 bonus to saving throws versus fire-based effects (e.g. magic or breath attacks).\nFire-based damage: Is reduced by 1 point per damage die rolled. (Each die inflicts a minimum of 1 damage.)",
           "save": null,
           "targeting": {
@@ -5703,6 +5932,7 @@
           },
           "key": "shield",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjures a barrier of magic that gives the caster an improved AC:\nAgainst missile attacks: AC 2 [17].\nAgainst other attacks: AC 4 [15].",
           "save": null,
           "targeting": {
@@ -5761,6 +5991,7 @@
           },
           "key": "creature",
           "manual": false,
+          "manual_target": null,
           "prose": "A 15’ radius area is rendered utterly silent.\nWithin the area: All sound is prevented. Conversation and spell casting are impossible.\nNoise from outside the area: Can be heard by those within it.\nCasting upon a creature: Silence may be cast upon a creature, which must save versus spells. If the save fails, the 15’ radius area of silence moves with the creature. If the save succeeds, the spell’s effect remains stationary—the targeted creature may move out of it.",
           "save": {
             "category": "spells",
@@ -5784,13 +6015,16 @@
           "effect": null,
           "key": "area",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A 15’ radius area is rendered utterly silent.\nWithin the area: All sound is prevented. Conversation and spell casting are impossible.\nNoise from outside the area: Can be heard by those within it.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Silence 15’ Radius",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.1.manual_target"
+      ],
       "range": "180’",
       "range_spec": {
         "feet": 180,
@@ -5833,6 +6067,7 @@
           },
           "key": "single_4_plus",
           "manual": false,
+          "manual_target": null,
           "prose": "A single creature with 4+1 Hit Dice (see Hit point modifiers).\nKilling: A single attack with a bladed weapon can kill a creature enchanted by this spell.\nAwakening: Enchanted creatures can be forcefully awakened (e.g. by slapping).",
           "save": null,
           "targeting": {
@@ -5862,6 +6097,7 @@
           },
           "key": "hd_budget",
           "manual": false,
+          "manual_target": null,
           "prose": "A total of 2d8 Hit Dice of creatures of 4 HD or lower each.\nWhen targeting creatures of 4 HD or less, the following rules apply:\nWeakest first: Targets with the least HD are affected first.\nHD: Treat monsters with less than 1 HD as having 1 HD and monsters with a fixed hit point bonus as having the flat HD. (For example, a 3+2 HD monster would be treated as having 3 HD.)\nKilling: A single attack with a bladed weapon can kill a creature enchanted by this spell.\nAwakening: Enchanted creatures can be forcefully awakened (e.g. by slapping).",
           "save": null,
           "targeting": {
@@ -5910,13 +6146,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "One or more snakes are rendered non-hostile, rearing up and swaying to and fro but not attacking.\nHD affected: The spell affects up to 1 HD of snakes per level of the caster. For example, a 6th level caster could affect three 2 HD snakes, two 3 HD snakes, etc.\nDuration: When cast on snakes that are already attacking, the spell lasts for 1d4+1 rounds. Otherwise, it lasts for 1d4+1 turns.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Snake Charm",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -5948,13 +6187,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster can communicate with one type of animal within range when the spell is cast.\nType of animal: Normal or giant animal species may be selected. Intelligent animals and fantastic monsters may not.\nServices: Animals which are friendly towards the caster may be persuaded to perform a service. The service must be within an animal’s comprehension and capabilities.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Speak with Animals",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -5986,13 +6228,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "This spell has two usages:\n1. Normal plants: Communication with normal plants. The caster may ask for simple favours and plants may comply, if the request is within their comprehension and capabilities. For example, densely overgrown plants may clear a passageway through which the caster and party may travel.\n2. Monstrous plants: Communication with plant-like or plant-based monsters.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Speak with Plants",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -6122,13 +6367,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "2d8 normal sticks are miraculously transformed into snakes that follow the caster’s orders.\nReversion: The snakes become sticks once more if killed or when the duration ends.\nConjured Snakes\nAC 6 [13], HD 1 (4hp), Att 1 × bite (1d4), THAC0 19 [0], MV 90’ (30’), SV D12 W13 P14 B15 S16 (1), ML 7, AL Neutral, XP 10 (13 if poisonous)\nPoison: There is a 50% chance of the snakes being poisonous.\nWhen killed: Revert back to sticks.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Sticks to Snakes",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -6169,6 +6417,7 @@
           },
           "key": "restore",
           "manual": false,
+          "manual_target": null,
           "prose": "Transforms stone into living flesh. It is especially useful for restoring a magically petrified creature to life.",
           "save": null,
           "targeting": {
@@ -6210,6 +6459,7 @@
             },
             "key": "petrify",
             "manual": false,
+            "manual_target": null,
             "prose": "Transforms a living creature (including equipment) into stone. The victim may save versus paralysis to resist.",
             "save": {
               "category": "paralysis",
@@ -6286,6 +6536,7 @@
           },
           "key": "enchant",
           "manual": false,
+          "manual_target": null,
           "prose": "A single weapon is enchanted:\nDamage: It deals an additional 1d6 damage.\nTreated as magical: It is able to harm monsters which are normally only harmed by magical weapons.",
           "save": null,
           "targeting": {
@@ -6334,13 +6585,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "By concentrating, the caster is able to move objects or creatures by the power of thought.\nWeight: Up to 200 coins of weight per level of the caster may be targeted.\nMovement: The target may be moved up to 20’ per round, in whatever direction the caster wishes (including vertically).\nSave: If a creature is targeted, it may save versus spells to resist the spell.\nConcentration: If the caster’s concentration is broken, the target will fall.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Telekinesis",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -6372,13 +6626,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "creature",
           "prose": "The caster or a chosen creature vanishes and reappears at a location of the caster’s choosing.\nGear: The subject is teleported with all its gear, up to its maximum load.\nUnwilling subjects: May save versus spells to prevent the teleportation.\nDestination: May be at any distance, but must be known to the caster. The destination must be an open space at ground level. (It is not possible to intentionally teleport the subject into mid-air or into solid matter.)\nRisk: There is a risk, when teleporting, of accidentally arriving above or below ground level. The chance of a successful teleportation depends on the caster’s knowledge of the destination (see below). Roll d% and consult the table below.\nTeleport Result\n| Knowledge of Dest. | Ground Level | Too High | Too Low |\n| --- | --- | --- | --- |\n| Scant | 01–50 | 51–75 | 76–00 |\n| Moderate | 01–80 | 81–90 | 91–00 |\n| Exact | 01–95 | 96–99 | 00 |\nGround level: The subject appears at the intended destination.\nToo high: The subject appears 1d10×10’ above the intended destination. If this causes the subject to appear inside solid matter, they die instantly. Otherwise, the subject falls from a height.\nToo low: The subject appears below the surface of the ground and dies instantly.\nKnowledge of destination: The caster’s knowledge of the destination is rated as follows:\nScant: A location that the caster has visited once or twice, has seen by magical scrying, or has heard of from descriptions.\nModerate: A location that the caster has visited often or has studied via scrying for several weeks.\nExact: A location that the caster has made a detailed study of, in person.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Teleport",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -6410,13 +6667,17 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Changes an area of rock into thick mud.\nArea: Up to 3,000 square feet, 10’ deep.\nMovement: Creatures in the mud move at 10% of their normal movement rate and may become stuck.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Transmute Rock to Mud",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target",
+        "reversed_form.modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -6440,6 +6701,7 @@
             "effect": null,
             "key": "cast",
             "manual": true,
+            "manual_target": "object_or_place",
             "prose": "Permanently changes an area of mud—up to 3,000 square feet and up to 10’ deep—into rock.",
             "save": null,
             "targeting": null
@@ -6474,13 +6736,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Allows the caster to cause their voice to emanate from anywhere within range (e.g. a statue, a tapestry, an animal).",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Ventriloquism",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -6512,13 +6777,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Conjures an opaque curtain of raging flame, shaped as the caster wishes.\nSize: The wall can be any length, height, and shape the caster wishes, up to 1,200 sq. ft total. For example, it may be a straight wall 10’ high and 120’ long or a ring 20’ high and 10’ radius.\nLocation: The wall cannot be created in an area occupied by objects.\nMonsters with fewer than 4 HD: Cannot pass the wall of flames.\nMonsters with 4 or more HD: Can pass through the wall, but suffer 1d6 damage. Undead and cold-based creatures (e.g. frost salamanders) suffer double damage.\nConcentration: The wall persists as long as the caster concentrates on the spell and does not move.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Wall of Fire",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -6550,13 +6818,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "Conjures a semi-transparent sheet of ice, shaped as the caster wishes.\nSize: The wall can be any length, height, and shape the caster wishes, up to 1,200 sq. ft total. For example, it may be a straight wall 10’ high and 120’ long or a ring 20’ high and 10’ radius.\nLocation: The wall must be supported (e.g. by the ground) and cannot be created in an area occupied by objects.\nMonsters with fewer than 4 HD: Cannot pass the wall of ice.\nMonsters with 4 or more HD: Can break through through the wall, but suffer 1d6 damage. Fire-based creatures (e.g. flame salamanders) suffer double damage.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Wall of Ice",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -6588,13 +6859,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A wall of solid rock appears.\nSize: The wall may be of whatever shape the caster desires and is of 1,000 cubic feet in volume. (For example, a 2’ thick wall, 50’ long and 10’ high.)\nLocation: The wall must be supported (e.g. by the ground) and cannot be created in an area occupied by objects.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Wall of Stone",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -6635,6 +6909,7 @@
           },
           "key": "grant",
           "manual": false,
+          "manual_target": null,
           "prose": "Bestows the ability to breathe water upon a single subject.\nBreathing air: The spell does not affect the subject’s ability to breathe air.\nUnderwater movement: Is also not enhanced or affected.",
           "save": null,
           "targeting": {
@@ -6696,6 +6971,7 @@
           },
           "key": "entangle",
           "manual": false,
+          "manual_target": null,
           "prose": "Conjures a volume of sticky webbing, blocking a 10’ cube area.\nEntanglement: Creatures caught within a web become entangled among the gluey fibres. Entangled creatures can’t move, but can break free depending on their strength (see below).\nFlammable: The web can be destroyed by fire in two rounds. All creatures caught within flaming webs suffer 1d6 damage from the flames.\nBreaking free: Depends on STR:\nNormal human range: The creature can break free in 2d4 turns.\nMagically augmented STR above 18: The creature can break free in 4 rounds.\nGiant strength: The creature can break free in 2 rounds.",
           "save": null,
           "targeting": {
@@ -6746,13 +7022,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "none",
           "prose": "An invisible, magical eye is conjured that allows the caster to see at a distance.\nMovement: The eye can be directed to move within range at up to 120’ per turn.\nSeeing through the eye: By concentrating, the caster can see through the eye.\nTypes of vision: The magical eye grants infravision to 60’ as well as normal vision.\nBarriers: Though invisible, the eye is tangible and cannot pass through solid barriers.\nSize: The eye is as big as a normal human eye.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Wizard Eye",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -6784,13 +7063,16 @@
           "effect": null,
           "key": "cast",
           "manual": true,
+          "manual_target": "object_or_place",
           "prose": "A wizard lock spell magically locks a door, gate, similar portal, or any item that has a lock. The magical lock is permanent but may be bypassed as follows:\nThe caster: Can freely pass through any portals locked by their own spell.\nA knock spell: Allows passage.\nHigher level casters: Magic-using characters 3 or more levels higher than the caster of wizard lock may pass.\nTemporary: Bypassing does not destroy a wizard lock.",
           "save": null,
           "targeting": null
         }
       ],
       "name": "Wizard Lock",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.manual_target"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,

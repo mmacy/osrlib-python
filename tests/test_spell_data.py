@@ -189,9 +189,17 @@ class TestSpotChecks:
             (6, "round"),
         }
 
-    def test_override_provenance_default_empty(self):
+    def test_override_provenance_records_only_manual_targets(self):
+        """The only spell overrides are the `manual_target` of each manual mode (#423), and each is recorded."""
         for spell in load_spells().spells:
-            assert spell.overrides_applied == ()
+            expected = [f"modes.{index}.manual_target" for index, mode in enumerate(spell.modes) if mode.manual]
+            if spell.reversed_form is not None:
+                expected += [
+                    f"reversed_form.modes.{index}.manual_target"
+                    for index, mode in enumerate(spell.reversed_form.modes)
+                    if mode.manual
+                ]
+            assert spell.overrides_applied == tuple(sorted(expected)), spell.id
 
 
 class TestModelGuards:

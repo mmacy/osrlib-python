@@ -141,6 +141,7 @@ from osrlib.core.items import (
 from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.core.spells import (
+    ManualTarget,
     RangeSpec,
     SpellMode,
     SpellTemplate,
@@ -1743,10 +1744,27 @@ class SpellModeView(_Model):
     """True when osrlib doesn't resolve the usage's outcome, as for
     [`SpellMode.manual`][osrlib.core.spells.SpellMode]. Casting spends the copy and leaves the result to the referee,
     so tell the player that before they cast it."""
+    manual_target: ManualTarget | None = None
+    """What a manual usage is aimed at, the [`ManualTarget`][osrlib.core.spells.ManualTarget] of its
+    [`SpellMode.manual_target`][osrlib.core.spells.SpellMode.manual_target], so you know whether to ask for a target.
+
+    - `none` or `caster`: show no target list, and send no targets. *Find traps* is `none`, and *read magic* is
+      `caster`.
+    - `creature`: offer the creatures the party can act on, the caster included, as for *remove curse* or
+      *know alignment*.
+    - `object_or_place`: the usage is aimed at a thing or a place, such as a door for *knock*. A target can be a cell
+      reference, as `accepts_cells` says, and nothing smaller, so offer cells or let the player send no target.
+    - `None`: for every usage that osrlib resolves, whose `targeting` says who it affects, and for a manual usage of a
+      spell an adventure bundles whose author didn't say. Offer a target list for such a manual usage.
+
+    Every manual usage in the built-in catalog has a value from the spell's page. It's a statement for your dialog
+    alone: the session accepts a manual cast with targets or without, whatever the value, and records the targets in
+    the cast's event for the referee."""
     targeting: TargetingMode | None = None
     """How the usage picks who it affects, the [`TargetingMode`][osrlib.core.combat.TargetingMode] of its
     [`SpellMode.targeting`][osrlib.core.spells.SpellMode], such as `"single"` or `"area"`. `None` for a usage with no
-    targeting, which is a manual usage in the built-in catalog, and the session then checks no number of targets."""
+    targeting, which is a manual usage in the built-in catalog, and the session then checks no number of targets.
+    `manual_target` says what such a usage is aimed at."""
     min_targets: int = 0
     """The fewest ids that `targets` may hold: 1 for a `single` or `hd_budget` usage and for an `up_to_n` usage that
     osrlib resolves, and 0 for every other usage, such as a `self` or `area` usage. The session refuses fewer with
@@ -2992,6 +3010,7 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
                 key=mode.key,
                 display_name=mode.display_name,
                 manual=mode.manual,
+                manual_target=mode.manual_target if mode.manual else None,
                 targeting=targeting,
                 min_targets=least,
                 max_targets=most,
