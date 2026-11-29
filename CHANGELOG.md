@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-11-29
+
 ### Changed
 
 - The license file that the wheel includes in `.dist-info/licenses/LICENSE-OGL.md` is now identical to the copy in `osrlib/data/LICENSE-OGL.md`. In 2.14.0 the `.dist-info` copy lacked the Section 15 entry for osrlib's data compilation. The preamble of both copies identifies the Open Game Content as section 8 of the Open Game License requires: the data files, the copy of the SRD in the repository, the passages quoted from the SRD wherever they appear in osrlib, and the documentation site's content id reference pages. Everything else is MIT-licensed and isn't Open Game Content. The preamble links the archived copy of the SRD's license page, and it states that the SRD's former address now serves a 2026 rules reference, which isn't Open Game Content and of which osrlib includes none. The README and the documentation site's licensing page state the same identification.
@@ -898,7 +900,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...HEAD
+[2.14.1]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...v2.13.0
 [2.12.0]: https://github.com/mmacy/osrlib-python/compare/v2.11.0...v2.12.0
