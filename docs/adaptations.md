@@ -1655,30 +1655,36 @@ For maintainers: there's no separate record of recovered treasure. Schema versio
 
 - Those kinds are potion, scroll, rod, staff, and wand, and the table's rows are [`TreasureWeight`][osrlib.core.items.TreasureWeight].
 - Rings and miscellaneous items weigh nothing unless their page gives a figure.
-- A bag of holding takes the treasure, up to its capacity, as [the next entry](#treasure-goes-in-a-bag-of-holding-up-to-its-capacity) describes.
+- An identified bag of holding takes the treasure when that lightens the load, as [the next entry](#treasure-goes-in-a-bag-of-holding-when-that-lightens-the-load-and-the-first-use-identifies-the-bag) describes.
 - Enchanted weapons and armour count as equipment, alongside their mundane bases, not as treasure, so basic encumbrance's treasure tracking stays accurate. They weigh what the base weighs, except enchanted armour, which weighs half, as the SRD's armour page says. The base is the instance's `base_item_id`, or the template's when the instance has none.
 - A magic staff has the mundane staff as its base, but it's one of the priced kinds, so it counts as treasure and never as equipment.
 - A spent stack, which is a magic item at quantity 0, weighs nothing, because the character no longer carries it.
 
 A property test checks the weight against a direct formula. Locked by `test_items.py` and the closed-form property in `test_crawl_properties.py`.
 
-### Treasure goes in a bag of holding, up to its capacity
+### Treasure goes in a bag of holding when that lightens the load, and the first use identifies the bag
 
-The bag of holding's page says "Up to 10,000 coins of weight can be placed in the bag" and "When full: The bag weighs 600 coins." It doesn't say how treasure gets into the bag, and osrlib has no command for it. Without a ruling, the bag would do nothing. osrlib's ruling needs no command and no setting on the item:
+The bag of holding's page says "Up to 10,000 coins of weight can be placed in the bag" and "When full: The bag weighs 600 coins." It states a weight only for a full bag, and it doesn't say how treasure gets into the bag. osrlib has no command for that. osrlib's ruling needs no command and no setting on the item:
 
-- A character who has a bag of holding has their treasure in it, up to the bag's capacity of 10,000 coins. The treasure is everything `treasure_weight_coins` counts: coins, gems, jewellery, and potions, scrolls, rods, staves, and wands.
-- Each bag weighs the smaller of what it holds and 600 coins, the weight the page states for a full bag. So 300 coins and a bag weigh 300 coins, and a load never weighs more with a bag than without one.
+- A character puts their treasure in an identified bag of holding when that makes the load lighter, up to the bag's capacity of 10,000 coins. The treasure is everything `treasure_weight_coins` counts: coins, gems, jewellery, and potions, scrolls, rods, staves, and wands.
+- Each bag weighs the smaller of what it holds and 600 coins, the weight the page states for a full bag. So 300 coins and a bag weigh 300 coins, 5,000 coins and a bag weigh 600, and a load never weighs more with a bag than without one. The page states no weight for a partly filled bag, so this is osrlib's reading: a bag is never heavier than what it holds, and never heavier than a full bag.
 - Treasure the bag can't take weighs what it weighs, so 10,500 coins and one bag weigh 1,100 coins.
-- Two bags take twice as much. A character with two bags fills one before starting the next, so 15,000 coins weigh 1,200 coins, and 25,000 coins weigh 6,200.
+- A character with two bags fills one before starting the next, so 15,000 coins weigh 1,200 coins, and 25,000 coins weigh 6,200. Filling one bag first is the lightest way to pack, because a bag that holds less than 600 coins saves nothing.
 
-When the engine spreads a recovered haul across the party, it counts each carrier's bags, so a carrier with a bag takes coins up to what the bag and the maximum load allow.
+The SRD's page on magic items says "The most common way of identifying magic items is by trial and error", and putting treasure in a bag is using it. So a bag of holding is identified the first time it takes treasure, which is the first time it would make its carrier's load lighter: when the treasure that the carrier's identified bags don't hold weighs more than 600 coins. Until then the bag holds nothing, weighs nothing, and shows as "a curious device", so every number in the player view is what it would be with any other unidentified miscellaneous item.
+
+- The session checks every member after every accepted command, so any command that changes what a member carries can identify a bag: `TakeTreasure`, a referee's `GrantCoins` or `GrantItem`, `GiveItems` in either direction, `SellTreasure`, `ExchangeCoins` into more coins, and `DropItems` or `RemoveItem` of a full bag that leaves a second bag with work to do. The [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] closes the command's events.
+- When the engine spreads a recovered haul across the party, it counts each carrier's bags, identified or not, so a carrier with a bag takes coins up to what the bag and the maximum load allow. A bag changes the spread only once it holds more than 600 coins, so a bag that changes the spread is identified at the end of the same `TakeTreasure`.
+- A save from 2.15.0 or before can hold an unidentified bag with treasure in it. It loads with the bag unidentified and holding nothing, and the first accepted command after the load identifies the bag when its carrier's treasure is still more than 600 coins. A party that starts a session with a bag and that much treasure is treated the same way.
+
+This changed in the release after 2.15.0. Before it, a bag with anything in it weighed 600 coins, and an unidentified bag took treasure, so a member with 300 gp and a bag carried 600 coins of weight, and a player could tell from the weight what the unidentified item was. In a game where a member carries a bag of holding, movement rates can be faster, and the session emits an `ItemIdentifiedEvent` from commands that didn't emit one before. A game where nobody carries a bag of holding is unchanged.
 
 The ruling leaves two things out:
 
 - Objects by size. The page also says "Objects of up to 10’×5’×3’ can fit inside the bag." osrlib puts only treasure in the bag, so weapons, armour, and gear weigh what they weigh.
-- The bag of devouring. Its page is in the catalog as text for the referee. osrlib doesn't model it, so it takes no treasure and destroys nothing.
+- The bag of devouring. Its page says "A normal-looking, small sack that devours objects placed inside it", and it's in the catalog as text for the referee. osrlib doesn't model it, so it takes no treasure, lightens nothing, destroys nothing, and is never identified by taking treasure. Until it's identified, it looks the same as an unidentified bag of holding.
 
-Locked by `test_loose_ends.py` and the closed-form property in `test_crawl_properties.py`.
+Locked by `test_bag_of_holding.py`, `test_loose_ends.py`, and the closed-form property in `test_crawl_properties.py`.
 
 ### The magic item catalog: automated mechanics and manual prose
 
@@ -1701,6 +1707,7 @@ A magic item shows a generic name until it's identified. An enchanted weapon, pi
 - Its first meaningful use.
 - The referee's `IdentifyItem`.
 - A worn item's effect attaching.
+- A bag of holding taking treasure, the first time it would make its carrier's load lighter.
 - An attack on a character who wears enchanted defenses, because the bonus shows itself in battle.
 
 A cursed item reveals itself at the same moment and sticks. The engine refuses `UnequipItem` for a cursed sword, weapon, armour, shield, or ring alike, with `items.curse.stuck`, until *remove curse*. A cursed ring reveals itself the moment it's equipped, because its onset is automatic.

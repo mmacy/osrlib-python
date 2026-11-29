@@ -163,7 +163,9 @@ def with_bags(coins: int, bags: int = 1):
 
     inventory = Inventory(purse=CoinPurse(gp=coins))
     for number in range(bags):
-        inventory.items.append(MagicItemInstance(instance_id=f"magic-item-900{number}", template_id="bag_of_holding"))
+        inventory.items.append(
+            MagicItemInstance(instance_id=f"magic-item-900{number}", template_id="bag_of_holding", identified=True)
+        )
     return inventory
 
 

@@ -750,7 +750,7 @@ def test_weights_match_the_closed_form_with_valuables_and_magic_items_aboard(
     gp, gems, jewellery, potions, scrolls, wands, rod, staff, ring, bag, sword, armour
 ):
     """The plan's closed form: treasure weight is purse + valuables + the five
-    priced magic categories (all of it in the bag, which weighs the smaller of it and 600, when there is one), and
+    priced magic categories (all of it in an identified bag, which weighs the smaller of it and 600), and
     enchanted arms weigh as equipment: base weight, armour halved."""
     from osrlib.core.items import (
         CoinPurse,
@@ -790,7 +790,7 @@ def test_weights_match_the_closed_form_with_valuables_and_magic_items_aboard(
     if ring:
         add("ring_of_protection")
     if bag:
-        add("bag_of_holding")
+        add("bag_of_holding", identified=True)
     if sword:
         add("sword_plus_1", base_item_id="sword")
     if armour:

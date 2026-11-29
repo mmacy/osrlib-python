@@ -277,8 +277,11 @@ class EncumbranceView(_Model):
     miscellaneous magic items weigh nothing themselves. Under detailed encumbrance, enchanted armour weighs half its
     mundane base, cursed or not, so the weight never shows a curse. Worn gauntlets of ogre power raise every band
     and the maximum load by 1,000 coins under detailed encumbrance. Wearing the gauntlets identifies them, and
-    `effective_strength` shows their effect too. The weight also counts a bag of holding's effect on the treasure in
-    it, whether or not the party has identified the bag.
+    `effective_strength` shows their effect too. An identified bag of holding takes the member's treasure when that
+    makes the load lighter, so each bag weighs the smaller of what it holds and 600 coins. An unidentified bag holds
+    nothing, so until the session identifies it, every number here is what it would be with any other unidentified
+    miscellaneous item. The session identifies a bag at the end of the first command after which it would make the
+    load lighter.
     """
 
     model_config = ConfigDict(frozen=True)

@@ -1332,7 +1332,10 @@ class GameSession:
         [rejection codes reference](https://mmacy.github.io/osrlib-python/reference/rejection-codes/)
         lists every code.
 
-        After an accepted command applies, the session records each party member's death with what
+        After an accepted command applies, the session identifies each member's bag of holding that
+        would now make the member's load lighter, because taking treasure is the bag's first use, and
+        an [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] follows the handler's
+        events for each one. Then the session records each party member's death with what
         killed them. If the command's events killed or petrified a member and left no member
         standing, which means neither dead nor turned to stone, the session ends in `game_over`,
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
@@ -1414,6 +1417,7 @@ class GameSession:
             return CommandResult(accepted=False, rejections=tuple(rejections))
         self.command_log.append(command)
         self._pile_saved_items(events)
+        events.extend(self._identify_filled_bags())
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
@@ -2278,6 +2282,29 @@ class GameSession:
                 if instance is not None:
                     _party_members._remove_instance(member, instance)
                     pile.magic_items.append(instance)
+
+    def _identify_filled_bags(self) -> list[Event]:
+        """Identify each member's bag of holding that the command just made take treasure, and return the events.
+
+        A bag takes treasure only when that makes its carrier's load lighter, which is when the treasure outside the
+        identified bags weighs more than the bag's full weight of 600 coins. Taking treasure is using the bag, so it
+        identifies the bag, with the [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] that any first
+        use gives. This runs after every accepted command, the one place that covers every command that can change
+        what a member carries: taking treasure, a referee's grant, a gift between members, a sale, an exchange, and
+        parting with a full bag. The events close the handler's events, before the session records deaths. A
+        refused command changes nothing, so it never gets here. A party that comes into the session with an
+        unidentified bag that already holds treasure, as a 2.15.0 save can, has the bag identified at the end of
+        the first accepted command. It makes no draws, and a party with no unidentified bag of holding gets no
+        events from it.
+        """
+        from osrlib.core.items import _bags_to_identify
+        from osrlib.crawl import _magic_items
+
+        events: list[Event] = []
+        for member in self.party.members:
+            for bag in _bags_to_identify(member.inventory):
+                events.extend(_magic_items._identify_item_events(self, member, bag))
+        return events
 
     def _record_deaths(self, events: Sequence[Event]) -> None:
         """Record party deaths with the clock round and the cause just resolved.
