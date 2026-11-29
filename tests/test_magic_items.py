@@ -12,7 +12,7 @@ from osrlib.core.combat import (
     resolve_attack,
     saving_throw,
 )
-from osrlib.core.effects import ActiveModifier, Condition, EffectDefinition, ModifierSpec, has_condition, kill
+from osrlib.core.effects import ActiveModifier, Condition, EffectDefinition, ModifierSpec
 from osrlib.core.events import Visibility
 from osrlib.core.items import (
     MagicItemInstance,
@@ -564,10 +564,6 @@ class TestBattleScrollTargets:
             assert target_id in session.registry()
         elif case == "stale":
             target_id = session.spawn("goblin", 1)[0].id
-        elif case == "dead":
-            target_id = group.monster_ids[0]
-            kill(session.combatant(target_id))
-            assert has_condition(session.combatant(target_id), Condition.DEAD)
         else:
             target_id = group.monster_ids[0]
             group.fled = True
@@ -614,8 +610,9 @@ class TestBattleScrollTargets:
         assert cast.target_ids == (target_id,)
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
-    @pytest.mark.parametrize("case", ["unknown", "stale", "dead", "fled"])
+    @pytest.mark.parametrize("case", ["unknown", "stale", "fled"])
     def test_an_explicit_enemy_id_outside_the_live_encounter_is_refused_whole(self, case, enemy):
+        """A dead enemy is a target of a damage spell since #508, as `test_fallen_targets.py` tests."""
         from test_battle import hold_all
 
         session, _, scroll, declaration, target_id = self.declaration(case, enemy=enemy)
@@ -715,7 +712,7 @@ class TestRingsInPlay:
         session.advance_rounds(3)
         assert member.current_hp == 4  # 1 hp per round
         member.current_hp = 0
-        from osrlib.core.effects import ActiveCondition, Condition
+        from osrlib.core.effects import ActiveCondition
 
         member.conditions = (ActiveCondition(condition=Condition.DEAD, effect_id=None),)
         before = member.current_hp

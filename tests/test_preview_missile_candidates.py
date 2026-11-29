@@ -363,7 +363,8 @@ def test_each_target_says_whether_it_can_take_a_missile():
         middle: [],
         far: [OUT_OF_RANGE],
         invisible: [INVISIBLE],
-        dead: [UNKNOWN_TARGET],
+        # A missile can strike a body since #508, as `test_fallen_targets.py` tests.
+        dead: [],
         nothing: [UNKNOWN_TARGET],
     }
     assert judgement.rejections[far][0].params == {
