@@ -373,3 +373,41 @@ class TestASaveFromBeforeTheAttackRounds:
         assert session.combatant(shrews.monster_ids[0]).template.ability("initiative").manual
         assert rolled.fixed == ()
         assert [entry.key for entry in rolled.entries] == ["party", "monsters"]
+
+
+class TestTheDriverAntsInMelee:
+    """The driver ant: "Attack relentlessly, once they are engaged in melee (morale 12)." and "Morale 7 (12 in
+    melee)"."""
+
+    def test_ants_within_reach_check_at_12_and_never_break(self):
+        session = _battle([("driver_ant", 3)], distance=5)
+        (ants,) = session.encounter.groups
+        kill(session.combatant(ants.monster_ids[0]))
+
+        events = _round(session)
+
+        checks = [event for event in events if event.code.startswith("combat.morale.")]
+        assert [(event.code, event.score) for event in checks][:1] == [("combat.morale.exempt", 12)]
+
+    def test_ants_struck_in_melee_stay_engaged_after_the_party_falls_back(self):
+        session = _battle([("driver_ant", 3)], distance=5, seed=2)
+        (ants,) = session.encounter.groups
+        _round(session, _strike(session, ants))
+        assert session.battle is not None
+        assert set(session.battle.melee_engagements[FIGHTER]) & set(ants.monster_ids)
+        # The ants now stand well out of reach, as after the party falls back.
+        ants.distance_feet = 60
+        kill(session.combatant(ants.monster_ids[1]))
+
+        checks = [event for event in _round(session) if event.code.startswith("combat.morale.")]
+
+        assert checks and {event.score for event in checks} == {12}
+
+    def test_ants_that_have_not_met_the_party_check_at_7(self):
+        session = _battle([("driver_ant", 3)], distance=60)
+        (ants,) = session.encounter.groups
+        kill(session.combatant(ants.monster_ids[0]))
+
+        checks = [event for event in _round(session) if event.code.startswith("combat.morale.")]
+
+        assert checks and checks[0].score == 7

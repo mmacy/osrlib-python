@@ -7515,6 +7515,19 @@ def _inherit_morale(session, source, group) -> None:
         state.morale.passed[group.id] = state.morale.passed[source.id]
 
 
+def _engaged_in_melee(session, group) -> bool:
+    """Whether a group counts as engaged in melee, for a morale alternate whose condition is `"in melee"`.
+
+    The driver ant's entry says "Attack relentlessly, once they are engaged in melee (morale 12)." A group is engaged
+    once a party member has made a melee attack on one of its monsters in this battle, which
+    `BattleState.melee_engagements` records, or while it stands within 5' of a living member.
+    """
+    members = set(group.monster_ids)
+    if any(members.intersection(fought) for fought in session.battle.melee_engagements.values()):
+        return True
+    return _nearest_member_distance(session, group) <= MELEE_RANGE_FEET
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
 
@@ -7523,7 +7536,8 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     that's running, checks later, as below.
 
     A conditional alternate resolves from the round's context. Fear of fire, for
-    example, applies when the round's damage included fire. The spell morale
+    example, applies when the round's damage included fire, and `"in melee"` applies while
+    the group is engaged in melee (see `_engaged_in_melee`). The spell morale
     modifier applies under the usual morale-modifier rule.
 
     A group that's already running makes no check, whether it failed morale or its
@@ -7552,6 +7566,8 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         first = session.combatant(group.monster_ids[0])
         for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
             if "fire" in alternate.condition and group.id in fire_damaged:
+                effective = alternate.score
+            elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
                 effective = alternate.score
         modifier = morale_modifier(first)
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))

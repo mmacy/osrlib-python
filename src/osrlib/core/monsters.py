@@ -631,7 +631,10 @@ class MoraleAlternate(_Model):
 
     The functions in `osrlib.core` never apply these, because deciding whether the situation holds
     is the referee's call. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package
-    uses an alternate whose `condition` mentions fire once the group has taken fire damage. Frozen.
+    applies two kinds, from state the battle holds. It uses an alternate whose `condition` mentions fire
+    once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
+    ant's, once a party member has made a melee attack on one of the group's monsters, or while the
+    group stands within 5' of a living member. It applies no other alternate. Frozen.
     """
 
     model_config = ConfigDict(frozen=True)
