@@ -291,8 +291,9 @@ class TestDoors:
         place(session, (4, 1))
         result = session.execute(OpenDoor(direction=Direction.SOUTH))
         assert result.rejections[0].code == "exploration.door.locked"
+        # The door isn't stuck, and ForceDoor reads the lock only after that check, so it hears not_stuck (#537).
         result = session.execute(ForceDoor(direction=Direction.SOUTH, character_id="character-0001"))
-        assert result.rejections[0].code == "exploration.door.locked"
+        assert result.rejections[0].code == "exploration.door.not_stuck"
 
 
 class TestListening:

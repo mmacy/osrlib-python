@@ -372,12 +372,13 @@ class TestGatedCommands:
     @pytest.mark.parametrize(
         ("door_fields", "expected"),
         [
-            ({"locked": True}, "exploration.door.locked"),
+            ({"locked": True}, "exploration.door.gate_refused"),
             ({"stuck": True}, "exploration.door.stuck"),
             ({"starts_open": True}, "exploration.door.already_open"),
         ],
     )
-    def test_every_mundane_refusal_still_precedes_the_gate(self, door_fields, expected):
+    def test_the_stuck_and_open_refusals_precede_the_gate_and_the_lock_follows_it(self, door_fields, expected):
+        """The lock is read last, so a gated door's refusal says nothing about its lock (#537)."""
         session = door_gate_session(KEY_GATE, **door_fields)
         assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == expected
 
@@ -398,6 +399,12 @@ class TestGatedCommands:
 
     def test_force_door_keeps_its_own_refusal_order(self):
         locked = door_gate_session(KEY_GATE, stuck=True, locked=True)
+        assert (
+            locked.execute(ForceDoor(character_id="character-0001", direction=Direction.EAST)).rejections[0].code
+            == "exploration.door.gate_refused"
+        )
+        # The gate met, the lock is the one obstacle left (#537).
+        locked.execute(GrantItem(character_id="character-0001", item_id="brass_key"))
         assert (
             locked.execute(ForceDoor(character_id="character-0001", direction=Direction.EAST)).rejections[0].code
             == "exploration.door.locked"
@@ -478,14 +485,15 @@ class TestGatedCommands:
 
     def test_the_lock_and_the_gate_are_each_required(self):
         session = door_gate_session(KEY_GATE, locked=True)
-        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
-        session.execute(
-            SetDoorState(dungeon_id="gate", level_number=1, x=0, y=0, direction=Direction.EAST, unlocked=True)
-        )
+        # The gate answers first, so its refusal says nothing about the lock (#537).
         assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == (
             "exploration.door.gate_refused"
         )
         session.execute(GrantItem(character_id="character-0002", item_id="brass_key"))
+        assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
+        session.execute(
+            SetDoorState(dungeon_id="gate", level_number=1, x=0, y=0, direction=Direction.EAST, unlocked=True)
+        )
         assert session.execute(OpenDoor(direction=Direction.EAST)).accepted
 
 

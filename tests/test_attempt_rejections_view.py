@@ -309,17 +309,19 @@ class TestPickingLocks:
         assert level(session).edges[EAST_DOOR].pick_lock_rejections[THIEF] == dark
         assert_view_matches_commands(session)
 
-    def test_a_door_that_started_open_shows_nothing_about_its_lock(self):
-        # An author can write a door that starts open and is locked. Nobody has tried it, so it looks like an open
-        # door with no lock.
+    def test_a_door_that_started_open_shows_whether_it_has_a_lock(self):
+        # The party standing at an open door sees its edge, so the map and the command agree on its lock (#537).
         locked = vault_session(adventure=vault_adventure(east_door=DoorSpec(starts_open=True, locked=True)))
         plain = vault_session(adventure=vault_adventure(east_door=DoorSpec(starts_open=True)))
         for session in (locked, plain):
             assert level(session).edges[EAST_DOOR].door_open
-        assert level(locked).edges[EAST_DOOR].pick_lock_rejections == level(plain).edges[EAST_DOOR].pick_lock_rejections
+            assert_view_matches_commands(session)
         assert level(locked).edges[EAST_DOOR].pick_lock_rejections[THIEF] == ()
+        assert level(plain).edges[EAST_DOOR].pick_lock_rejections[THIEF] == (
+            Rejection(code="exploration.lock.not_locked"),
+        )
 
-    def test_a_door_the_referee_opened_shows_nothing_about_its_lock(self):
+    def test_a_door_the_referee_opened_shows_whether_it_has_a_lock_while_it_stands_open(self):
         locked = vault_session()
         plain = vault_session(adventure=vault_adventure(east_door=DoorSpec()))
         for session in (locked, plain):
@@ -327,7 +329,11 @@ class TestPickingLocks:
                 SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.EAST, open=True)
             ).accepted
             assert level(session).edges[EAST_DOOR].door_open
-        assert level(locked).edges[EAST_DOOR].pick_lock_rejections == level(plain).edges[EAST_DOOR].pick_lock_rejections
+            assert_view_matches_commands(session)
+        assert level(locked).edges[EAST_DOOR].pick_lock_rejections[THIEF] == ()
+        assert level(plain).edges[EAST_DOOR].pick_lock_rejections[THIEF] == (
+            Rejection(code="exploration.lock.not_locked"),
+        )
 
     def test_a_door_the_party_opened_gets_the_command_answer(self):
         session = vault_session(adventure=vault_adventure(east_door=DoorSpec()))
