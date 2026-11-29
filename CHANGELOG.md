@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-11-29
+
 ### Added
 
 - [`SetTrapState`][osrlib.crawl.commands.SetTrapState] is a referee command that records a ruling about a room trap or a treasure trap (#507). Name the trap by `dungeon_id`, `level_number`, and either the area's `area_id` or the cache's authored `feature_id`, and set `state` to `"disarmed"`, `"sprung"`, or `"armed"`. A disarmed or sprung trap never rolls again, on an entry, a door opening, or a [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], and an armed trap rolls again. The command rolls nothing, spends no time, and resolves no trap effect. A change emits a [`TrapStateSetEvent`][osrlib.crawl.events.TrapStateSetEvent] at referee visibility. The player view shows the current state of every trap the party knows of, for all three states, and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap the party knows of changes what the players see at once. Arming such a trap makes the party forget it and gives back the searches, inspections, and removal attempts the members spent on it, so a thief whose removal failed gets another roll. A ruling on a trap the party doesn't know of changes nothing in the player view and gives back no attempt. `"removed"` is now a `trap_state` that a room or a door can show, and the new [`DungeonState.unnoticed_traps`][osrlib.crawl.dungeon.DungeonState.unnoticed_traps] list records a trap the referee disarmed or sprang before the party knew of it. A save from 2.15.0 has no such list and loads with it empty. Setting the state a trap already has changes nothing and emits no event, except `"armed"` on an armed trap the party has found, which makes the party forget it, gives back the attempts, and emits the event. An unknown dungeon or level is refused with `session.command.unknown_location`, an unknown area with `session.command.unknown_area`, an unknown feature with `session.command.unknown_feature`, and an area or feature with no trap with `session.command.no_trap`. The command is also a [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand], so a trigger or a quest reward in an adventure document can set a trap's state, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks that it names a trap. In 2.15.0 no command changed a trap's state except a thief's [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], and no command disarmed a room trap.
@@ -947,7 +949,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...HEAD
+[2.16.0]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...v2.15.0
 [2.14.1]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...v2.14.0
