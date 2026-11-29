@@ -14,7 +14,7 @@ from osrlib.crawl._party_members import _member_able
 from osrlib.crawl.commands import SessionMode, WakeMember
 from osrlib.crawl.events import SleeperWokenEvent
 
-SLEEP_SPELL_KIND = "sleep"
+_SLEEP_SPELL_KIND = "sleep"
 """The effect kind that a *sleep* spell's effect has, from the spell's id. Only a sleep of this kind can be woken."""
 
 
@@ -44,7 +44,7 @@ def _sleeper_rejection(session, sleeper) -> Rejection | None:
         return Rejection(code="exploration.wake.not_asleep", params={"character": sleeper_id})
     held = {record.effect_id for record in sleeper.conditions if record.condition is Condition.ASLEEP}
     spell = {
-        effect.effect_id for effect in _sleep_effects(session, sleeper) if effect.definition.kind == SLEEP_SPELL_KIND
+        effect.effect_id for effect in _sleep_effects(session, sleeper) if effect.definition.kind == _SLEEP_SPELL_KIND
     }
     if not held <= spell:
         return Rejection(code="exploration.wake.not_enchanted", params={"character": sleeper_id})

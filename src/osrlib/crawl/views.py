@@ -1772,8 +1772,9 @@ class EncounterView(_Model):
     command makes. An empty tuple means that the session accepts it.
 
     The one code you'll meet is `encounter.engage.nobody_able_to_act`, in the `encounter` mode, when no living member
-    can choose what the party does, because each one is paralysed, petrified, asleep, or confused. Such a party can
-    only [`Wait`][osrlib.crawl.commands.Wait], and the monsters act on their reaction to it each round. The tuple is
+    can choose what the party does, because each one is paralysed, petrified, asleep, or confused, and at least one
+    isn't turned to stone. Such a party can only [`Wait`][osrlib.crawl.commands.Wait], and the monsters act on their
+    reaction to it each round. The tuple is
     empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
 

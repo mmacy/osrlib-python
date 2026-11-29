@@ -1260,10 +1260,11 @@ def _engage_rejections(session) -> list[Rejection]:
     `_handle_engage_battle` and the player view's `EncounterView.engage_rejections` both call this. A party in which
     no living member can choose what to do, because each is paralysed, petrified, asleep, or confused (see
     `_nobody_able_to_act`), can't choose to fight, so it gets `encounter.engage.nobody_able_to_act`, and only `Wait`
-    passes the round. The player view shows each member's conditions, so the answer reveals nothing hidden. The call
-    draws nothing and changes nothing.
+    passes the round. A party in which nobody stands, because every member is dead or turned to stone, is accepted,
+    and the battle that opens ends at once in defeat, as it did before. The player view shows each member's
+    conditions, so the answer reveals nothing hidden. The call draws nothing and changes nothing.
     """
-    if _nobody_able_to_act(session):
+    if _nobody_able_to_act(session) and _anyone_standing(session.party):
         return [Rejection(code="encounter.engage.nobody_able_to_act")]
     return []
 

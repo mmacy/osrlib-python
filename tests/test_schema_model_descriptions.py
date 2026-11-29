@@ -207,6 +207,7 @@ Rejections:
 - `session.command.wrong_mode` - the party is not in town.
 - `session.command.unknown_member` - `character_id` matches no party member.
 - `session.command.member_incapacitated` - the member can't act.
+- `session.command.member_confused` - the member is confused and can't be told to act.
 - `session.command.unknown_item` - an entry matches no equipment item.
 - `items.purchase.not_stocked` - an entry is an item the adventure
   bundles, which the shop doesn't sell.
