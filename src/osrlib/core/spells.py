@@ -737,7 +737,9 @@ class SpellEffect(_Model):
     - `restore_life`: `days_per_level_above` and `weakness_days` are whole numbers.
     - A missile mode, whose targeting is `up_to_n` and whose params have `missiles_base`: `missiles_base`,
       `missiles_step`, and `missiles_per_levels` are whole numbers, and `missiles_per_levels` isn't 0, because
-      the missile count divides by it. This is checked on a manual mode too, because
+      the missile count divides by it. The count can't fall below 1 at any caster level, so `missiles_base` is at
+      least 1, `missiles_step` is at least 0, and `missiles_per_levels` is at least 1 when `missiles_step` is above
+      0. This is checked on a manual mode too, because
       [`validate_cast`][osrlib.core.spells.validate_cast] counts a manual mode's missiles.
 
     Any other key can have any value, and casting reads nothing else from a manual mode.
@@ -2199,13 +2201,30 @@ def _missile_terms(params: Mapping[str, Any]) -> tuple[int, int, int]:
     """Return a missile effect's `missiles_base`, `missiles_step`, and `missiles_per_levels`, as `_missile_count` uses.
 
     Raises:
-        ValueError: If one isn't a whole number, or `missiles_per_levels` is 0, which the count divides by.
+        ValueError: If one isn't a whole number, or `missiles_per_levels` is 0, which the count divides by, or the
+            count can be below 1 at some caster level: `missiles_base` is below 1, `missiles_step` is below 0, or
+            `missiles_per_levels` is below 1 while `missiles_step` is above 0.
     """
     base = _whole_number_param(params, "missiles_base", 1)
     step = _whole_number_param(params, "missiles_step", 0)
     per = _whole_number_param(params, "missiles_per_levels", 1)
     if per == 0:
         raise ValueError("the missiles_per_levels param can't be 0, because the missile count divides by it")
+    if base < 1:
+        raise ValueError(
+            f"the missiles_base param can't be below 1, got {base}, because it's how many missiles a 1st-level caster "
+            "shoots"
+        )
+    if step < 0:
+        raise ValueError(
+            f"the missiles_step param can't be below 0, got {step}, because the missile count would fall below 1 at a "
+            "high enough level"
+        )
+    if per < 0 and step > 0:
+        raise ValueError(
+            f"the missiles_per_levels param can't be below 1 while missiles_step is above 0, got {per}, because the "
+            "missile count would fall below 1 at a high enough level"
+        )
     return base, step, per
 
 
