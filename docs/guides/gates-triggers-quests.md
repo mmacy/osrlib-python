@@ -28,6 +28,9 @@ The engine evaluates `GateSpec.condition` against live session state each time t
 - [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)). Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). Because coins are not catalog items, represent a coin toll with a bundled token item instead.
 - [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: checks whether `session.flags[key]` strictly equals `value` (set via [`SetFlag`][osrlib.crawl.commands.SetFlag]). Missing keys never match `False`, and `True` does not match `1`.
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
+- [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
+
+Every condition takes `negate=True`, which makes it hold exactly when it would otherwise fail. A negated `FlagEqualsCondition` holds while the flag is unset, so a gate can stay open until a trigger writes the flag, and a negated `HasItemCondition` refuses a party that carries the item. A negated `HasItemCondition` can't set `consumes=True`, because the party can't pay a toll with an item nobody carries, and the document fails to load.
 
 When a gate condition fails, `execute` rejects the command with `exploration.door.gate_refused` or `exploration.transition.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
 
@@ -72,6 +75,8 @@ session = GameSession.new(Party(members=[hero.character]), adventure, seed=11)
 session.register_listener(Interpreter(session))
 ```
 
+Give a trigger a `name` to label it for the referee, such as `"The sentinel notices the key"`. A referee tool can show the name in place of the `id`, and the name reaches the referee-only `TriggerFiredEvent` and never the players. The narrative's `speaker` is different: the players see it with the trigger's `journal` line.
+
 When multiple triggers in `Adventure.triggers` match the same event, `Interpreter` fires them in document order. By default, each trigger fires at most once per session (tracked in `session.fired_triggers` across saves and replays). Set `repeatable=True` to fire on every match.
 
 ### Patterns and conditions
@@ -82,12 +87,36 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, `GrantItem`, or another party member.
-- [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
-- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches [`SetFlag`][osrlib.crawl.commands.SetFlag] for `key` (and `value`, or any value when `value=None`).
+- [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
+- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
-Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`.
+Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`. There is no "or" condition. To fire on either of two things, write one trigger for each.
+
+### Counting with a flag
+
+To make something happen after several events, such as when the party destroys all eight skeletons in a crypt, count the events in a flag. A repeatable trigger adds one to the flag with [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] on each defeat, and a second trigger watches the flag's writes and fires once the count reaches eight:
+
+```{.python .no-run}
+count_skeletons = TriggerSpec(
+    id="count-skeletons",
+    when=MonsterDefeatedPattern(template_id="skeleton", outcome="slain"),
+    repeatable=True,
+    consequences=(IncrementFlag(key="crypt.skeletons_destroyed"),),
+)
+crypt_cleansed = TriggerSpec(
+    id="crypt-cleansed",
+    when=FlagSetPattern(key="crypt.skeletons_destroyed"),
+    conditions=(FlagAtLeastCondition(key="crypt.skeletons_destroyed", value=8),),
+    consequences=(SetFlag(key="crypt.cleansed", value=True),),
+    narrative=NarrativeBlock(journal="The last of the crypt's dead lies still."),
+)
+```
+
+`IncrementFlag` treats a flag that was never written as 0, so the first defeat stores 1. Each increment emits a [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the new count, which is what `crypt-cleansed` matches. A battle that destroys several skeletons ends with one `MonsterDefeatedEvent` for each, so the count goes up once for each skeleton, and `crypt-cleansed` fires on the write that reaches eight. With `outcome="slain"`, a skeleton that a cleric turned doesn't count, because it isn't destroyed. A quest objective can test the same count: give its `TriggerClause` the `FlagSetPattern` and the `FlagAtLeastCondition`.
+
+`IncrementFlag` refuses a flag that holds a string or a `bool` with `session.command.flag_not_a_count`, and the interpreter drops that consequence with a note, so give a counter its own key.
 
 ### Consequences, selectors, and visibility
 
@@ -97,7 +126,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
 
 Because character IDs are assigned per session, consequence commands that target a character must use a selector string rather than a literal character ID (literal IDs fail adventure validation):
 
@@ -114,6 +143,8 @@ The two narrative beats target different audiences: `narrative.fired` attaches t
 If the session rejects an individual consequence (for example, `SpawnNpcParty` during an open encounter, `RemoveCoins` when the target lacks enough coins, or `RemoveItem` with `"@carrier"` when nobody carries the item), `Interpreter` skips only that consequence, logs a [`RecordNote`][osrlib.crawl.commands.RecordNote] naming the trigger, consequence index, command type, and rejection code or reason, and continues running the remaining consequences without retrying later.
 
 To prevent infinite trigger loops, `Interpreter` bounds reaction depth. Player commands execute at depth `0`, and each triggered or quest-driven command runs at `depth + 1`. At depth `5` or deeper, `Interpreter` suppresses further firings and logs a `RecordNote` instead of executing `MarkTriggerFired`, so a once-only trigger halted by the depth cap can still fire on a later turn.
+
+`Interpreter` also bounds the size of a cascade. For one command that it didn't issue itself, it issues at most 1,000 commands, its notes included. At the limit it records one `RecordNote` and issues nothing more for that command. Every command issued before the limit stands, and a trigger whose firing the limit held back counts as not fired. The adventures osrlib and osr-web ship never make it issue more than 12 commands for one command, so only triggers that feed each other, such as two repeatable triggers that each set the flag the other watches, reach the limit. Give such a pair a condition that stops it, such as a `FlagAtLeastCondition` on a count.
 
 ## Authoring a quest
 
@@ -151,6 +182,8 @@ Set `concludes_adventure=True` on the main quest whose completion should end the
 
 `QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`.
 
+The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same order: authored order, with selectors expanded, and with the interpreter's note, a `NoteRecordedEvent`, for each reward it drops. The rewards' events follow the completion in that command's result, and a bag of holding that a reward fills is identified right after that reward. The command log records the completion alone, so a replay pays the rewards again from it. A trigger that reacts to a reward fires after all the rewards are paid, because the interpreter sees the completion's events only once the command is done. After the interpreter's own completion, the same trigger fires right after that reward, so a trigger that draws dice can draw different results on the two paths. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice.
+
 Keep reward ordering in mind for concluding quests:
 
 - Because the session enters `victory` *before* `Interpreter` runs `rewards`, commands illegal in `victory` (`SpawnMonsters`, `SpawnNpcParty`, and `PlaceParty`) are rejected and logged via `RecordNote`, whereas item grants, coin grants, XP awards, and flags succeed.
@@ -167,7 +200,7 @@ Quest and objective `NarrativeBlock` instances supply text for each player-visib
 | Objective completes | `ObjectiveSpec.narrative` | `progress` |
 | Quest completes | `QuestSpec.narrative` | `completion` |
 
-Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress` and `ObjectiveSpec.narrative.completion`).
+Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Set `speaker` on the block to attribute its beats, such as `"Sister Halda"`. Each quest event includes the speaker of the block its beat came from in its `speaker` field, the quest's for the activation and the completion and the objective's for an objective's reveal and completion, and the journal entry records the speaker too. The quest's speaker is also [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] in the player view. A trigger's speaker goes on its `TriggerFiredEvent`, its `JournalEntryAddedEvent`, and its journal entry, so the players see it with the trigger's `journal` line. Don't give a trigger a speaker whose name only the referee may know. A block with no speaker gives `None` on the events. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress` and `ObjectiveSpec.narrative.completion`).
 
 ### Narrator guidance
 

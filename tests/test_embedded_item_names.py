@@ -23,7 +23,7 @@ from osrlib.core.character import Character, party_from_document
 from osrlib.core.events import Visibility
 from osrlib.core.items import GearTemplate, ItemInstance, ItemTemplate
 from osrlib.crawl.adventure import Adventure, TownSpec
-from osrlib.crawl.commands import AddMember, GrantItem
+from osrlib.crawl.commands import AddMember, GrantItem, parse_command
 from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
 from osrlib.crawl.events import parse_any_event
 from osrlib.crawl.party import Party
@@ -167,8 +167,17 @@ def test_loading_a_2_7_0_save_draws_nothing_and_keeps_the_logs():
 
     again = save_game(load_game(document))["payload"]
 
-    for key in ("rng_streams", "command_log", "clock_rounds", "allocator"):
+    for key in ("rng_streams", "clock_rounds", "allocator"):
         assert again[key] == document["payload"][key], key
+    # A later release can add a field with a default to a command too, so each command keeps every key and value it
+    # had, and any key it gains holds that field's default.
+    assert len(again["command_log"]) == len(document["payload"]["command_log"])
+    for resaved, original in zip(again["command_log"], document["payload"]["command_log"], strict=True):
+        assert {key: resaved[key] for key in original} == original
+        defaults = type(parse_command(original))(**original).model_dump(mode="json")
+        assert {key: resaved[key] for key in set(resaved) - set(original)} == {
+            key: defaults[key] for key in set(resaved) - set(original)
+        }
     # A later release can add a field with a default to an event, which the next save writes out. Each entry keeps
     # every key and value it had, and any key it gains holds that field's default.
     original_log = document["payload"]["event_log"]

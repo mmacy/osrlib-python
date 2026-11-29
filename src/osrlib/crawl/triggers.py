@@ -294,7 +294,10 @@ class ItemAcquiredPattern(_Model):
 class MonsterDefeatedPattern(_Model):
     """A pattern that matches a monster of `template_id` being slain or routed.
 
-    Slain and routed both count as defeated, and the pattern matches either one. The engine
+    Slain and routed both count as defeated, and with `outcome=None`, the default, the pattern
+    matches either one. A monster that fled the battle, and an undead monster a cleric turned,
+    counts as routed. Set `outcome="slain"` for a reward that the party earns only by killing the
+    monster. The engine
     reports each defeat with a
     [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] when the encounter
     closes, not when the monster falls. A trigger on a boss therefore fires after the
@@ -307,7 +310,7 @@ class MonsterDefeatedPattern(_Model):
 
         beaten = MonsterDefeatedPattern(template_id="ogre")
         print(beaten.model_dump(mode="json"))
-        # {'pattern_type': 'monster_defeated', 'template_id': 'ogre'}
+        # {'pattern_type': 'monster_defeated', 'template_id': 'ogre', 'outcome': None}
         ```
     """
 
@@ -320,6 +323,10 @@ class MonsterDefeatedPattern(_Model):
     """The id of the monster to watch for, from the monster catalog, which is the built-in
     monsters plus the adventure's bundled monsters. It's the catalog id, not an instance id,
     so every monster of that kind matches."""
+    outcome: Literal["slain", "routed"] | None = None
+    """The defeat to match, as the `outcome` of the
+    [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]: `"slain"`, `"routed"`, or
+    `None` for either."""
 
 
 class FlagSetPattern(_Model):
@@ -423,6 +430,15 @@ class TriggerSpec(_Model):
     id: str = Field(min_length=1)
     """The trigger's id, unique across the adventure. `session.fired_triggers` records it, and
     every command the interpreter runs for the trigger has `source` set to `trigger:{id}`."""
+    name: str = Field(default="", max_length=200)
+    """The referee's label for the trigger, like `"The portcullis rises when the east lever is
+    pulled"`, at most 200 characters, or the empty string for none. A referee tool can title the
+    trigger with it instead of its `id`. The engine never reads it. It appears in the referee view's
+    copy of the adventure and on the referee-only
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], and never in the player view or a
+    player event. It differs from the narrative's
+    [`speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker], which the players see with the
+    trigger's journal line."""
     when: TriggerPattern
     """The pattern of the event that fires the trigger, as one member of
     [`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern]."""
@@ -446,7 +462,8 @@ class TriggerSpec(_Model):
     narrative: NarrativeBlock | None = None
     """The trigger's authored text. osrlib reads two fields of the block. `fired` goes on the
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], which only the referee
-    sees. `journal` becomes a journal entry that the players see."""
+    sees. `journal` becomes a journal entry that the players see. `speaker` goes on both, so the
+    players see it beside the `journal` line."""
 
     @model_validator(mode="after")
     def _conditions_never_consume(self) -> TriggerSpec:

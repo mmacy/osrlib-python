@@ -12,8 +12,10 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": null,
       "source": "trigger:lever-east",
+      "speaker": null,
       "trigger_id": "lever-east"
     },
     {
@@ -25,6 +27,7 @@
     {
       "command_type": "add_journal_entry",
       "source": "trigger:lever-east",
+      "speaker": null,
       "text": "The east lever gives; somewhere below, a portcullis grinds upward."
     },
     {
@@ -35,13 +38,16 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": null,
       "source": "trigger:lever-east",
+      "speaker": null,
       "trigger_id": "lever-east"
     },
     {
       "command_type": "add_journal_entry",
       "source": "trigger:lever-east",
+      "speaker": null,
       "text": "The lever, hauled a second time, only grinds."
     },
     {
@@ -54,7 +60,8 @@
       "command_type": "grant_item",
       "item_id": "silver_dagger",
       "quantity": 1,
-      "source": "quest:the-jade-idol"
+      "source": "quest:the-jade-idol",
+      "spell_ids": []
     }
   ],
   "event_log": [
@@ -83,7 +90,9 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": null,
+      "speaker": null,
       "trigger_id": "lever-east",
       "visibility": "referee"
     },
@@ -98,6 +107,7 @@
       "code": "session.journal.entry_added",
       "event_type": "journal_entry_added",
       "rounds": 360,
+      "speaker": null,
       "text": "The east lever gives; somewhere below, a portcullis grinds upward.",
       "visibility": "player"
     },
@@ -110,7 +120,9 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": null,
+      "speaker": null,
       "trigger_id": "lever-east",
       "visibility": "referee"
     },
@@ -118,6 +130,7 @@
       "code": "session.journal.entry_added",
       "event_type": "journal_entry_added",
       "rounds": 420,
+      "speaker": null,
       "text": "The lever, hauled a second time, only grinds.",
       "visibility": "player"
     },
@@ -165,10 +178,12 @@
     "journal": [
       {
         "rounds": 360,
+        "speaker": null,
         "text": "The east lever gives; somewhere below, a portcullis grinds upward."
       },
       {
         "rounds": 420,
+        "speaker": null,
         "text": "The lever, hauled a second time, only grinds."
       }
     ],

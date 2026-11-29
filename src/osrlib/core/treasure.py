@@ -1043,8 +1043,8 @@ def _generate_scroll_spells(template: Any, *, tier: str, stream: RngStream) -> d
 
     For each inscribed spell, it rolls the level on the scroll spell-level table, under the
     tier's column, and then picks evenly among the class list's spells of that level. The rules let
-    the referee choose the spells or roll for them, and osrlib always rolls, so a scroll is
-    reproducible from the stream.
+    the referee choose the spells or roll for them. A scroll rolls here unless an adventure or a
+    referee stated its spells, and a rolled scroll is reproducible from the stream.
     """
     from osrlib.data import load_magic_items, load_spells
 
@@ -1124,6 +1124,24 @@ def instantiate_magic_item(
         # magic-item-0001 18 False
         ```
     """
+    return _instantiate_magic_item(item_id, tier=tier, stream=stream, allocator=allocator, params=params)
+
+
+def _instantiate_magic_item(
+    item_id: str,
+    *,
+    tier: str,
+    stream: RngStream,
+    allocator: Any,
+    params: Mapping[str, Any] | None = None,
+    scroll_state: Mapping[str, Any] | None = None,
+) -> osrlib.core.items.MagicItemInstance:
+    """Do the work of [`instantiate_magic_item`][osrlib.core.treasure.instantiate_magic_item].
+
+    `scroll_state` is the `spell_list` and `spells` an adventure or a referee stated for a spell scroll, already
+    checked against the session's spell catalog by the caller. With it, the scroll takes those spells and draws none
+    of its own. Every other detail rolls as usual.
+    """
     from osrlib.data import load_magic_items
 
     _require_tier(tier)
@@ -1149,7 +1167,10 @@ def instantiate_magic_item(
     if wish_dice is not None:
         instance.state = {**instance.state, "wishes_remaining": roll(str(wish_dice), stream).total}
     if "spell_count" in template.params:
-        instance.state = {**instance.state, **_generate_scroll_spells(template, tier=tier, stream=stream)}
+        spells = (
+            scroll_state if scroll_state is not None else _generate_scroll_spells(template, tier=tier, stream=stream)
+        )
+        instance.state = {**instance.state, **spells}
     if template.effect is not None and template.effect.kind == "on_hit_drain":
         drains = roll(str(template.effect.params["total_drains_dice"]), stream).total
         instance.state = {**instance.state, "drains_remaining": drains}

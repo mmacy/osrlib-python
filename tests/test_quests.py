@@ -594,11 +594,11 @@ class TestJournalBeats:
             CompleteQuest(quest_id=QUEST_ID),
         )
         assert session.journal == [
-            JournalEntry(text=OFFER, rounds=0),
+            JournalEntry(text=OFFER, rounds=0, speaker=QUEST_SPEAKER),
             JournalEntry(text=RETURN_OFFER, rounds=60),
             JournalEntry(text=RECOVER_PROGRESS, rounds=120),
             JournalEntry(text=RETURN_PROGRESS, rounds=180),
-            JournalEntry(text=COMPLETION, rounds=240),
+            JournalEntry(text=COMPLETION, rounds=240, speaker=QUEST_SPEAKER),
         ]
 
     def test_an_unauthored_beat_appends_nothing_and_rides_the_event_as_absent(self):
@@ -750,7 +750,10 @@ class TestVictory:
         result = session.execute(CompleteQuest(quest_id=QUEST_ID))
         assert result.accepted
         assert session.quests[QUEST_ID].status == "completed"
-        assert session.journal == [JournalEntry(text=OFFER, rounds=0), JournalEntry(text=COMPLETION, rounds=0)]
+        assert session.journal == [
+            JournalEntry(text=OFFER, rounds=0, speaker=QUEST_SPEAKER),
+            JournalEntry(text=COMPLETION, rounds=0, speaker=QUEST_SPEAKER),
+        ]
         assert [event.code for event in result.events] == ["session.quest.completed"]
         assert not [event for event in result.events if isinstance(event, AdventureCompletedEvent)]
         assert session.mode is mode

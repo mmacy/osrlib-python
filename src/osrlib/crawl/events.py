@@ -2975,6 +2975,15 @@ class TriggerFiredEvent(Event):
     and [`format_message`][osrlib.messages.format_message] adds it after the line it builds from the
     code. This event has referee visibility, so the players don't see this text. Text meant for
     them belongs in the journal."""
+    speaker: str | None = None
+    """Who the firing's text is attributed to, such as `"the bronze sentinel"`. This event has referee visibility, so
+    the players don't see it. The engine fills it from the speaker of the trigger's
+    [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None` when that block has no speaker. It's also
+    `None` on an event loaded from a save written before the field existed."""
+    name: str | None = None
+    """The referee's label for the trigger, its [`TriggerSpec.name`][osrlib.crawl.triggers.TriggerSpec.name], or
+    `None` when the trigger has none. This event has referee visibility, so the players never see it. It's also `None`
+    on an event loaded from a save written before the field existed."""
 
 
 class JournalEntryAddedEvent(Event):
@@ -3006,6 +3015,12 @@ class JournalEntryAddedEvent(Event):
     rounds: int
     """Where the clock stood when the line was added, in rounds since the session began. The stored
     journal entry has the same number."""
+    speaker: str | None = None
+    """Who speaks the line, such as `"Sister Halda"`, or `None`. It's the command's `speaker`, which the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] fills from the speaker of the trigger's
+    [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and the stored journal entry has the same value. The
+    players read it beside the line. It's also `None` on an event loaded from a save written before the field
+    existed."""
 
 
 class NoteRecordedEvent(Event):
@@ -3057,6 +3072,12 @@ class QuestActivatedEvent(Event):
     narrative: str | None = None
     """The offer text the author wrote, or `None` when there's none. The session adds the same line
     to the journal with no separate journal event, so the players see it once."""
+    speaker: str | None = None
+    """Who speaks the quest's text, such as `"Sister Halda"`, the same value
+    [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] shows. The players read it beside the text. The engine
+    fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker, where the view shows the empty string. It's also `None` on an event loaded from a
+    save written before the field existed."""
 
 
 class ObjectiveRevealedEvent(Event):
@@ -3091,6 +3112,10 @@ class ObjectiveRevealedEvent(Event):
     narrative: str | None = None
     """The offer text the author wrote for this objective, or `None`. The journal has the same
     line."""
+    speaker: str | None = None
+    """Who speaks the objective's text, such as `"Sister Halda"`. The players read it beside the text. The engine fills
+    it from the speaker of the objective's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker. It's also `None` on an event loaded from a save written before the field existed."""
 
 
 class ObjectiveCompletedEvent(Event):
@@ -3123,6 +3148,10 @@ class ObjectiveCompletedEvent(Event):
     none."""
     narrative: str | None = None
     """The progress text the author wrote, or `None`. The journal has the same line."""
+    speaker: str | None = None
+    """Who speaks the objective's text, such as `"Sister Halda"`. The players read it beside the text. The engine fills
+    it from the speaker of the objective's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker. It's also `None` on an event loaded from a save written before the field existed."""
 
 
 class QuestCompletedEvent(Event):
@@ -3133,7 +3162,8 @@ class QuestCompletedEvent(Event):
     active, not that every objective was completed.
 
     A quest's rewards arrive after this event, as the events of the commands that pay
-    them. When the quest concludes the adventure, an
+    them, or, for a referee's `CompleteQuest` with `grant_rewards`, in the same result. When the
+    quest concludes the adventure, an
     [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] follows
     in the same result.
     """
@@ -3153,6 +3183,12 @@ class QuestCompletedEvent(Event):
     """The quest's display name."""
     narrative: str | None = None
     """The completion text the author wrote, or `None`. The journal has the same line."""
+    speaker: str | None = None
+    """Who speaks the quest's text, such as `"Sister Halda"`, the same value
+    [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] shows. The players read it beside the text. The engine
+    fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker, where the view shows the empty string. It's also `None` on an event loaded from a
+    save written before the field existed."""
 
 
 class AdventureCompletedEvent(Event):
@@ -3186,6 +3222,12 @@ class AdventureCompletedEvent(Event):
     narrative: str | None = None
     """The quest's completion text, the same line as on its
     [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent], or `None`."""
+    speaker: str | None = None
+    """Who speaks the quest's text, such as `"Sister Halda"`, the same value
+    [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] shows. The players read it beside the text. The engine
+    fills it from the speaker of the quest's [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None`
+    when that block has no speaker, where the view shows the empty string. It's also `None` on an event loaded from a
+    save written before the field existed."""
 
 
 class ItemsRemovedEvent(Event):

@@ -216,6 +216,7 @@ from osrlib.crawl.exploration import (
     _carries_water,
     _provisioned_members,
 )
+from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
@@ -3511,7 +3512,7 @@ def _quest_views(session):
             id=quest.id,
             name=quest.name,
             narrative=narrative.offer if narrative is not None else "",
-            speaker=narrative.speaker if narrative is not None else "",
+            speaker=_speaker(narrative),
             objectives=tuple(objectives),
         )
 

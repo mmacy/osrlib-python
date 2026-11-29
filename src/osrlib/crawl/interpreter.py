@@ -45,27 +45,20 @@ from osrlib.core.events import Event
 from osrlib.crawl.commands import (
     ActivateQuest,
     AddJournalEntry,
-    AwardXP,
     Command,
     CommandResult,
     CompleteObjective,
     CompleteQuest,
-    GrantCoins,
-    GrantItem,
     MarkTriggerFired,
     RecordNote,
-    RemoveCoins,
-    RemoveItem,
     RevealObjective,
 )
 from osrlib.crawl.events import FlagSetEvent, ItemAcquiredEvent, LocationEnteredEvent, MonsterDefeatedEvent
 from osrlib.crawl.gates import ConditionSpec, condition_holds, flag_values_equal
+from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
-from osrlib.crawl.session import GameSession, QuestState, _removal_rejection
+from osrlib.crawl.session import GameSession, QuestState, _issue_authored
 from osrlib.crawl.triggers import (
-    CARRIER_SELECTOR,
-    FIRST_LIVING_SELECTOR,
-    PARTY_SELECTOR,
     AreaEnteredPattern,
     DungeonEnteredPattern,
     FlagSetPattern,
@@ -80,6 +73,14 @@ from osrlib.crawl.triggers import (
 __all__ = [
     "Interpreter",
 ]
+
+_MAX_ISSUED = 1_000
+"""The most commands the interpreter issues while it handles one command it didn't issue itself, notes included.
+
+The most any fixture adventure, example application, or osr-web adventure makes it issue for one command is 12, so the
+limit is far above play. It keeps a document whose triggers feed each other from running a command for minutes: two
+repeatable triggers with ten consequences each that set each other's flag issued 222,222 commands for one command
+without it."""
 
 _MAX_MATCH_DEPTH = 4
 """The deepest events a firing or a quest advancement still acts on. The events of a
@@ -175,8 +176,12 @@ def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: 
 
 
 def _matches_monster_defeated(pattern: MonsterDefeatedPattern, event: Event) -> bool:
-    """A monster of that template was defeated: slain or routed alike."""
-    return isinstance(event, MonsterDefeatedEvent) and event.template_id == pattern.template_id
+    """A monster of that template was defeated, with the pattern's outcome when it names one."""
+    return (
+        isinstance(event, MonsterDefeatedEvent)
+        and event.template_id == pattern.template_id
+        and (pattern.outcome is None or event.outcome == pattern.outcome)
+    )
 
 
 def _matches_flag_set(pattern: FlagSetPattern, event: Event) -> bool:
@@ -284,9 +289,11 @@ class Interpreter:
     The interpreter doesn't follow up on quest commands you execute yourself. It checks
     the completion rule only after a completion it issued, and no pattern matches the quest
     events, so if you complete the last objective yourself, complete the quest yourself too. For
-    the same reason, a [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] command you
-    execute grants no rewards. Only the interpreter issues rewards, and a replay executes the
-    reward commands themselves.
+    the same reason, the interpreter issues no rewards for a
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] command you execute. Set the
+    command's `grant_rewards` to have the session pay them in the same way. A replay executes
+    the reward commands the interpreter issued, and a `CompleteQuest` with `grant_rewards`
+    pays its rewards again.
 
     When a command fails, the interpreter drops it, goes on with the others, and records why
     in a [`RecordNote`][osrlib.crawl.commands.RecordNote]. The note gives the trigger or
@@ -309,6 +316,15 @@ class Interpreter:
     event that caused it. For an event at depth five or deeper, the interpreter issues
     nothing. It records a note for each command it would have issued instead, and changes no
     state, so a trigger that fires only once can still fire on a later event.
+
+    A chain of reactions also has a size limit. For one command you execute, the interpreter
+    issues at most 1,000 commands, its notes included. Every command issued before the limit
+    stands. At the limit it records one note, like `trigger a: set_flag not issued, the
+    interpreter issued 1000 commands for one command, the limit`, and issues nothing more for
+    that command. A trigger whose firing the limit held back hasn't fired, so a trigger that
+    fires only once can still fire on a later command. The most that any adventure osrlib or
+    osr-web ships makes the interpreter issue for one command is 12, so only a document whose
+    triggers feed each other reaches the limit.
 
     It returns no events, because the commands it executed already logged everything it
     caused, and it stores nothing between commands. Read what a trigger or a quest did from
@@ -389,6 +405,8 @@ class Interpreter:
         self._triggers = session.adventure.triggers
         self._quests = session.adventure.quests
         self._depth = 0
+        self._issued = 0
+        self._capped = False
 
     def handle(self, events: Sequence[Event], state: dict) -> tuple[list[Event], dict]:
         """Check one command's events against the triggers and quests, and act on the matches.
@@ -407,6 +425,10 @@ class Interpreter:
                 does is a command it executed, and it stores nothing between commands.
         """
         depth = self._depth
+        if depth == 0:
+            # A command the interpreter didn't issue starts a new count.
+            self._issued = 0
+            self._capped = False
         for event in events:
             for trigger in self._triggers:
                 if not self._would_fire(trigger, event):
@@ -457,13 +479,19 @@ class Interpreter:
         previous = self._depth
         self._depth = depth + 1
         try:
+            speaker = _speaker(narrative) or None
             self._issue(
-                MarkTriggerFired(trigger_id=trigger.id, narrative=(narrative.fired or None) if narrative else None),
+                MarkTriggerFired(
+                    trigger_id=trigger.id,
+                    narrative=(narrative.fired or None) if narrative else None,
+                    speaker=speaker,
+                    name=trigger.name or None,
+                ),
                 owner,
             )
             self._issue_authored(trigger.consequences, owner, "consequence")
             if narrative is not None and narrative.journal:
-                self._issue(AddJournalEntry(text=narrative.journal), owner)
+                self._issue(AddJournalEntry(text=narrative.journal, speaker=speaker), owner)
         finally:
             self._depth = previous
 
@@ -542,55 +570,12 @@ class Interpreter:
     # ------------------------------------------------------------------ issuing
 
     def _issue_authored(self, authored: Sequence[Command], owner: _Owner, slot: str) -> None:
-        """Issue an authored sequence: a trigger's consequences, or a quest's rewards.
+        """Issue an authored sequence, a trigger's consequences or a quest's rewards, each as its own command.
 
-        In authored order, selectors expanded to the members they select, each command
-        accepted or dropped independently so one rejection never stops the rest.
+        The expansion, the order, and the notes for a dropped command are the session's, shared with a referee's
+        `CompleteQuest` that grants the rewards, so both pay a quest's rewards the same way.
         """
-        for position, command in enumerate(authored):
-            site = f"{slot} {position}"
-            for expanded in self._expand(command, owner, site):
-                result = self._issue(expanded, owner)
-                if not result.accepted:
-                    self._note_drop(owner, site, expanded, result.rejections[0].code)
-
-    def _expand(self, consequence: Command, owner: _Owner, site: str) -> list[Command]:
-        """Resolve an authored command's party selector into the commands it stands for.
-
-        A literal character id isn't a selector, so the method passes it through unchanged. The
-        session rejects it like any other bad id, and the interpreter drops the command and notes
-        it. The carrier selector on any command but a `RemoveItem` goes the same way.
-        """
-        if not isinstance(consequence, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
-            return [consequence]
-        living = self._session.party.living_members()
-        if consequence.character_id == PARTY_SELECTOR:
-            return [consequence.model_copy(update={"character_id": member.id}) for member in living]
-        if consequence.character_id == FIRST_LIVING_SELECTOR:
-            if not living:
-                self._note_drop(owner, site, consequence, f"no living member for {FIRST_LIVING_SELECTOR}")
-                return []
-            return [consequence.model_copy(update={"character_id": living[0].id})]
-        if consequence.character_id == CARRIER_SELECTOR and isinstance(consequence, RemoveItem):
-            # The carrier is the first living member the removal would succeed against. The check
-            # is the one the session runs, so the session never refuses the expanded command.
-            carrier = next(
-                (
-                    member
-                    for member in living
-                    if _removal_rejection(member, consequence.item_id, consequence.quantity) is None
-                ),
-                None,
-            )
-            if carrier is None:
-                self._note_drop(owner, site, consequence, f"no living member carries it for {CARRIER_SELECTOR}")
-                return []
-            return [consequence.model_copy(update={"character_id": carrier.id})]
-        return [consequence]
-
-    def _note_drop(self, owner: _Owner, site: str, command: Command, reason: str) -> None:
-        """Record an authored command that was dropped, from the facts alone."""
-        self._issue(RecordNote(text=f"{owner.label}: {site} ({command.command_type}) dropped ({reason})"), owner)
+        _issue_authored(self._session, authored, owner.label, slot, lambda command: self._issue(command, owner))
 
     def _truncated(self, owner: _Owner, what: str, depth: int) -> None:
         """Record what the depth limit suppressed. No state changed, so it can happen again."""
@@ -605,6 +590,20 @@ class Interpreter:
         """Execute one command on the trigger's or quest's behalf, stamped with its id.
 
         Commands are frozen, so the stamp is a copy, and the authored consequence in
-        the document is never touched.
+        the document is never touched. Past `_MAX_ISSUED` commands for one command, it issues nothing more: the first
+        command it holds back gets one note, and every command it held back counts as accepted with no events, so
+        none gets a drop note of its own.
         """
+        if self._issued >= _MAX_ISSUED:
+            if not self._capped:
+                self._capped = True
+                note = RecordNote(
+                    text=(
+                        f"{owner.label}: {command.command_type} not issued, the interpreter issued {_MAX_ISSUED} "
+                        "commands for one command, the limit"
+                    )
+                )
+                self._session.execute(note.model_copy(update={"source": owner.stamp}))
+            return CommandResult(accepted=True)
+        self._issued += 1
         return self._session.execute(command.model_copy(update={"source": owner.stamp}))

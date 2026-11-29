@@ -180,12 +180,20 @@ class TestMilestoneBeats:
             }
         }
         assert golden["final_state"]["journal"] == [
-            {"text": "The barrow takes you in, and the daylight stops at the lintel.", "rounds": 60},
-            {"text": "Sister Halda wants the ninth idol back in the temple, rite and all.", "rounds": 60},
-            {"text": "The idol comes out of its niche as if it were waiting.", "rounds": 120},
-            {"text": "The slab wants words said over it before the idol may leave.", "rounds": 120},
-            {"text": "The rite is spoken, and the cold goes out of the air.", "rounds": 120},
-            {"text": "The barrow is quiet. The idol is yours to carry home.", "rounds": 120},
+            {"text": "The barrow takes you in, and the daylight stops at the lintel.", "rounds": 60, "speaker": None},
+            {
+                "text": "Sister Halda wants the ninth idol back in the temple, rite and all.",
+                "rounds": 60,
+                "speaker": "Sister Halda",
+            },
+            {"text": "The idol comes out of its niche as if it were waiting.", "rounds": 120, "speaker": None},
+            {"text": "The slab wants words said over it before the idol may leave.", "rounds": 120, "speaker": None},
+            {"text": "The rite is spoken, and the cold goes out of the air.", "rounds": 120, "speaker": None},
+            {
+                "text": "The barrow is quiet. The idol is yours to carry home.",
+                "rounds": 120,
+                "speaker": "Sister Halda",
+            },
         ]
 
     def test_a_quest_beat_reports_itself_once_and_never_twice(self, golden):

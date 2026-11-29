@@ -54,6 +54,7 @@ REFEREE_COMMANDS = {
     "set_member_condition",
     "clear_member_condition",
     "set_hidden_state",
+    "increment_flag",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -177,6 +178,7 @@ def sample_command(command_class):
         "SetMemberCondition": dict(character_id="pc-1", condition="paralysed", rounds=6),
         "ClearMemberCondition": dict(character_id="pc-1", condition="paralysed"),
         "SetHiddenState": dict(dungeon_id="delve", level_number=1, feature_id="flagstone", found=True),
+        "IncrementFlag": dict(key="crypt.skeletons_destroyed", by=2),
     }
     return command_class(**samples[command_class.__name__])
 

@@ -104,7 +104,7 @@ print(restored.view(Visibility.PLAYER) == view)
 # command handlers are at the bottom of this module.
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, Protocol, overload
 
 from pydantic import ConfigDict, Field
@@ -140,9 +140,10 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatal
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
-from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
+from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
+from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -171,6 +172,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     HealMember,
     IdentifyItem,
+    IncrementFlag,
     MarkTriggerFired,
     PlaceParty,
     RecordNote,
@@ -220,10 +222,17 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.gates import ConditionSpec, HasItemCondition
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition
+from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
-from osrlib.crawl.triggers import ItemAcquiredPattern, TriggerPattern
+from osrlib.crawl.triggers import (
+    CARRIER_SELECTOR,
+    FIRST_LIVING_SELECTOR,
+    PARTY_SELECTOR,
+    ItemAcquiredPattern,
+    TriggerPattern,
+)
 from osrlib.data import load_equipment, load_magic_items, load_monsters, load_spells
 from osrlib.errors import ContentValidationError
 from osrlib.versioning import SCHEMA_VERSION, engine_version
@@ -363,6 +372,10 @@ class JournalEntry(_Model):
     and it's never empty."""
     rounds: int = Field(ge=0)
     """Where the clock stood when the entry was appended, in rounds since the session began."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who speaks the line, such as `"Sister Halda"`, or `None`. A quest's line has the speaker of the quest's or the
+    objective's narrative block, and a trigger's line has the trigger's. The players read it beside the text. It's also
+    `None` on an entry loaded from a save written before the field existed."""
 
 
 class ObjectiveState(_Model):
@@ -779,7 +792,7 @@ class GameSession:
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
         self._spell_catalog = spells
-        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items()):
+        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells):
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
@@ -1415,16 +1428,8 @@ class GameSession:
             # False session.command.wrong_mode
             ```
         """
-        if self.mode not in type(command).allowed_modes:
-            return CommandResult(
-                accepted=False,
-                rejections=(
-                    Rejection(
-                        code="session.command.wrong_mode",
-                        params={"command": command.command_type, "mode": self.mode.value},
-                    ),
-                ),
-            )
+        if (refused := _wrong_mode(self, command)) is not None:
+            return refused
         handler = self._handler_table().get(type(command))
         if handler is None:
             raise ValueError(f"no handler for command type {command.command_type!r}")
@@ -2577,6 +2582,10 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
         template = session.effective_equipment.get(command.item_id)
     except ValueError:
         template = None
+    if template is not None and command.spell_ids:
+        return [
+            Rejection(code="session.command.scroll_spells", params={"item": command.item_id, "reason": "not_a_scroll"})
+        ], []
     if template is not None:
         granted_stack = ItemInstance(template=template, quantity=command.quantity)
         member.inventory.items.append(granted_stack)
@@ -2584,15 +2593,24 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
         granted_goods: list = [granted_stack]
     else:
         try:
-            load_magic_items().get(command.item_id)
+            magic_template = load_magic_items().get(command.item_id)
         except ValueError:
             return [Rejection(code="session.command.unknown_item", params={"item": command.item_id})], []
+        scroll_state, reason = _authored_scroll_state(magic_template, command.spell_ids, session.effective_spells)
+        if reason is not None:
+            return [
+                Rejection(code="session.command.scroll_spells", params={"item": command.item_id, "reason": reason})
+            ], []
         # A granted magic item is made exactly as a placed one is when its cache is
         # emptied: its rolls come off the treasure stream at the tier in force now.
         tier = _treasure_tier(session)
         granted = [
-            instantiate_magic_item(
-                command.item_id, tier=tier, stream=session.streams.get(TREASURE_STREAM), allocator=session.allocator
+            _instantiate_magic_item(
+                command.item_id,
+                tier=tier,
+                stream=session.streams.get(TREASURE_STREAM),
+                allocator=session.allocator,
+                scroll_state=scroll_state,
             )
             for _ in range(command.quantity)
         ]
@@ -2835,7 +2853,7 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
 def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item the adventure still depends on.
 
-    An item counts when a `HasItemCondition` or an `ItemAcquiredPattern` names it in a door or
+    An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
     transition gate, in a trigger that can still fire, or in any clause of a quest that isn't
     completed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't matter
     again, and neither can a completed quest. A gate and a key always count, because the party can come back to them.
@@ -2876,7 +2894,12 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         if isinstance(pattern, ItemAcquiredPattern):
             item_ids.add(pattern.item_id)
         conditions.extend(clause_conditions)
-    item_ids.update(condition.item_id for condition in conditions if isinstance(condition, HasItemCondition))
+    # A negated condition wants the party not to carry the item, so the adventure doesn't depend on keeping it.
+    item_ids.update(
+        condition.item_id
+        for condition in conditions
+        if isinstance(condition, HasItemCondition) and not condition.negate
+    )
     return item_ids
 
 
@@ -2963,19 +2986,35 @@ def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejec
     return [], [FlagSetEvent(key=command.key, value=command.value)]
 
 
+def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tuple[list[Rejection], list[Event]]:
+    stored = session.flags.get(command.key, 0)
+    if isinstance(stored, bool) or not isinstance(stored, int):
+        return [Rejection(code="session.command.flag_not_a_count", params={"key": command.key})], []
+    if stored + command.by > _FLAG_COUNT_LIMIT:
+        return [
+            Rejection(code="session.command.flag_count_limit", params={"key": command.key, "limit": _FLAG_COUNT_LIMIT})
+        ], []
+    session.flags[command.key] = stored + command.by
+    return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
+
+
 def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) -> tuple[list[Rejection], list[Event]]:
     # The fired marks record whether a trigger has fired, so a repeat mark adds
     # nothing. The event is emitted every time, because a repeatable trigger's every
     # firing is marked and the log is the record of each one.
     if command.trigger_id not in session.fired_triggers:
         session.fired_triggers.append(command.trigger_id)
-    return [], [TriggerFiredEvent(trigger_id=command.trigger_id, narrative=command.narrative)]
+    return [], [
+        TriggerFiredEvent(
+            trigger_id=command.trigger_id, narrative=command.narrative, speaker=command.speaker, name=command.name
+        )
+    ]
 
 
 def _handle_add_journal_entry(session: GameSession, command: AddJournalEntry) -> tuple[list[Rejection], list[Event]]:
-    entry = JournalEntry(text=command.text, rounds=session.clock.rounds)
+    entry = JournalEntry(text=command.text, rounds=session.clock.rounds, speaker=command.speaker)
     session.journal.append(entry)
-    return [], [JournalEntryAddedEvent(text=entry.text, rounds=entry.rounds)]
+    return [], [JournalEntryAddedEvent(text=entry.text, rounds=entry.rounds, speaker=entry.speaker)]
 
 
 def _handle_record_note(session: GameSession, command: RecordNote) -> tuple[list[Rejection], list[Event]]:
@@ -3026,7 +3065,7 @@ def _quest_state_refused(params: dict[str, int | str | tuple[int | str, ...]]) -
     return [Rejection(code="session.command.quest_state", params=params)], []
 
 
-def _append_quest_beat(session: GameSession, text: str) -> None:
+def _append_quest_beat(session: GameSession, text: str, speaker: str | None) -> None:
     """Append a quest's journal line to the journal, stamped with the current clock round.
 
     It builds the same [`JournalEntry`][osrlib.crawl.session.JournalEntry] that
@@ -3036,7 +3075,7 @@ def _append_quest_beat(session: GameSession, text: str) -> None:
     the same line twice. When the author didn't write the line, this appends nothing.
     """
     if text:
-        session.journal.append(JournalEntry(text=text, rounds=session.clock.rounds))
+        session.journal.append(JournalEntry(text=text, rounds=session.clock.rounds, speaker=speaker))
 
 
 def _handle_activate_quest(session: GameSession, command: ActivateQuest) -> tuple[list[Rejection], list[Event]]:
@@ -3048,8 +3087,9 @@ def _handle_activate_quest(session: GameSession, command: ActivateQuest) -> tupl
         return _quest_state_refused({"quest": command.quest_id, "state": state.status})
     state.status = "active"
     beat = spec.narrative.offer if spec.narrative is not None else ""
-    _append_quest_beat(session, beat)
-    return [], [QuestActivatedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None)]
+    speaker = _speaker(spec.narrative) or None
+    _append_quest_beat(session, beat, speaker)
+    return [], [QuestActivatedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)]
 
 
 def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> tuple[list[Rejection], list[Event]]:
@@ -3074,7 +3114,8 @@ def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> 
         )
     objective_state.revealed = True
     beat = objective.narrative.offer if objective.narrative is not None else ""
-    _append_quest_beat(session, beat)
+    speaker = _speaker(objective.narrative) or None
+    _append_quest_beat(session, beat, speaker)
     return [], [
         ObjectiveRevealedEvent(
             quest_id=spec.id,
@@ -3082,6 +3123,7 @@ def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> 
             objective_id=objective.id,
             name=objective.name or objective.id,
             narrative=beat or None,
+            speaker=speaker,
         )
     ]
 
@@ -3104,7 +3146,8 @@ def _handle_complete_objective(session: GameSession, command: CompleteObjective)
     # view never shows a quest that finished an objective the players never saw.
     objective_state.revealed = True
     beat = objective.narrative.progress if objective.narrative is not None else ""
-    _append_quest_beat(session, beat)
+    speaker = _speaker(objective.narrative) or None
+    _append_quest_beat(session, beat, speaker)
     return [], [
         ObjectiveCompletedEvent(
             quest_id=spec.id,
@@ -3112,8 +3155,120 @@ def _handle_complete_objective(session: GameSession, command: CompleteObjective)
             objective_id=objective.id,
             name=objective.name or objective.id,
             narrative=beat or None,
+            speaker=speaker,
         )
     ]
+
+
+def _issue_authored(
+    session: GameSession,
+    authored: Sequence[Command],
+    label: str,
+    slot: str,
+    issue: Callable[[Command], CommandResult],
+) -> None:
+    """Issue an authored sequence, a trigger's consequences or a quest's rewards, through `issue`.
+
+    The commands go in authored order, with their party selectors expanded to the members they select, and each is
+    accepted or dropped on its own, so one rejection never stops the rest. A dropped command, and a selector that
+    selects nobody, gets a [`RecordNote`][osrlib.crawl.commands.RecordNote] that names `label` (like
+    `quest the-idol`), the command's position in `slot`, its type, and the rejection code or the reason. The
+    interpreter passes an `issue` that executes each command as its own logged command, and a referee's
+    `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion.
+    """
+    for position, command in enumerate(authored):
+        site = f"{slot} {position}"
+        for expanded in _expand_selectors(session, command, label, site, issue):
+            result = issue(expanded)
+            if not result.accepted:
+                _note_drop(label, site, expanded, result.rejections[0].code, issue)
+
+
+def _expand_selectors(
+    session: GameSession, command: Command, label: str, site: str, issue: Callable[[Command], CommandResult]
+) -> list[Command]:
+    """Resolve an authored command's party selector into the commands it stands for.
+
+    A literal character id isn't a selector, so it passes through unchanged. The session rejects it like any other
+    bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
+    the same way.
+    """
+    if not isinstance(command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
+        return [command]
+    living = session.party.living_members()
+    if command.character_id == PARTY_SELECTOR:
+        return [command.model_copy(update={"character_id": member.id}) for member in living]
+    if command.character_id == FIRST_LIVING_SELECTOR:
+        if not living:
+            _note_drop(label, site, command, f"no living member for {FIRST_LIVING_SELECTOR}", issue)
+            return []
+        return [command.model_copy(update={"character_id": living[0].id})]
+    if command.character_id == CARRIER_SELECTOR and isinstance(command, RemoveItem):
+        # The carrier is the first living member the removal would succeed against. The check
+        # is the one the session runs, so the session never refuses the expanded command.
+        carrier = next(
+            (member for member in living if _removal_rejection(member, command.item_id, command.quantity) is None),
+            None,
+        )
+        if carrier is None:
+            _note_drop(label, site, command, f"no living member carries it for {CARRIER_SELECTOR}", issue)
+            return []
+        return [command.model_copy(update={"character_id": carrier.id})]
+    return [command]
+
+
+def _note_drop(label: str, site: str, command: Command, reason: str, issue: Callable[[Command], CommandResult]) -> None:
+    """Record an authored command that was dropped, from the facts alone."""
+    issue(RecordNote(text=f"{label}: {site} ({command.command_type}) dropped ({reason})"))
+
+
+def _wrong_mode(session: GameSession, command: Command) -> CommandResult | None:
+    """The refusal of a command the session's mode doesn't allow, or `None` when the mode allows it.
+
+    [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] and a reward paid inside a referee's
+    `CompleteQuest` both refuse through this function, so the two refusals can't differ.
+    """
+    if session.mode in type(command).allowed_modes:
+        return None
+    return CommandResult(
+        accepted=False,
+        rejections=(
+            Rejection(
+                code="session.command.wrong_mode",
+                params={"command": command.command_type, "mode": session.mode.value},
+            ),
+        ),
+    )
+
+
+def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
+    """Apply a quest's rewards inside the command that completed it, and return their events.
+
+    Each reward goes through the mode check and the handler that `execute` would run for it, without being logged as
+    a command of its own, because the completion in the log already stands for it. A replay runs the completion
+    again and pays the same rewards with the same draws. A reward the session refuses is dropped with the note the
+    interpreter records. After each accepted reward, the session marks what the party sees and identifies a bag of
+    holding that the reward filled, as `execute` does after a command, so the bag's event follows that reward.
+
+    The listeners run once, on the events of the whole completion, after the last reward, and not after each reward
+    as they do for the commands the interpreter issues. Running them inside the handler would put their commands in
+    the log before this `CompleteQuest`, and a replay would then run them twice.
+    """
+    events: list[Event] = []
+
+    def apply(command: Command) -> CommandResult:
+        if (refused := _wrong_mode(session, command)) is not None:
+            return refused
+        rejections, applied = session._handler_table()[type(command)](session, command)
+        if rejections:
+            return CommandResult(accepted=False, rejections=tuple(rejections))
+        applied.extend(session._identify_filled_bags())
+        session._persist_sight()
+        events.extend(applied)
+        return CommandResult(accepted=True, events=tuple(applied))
+
+    _issue_authored(session, spec.rewards, f"quest {spec.id}", "reward", apply)
+    return events
 
 
 def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tuple[list[Rejection], list[Event]]:
@@ -3128,8 +3283,11 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         return _quest_state_refused({"quest": command.quest_id, "state": state.status})
     state.status = "completed"
     beat = spec.narrative.completion if spec.narrative is not None else ""
-    _append_quest_beat(session, beat)
-    events: list[Event] = [QuestCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None)]
+    speaker = _speaker(spec.narrative) or None
+    _append_quest_beat(session, beat, speaker)
+    events: list[Event] = [
+        QuestCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
+    ]
     if spec.concludes_adventure and not session.mode.terminal:
         # This is the only path into victory. A concluded session has no live play state,
         # the same as after a party wipe. In a session that has already ended, the handler
@@ -3137,7 +3295,11 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         session.encounter = None
         session.battle = None
         session.mode = SessionMode.VICTORY
-        events.append(AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None))
+        events.append(
+            AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
+        )
+    if command.grant_rewards:
+        events.extend(_pay_rewards_inline(session, spec))
     return [], events
 
 
@@ -3629,6 +3791,7 @@ _REFEREE_HANDLERS = {
     SetDoorState: _handle_set_door_state,
     SetTrapState: _handle_set_trap_state,
     SetHiddenState: _hidden._handle_set_hidden_state,
+    IncrementFlag: _handle_increment_flag,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

@@ -188,7 +188,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Annotated, ClassVar, Literal, Self, Union
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import ConfigDict, Field, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
@@ -240,6 +240,7 @@ __all__ = [
     "HealMember",
     "HealingService",
     "IdentifyItem",
+    "IncrementFlag",
     "InspectTreasure",
     "LearnSpell",
     "LightSource",
@@ -4136,6 +4137,8 @@ class GrantItem(Command):
     [`instantiate_magic_item`][osrlib.core.treasure.instantiate_magic_item] rolls whatever the
     item's page leaves to chance, like a wand's charges, on
     [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM]. A mundane grant makes no draws.
+    To grant a spell scroll with the spells you choose, list them in `spell_ids`, and the scroll
+    draws none for its spells.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4145,6 +4148,13 @@ class GrantItem(Command):
         - `session.command.unknown_item` - `item_id` matches no item in the session's
           [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment]
           catalog or the magic item catalog.
+        - `session.command.scroll_spells` - `spell_ids` can't go on the item. The `item` param
+          names the item and the `reason` param says why: `not_a_scroll` when the item isn't a
+          spell scroll, `spell_count` when the number of spells isn't the number the scroll
+          holds, `unknown_spell` when a spell isn't in the session's
+          [`effective_spells`][osrlib.crawl.session.GameSession.effective_spells] catalog,
+          `spell_list` when a spell is on neither the magic-user nor the cleric list, and
+          `mixed_lists` when the spells come from both. The session checks them in that order.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin`
@@ -4176,6 +4186,18 @@ class GrantItem(Command):
     item, it's the number of separate magic items to create, each with its own instance id
     and its own rolls. `quantity=2` of a bundle of arrows +1 grants two bundles. To grant more
     than 1,000, send the command again."""
+    spell_ids: tuple[str, ...] = Field(default=(), max_length=7)
+    """The spells on a granted spell scroll, in the order the scroll lists them, or empty, the
+    default, to roll them. The OSE SRD's page on scrolls says "The referee may choose the spells or
+    may roll for them randomly." A spell can appear more than once. The item has to be a spell
+    scroll, the number of spells has to be the number it holds, and the spells have to be in the
+    session's spell catalog and all on the magic-user list or all on the cleric list, which makes
+    the scroll arcane or divine. The session refuses anything else with
+    `session.command.scroll_spells`, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
+    refuses it in a consequence or a reward. With `quantity` above 1, every scroll gets these spells.
+
+    The scroll arrives unidentified, and the player view hides its spells until it's identified,
+    exactly as it hides rolled ones."""
 
 
 class GrantCoins(Command):
@@ -4890,6 +4912,77 @@ class SetFlag(Command):
     once a lever has been pulled is a flag set here, and a gate on the door that tests it."""
 
 
+class IncrementFlag(Command):
+    """Referee: add to a session flag that holds a count, like the skeletons the party has destroyed.
+
+    The session adds `by` to the flag's value and stores the sum. A flag that was never written
+    counts as 0, so the first increment stores `by`. Use it as a trigger's consequence to count
+    events one at a time, and test the count with a
+    [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]. The guide
+    [Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/)
+    shows two triggers that count the skeletons the party destroys in a crypt and react when the
+    count reaches eight.
+
+    The command is legal in every mode, `game_over` and `victory` included, as
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] is.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.flag_not_a_count` - the flag holds a string or a `bool`, not a whole
+          number. The rejection includes the flag's key.
+        - `session.command.flag_count_limit` - the new count would be more than 1,000,000, the
+          largest count a `FlagAtLeastCondition` can test. The rejection includes the flag's
+          key and the limit, and the flag keeps its count.
+
+    Events:
+        [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and the new count, so a
+        [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern] reacts to an increment as it does to a
+        `SetFlag`.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import IncrementFlag, SetFlag
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        rules = Ruleset()
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+        session.execute(IncrementFlag(key="crypt.skeletons_destroyed"))
+        session.execute(IncrementFlag(key="crypt.skeletons_destroyed", by=2))
+        print(session.flags)
+        # {'crypt.skeletons_destroyed': 3}
+
+        session.execute(SetFlag(key="crypt.lever", value="pulled"))
+        refused = session.execute(IncrementFlag(key="crypt.lever"))
+        print(refused.rejections[0].code)
+        # session.command.flag_not_a_count
+        ```
+    """
+
+    command_type: Literal["increment_flag"] = "increment_flag"
+    key: str = Field(min_length=1)
+    """The flag's name. The flag has to be unset or hold an `int`."""
+    by: StrictInt = Field(default=1, ge=1, le=1_000_000)
+    """How much to add, from 1 to 1,000,000. It has to be an `int`: a `bool` or a string fails
+    validation. The default is 1."""
+
+
 class SpawnMonsters(Command):
     """Referee: create monsters at a distance from the party, in a new encounter or the open one.
 
@@ -5555,6 +5648,18 @@ class MarkTriggerFired(Command):
     visibility. Players don't see it. To give the players a line about what happened, issue
     an [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry]. Leave it `None` when there's
     nothing to say. An empty string fails validation."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who the firing's text is attributed to, such as `"the bronze sentinel"`, or `None` for no
+    one. The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies the trigger's
+    [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here, and the
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
+    validation."""
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    """The referee's label for the trigger, or `None`. The
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies the trigger's
+    [`TriggerSpec.name`][osrlib.crawl.triggers.TriggerSpec.name] here, and the referee-only
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
+    validation."""
 
 
 class AddJournalEntry(Command):
@@ -5585,6 +5690,13 @@ class AddJournalEntry(Command):
     adds it to the end of the journal, and returns it unchanged in
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]. Entries are never rewritten,
     so write the line you want kept."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who speaks the line, such as `"Sister Halda"`, or `None` for no one. The players read it: the
+    [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] and the stored
+    [`JournalEntry`][osrlib.crawl.session.JournalEntry] include it. The
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies a trigger's
+    [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here with its `journal`
+    line. An empty string fails validation."""
 
 
 class RecordNote(Command):
@@ -5821,11 +5933,33 @@ class CompleteQuest(Command):
     [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest] describes, and the `ActivateQuest`
     example shows a quest from start to finish.
 
-    This command grants no rewards. Whoever completes the quest issues the quest's rewards
-    afterwards as separate commands, so a completion you send yourself grants nothing
-    unless you send the rewards too, and every reward granted is in the log. When the
-    quest's author wrote a `completion` text in its narrative, the completion adds that text
-    to the journal, and the events include it. No
+    By default this command grants no rewards. When the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] completes a quest, it issues the
+    quest's rewards afterwards as separate commands. When you rule a quest done yourself,
+    because the party earned it in a way no objective watches, set `grant_rewards=True` and
+    the session pays the quest's authored rewards as part of this command. It pays them in
+    the order the interpreter does, with the party selectors replaced by the living members
+    they select, each reward accepted or dropped on its own, and the interpreter's
+    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each reward it drops,
+    such as `quest the-idol: reward 0 (spawn_monsters) dropped (session.command.wrong_mode)`.
+    The rewards' events follow the completion's events in the result, and a bag of holding
+    that a reward fills is identified right after that reward. The rewards aren't separate
+    commands in the log, because this command in the log stands for them, and a replay of it
+    pays them again with the same draws.
+
+    One thing differs from the interpreter's completion. The listeners, the interpreter
+    included, see the rewards' events only after the last reward is paid, so a trigger that
+    reacts to a reward fires after all the rewards. After the interpreter's completion, such
+    a trigger fires right after that reward, before the next one, and when it draws dice it
+    can draw different results.
+
+    A quest's rewards are paid only by the command that completes it, so they're never paid
+    twice. A quest that's already completed, by the interpreter or by you, refuses this
+    command with `session.command.quest_state`, `grant_rewards` or not. To pay a reward for
+    a quest you completed without them, send the reward's command yourself.
+
+    When the quest's author wrote a `completion` text in its narrative, the completion adds
+    that text to the journal, and the events include it. No
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
 
     Completing a quest whose spec sets `concludes_adventure` ends the adventure. The session
@@ -5849,7 +5983,8 @@ class CompleteQuest(Command):
         quest id, the quest's name, and the completion text. An
         [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]
         with the same text follows when the quest concludes the adventure and the
-        session hadn't already ended.
+        session hadn't already ended. With `grant_rewards=True`, the events of the
+        rewards follow, with a `NoteRecordedEvent` for each reward the session drops.
     """
 
     command_type: Literal["complete_quest"] = "complete_quest"
@@ -5857,6 +5992,11 @@ class CompleteQuest(Command):
     """Which quest to complete, by
     [`QuestSpec.id`][osrlib.crawl.quests.QuestSpec]. It has to be active, and that's the only
     check: whoever issues the command decides whether the objectives are done."""
+    grant_rewards: bool = False
+    """Whether the session also pays the quest's authored
+    [`QuestSpec.rewards`][osrlib.crawl.quests.QuestSpec.rewards], as the interpreter does after
+    a completion it decides. `False`, the default, completes the quest with no rewards. The
+    interpreter never sets it, because it issues the rewards as commands of their own."""
 
 
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
@@ -5929,6 +6069,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetMemberCondition,
     ClearMemberCondition,
     SetHiddenState,
+    IncrementFlag,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -5979,6 +6120,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RemoveCoins,
     SetTrapState,
     SetHiddenState,
+    IncrementFlag,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -6036,7 +6178,8 @@ ConsequenceCommand = Annotated[
     | RemoveItem
     | RemoveCoins
     | SetTrapState
-    | SetHiddenState,
+    | SetHiddenState
+    | IncrementFlag,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

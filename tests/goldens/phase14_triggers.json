@@ -23,8 +23,10 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": "Chain rattles in the wall; the counterweight drops.",
       "source": "trigger:portcullis-rises",
+      "speaker": null,
       "trigger_id": "portcullis-rises"
     },
     {
@@ -46,6 +48,7 @@
     {
       "command_type": "add_journal_entry",
       "source": "trigger:portcullis-rises",
+      "speaker": null,
       "text": "The east lever gives, and the portcullis grinds up into its slot."
     },
     {
@@ -60,8 +63,10 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": "A third goblin drops from the rafters.",
       "source": "trigger:guard-ambush",
+      "speaker": null,
       "trigger_id": "guard-ambush"
     },
     {
@@ -75,6 +80,7 @@
     {
       "command_type": "add_journal_entry",
       "source": "trigger:guard-ambush",
+      "speaker": null,
       "text": "Something moved in the rafters of the guardroom."
     }
   ],
@@ -120,7 +126,9 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": "Chain rattles in the wall; the counterweight drops.",
+      "speaker": null,
       "trigger_id": "portcullis-rises",
       "visibility": "referee"
     },
@@ -140,6 +148,7 @@
       "code": "session.journal.entry_added",
       "event_type": "journal_entry_added",
       "rounds": 60,
+      "speaker": null,
       "text": "The east lever gives, and the portcullis grinds up into its slot.",
       "visibility": "player"
     },
@@ -258,7 +267,9 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": "A third goblin drops from the rafters.",
+      "speaker": null,
       "trigger_id": "guard-ambush",
       "visibility": "referee"
     },
@@ -290,6 +301,7 @@
       "code": "session.journal.entry_added",
       "event_type": "journal_entry_added",
       "rounds": 61,
+      "speaker": null,
       "text": "Something moved in the rafters of the guardroom.",
       "visibility": "player"
     }
@@ -323,10 +335,12 @@
     "journal": [
       {
         "rounds": 60,
+        "speaker": null,
         "text": "The east lever gives, and the portcullis grinds up into its slot."
       },
       {
         "rounds": 61,
+        "speaker": null,
         "text": "Something moved in the rafters of the guardroom."
       }
     ],

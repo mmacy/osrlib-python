@@ -831,6 +831,7 @@
     },
     {
       "command_type": "complete_quest",
+      "grant_rewards": false,
       "quest_id": "the-idol",
       "source": "quest:the-idol"
     },
@@ -898,6 +899,7 @@
       "name": "The Jade Idol",
       "narrative": "The temple wants the Jade Idol off the barrow king's altar and back on its own.",
       "quest_id": "the-idol",
+      "speaker": "the temple almoner",
       "visibility": "player"
     },
     {
@@ -4158,6 +4160,7 @@
       "objective_id": "recover-idol",
       "quest_id": "the-idol",
       "quest_name": "The Jade Idol",
+      "speaker": null,
       "visibility": "player"
     },
     {
@@ -4288,6 +4291,7 @@
       "objective_id": "return-home",
       "quest_id": "the-idol",
       "quest_name": "The Jade Idol",
+      "speaker": null,
       "visibility": "player"
     },
     {
@@ -4296,6 +4300,7 @@
       "name": "The Jade Idol",
       "narrative": "The almoner counts out the reward without looking up. The idol is home.",
       "quest_id": "the-idol",
+      "speaker": "the temple almoner",
       "visibility": "player"
     },
     {
@@ -4304,6 +4309,7 @@
       "name": "The Jade Idol",
       "narrative": "The almoner counts out the reward without looking up. The idol is home.",
       "quest_id": "the-idol",
+      "speaker": "the temple almoner",
       "visibility": "player"
     },
     {
@@ -4467,18 +4473,22 @@
   "journal": [
     {
       "rounds": 120,
+      "speaker": "the temple almoner",
       "text": "The temple wants the Jade Idol off the barrow king's altar and back on its own."
     },
     {
       "rounds": 780,
+      "speaker": null,
       "text": "The idol comes up out of the hollow, cold as well-water."
     },
     {
       "rounds": 900,
+      "speaker": null,
       "text": "Startingdale's gate shuts behind you with the idol inside it."
     },
     {
       "rounds": 900,
+      "speaker": "the temple almoner",
       "text": "The almoner counts out the reward without looking up. The idol is home."
     }
   ],
