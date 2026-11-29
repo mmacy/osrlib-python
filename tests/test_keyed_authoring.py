@@ -507,30 +507,33 @@ class TestFixedStance:
 
 
 class TestAlwaysAttacks:
-    def test_the_zombie_is_the_only_built_in_template_marked(self):
+    def test_the_zombie_and_the_minotaur_are_the_built_in_templates_marked(self):
         from osrlib.data import load_monsters
 
         marked = sorted(template.id for template in load_monsters().monsters if template.always_attacks)
-        assert marked == ["zombie"]
+        assert marked == ["minotaur", "zombie"]
 
-    def test_spawned_zombies_are_hostile_with_no_reaction_roll(self):
+    def test_spawned_zombies_attack_at_once_with_no_reaction_roll(self):
         for seed in range(1, 9):
             game = new_game(seed=seed)
             walk_to(game, 3)
             result = spawn(game, template_id="zombie", count_fixed=2, distance_feet=60)
-            assert "encounter.reaction.rolled" not in [event.code for event in result.events]
-            assert game.encounter.stance in ("hostile", "attacks") or game.mode.value == "battle"
-            assert game.encounter.stance_fixed
+            codes = [event.code for event in result.events]
+            assert "encounter.reaction.rolled" not in codes
+            assert game.encounter.stance == "attacks" and game.encounter.stance_fixed
+            assert game.mode.value in ("battle", "game_over") and "battle.started" in codes
 
-    def test_a_parley_doesnt_move_them(self):
-        from osrlib.crawl.commands import Parley
-
-        game = new_game(seed=3)
-        walk_to(game, 3)
-        spawn(game, template_id="zombie", count_fixed=2, distance_feet=60, party_aware=True)
-        if game.mode.value == "encounter":
-            result = game.execute(Parley(character_id="character-0001"))
-            assert result.events[0].code == "encounter.parley.unanswered"
+    def test_surprised_zombies_give_the_party_its_free_round(self):
+        seen = set()
+        for seed in range(1, 40):
+            game = new_game(seed=seed)
+            walk_to(game, 3)
+            spawn(game, template_id="zombie", count_fixed=2, distance_feet=60)
+            if game.encounter.monsters_surprised and not game.encounter.party_surprised:
+                seen.add("monsters surprised")
+                # The surprised zombies hold for the party's free round.
+                assert game.battle is not None and game.battle.monsters_hold_rounds == 1
+        assert seen
 
     def test_an_authors_stance_wins(self):
         from osrlib.crawl.commands import Parley
@@ -796,3 +799,160 @@ class TestOldSaves:
         handle = chest_handle(game)
         assert not chest_view(game).guarded
         assert game.execute(TakeTreasure(feature_id=handle)).accepted
+
+
+# ---------------------------------------------------------------------- requires holds for the party's stay
+
+
+def requires_game(condition, stance: ReactionResult = ReactionResult.INDIFFERENT) -> GameSession:
+    return new_game(goblins(stance=stance, count=2, requires=condition), seed=3)
+
+
+class TestRequiresHoldsForTheStay:
+    def test_a_entered_while_away_then_it_turns_true_inside(self):
+        game = requires_game(flag_is())
+        walk_to(game, 7)
+        assert game.encounter is None
+        set_flag(game)
+        assert not chest_view(game).guarded
+        walk_to(game, 8)
+        assert game.encounter is None, "the monsters are away for the rest of the stay"
+        walk_to(game, 7)
+        from osrlib.crawl.commands import TakeTreasure
+
+        assert game.execute(TakeTreasure(feature_id=chest_handle(game))).accepted
+
+    def test_b_met_left_and_back_while_away_then_it_turns_true_inside(self):
+        from osrlib.crawl.commands import Evade, TakeTreasure
+
+        game = requires_game(flag_is(), stance=ReactionResult.UNCERTAIN)
+        set_flag(game)
+        enter_den(game)
+        assert game.execute(Evade(drop="none")).accepted
+        set_flag(game, "away")
+        walk_to(game, 7)
+        assert game.encounter is None and not chest_view(game).guarded
+        set_flag(game)
+        assert not chest_view(game).guarded, "nobody came home during the stay"
+        assert game.execute(TakeTreasure(feature_id=chest_handle(game))).accepted
+
+    def test_c_met_friendly_goblins_and_the_condition_turns_false_inside(self):
+        from osrlib.crawl.commands import TakeTreasure
+
+        game = requires_game(flag_is(), stance=ReactionResult.FRIENDLY)
+        set_flag(game)
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        walk_to(game, 7)
+        assert chest_view(game).guarded
+        set_flag(game, "away")
+        assert chest_view(game).guarded, "the goblins the players just saw are still there"
+        result = game.execute(TakeTreasure(feature_id=chest_handle(game)))
+        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
+
+    def test_d_dropping_the_item_the_condition_reads_frees_nothing(self):
+        from osrlib.crawl.commands import DropItems, GrantItem, TakeTreasure
+        from osrlib.crawl.gates import HasItemCondition
+
+        game = requires_game(HasItemCondition(item_id="lantern"), stance=ReactionResult.FRIENDLY)
+        member = game.party.members[0].id
+        assert game.execute(GrantItem(character_id=member, item_id="lantern")).accepted
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        walk_to(game, 7)
+        assert game.execute(DropItems(character_id=member, item_ids=("lantern",))).accepted
+        assert chest_view(game).guarded
+        result = game.execute(TakeTreasure(feature_id=chest_handle(game)))
+        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
+
+    def test_the_latch_survives_a_save_and_clears_on_leaving(self):
+        import json
+
+        from osrlib.persistence import load_game, save_game
+
+        game = requires_game(flag_is())
+        walk_to(game, 7)
+        assert game.dungeon_state.entry_found_away == DEN_REF
+        restored = load_game(json.loads(json.dumps(save_game(game))))
+        assert restored.dungeon_state.entry_found_away == DEN_REF
+        set_flag(restored)
+        walk_to(restored, 5)
+        assert restored.dungeon_state.entry_found_away is None
+        assert restored.execute(MoveParty(direction=EAST)).accepted
+        assert restored.encounter is not None
+
+
+class TestListeningAndRequires:
+    def listen(self, game: GameSession):
+        from osrlib.crawl.commands import ListenAtDoor
+
+        return game.execute(ListenAtDoor(character_id="character-0002", direction=EAST))
+
+    def door_den(self, encounter: KeyedEncounter | None):
+        """The den behind a door on (5, 0)'s east side, so the party can listen at it."""
+        from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, edge_key
+
+        adventure = den_with(encounter)
+        level = adventure.dungeons[0].levels[0]
+        edges = dict(level.edges)
+        edges[edge_key((5, 0), EAST)] = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+        level = level.model_copy(update={"edges": edges})
+        dungeon = adventure.dungeons[0].model_copy(update={"levels": (level, *adventure.dungeons[0].levels[1:])})
+        return adventure.model_copy(update={"dungeons": (dungeon,)})
+
+    def lit_game(self, encounter: KeyedEncounter | None, seed: int) -> GameSession:
+        from osrlib.crawl.commands import GrantItem, LightSource
+
+        game = GameSession.new(build_party(), self.door_den(encounter), seed=seed)
+        assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+        for item_id in ("torch", "tinder_box"):
+            assert game.execute(GrantItem(character_id="character-0001", item_id=item_id)).accepted
+        game.execute(LightSource(character_id="character-0001", item_id="torch", until_lit=True))
+        walk_to(game, 5)
+        return game
+
+    def results(self, encounter: KeyedEncounter | None, seed: int) -> tuple:
+        game = self.lit_game(encounter, seed)
+        result = self.listen(game)
+        return result.accepted, [event.code for event in result.events], game.view(Visibility.PLAYER)
+
+    def test_monsters_that_are_away_are_as_silent_as_an_empty_room(self):
+        away = goblins(count=2, requires=flag_is())
+        for seed in range(1, 25):
+            assert self.results(away, seed) == self.results(None, seed)
+
+    def test_monsters_that_are_home_can_be_heard(self):
+        home = goblins(count=2)
+        heard = [self.results(home, seed)[1][-1] for seed in range(1, 25)]
+        assert "exploration.listen.heard" in heard
+
+    def test_only_silent_undead_surviving_makes_no_noise(self):
+        from osrlib.core.effects import kill
+
+        mixed = KeyedEncounter(
+            monsters=(
+                KeyedMonster(template_id="goblin", count_fixed=1),
+                KeyedMonster(template_id="skeleton", count_fixed=1),
+            ),
+            stance=ReactionResult.INDIFFERENT,
+            aware=True,
+        )
+        heard = []
+        for seed in range(1, 25):
+            game = self.lit_game(mixed, seed)
+            from osrlib.crawl.commands import OpenDoor
+
+            for _ in range(10):
+                game.execute(OpenDoor(direction=EAST))
+                if game.execute(MoveParty(direction=EAST)).accepted:
+                    break
+            assert game.encounter is not None
+            goblin = game.encounter.groups[0].monster_ids[0]
+            kill(game.combatant(goblin))
+            assert game.execute(EndEncounter(outcome="departed")).accepted
+            assert game.execute(MoveParty(direction=WEST)).accepted
+            from osrlib.crawl.commands import CloseDoor
+
+            game.execute(CloseDoor(direction=EAST))
+            heard.append(self.listen(game).events[-1].code)
+        assert set(heard) == {"exploration.listen.silent"}

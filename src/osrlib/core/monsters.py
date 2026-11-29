@@ -1475,12 +1475,14 @@ class MonsterTemplate(_Model):
     """Whether the creature attacks whenever it meets the party, as its SRD page states.
 
     The session reads it where it would otherwise roll a reaction. An encounter whose monsters all always attack
-    opens hostile with no reaction roll, and a [`Parley`][osrlib.crawl.commands.Parley] doesn't move it, as
-    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] keeps a stance. A
-    keyed encounter's own `stance` wins over it. The built-in templates set it only where the SRD page says the
-    creature always attacks on sight, which is the zombie's "Guardians: Always attack on sight." A page that says
-    "normally" or "usually", or that names one foe, leaves it `False`. Set it on a template you write for a
-    creature that can't be reasoned with. The players see the hostile stance and nothing else.
+    rolls no reaction and takes the stance `attacks`, so the battle opens at once, with the usual free round for a
+    side that surprised the other. A keyed encounter's own `stance` wins over it. The built-in templates set it
+    where the SRD page says the creature attacks on sight with no condition a party can change: the zombie's
+    "Guardians: Always attack on sight." and the minotaur's "Attack same size or smaller creatures on sight.",
+    since every party member is a minotaur's size or smaller, which is osrlib's reading. A page that says
+    "normally", "usually", or "almost always", that names one foe, or whose condition the party controls, such as
+    the giant crab's "Attack any moving creature", leaves it `False`. Set it on a template you write for a creature
+    that can't be reasoned with. The players see the stance and the battle, and nothing else.
     """
 
     overrides_applied: tuple[str, ...] = ()

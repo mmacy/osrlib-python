@@ -748,8 +748,8 @@ def _open_encounter(
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
     if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
-        # Monsters whose SRD page says they always attack on sight roll no reaction, and a parley doesn't move them.
-        pinned_stance, stance_fixed = ReactionResult.HOSTILE, True
+        # Monsters whose SRD page says they always attack on sight roll no reaction: they attack at once.
+        pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
     # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".

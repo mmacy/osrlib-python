@@ -343,5 +343,10 @@
     "id": "zombie",
     "reason": "Reaction hand-curated: the stat block has no reaction row, and the zombie's SRD entry says 'Guardians: Always attack on sight.', so it always attacks.",
     "set": { "always_attacks": true }
+  },
+  {
+    "id": "minotaur",
+    "reason": "Reaction hand-curated: the stat block has no reaction row, and the minotaur's SRD entry says 'Aggressive: Attack same size or smaller creatures on sight.' Every party member is a minotaur's size or smaller, so osrlib reads the condition as always true of a party, and the minotaur always attacks it.",
+    "set": { "always_attacks": true }
   }
 ]

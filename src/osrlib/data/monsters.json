@@ -19038,7 +19038,7 @@
         ],
         "usual": null
       },
-      "always_attacks": false,
+      "always_attacks": true,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -19139,6 +19139,7 @@
         }
       },
       "overrides_applied": [
+        "always_attacks",
         "attacks"
       ],
       "page": "Minotaur.md",
