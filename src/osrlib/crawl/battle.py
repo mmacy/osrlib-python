@@ -169,7 +169,8 @@ During a round, the session also applies these rules without a command for them:
   `battle.melee.fizzled`. That happens when its group has no living monster left to strike, or when
   the member stands out of reach or out of the group's front rank.
 - A declared shot, thrown weapon, or thrown flask whose group has nobody left to hit when it comes
-  up fizzles with a `DeclarationFizzledEvent` at `battle.missile.fizzled`. The member spends no
+  up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
+  `battle.missile.fizzled`. The member spends no
   ammunition and keeps the flask.
 - Each monster group checks morale when the OSE SRD calls for it.
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
@@ -4717,9 +4718,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             strike = declaration.action == "use_item"
             group = _group_by_id(session, declaration.target_group_id)
             fizzled = (
-                None
-                if group is None
-                else _missile_fizzle(
+                _missile_fizzle(
                     session, declaration.character_id, group, attack=_find_wielded(member, declaration.weapon_id)
                 )
                 if missile
@@ -5037,8 +5036,14 @@ def _party_attacks(
     in the round, to a member whose close fell short because the group ran first, and to a member the
     pre-phase expected to step into a front rank that someone who couldn't move still holds.
 
+    A shot, a thrown weapon, or a thrown flask resolves only if the group hasn't run out of the battle, still has a
+    living, visible monster in its reachable rank, and stands within the weapon's long range (see
+    `_missile_fizzle`). Otherwise the member makes no attack and spends no ammunition or flask, and a player-visible
+    `DeclarationFizzledEvent` at `battle.missile.fizzled` says why, with the group's id and the rejection code as its
+    reason.
+
     A slow attack passes these checks here and goes into `slow_attacks` with whether it's a missile attack.
-    At the end of the round, a slow melee attack faces the same checks again where the member then stands.
+    At the end of the round, a slow attack faces the same checks again where the member and the group then stand.
     An attack is slow when the weapon underneath it is, so a magic staff or an enchanted battle axe is as slow as
     the mundane one, as it is for initiative.
 
