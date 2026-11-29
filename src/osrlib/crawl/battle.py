@@ -475,6 +475,7 @@ from osrlib.crawl.events import (
     GroupMovedEvent,
     HideAttemptedEvent,
     HitEffectDueEvent,
+    JointSpellEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
     MonsterDisintegratedEvent,
@@ -713,7 +714,7 @@ class MonsterAction(_Model):
     """The id of the monster or NPC that acts. It has to be one of the `monster_ids` of the group the
     policy is choosing for. The session skips an action with any other id, a party member's included,
     and an action by a monster or NPC that's dead, can't act, is confused, or is turned."""
-    kind: str  # close | breath | melee | shoot | hold | npc_shoot | npc_cast | npc_drink
+    kind: str  # close | breath | melee | shoot | curse | hold | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
     - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
@@ -758,6 +759,15 @@ class MonsterAction(_Model):
       NPC adventurer, one by a monster that's weakened or blind, one whose routine has an attack without a
       range, one at a target within 5' of the group or beyond the routine's range, and one with a supply of
       missiles, such as the manticore's, that has none left today.
+    - `"curse"` makes the curse that several of the group's monsters make together at `target_id`, such as five
+      sprites': "Five sprites can collectively curse a target (no attack roll; save versus spells)". The acting
+      monster needs a `curse` ability that isn't manual, and the session takes it and the next monsters of the group
+      that can join, in the group's order, until it has as many as the ability's `casters`. A monster can join while
+      it can act and attack and hasn't carried out its action this round, and the curse spends every caster's
+      action. No attack roll is made, the target needs no place in the group's reach, and it saves in the ability's
+      `save` category. The session skips a curse by a monster with no such ability, one whose state refuses an
+      attack, one at a target that isn't a living, visible party member, and one with too few monsters to join it,
+      and then nobody's action is spent.
     - `"hold"` does nothing.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
@@ -765,8 +775,8 @@ class MonsterAction(_Model):
 
     The session skips an action of any other kind."""
     target_id: str | None = None
-    """The id of the target, for `"melee"`, `"shoot"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with one
-    target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with
+    one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
@@ -1002,6 +1012,14 @@ class ScriptedPolicy:
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). The rest make no attack that
     round.
 
+    A monster with a `curse` ability that isn't manual, such as the sprite, makes no other attack under this policy.
+    Each full set of the ability's `casters` among the group's monsters that can join a curse makes one `curse` a
+    round, led by the first of the set, at a member picked with equal chance from the first row of the party's ranks
+    toward the group, leaving out invisible members and passing over a hiding thief while it can pick another. The
+    others of the set get no action, because the curse spends theirs, and the monsters left over take a `hold`. So
+    ten sprites curse twice a round, four sprites hold, and sprites never close. The policy draws once for each
+    curse's target.
+
     Among the targets left, the monster prefers members who can still fight:
 
     - It passes over a member turned to stone while a target that isn't stone is in reach, because
@@ -1131,9 +1149,18 @@ class ScriptedPolicy:
         pool = _seen(session, _reachable_front_rank(group, placement))
         first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
+        curse_leads, cursing = _curse_plan(session, group)
         for monster in _living_monsters(session, group):
             if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
                 continue  # the round handler resolves confusion, not the policy
+            if _curse_ability(monster) is not None:
+                # A curser curses with its fellows, or holds, because it has no attack to make alone.
+                if monster.id in curse_leads and first_row:
+                    target = first_row[stream.randbelow(len(first_row))]
+                    actions.append(MonsterAction(monster_id=monster.id, kind="curse", target_id=target.id))
+                elif monster.id not in cursing or not first_row:
+                    actions.append(MonsterAction(monster_id=monster.id, kind="hold"))
+                continue
             breath = monster.template.ability("breath_weapon")
             if (
                 breath is not None
@@ -2071,6 +2098,85 @@ def _haste_multiplier(session, entity_id: str, key: str) -> int:
         if value is not None:
             multiplier = max(multiplier, value)
     return multiplier
+
+
+def _curse_ability(monster):
+    """The monster's `curse` ability that a battle plays, one that isn't manual, or `None`."""
+    ability = monster.template.ability("curse") if isinstance(monster, MonsterInstance) else None
+    return None if ability is None or ability.manual else ability
+
+
+def _curse_terms_of(monster) -> tuple[int, SaveCategory]:
+    """The number of casters and the save category of a curse the monster can make, which `_curse_ability` found."""
+    from osrlib.core.monsters import _curse_terms
+
+    ability = _curse_ability(monster)
+    assert ability is not None, "the caller found the monster's curse"
+    needed, save = _curse_terms(ability.params)
+    return needed, SaveCategory(save)
+
+
+def _can_join_curse(session, monster) -> bool:
+    """Whether a monster can take part in its group's curse now: it acts, and its state allows an attack."""
+    return (
+        _curse_ability(monster) is not None
+        and not incapacitated(monster)
+        and not has_condition(monster, Condition.CONFUSED)
+        and not _shaken(monster)
+        and not _cannot_attack(session, monster)
+    )
+
+
+def _curse_plan(session, group) -> tuple[frozenset[str], frozenset[str]]:
+    """The monsters that lead a curse under `ScriptedPolicy`, and every monster that takes part in one.
+
+    The group's living monsters that can join a curse (see `_can_join_curse`) make one curse for each full set of the
+    ability's `casters`, in the group's order, and the first of each set leads it. So ten sprites make two curses and
+    nine make one. The call draws nothing.
+    """
+    able = [monster for monster in _living_monsters(session, group) if _can_join_curse(session, monster)]
+    if not able:
+        return frozenset(), frozenset()
+    needed, _ = _curse_terms_of(able[0])
+    full = len(able) // needed * needed
+    return frozenset(monster.id for monster in able[:full:needed]), frozenset(monster.id for monster in able[:full])
+
+
+def _curse_casters(session, group, actor, spent: Collection[str]) -> list | None:
+    """The monsters that curse together with `actor`, `actor` first, or `None` when too few can.
+
+    The curse needs as many casters as its `casters` param says, the sprite's five. They're `actor` and the next
+    living monsters of the group, in the group's order, that can join (see `_can_join_curse`) and haven't carried out
+    their action this round. The call draws nothing.
+    """
+    needed, _ = _curse_terms_of(actor)
+    others = [
+        monster
+        for monster in _living_monsters(session, group)
+        if monster.id != actor.id and monster.id not in spent and _can_join_curse(session, monster)
+    ]
+    if len(others) < needed - 1:
+        return None
+    return [actor, *others[: needed - 1]]
+
+
+def _resolve_curse(session, casters, target) -> list[Event]:
+    """Resolve a curse that `casters` make together at a party member: no attack roll, and a save.
+
+    The sprite's page says "Five sprites can collectively curse a target (no attack roll; save versus spells). The
+    effect is determined by the referee". A player-visibility `JointSpellEvent` names the casters and the target,
+    and the target saves in the ability's category on the combat stream, as a save against magic. On a failed save,
+    a referee-visibility `HitEffectDueEvent` names the first caster, the target, and the `curse` effect, and the
+    session applies nothing, because the referee decides the effect.
+    """
+    lead = casters[0]
+    _, save = _curse_terms_of(lead)
+    events: list[Event] = [JointSpellEvent(caster_ids=tuple(caster.id for caster in casters), target_id=target.id)]
+    result = saving_throw(target, save, magical=True, source=lead, stream=session.streams.get(COMBAT_STREAM))
+    events.extend(result.events)
+    if not result.passed:
+        events.append(HitEffectDueEvent(monster_id=lead.id, target_id=target.id, attack_name="curse", effect="curse"))
+    return events
 
 
 def _haste_swings(session, actor) -> int:
@@ -7218,6 +7324,9 @@ def _ready(
     - A `shoot` is by a monster, not an NPC adventurer, at a `target_id` that's a living, visible party member, with a
       `routine` that `_shot_rejected` accepts at that member. Any monster of the group can shoot, not only its front
       rank, as an NPC adventurer can.
+    - A `curse` is by a monster with a `curse` ability that isn't manual, whose state allows an attack, at a
+      `target_id` that's a living, visible party member. `_monster_block` then needs the ability's other casters
+      (see `_curse_casters`).
     - An `npc_shoot`, an `npc_cast`, or an `npc_drink` is by an NPC adventurer, not a monster.
     - An `npc_shoot` has a `target_id` that's a living, visible party member, and the NPC wields a missile weapon whose
       long range reaches that member.
@@ -7265,6 +7374,11 @@ def _ready(
     if action.kind == "shoot":
         target = _visible_member(session, action.target_id)
         if not monster or target is None or _shot_rejected(session, actor, target, group, action.routine):
+            return None
+        return _Ready(actor, target)
+    if action.kind == "curse":
+        target = _visible_member(session, action.target_id)
+        if not monster or target is None or _curse_ability(actor) is None or _cannot_attack(session, actor):
             return None
         return _Ready(actor, target)
     if monster:
@@ -7453,15 +7567,22 @@ def _monster_block(
             if ready is None:
                 continue
             actor = ready.actor
+            casters = _curse_casters(session, group, actor, spent) if action.kind == "curse" else [actor]
+            if casters is None:
+                continue  # too few of the group can join the curse, so nobody spends the action
             if action.kind != "close":
-                spent.add(actor.id)
-            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
+                spent.update(caster.id for caster in casters)
+            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot", "curse")
             if action.kind == "close":
                 moved = True
                 arrival = _closing_distance(session, group, _group_close_rate(session, group, actor))
                 events.extend(_place_closing_group(session, group, arrival))
             elif action.kind == "breath":
                 events.extend(_resolve_breath(session, actor, group))
+                _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind == "curse":
+                _stop_hiding(session, ready.target.id)
+                events.extend(_resolve_curse(session, casters, ready.target))
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind in ("melee", "shoot", "npc_shoot"):
                 for swing in range(_haste_swings(session, actor)):

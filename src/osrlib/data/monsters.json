@@ -26599,9 +26599,12 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Curse",
-          "params": {},
+          "params": {
+            "casters": 5,
+            "save": "spells"
+          },
           "prose": "Five sprites can collectively curse a target (no attack roll; save versus spells). The effect is determined by the referee, but will always be used to comical effect (e.g. target trips, target’s nose grows).",
           "tag": "curse"
         },

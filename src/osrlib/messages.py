@@ -950,8 +950,16 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
     ),
     "battle.hit_effect.due": lambda event: (
-        f"Referee: {event.monster_id}'s {event.attack_name} hit {event.target_id} with {event.effect}, "
+        f"Referee: {event.target_id} failed to save against {event.monster_id}'s curse, "
         "which the session leaves to you."
+        if event.attack_name == "curse"
+        else f"Referee: {event.monster_id}'s {event.attack_name} hit {event.target_id} with {event.effect}, "
+        "which the session leaves to you."
+    ),
+    "battle.monster.joint_spell": lambda event: (
+        f"{len(event.caster_ids)} monsters work a spell together at {event.target_id}: "
+        + ", ".join(event.caster_ids)
+        + "."
     ),
     "battle.morale.ruled": lambda event: (
         f"Referee: group {event.group_id} now checks morale at {event.score}."

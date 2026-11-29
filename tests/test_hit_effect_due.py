@@ -9,6 +9,7 @@ out, because naming `charm` or `curse` would tell the players what the hit does 
 import pytest
 
 from osrlib.core.events import AttackRolledEvent, SavingThrowRolledEvent
+from osrlib.crawl.battle import MonsterAction, group_front_rank
 from osrlib.crawl.commands import ResolveBattleRound, SessionMode
 from osrlib.crawl.events import HitEffectDueEvent, player_copy
 from osrlib.data import load_monsters
@@ -38,13 +39,32 @@ def _monster_hits(session, events) -> list[AttackRolledEvent]:
     ]
 
 
+class _SpellAttacks:
+    """A policy of a game's own that has each sprite attack with its `spell` routine, as the default policy did
+    before the sprites cursed together (#500)."""
+
+    def choose(self, session, group, stream):
+        front = group_front_rank(session, group.id)
+        if not front:
+            return []
+        return [
+            MonsterAction(monster_id=monster_id, kind="melee", target_id=front[0]) for monster_id in group.monster_ids
+        ]
+
+
+def _attacking_sprites(count: int):
+    session = battle_session("sprite", count=count, distance=5, seed=2)
+    session.action_policies[session.encounter.groups[0].id] = _SpellAttacks()
+    return session
+
+
 def _due(events) -> list[HitEffectDueEvent]:
     return [event for event in events if isinstance(event, HitEffectDueEvent)]
 
 
 class TestAnEffectTheBattleLeavesToTheReferee:
     def test_each_sprite_hit_names_the_curse_the_referee_rules_on(self):
-        session = battle_session("sprite", count=5, distance=5, seed=2)
+        session = _attacking_sprites(5)
         events = _rounds_until(session, lambda events: _monster_hits(session, events))
 
         hits = _monster_hits(session, events)
@@ -58,7 +78,7 @@ class TestAnEffectTheBattleLeavesToTheReferee:
             assert events.index(event) > events.index(hit)
 
     def test_a_miss_names_no_effect(self):
-        session = battle_session("sprite", count=1, distance=5, seed=2)
+        session = _attacking_sprites(1)
         events = _rounds_until(
             session,
             lambda events: (
@@ -92,7 +112,7 @@ class TestAnEffectTheBattleLeavesToTheReferee:
         assert not _due(events)
 
     def test_the_player_copy_leaves_the_event_out_and_the_referee_line_names_the_effect(self):
-        session = battle_session("sprite", count=5, distance=5, seed=2)
+        session = _attacking_sprites(5)
         events = _rounds_until(session, lambda events: _due(events))
         event = _due(events)[0]
 

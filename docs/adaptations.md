@@ -1823,7 +1823,7 @@ The session applies only the six kinds above and the petrifying gaze. The refere
 - `confusion`: normal bat.
 - `constriction`: giant octopus, rock python, giant squid.
 - `consume_flesh`: green slime.
-- `curse`: sprite.
+- `curse`: sprite, when a policy of your own makes a `melee` with its `spell` routine. The default policy makes the sprites' collective curse instead, as the next paragraph describes.
 - `disease`, where the ability is `manual`: giant rat, normal rat.
 - `grab`: rhagodessa.
 - `knock_down`: horned chameleon.
@@ -1837,6 +1837,8 @@ The session applies only the six kinds above and the petrifying gaze. The refere
 - `unconsciousness`: giant vampire bat.
 
 Locked by `test_monster_attack_effects.py`, and the referee's event by `test_hit_effect_due.py`.
+
+The sprites' curse is a group action. The Sprite page says "Five sprites can collectively curse a target (no attack roll; **save versus spells**). The effect is determined by the referee", and the compiler records it as the `curse` ability with `casters` 5 and `save` `"spells"`. A `MonsterAction` of kind `curse` by one sprite takes it and the next four living sprites of its group that can act, can attack, and haven't carried out their action this round, in the group's order, and it spends all five's actions. With fewer than five, the session skips it and nobody's action is spent. No attack roll is made, and the target needs no place in the sprites' reach, because the page gives no range. A `JointSpellEvent` names the casters and the target for the players, and the target saves versus spells on the combat stream, as a save against magic, so a character's WIS modifier counts. On a failed save, the referee's `HitEffectDueEvent` names the first sprite, the target, and the `curse`, and the session applies nothing, because the page leaves the effect to the referee. The players see the sprites curse one of them and see the save, and learn what the curse does only from the referee. Under the default policy, each full five of a group's sprites that can act makes one curse a round, the first of the five leading it, at a member drawn with equal chance from the first row of the party's ranks toward the group, leaving out invisible members and passing over a hiding thief while another member is there. The sprites left over hold, because their only attack is the curse, and the sprites never close. So ten sprites curse twice a round and four never curse, and every fight with sprites draws differently from 2.18.0, where each sprite closed and rolled an attack with its spell. *Haste* doesn't double the curse. A policy of your own can still make a `melee` with the sprite's `spell` routine, which rolls an attack and is followed by the `HitEffectDueEvent` of a hit, as before. The cyclops's curse, "once a week", stays `manual`. Locked by `test_sprite_curse.py`.
 
 ### The session's context
 

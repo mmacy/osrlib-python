@@ -139,6 +139,7 @@ __all__ = [
     "ItemsLeftBehindEvent",
     "ItemsRemovedEvent",
     "ItemsTakenEvent",
+    "JointSpellEvent",
     "JournalEntryAddedEvent",
     "LightEvent",
     "ListenedEvent",
@@ -3662,6 +3663,12 @@ class HitEffectDueEvent(Event):
     else, so this event tells you that a ruling is due and on whom. It draws nothing and changes
     nothing.
 
+    It also follows a curse that several monsters make together, such as five sprites', when the target fails its
+    save. It then comes right after the target's
+    [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], with `attack_name` and `effect` both
+    `"curse"`, and it names the first of the casters that the
+    [`JointSpellEvent`][osrlib.crawl.events.JointSpellEvent] lists.
+
     The session emits no event for damage to a ship's hull, such as the giant squid's `1d10_hull_damage`, because a
     creature has no hull. It emits no event for an effect it applies, because the save, the condition, or the
     drain that follows says what happened. It emits none after a hit that killed the target or
@@ -3685,7 +3692,7 @@ class HitEffectDueEvent(Event):
     confused monster attacked."""
     attack_name: str
     """The name of the monster's attack that hit, as the hit's `AttackRolledEvent.attack_name`
-    gives it, such as `"spell"`."""
+    gives it, such as `"spell"`, or `"curse"` after a curse the target failed to save against."""
     effect: str
     """The effect's tag from the attack's
     [`MonsterAttack.effects`][osrlib.core.monsters.MonsterAttack.effects], such as `"curse"`. The
@@ -3776,6 +3783,37 @@ class GroupMoraleSetEvent(Event):
     checks at its own score again."""
 
 
+class JointSpellEvent(Event):
+    """Several monsters of a group work a spell together at a party member, such as the sprites' curse.
+
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] when a group's monsters carry out a
+    `curse` action, such as five sprites': "Five sprites can collectively curse a target (no attack roll; save
+    versus spells)". The target's [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent] follows. On
+    a failed save, a referee-visibility [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] follows that,
+    because the referee decides what the curse does, and the session applies nothing.
+
+    It has player visibility, because the party sees the monsters work a spell together at one of its members and sees
+    the member's save. Its fields and its line don't say it's a curse, because that would tell the players what the
+    spell does before the referee rules, as the [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] of a hit
+    keeps an effect's tag from them.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.monster.joint_spell"})
+    """The only message code this event uses."""
+
+    event_type: Literal["joint_spell"] = "joint_spell"
+    """The event type, `joint_spell`, which identifies this class in serialized form."""
+    code: str = "battle.monster.joint_spell"
+    """The message code, always `battle.monster.joint_spell`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the monsters work a spell at one of its members."""
+    caster_ids: tuple[str, ...] = Field(min_length=1)
+    """The entity ids of the monsters that curse together, the one whose action it was first. Each spends its
+    action for the round."""
+    target_id: str
+    """The entity id of the party member the spell is aimed at."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3856,6 +3894,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ParleyUnansweredEvent,
     MonsterDisintegratedEvent,
     GroupMoraleSetEvent,
+    JointSpellEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
