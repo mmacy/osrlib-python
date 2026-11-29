@@ -411,3 +411,16 @@ class TestTheDriverAntsInMelee:
         checks = [event for event in _round(session) if event.code.startswith("combat.morale.")]
 
         assert checks and checks[0].score == 7
+
+
+def test_the_initiative_line_names_a_group_that_did_not_roll():
+    from osrlib.messages import format_message
+
+    session = _battle([("zombie", 2)])
+    (zombies,) = session.encounter.groups
+    rolled = _initiative(_round(session))
+
+    line = format_message(rolled)
+
+    assert f"{zombies.id} always last, no roll." in line
+    assert line.startswith(f"Initiative (side): party {rolled.entries[0].total}.")

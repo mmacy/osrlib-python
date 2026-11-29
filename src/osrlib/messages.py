@@ -118,7 +118,8 @@ def _detection(event: Any) -> str:
 
 def _initiative(event: InitiativeRolledEvent) -> str:
     rolled = ", ".join(f"{entry.key} {entry.total}" for entry in event.entries)
-    return f"Initiative ({event.mode}): {rolled}. Order: {', '.join(event.order)}."
+    fixed = "".join(f" {entry.key} always {entry.place}, no roll." for entry in event.fixed)
+    return f"Initiative ({event.mode}): {rolled}.{fixed} Order: {', '.join(event.order)}."
 
 
 def _defender(event: AttackRolledEvent) -> str:
