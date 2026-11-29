@@ -3579,9 +3579,10 @@ class ResolveBattleRound(Command):
         [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent],
         [`DeclarationFizzledEvent`][osrlib.core.events.DeclarationFizzledEvent] when a
         device use, a potion given to another member, a hand-over, or a turning fails the
-        check the session makes just before it resolves, and at `battle.melee.fizzled` when
+        check the session makes just before it resolves, at `battle.melee.fizzled` when
         a melee attack can't resolve when it comes up, because its group has no monster left
-        to strike or because of where the member stands,
+        to strike or because of where the member stands, and at `battle.missile.fizzled` when
+        a shot or a throw comes up and its group has nobody left to hit,
         [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent],
         [`UndeadTurnedEvent`][osrlib.core.events.UndeadTurnedEvent], and the effects
         a spell leaves behind

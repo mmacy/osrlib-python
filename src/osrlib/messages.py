@@ -399,6 +399,16 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         }.get(event.reason or "", "can't reach")
         + f" {event.group_id or 'the group'}, and makes no attack."
     ),
+    "battle.missile.fizzled": lambda event: (
+        f"{event.actor_id} "
+        + (
+            "finds no group left to hit"
+            if event.reason == "battle.declaration.unknown_group"
+            else "finds nothing left to hit in"
+        )
+        + (f" {event.group_id or 'the group'}" if event.reason != "battle.declaration.unknown_group" else "")
+        + (", and keeps the flask." if event.item_id else ", and makes no attack.")
+    ),
     "magic.memory.forgotten": lambda event: f"{event.caster_id} forgets {event.spell_id}.",
     "magic.book.added": lambda event: f"{event.caster_id} adds {event.spell_id} to their spell book.",
     "magic.turning.turned": lambda event: _turning(event, "the undead are turned"),
