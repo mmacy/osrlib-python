@@ -380,3 +380,124 @@ class TestResolveArea:
         game = new_game()
         result = resolve(game)
         assert result.events and all(event.visibility is Visibility.REFEREE for event in result.events)
+
+
+# ---------------------------------------------------------------------- #484: stance, awareness, and a fixed stance
+
+
+def spawn(game: GameSession, **fields):
+    from osrlib.crawl.commands import SpawnMonsters
+
+    fields.setdefault("template_id", "goblin")
+    fields.setdefault("count_fixed", 3)
+    fields.setdefault("distance_feet", 60)
+    return game.execute(SpawnMonsters(**fields))
+
+
+def surprise_rolls(result) -> dict:
+    return {event.side: event.roll for event in result.events if event.code == "encounter.surprise.rolled"}
+
+
+class TestSpawnedStanceAndAwareness:
+    def test_a_spawned_group_takes_the_stance_it_is_given(self):
+        for seed in range(1, 6):
+            game = new_game(seed=seed)
+            walk_to(game, 3)
+            result = spawn(game, stance=ReactionResult.INDIFFERENT)
+            assert game.encounter.stance == "indifferent"
+            assert "encounter.reaction.rolled" not in [event.code for event in result.events]
+
+    def test_aware_monsters_roll_no_surprise(self):
+        game = new_game()
+        walk_to(game, 3)
+        result = spawn(game, stance=ReactionResult.INDIFFERENT, aware=True)
+        assert surprise_rolls(result)["monsters"] is None
+
+    def test_an_aware_party_rolls_no_surprise_and_is_not_surprised(self):
+        game = new_game()
+        walk_to(game, 3)
+        result = spawn(game, stance=ReactionResult.HOSTILE, party_aware=True)
+        assert surprise_rolls(result)["party"] is None
+        assert not game.encounter.party_surprised
+
+    def test_a_keyed_party_aware_room_never_surprises_the_party(self):
+        for seed in range(1, 13):
+            game = new_game(goblins(stance=ReactionResult.HOSTILE, aware=True, party_aware=True), seed=seed)
+            result = enter_den(game)
+            assert surprise_rolls(result)["party"] is None
+            assert game.mode.value == "encounter", "the players get their decision before a fight"
+
+    def test_stance_fixed_needs_a_stance(self):
+        import pytest
+        from pydantic import ValidationError
+
+        from osrlib.crawl.commands import SpawnMonsters
+
+        with pytest.raises(ValidationError, match="stance_fixed"):
+            KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=1),), stance_fixed=True)
+        with pytest.raises(ValidationError, match="stance_fixed"):
+            SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=30, stance_fixed=True)
+
+
+class TestFixedStance:
+    def parley(self, game: GameSession):
+        from osrlib.crawl.commands import Parley
+
+        return game.execute(Parley(character_id="character-0001"))
+
+    def test_a_parley_is_accepted_rolls_nothing_and_changes_nothing(self):
+        from osrlib.crawl.events import ParleyUnansweredEvent
+        from osrlib.crawl.session import ENCOUNTER_STREAM
+
+        game = new_game(goblins(stance=ReactionResult.INDIFFERENT, stance_fixed=True))
+        enter_den(game)
+        before, rounds, encounter_round = stream_state(game, ENCOUNTER_STREAM), game.clock.rounds, game.encounter.round
+        result = self.parley(game)
+        assert result.accepted
+        assert isinstance(result.events[0], ParleyUnansweredEvent)
+        assert result.events[0].visibility is Visibility.PLAYER
+        assert stream_state(game, ENCOUNTER_STREAM) == before
+        assert game.encounter.stance == "indifferent"
+        assert game.encounter.round == encounter_round + 1 and game.clock.rounds == rounds + 1
+
+    def test_a_hostile_fixed_stance_still_attacks_at_its_deadline(self):
+        game = new_game(goblins(stance=ReactionResult.HOSTILE, stance_fixed=True, party_aware=True))
+        enter_den(game)
+        for _ in range(3):
+            if game.mode.value != "encounter":
+                break
+            self.parley(game)
+        assert game.mode.value == "battle"
+
+    def test_the_view_and_the_rejections_dont_give_it_away(self):
+        fixed = new_game(goblins(stance=ReactionResult.INDIFFERENT, stance_fixed=True))
+        loose = new_game(goblins(stance=ReactionResult.INDIFFERENT))
+        for game in (fixed, loose):
+            enter_den(game)
+        assert fixed.view(Visibility.PLAYER) == loose.view(Visibility.PLAYER)
+
+    def test_survivors_keep_the_fixed_stance_on_a_return_visit(self):
+        game = new_game(goblins(stance=ReactionResult.HOSTILE, stance_fixed=True, party_aware=True))
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="departed")).accepted
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter.stance_fixed and game.encounter.stance == "hostile"
+
+    def test_a_spawned_group_can_fix_its_stance(self):
+        game = new_game()
+        walk_to(game, 3)
+        spawn(game, stance=ReactionResult.FRIENDLY, stance_fixed=True)
+        result = self.parley(game)
+        assert result.events[0].code == "encounter.parley.unanswered"
+        assert game.encounter.stance == "friendly"
+
+    def test_a_save_from_the_middle_of_a_fixed_encounter_keeps_it(self):
+        import json
+
+        from osrlib.persistence import load_game, save_game
+
+        game = new_game(goblins(stance=ReactionResult.INDIFFERENT, stance_fixed=True))
+        enter_den(game)
+        restored = load_game(json.loads(json.dumps(save_game(game))))
+        assert self.parley(restored).events[0].code == "encounter.parley.unanswered"

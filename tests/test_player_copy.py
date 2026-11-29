@@ -924,6 +924,7 @@ _allow(
     "QuestCompletedEvent.speaker",
     "AdventureCompletedEvent.speaker",
 )
+_allow("the id of the party member who spoke, never authored (issue #484)", "ParleyUnansweredEvent.character_id")
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

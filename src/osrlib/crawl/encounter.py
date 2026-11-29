@@ -170,6 +170,7 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     LootDroppedEvent,
     MonsterDefeatedEvent,
+    ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
     SurpriseRolledEvent,
@@ -409,6 +410,12 @@ class EncounterState(_Model):
     `hostile_deadline`."""
     pursuit: PursuitState | None = None
     """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None."""
+    stance_fixed: bool = False
+    """True when the stance holds for the whole encounter, so a [`Parley`][osrlib.crawl.commands.Parley]
+    rolls no reaction and changes nothing. The session sets it from
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
+    [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The player view
+    doesn't show it. An encounter saved by osrlib 2.16.0 or earlier has it False."""
     entered_from: Position | None = None
     """The cell the party stepped in from when a keyed encounter opened, or None.
 
@@ -719,6 +726,7 @@ def _open_encounter(
     monsters_aware: bool = False,
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
+    stance_fixed: bool = False,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
@@ -798,6 +806,7 @@ def _open_encounter(
         started_round=session.clock.rounds,
         party_surprised=party_surprised,
         monsters_surprised=monsters_surprised,
+        stance_fixed=stance_fixed,
     )
     # Both sides surprised is momentary confusion, with no advantage either way (rules as written).
     both = party_surprised and monsters_surprised
@@ -1020,6 +1029,11 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []
+    if state.stance_fixed:
+        # The monsters keep their stance whatever the party says: the attempt takes its round and rolls nothing.
+        unanswered: list[Event] = [ParleyUnansweredEvent(character_id=member.id)]
+        unanswered.extend(_end_of_round(session))
+        return [], unanswered
     # Any number of re-rolls, each a fresh roll with the speaker's CHA. The rules as
     # written invite negotiation and give no cap, and a hostile result self-limits (see the
     # adaptations register).

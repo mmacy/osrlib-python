@@ -200,7 +200,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import Element
 from osrlib.core.spells import MemorizedSpell
-from osrlib.core.tables import _spawn_count_dice
+from osrlib.core.tables import ReactionResult, _spawn_count_dice
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.errors import ContentValidationError
@@ -5069,6 +5069,25 @@ class SpawnMonsters(Command):
     missiles reach, how long closing in takes, and whether the party can outrun the monsters.
     B/X uses 2d6 times 10 feet for a wandering encounter, so a number in that range is
     typical. `0` puts them right next to the party."""
+    stance: ReactionResult | None = None
+    """The monsters' reaction, used instead of a reaction roll, as
+    [`KeyedEncounter.stance`][osrlib.crawl.dungeon.KeyedEncounter.stance] sets it for a keyed room. Set
+    it for a guard beast sent to attack, or for a messenger who comes in peace. `None`, the default,
+    rolls the reaction. It applies when the command opens an encounter. A group that joins an open
+    encounter shares that encounter's stance, so the session doesn't read it then. The players see the
+    stance as they see any stance, once the encounter opens."""
+    aware: bool = False
+    """Whether the monsters expect the party, so they can't be surprised, as
+    [`KeyedEncounter.aware`][osrlib.crawl.dungeon.KeyedEncounter.aware] sets it. It applies when the
+    command opens an encounter. The players see only the surprise rolls the session makes."""
+    party_aware: bool = False
+    """Whether the party already knows the monsters are there, so the party can't be surprised, as
+    [`KeyedEncounter.party_aware`][osrlib.crawl.dungeon.KeyedEncounter.party_aware] sets it. It applies
+    when the command opens an encounter, and then the session rolls no surprise for the party."""
+    stance_fixed: bool = False
+    """Whether `stance` holds for the whole encounter, as
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] sets it. It
+    requires `stance`, and it applies when the command opens an encounter."""
 
     @field_validator("count_dice")
     @classmethod
@@ -5079,6 +5098,8 @@ class SpawnMonsters(Command):
     def _dice_or_fixed(self) -> SpawnMonsters:
         if (self.count_dice is None) == (self.count_fixed is None):
             raise ValueError("exactly one of count_dice or count_fixed is required")
+        if self.stance_fixed and self.stance is None:
+            raise ValueError("stance_fixed needs a stance to keep")
         return self
 
 

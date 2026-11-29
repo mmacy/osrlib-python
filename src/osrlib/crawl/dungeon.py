@@ -1514,11 +1514,13 @@ class KeyedEncounter(_Model):
         hoard: Whether the monsters have their lair treasure.
         carried_treasure: Whether the monsters carry the treasure their treasure types give individuals and groups.
         requires: A condition that has to hold for the monsters to be home when the party enters.
+        party_aware: Whether the party already knows the monsters are there.
+        stance_fixed: Whether `stance` holds for the whole encounter, whatever the party says.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
-            its `count_fixed` or at the highest total its `count_dice` can roll, or if `requires` is a
-            `has_item` condition with `consumes=True`.
+            its `count_fixed` or at the highest total its `count_dice` can roll, if `requires` is a
+            `has_item` condition with `consumes=True`, or if `stance_fixed` is set with no `stance`.
 
     Examples:
         ```python
@@ -1584,12 +1586,34 @@ class KeyedEncounter(_Model):
     consume its item, because nothing is attempted, so `consumes=True` fails validation. The players
     never see this field: they see the monsters, or an empty room."""
 
+    party_aware: bool = False
+    """Whether the party already knows the monsters are there when it walks in, so the party can't be
+    surprised. With it `True`, the session rolls no surprise for the party, so an encounter that sets it
+    makes one fewer draw. Set it when the key says the creature is in plain sight, asleep, chained, or
+    expecting visitors, and the players should get their decision before a fight. A successful listen at
+    the room's door has the same effect for one meeting. The players see that the party wasn't surprised,
+    as they see any surprise result."""
+    stance_fixed: bool = False
+    """Whether `stance` holds for the whole encounter. It requires `stance`. With it `True`, a
+    [`Parley`][osrlib.crawl.commands.Parley] is accepted and takes its round, but the session rolls no
+    reaction, the stance doesn't change, and a
+    [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] says the monsters don't respond.
+    Set it for mindless guardians, or for monsters that can't be talked round. The stance holds on every
+    visit, because each meeting takes it from this encounter. The players learn it only by parleying: no
+    rejection and no view field shows it beforehand."""
+
     @field_validator("requires")
     @classmethod
     def _requires_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
         if getattr(value, "consumes", False):
             raise ValueError("a keyed encounter's requires condition can't set consumes, because nothing is attempted")
         return value
+
+    @model_validator(mode="after")
+    def _fixed_stance_needs_a_stance(self) -> KeyedEncounter:
+        if self.stance_fixed and self.stance is None:
+            raise ValueError("stance_fixed needs a stance to keep")
+        return self
 
     @model_validator(mode="after")
     def _monsters_within_limit(self) -> KeyedEncounter:

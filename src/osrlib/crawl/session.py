@@ -3360,6 +3360,10 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
             groups=[(*encounter_module._group_labels(instances), instances)],
             kind="spawned",
             distance_feet=command.distance_feet,
+            monsters_aware=command.aware,
+            party_aware=command.party_aware,
+            pinned_stance=command.stance,
+            stance_fixed=command.stance_fixed,
         )
     )
     return [], events

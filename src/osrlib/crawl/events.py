@@ -174,6 +174,7 @@ __all__ = [
     "TimeAdvancedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
+    "ParleyUnansweredEvent",
     "AreaResolvedEvent",
     "TreasureSoldEvent",
     "TriggerFiredEvent",
@@ -1444,6 +1445,30 @@ class StanceChangedEvent(Event):
     [`ReactionResult`][osrlib.core.combat.ReactionResult] value: `"attacks"`, `"hostile"`,
     `"uncertain"`, `"indifferent"`, or `"friendly"`. An attacking stance opens battle in the same
     result."""
+
+
+class ParleyUnansweredEvent(Event):
+    """The party tried to parley, and the monsters didn't respond.
+
+    Emitted by [`Parley`][osrlib.crawl.commands.Parley] in an encounter whose stance is fixed, from
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
+    [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The session rolls
+    no reaction and the stance stays as it was. The attempt takes its encounter round, so the events of
+    the round's end follow it. The players see it, because the party saw its words go unanswered.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.parley.unanswered"})
+    """The only message code this event uses."""
+
+    event_type: Literal["parley_unanswered"] = "parley_unanswered"
+    """The event type, `parley_unanswered`, which identifies this class in serialized form."""
+    code: str = "encounter.parley.unanswered"
+    """The message code, always `encounter.parley.unanswered`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party saw the monsters ignore it."""
+    character_id: str
+    """The member who spoke, as [`Parley.character_id`][osrlib.crawl.commands.Parley.character_id] named
+    them."""
 
 
 class EvasionEvent(Event):
@@ -3617,6 +3642,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     HitEffectDueEvent,
     HiddenStateSetEvent,
     AreaResolvedEvent,
+    ParleyUnansweredEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

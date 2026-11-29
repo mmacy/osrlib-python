@@ -60,9 +60,10 @@ You can key a room of any size and shape, and the monsters behave the same way o
 - A party that evades the monsters, or escapes a chase, goes back to the cell it stepped into the area from. A party that came in by stairs, a passage, or a slide has no such cell, so it stays where it is.
 - While any of the area's monsters remain, they guard every treasure cache in the area, whatever their stance: the `"treasure_cache"` features you wrote, the treasure rolled for `AreaSpec.treasure`, and the lair hoard. The session refuses `TakeTreasure`, `InspectTreasure`, and `RemoveTreasureTrap` on those caches, and the player view leaves them out of `features_here`. The caches become available when the party slays or routs the last of the area's monsters, or when a referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `resolve_area=True` clears the area.
 
-Two more fields shape the room for a printed adventure:
+More fields shape the room for a printed adventure:
 
 - `requires` takes a condition, such as a [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition], that has to hold for the monsters to be home. The session reads it each time the party walks in. When it fails, the room is empty: nothing spawns, nothing is rolled, and the caches aren't guarded. When it holds on a later visit, the party meets the monsters, or the survivors of an earlier visit. A failed condition doesn't clear the room. To send the monsters away for good, resolve the area with [`ResolveArea`][osrlib.crawl.commands.ResolveArea] from a trigger.
+- `party_aware=True` says the party knows the monsters are there, so the party can't be surprised and the players get their decision before a fight. Use it when the key says the creature is in plain sight, asleep, chained, or expecting visitors. `stance_fixed=True` keeps your `stance` for the whole encounter: a parley takes its round and the monsters don't respond. Use it for mindless guardians.
 - `hit_points` on a [`KeyedMonster`][osrlib.crawl.dungeon.KeyedMonster] gives each monster its listed hit points, such as `(3, 5, 5, 7)` for "4 goblins: 3, 5, 5, 7 hp". Set `count_fixed` to the number of values. The session takes the numbers as printed, even one above what the Hit Dice could roll, and the line stays one group.
 
 An `AreaSpec` also accepts features, traps, and area treasure:

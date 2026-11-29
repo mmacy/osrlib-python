@@ -641,8 +641,9 @@ def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Po
         kind="keyed",
         area_ref=area_ref,
         monsters_aware=encounter.aware or area_ref in session.alerted_areas,
-        party_aware=area_ref in session.heard_areas,
+        party_aware=encounter.party_aware or area_ref in session.heard_areas,
         pinned_stance=encounter.stance,
+        stance_fixed=encounter.stance_fixed,
     )
     if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
         # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
