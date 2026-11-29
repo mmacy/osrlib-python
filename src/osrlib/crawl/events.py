@@ -609,7 +609,8 @@ class TrapEvent(Event):
     trap_ref: str
     """Which trap this is, as `"<dungeon id>:<level number>:<area or feature id>"`. The session
     stores the same reference in its lists of found, sprung, and removed traps, so a trap that has
-    sprung or been removed stays that way.
+    sprung or been removed stays that way until a referee arms it again with
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState].
 
     The last part is an authored id, which can identify an area the party hasn't entered or a cache that
     the player view lists only under its handle. The player's copy of the event that
