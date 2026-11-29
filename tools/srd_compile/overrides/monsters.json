@@ -11,7 +11,7 @@
   },
   {
     "id": "minotaur",
-    "reason": "The SRD omits the bite's damage ('[1 × gore (1d6), 1 × bite] or ...'); OSE prints 1d6 for the minotaur's bite.",
+    "reason": "The SRD omits the bite's damage ('[1 × gore (1d6), 1 × bite] or ...'). osrlib supplies 1d6, the die the SRD gives the gore in the same attack routine.",
     "set": {
       "attacks": [
         {

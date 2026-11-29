@@ -1,8 +1,7 @@
 site_name: osrlib
 site_url: https://mmacy.github.io/osrlib-python/
 site_description: >-
-  B/X (1981 Basic/Expert) tabletop RPG rules engine for turn-based dungeon crawlers,
-  built on the Old-School Essentials SRD.
+  B/X (1981 Basic/Expert) tabletop RPG rules engine for turn-based dungeon crawlers.
 repo_url: https://github.com/mmacy/osrlib-python
 repo_name: mmacy/osrlib-python
 

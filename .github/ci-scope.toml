@@ -37,7 +37,12 @@ paths = ["AGENTS.md", "CLAUDE.md", ".claude/**", "docs/**/phase-*-plan.md", "doc
 
 [[prose]]
 paths = ["README.md"]
-tests = ["tests/test_docs_examples.py", "tests/test_docs_example_output.py", "tests/test_docs_gates.py"]
+tests = [
+  "tests/test_docs_examples.py",
+  "tests/test_docs_example_output.py",
+  "tests/test_docs_gates.py",
+  "tests/test_licensing.py",
+]
 
 [[prose]]
 paths = ["CHANGELOG.md"]
@@ -58,8 +63,8 @@ paths = ["docs/**/spec.md"]
 tests = ["tests/test_sub_par_scores.py"]
 
 # The site: every published page and the config. The two example tests read every page,
-# test_docs_site builds the site, and test_ci_scope reads mkdocs.yml's exclude_docs, which
-# the ! patterns here must equal.
+# test_docs_site builds the site, test_licensing reads mkdocs.yml's site_description, and
+# test_ci_scope reads mkdocs.yml's exclude_docs, which the ! patterns here must equal.
 [[prose]]
 paths = ["mkdocs.yml", "docs/**", "!docs/**/spec.md", "!docs/**/phase-*-plan.md", "!docs/**/docstring-audit.md"]
 also_detect = ["mkdocs"]
@@ -69,6 +74,7 @@ tests = [
   "tests/test_docs_examples.py",
   "tests/test_docs_example_output.py",
   "tests/test_docs_site.py",
+  "tests/test_licensing.py",
 ]
 
 # Pages that a test reads by name, beyond the readers of every page above.
