@@ -1158,7 +1158,8 @@ class EffectDefinition(_Model):
 
     The crawl reads more params, by the effect's kind or condition, and constructing a definition raises
     `pydantic.ValidationError` for a value it can't use, so [`load_game`][osrlib.persistence.load_game] refuses a
-    save whose ledger holds one. A whole number is checked with `int()`, as play reads it, so `"60"` and `True` pass.
+    save whose ledger holds one. A whole number is checked with `int()`, as play reads it, so `"60"` passes, and a
+    boolean is refused.
     A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
@@ -1263,11 +1264,7 @@ def _check_int_param(params: Mapping[str, Any], key: str, *, minimum: int | None
     """Raise `ValueError` when the param is present and isn't a whole number, or is below `minimum`."""
     if key not in params:
         return
-    value = params[key]
-    try:
-        number = int(value)
-    except TypeError, ValueError:
-        raise ValueError(f"the {key} param has to be a whole number, got {value!r}") from None
+    number = _whole_number_param(params, key)
     if minimum is not None and number < minimum:
         raise ValueError(f"the {key} param has to be at least {minimum}, got {number}")
 

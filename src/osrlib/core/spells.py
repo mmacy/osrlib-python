@@ -728,7 +728,8 @@ class SpellEffect(_Model):
 
     Constructing the [`SpellTemplate`][osrlib.core.spells.SpellTemplate] raises `pydantic.ValidationError` when a
     param that play reads has a value play can't use, so `model_validate` refuses an adventure or a save whose
-    spell has one. A whole number is checked with `int()`, as play reads it, so `"3"` and `True` pass. A flag is
+    spell has one. A whole number is checked with `int()`, as play reads it, so `"3"` passes, and a boolean is
+    refused. A flag is
     read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and `"false"` in
     any letter case are false, and any other value is refused. A dice expression is checked with
     [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:

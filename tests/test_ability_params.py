@@ -239,7 +239,7 @@ def test_the_sweep_battle_reaches_the_reader_of_each_tag(tag):
 @pytest.mark.parametrize(
     ("tag", "template_id", "patch"),
     [
-        ("breath_weapon", "red_dragon", {"uses_per_day": "3", "length_feet": True}),
+        ("breath_weapon", "red_dragon", {"uses_per_day": "3"}),
         ("breath_weapon", "red_dragon", {"shape": "cone", "radius_feet": "ten"}),
         ("breath_weapon", "hellhound_3", {"per_round_chance_in_six": " 2 ", "side_feet": "ten"}),
         ("energy_drain", "wight", {"levels": "2", "xp_policy": "halfway"}),
@@ -276,6 +276,13 @@ def test_params_that_play_reads_or_ignores_still_load(tag, template_id, patch):
         ("regeneration", "troll", {"while_alive": "yes"}, "while_alive param has to be true or false"),
         ("paralysis", "ghoul", {"attacks_others": 2}, "attacks_others param has to be true or false"),
         ("surprise", "basilisk", {"meets_gaze": "yes"}, "meets_gaze param has to be true or false"),
+        ("breath_weapon", "red_dragon", {"length_feet": True}, "length_feet param has to be a whole number"),
+        (
+            "initiative",
+            "shrew_giant",
+            {"second_attack_modifier": True},
+            "second_attack_modifier param has to be a whole",
+        ),
     ],
 )
 def test_a_param_play_cant_read_is_refused_with_the_tag_and_key(tag, template_id, patch, message):

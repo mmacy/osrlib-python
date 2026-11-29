@@ -867,7 +867,8 @@ class MonsterAbility(_Model):
 
     Constructing the ability raises `pydantic.ValidationError` when a param that play reads has a value play can't
     use, so `model_validate` refuses an adventure, a content pack, or a save that contains such a monster. A whole
-    number is checked with `int()`, as play reads it, so `"90"` and `True` pass. A flag is read by its meaning:
+    number is checked with `int()`, as play reads it, so `"90"` passes, and a boolean is refused. A flag is read by
+    its meaning:
     `True`, `1`, and `"true"` in any letter case are true, `False`, `0`, and `"false"` in any letter case are false,
     and any other value is refused. The checked params, by tag:
 

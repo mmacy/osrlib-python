@@ -853,6 +853,7 @@ def _built_in_document(spell_id: str, mode_key: str, patch: dict[str, object], *
             "ability score must be in 3-18, got 99",
         ),
         ("raise_dead", "destroy_undead", False, {"undead_only": "yes"}, "undead_only param has to be true or false"),
+        ("magic_missile", "missiles", False, {"missiles_step": True}, "missiles_step param has to be a whole number"),
     ],
 )
 def test_a_spell_param_play_cant_read_is_refused_with_the_mode_and_key(spell_id, mode_key, reversed, patch, message):
@@ -864,7 +865,7 @@ def test_a_spell_param_play_cant_read_is_refused_with_the_mode_and_key(spell_id,
 @pytest.mark.parametrize(
     ("spell_id", "mode_key", "patch"),
     [
-        ("magic_missile", "missiles", {"missiles_base": "3", "missiles_step": True}),
+        ("magic_missile", "missiles", {"missiles_base": "3"}),
         ("magic_missile", "missiles", {"missiles_step": 0, "missiles_per_levels": -5}),
         ("cure_light_wounds", "heal", {"dice": "1d4-1"}),
         ("dispel_magic", "dispel", {"survival_pct_per_level": "10"}),

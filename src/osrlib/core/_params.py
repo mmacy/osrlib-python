@@ -17,10 +17,14 @@ from osrlib.errors import ContentValidationError
 def _whole_number_param(params: Mapping[str, Any], key: str, default: int = 0) -> int:
     """Return a param as `int()` reads it, or `default` when the params don't have the key.
 
+    A boolean isn't a whole number, although Python's `int()` reads `True` as 1, so it's refused.
+
     Raises:
-        ValueError: If `int()` can't read the value.
+        ValueError: If the value is a boolean, or `int()` can't read it.
     """
     value = params.get(key, default)
+    if isinstance(value, bool):
+        raise ValueError(f"the {key} param has to be a whole number, got {value!r}")
     try:
         return int(value)
     except TypeError, ValueError:
