@@ -138,6 +138,30 @@ def test_a_save_from_before_the_record_loads_with_nothing_learned():
     assert picks(loaded)[THIEF] == ()
 
 
+def test_an_older_save_of_a_door_the_party_opened_and_shut_matches_its_replay():
+    """A save from osrlib 2.16.0 or earlier has `opened_by_party` and no record on a door the party opened."""
+    session = vault_session()
+    assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+    assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
+    document = json.loads(json.dumps(save_game(session)))
+    door = _find_door(document, NORTH_REF)
+    del door["known_not_locked"]
+    assert door["opened_by_party"] and not door["open"]
+
+    loaded = load_game(document)
+    replayed = replay_game(
+        session.master_seed,
+        party_to_document(build_party().members),
+        session.adventure,
+        session.ruleset,
+        list(session.command_log),
+    )
+
+    assert not loaded.dungeon_state.doors[NORTH_REF].known_not_locked
+    assert view(loaded) == view(replayed)
+    assert picks(loaded)[THIEF] == NOT_LOCKED
+
+
 def _find_door(document: dict, ref: str) -> dict:
     """The saved state of the door at `ref`, wherever the save document keeps the dungeon state."""
     stack: list = [document]

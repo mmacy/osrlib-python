@@ -716,7 +716,7 @@ class ItemAcquiredEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carries the pieces once the
     event has happened, so the view built after the command names them too. Show the name in place of the kind in a
-    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier
+    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier
     wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
@@ -820,7 +820,7 @@ class ItemsDroppedEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the pieces, so the
     view built before the command named them. Show the name in place of the kind in a list. It's empty on an event that
-    lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
@@ -873,7 +873,7 @@ class ItemsLeftBehindEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
     cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
-    on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
@@ -930,7 +930,7 @@ class ItemsGivenEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. Both members are in the party, so the
     views built before and after the command name the pieces too. Show the name in place of the kind in a list. It's
-    empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    empty on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
@@ -1424,7 +1424,7 @@ class LootDroppedEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
     cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
-    on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
@@ -2442,7 +2442,7 @@ class TreasureSoldEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the pieces, so the
     view built before the command named them, and no view built after it does. Show the name in place of the kind in a
-    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier
+    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier
     wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
@@ -3014,7 +3014,7 @@ class ItemsRemovedEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the piece, so the view
     built before the command named it, and no view built after it does. Show the name in place of the kind in a list.
-    It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from

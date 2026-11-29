@@ -1846,13 +1846,15 @@ class DoorState(_Model):
     """Whether the party has learned that this door, which has no lock, isn't locked. A thief's
     [`PickLock`][osrlib.crawl.commands.PickLock] that finds no lock sets it, and so does an
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] that opens the door or a
-    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] attempt, because both refuse a locked door. Only a door whose
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] attempt at a stuck door, whether or not the door gives, because
+    both commands refuse a locked door. Only a door whose
     [`DoorSpec.locked`][osrlib.crawl.dungeon.DoorSpec.locked] is false gets it, and nothing clears it, because a
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can't lock such a door. For a door with a lock, `unlocked`
     records what the party knows instead. While it's true,
     [`EdgeView.pick_lock_rejections`][osrlib.crawl.views.EdgeView.pick_lock_rejections] contains
-    `exploration.lock.not_locked` for every thief at the door. A save from osrlib 2.15.0 or earlier has no such field
-    and loads with it false."""
+    `exploration.lock.not_locked` for every thief at the door. A save from osrlib 2.16.0 or earlier has no such field
+    and loads with it false. The party still knows a door in such a save that it opened, because the pick-lock check
+    also reads `opened_by_party`, so the save gives the same view as a replay of its command log."""
 
     # `DungeonState.door` sets this hook on a state it returns for a door with no entry. Setting a field
     # calls the hook, which stores the state in `DungeonState.doors`. Reading the state never adds an entry.

@@ -129,9 +129,9 @@ def _known_door(session, direction: Direction):
 def _learn_not_locked(edge, stored: DoorState) -> None:
     """Record that the party has learned a door with no lock isn't locked, as a command past the lock check shows.
 
-    `OpenDoor` and `ForceDoor` refuse a locked door, so one that opens the door or makes an attempt shows the party
-    that the door isn't locked. A door with a lock isn't marked: its `unlocked` is what the party knows, and a
-    referee's `SetDoorState` can lock it again.
+    `OpenDoor` and `ForceDoor` refuse a locked door, so an `OpenDoor` that opens the door, or a `ForceDoor` attempt at
+    a stuck door, shows the party that the door isn't locked. A door with a lock isn't marked: its `unlocked` is what
+    the party knows, and a referee's `SetDoorState` can lock it again.
     """
     if not edge.door.locked:
         stored.known_not_locked = True
@@ -388,11 +388,13 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
     if known is None:
         return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
     edge, state = known
-    # The players know a door has no lock once play has shown them: a thief found no lock, or the party opened or
-    # tried to force the door, which OpenDoor and ForceDoor refuse when it's locked. A door standing open because the
-    # party opened it shows it too, which a save from 2.15.0 has without the record. A door that started open or
-    # that the referee opened tells them nothing.
-    lock_seen = state.known_not_locked or (state.open and state.opened_by_party)
+    # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, or the party
+    # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked.
+    # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party` and a referee can't
+    # lock a door with no lock. A save from osrlib 2.16.0 or earlier has `opened_by_party` on such a door and no
+    # record. A door that started open or that the referee opened tells them nothing. A door with a lock reads only
+    # `unlocked`, which a referee's SetDoorState can clear.
+    lock_seen = state.known_not_locked or state.opened_by_party
     if (lock_seen and not edge.door.locked) or state.unlocked:
         return (Rejection(code="exploration.lock.not_locked"),), {}
     return (), readings.session.dungeon_state.lock_failures.get(ref, {})
@@ -413,10 +415,10 @@ def _pick_lock_rejections(readings: _Readings, direction: Direction) -> dict[str
     Whether a door is locked is authored and hidden: the players learn it by trying the door. The lock check reads
     only what the party has learned, so the view and the command give the same answer at a door with a lock and at
     one without until the party learns which it is. A door counts as not locked once its state is `unlocked`, or once
-    the door has no lock and the party has learned that: its state is `known_not_locked`, or it stands open because
-    the party opened it. Every other door counts as locked, including a door that started open or that the referee
-    opened. At a door with no lock that counts as locked, the handler accepts the pick and reports that the door
-    isn't locked, with no roll and no time spent.
+    the door has no lock and the party has learned that: its state is `known_not_locked` or `opened_by_party`. Every
+    other door counts as locked, including a door that started open or that the referee opened. At a door with no
+    lock that counts as locked, the handler accepts the pick and reports that the door isn't locked, with no roll and
+    no time spent.
 
     Args:
         readings: The readings of the session, built for the thieves' ids.

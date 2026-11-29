@@ -1359,7 +1359,7 @@ class DeclarationFizzledEvent(Event):
     [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
     treasure tables rolled isn't a key, and `item_names` names it by its kind. Only a `battle.give.fizzled` event can
     have a piece, one that a member still carries. Show the name in place of the kind in a list. It's empty on an event
-    that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    that lists no such piece, and on an event from a log that osrlib 2.16.0 or earlier wrote."""
     valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from

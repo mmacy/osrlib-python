@@ -822,7 +822,8 @@ class EdgeView(_Model):
     door as for a locked one until the party has learned otherwise. The party learns it when a thief unlocks the
     door, and, for a door with no lock, when a thief's `PickLock` finds no lock, when an
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens the door, or when a
-    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] tries it, because both refuse a locked door. The session records
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] tries the door while it's stuck, whether or not it gives, because
+    both refuse a locked door. The session records
     the last three in [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], so the answer
     survives a save and a replay and stays after the door is shut. A `PickLock` at a door with no lock that the party
     hasn't learned about is accepted: it rolls nothing, spends no time, and reports
