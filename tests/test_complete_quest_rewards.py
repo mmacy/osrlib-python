@@ -8,7 +8,11 @@ the default that pays nothing, the refusal of a quest already completed, which i
 twice, and a replay that pays them exactly once.
 """
 
+import json
+from pathlib import Path
+
 from crawl_fixtures import QUEST_ID, QUEST_RECOVER, QUEST_RETURN, build_adventure, build_fetch_quest, build_party
+from osrlib.core.character import party_to_document
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.items import Coins
 from osrlib.crawl.commands import (
@@ -19,6 +23,7 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     GrantCoins,
     GrantItem,
+    IncrementFlag,
     SetFlag,
     SpawnMonsters,
     parse_command,
@@ -27,7 +32,7 @@ from osrlib.crawl.events import ItemAcquiredEvent, NoteRecordedEvent, QuestCompl
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.crawl.triggers import FIRST_LIVING_SELECTOR, PARTY_SELECTOR, ItemAcquiredPattern, TriggerSpec
-from osrlib.persistence import save_game
+from osrlib.persistence import load_game, replay_game, save_game
 
 REWARDS = (
     GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins(gp=25)),
@@ -159,3 +164,35 @@ class TestNeverTwice:
         assert not [event for event in result.events if isinstance(event, QuestCompletedEvent)]
         session.execute(CompleteObjective(quest_id=QUEST_ID, objective_id=QUEST_RECOVER))
         assert rewarded(session) == paid
+
+
+SAVE_2_16_0 = Path(__file__).parent / "saves" / "authored_quest_2.16.0.json"
+"""A save written by osrlib 2.16.0 of the fetch quest over the delve, with a trigger whose narrative names a speaker:
+the party entered the delve, which activated the quest, pulled the lever, which fired the trigger, received a rolled
+spell scroll, and had the quest completed by the referee. Nothing in it has a field this release added."""
+
+
+class TestOlderSave:
+    def test_a_2_16_0_save_loads_with_every_new_field_at_its_default_and_replays(self):
+        document = json.loads(SAVE_2_16_0.read_text())
+        assert document["engine_version"] == "2.16.0"
+        session = load_game(document)
+        assert [entry.speaker for entry in session.journal] == [None] * len(session.journal)
+        assert session.journal
+        completion = next(command for command in session.command_log if isinstance(command, CompleteQuest))
+        assert completion.grant_rewards is False
+        grant = next(command for command in session.command_log if isinstance(command, GrantItem))
+        assert grant.spell_ids == ()
+        assert [event.speaker for event in session.event_log if isinstance(event, QuestCompletedEvent)] == [None]
+        assert all(not condition.negate for trigger in session.adventure.triggers for condition in trigger.conditions)
+        replayed = replay_game(
+            session.master_seed,
+            party_to_document(build_party().members),
+            session.adventure,
+            session.ruleset,
+            session.command_log,
+            recorded_engine_version=document["engine_version"],
+        )
+        assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
+        assert session.execute(IncrementFlag(key="lever")).accepted, "a flag 2.16.0 stored as 1 counts on"
+        assert session.flags["lever"] == 2

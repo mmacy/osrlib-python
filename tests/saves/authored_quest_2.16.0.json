@@ -1,0 +1,927 @@
+{
+ "engine_version": "2.16.0",
+ "kind": "save",
+ "payload": {
+  "adventure": {
+   "description": "A two-level test dungeon.",
+   "dungeons": [
+    {
+     "id": "delve",
+     "levels": [
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           1,
+           1
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [],
+         "id": "pit_room",
+         "name": "Dusty cell",
+         "trap": {
+          "affects": "triggerer",
+          "effect": {
+           "condition": null,
+           "condition_duration_amount": null,
+           "condition_duration_dice": null,
+           "condition_duration_unit": null,
+           "damage_dice": null,
+           "fall_feet": 10,
+           "kills": false,
+           "manual": null,
+           "poison": false,
+           "save": null,
+           "transition": null,
+           "volley_dice": null
+          },
+          "kind": "room",
+          "trigger": "enter"
+         },
+         "treasure": null
+        },
+        {
+         "cells": [
+          [
+           2,
+           1
+          ],
+          [
+           3,
+           1
+          ],
+          [
+           2,
+           2
+          ],
+          [
+           3,
+           2
+          ]
+         ],
+         "description": "Bones and bedrolls.",
+         "encounter": {
+          "alignment": null,
+          "aware": false,
+          "hoard": true,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 2,
+            "template_id": "goblin"
+           }
+          ],
+          "stance": null
+         },
+         "features": [
+          {
+           "cell": [
+            3,
+            2
+           ],
+           "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 200,
+            "pp": 0,
+            "sp": 0
+           },
+           "description": "An iron-bound chest.",
+           "id": "chest",
+           "item_ids": [
+            "holy_water"
+           ],
+           "kind": "treasure_cache",
+           "magic_item_ids": [],
+           "referee_notes": "",
+           "trap": {
+            "affects": "triggerer",
+            "effect": {
+             "condition": null,
+             "condition_duration_amount": null,
+             "condition_duration_dice": null,
+             "condition_duration_unit": null,
+             "damage_dice": null,
+             "fall_feet": null,
+             "kills": true,
+             "manual": null,
+             "poison": true,
+             "save": {
+              "category": "death",
+              "modifier": 0,
+              "on_save": "negates"
+             },
+             "transition": null,
+             "volley_dice": null
+            },
+            "kind": "treasure",
+            "trigger": "open"
+           },
+           "valuables": []
+          }
+         ],
+         "id": "room_a",
+         "name": "Guard room",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "1,1:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,1:north": {
+         "door": {
+          "kind": "normal",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": true
+         },
+         "kind": "door"
+        },
+        "2,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,1:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "4,1:west": {
+         "door": {
+          "kind": "secret",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false
+         },
+         "kind": "door"
+        },
+        "4,2:north": {
+         "door": {
+          "kind": "normal",
+          "locked": true,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false
+         },
+         "kind": "door"
+        }
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "features": [],
+       "guidance": "",
+       "height": 4,
+       "number": 1,
+       "transitions": [
+        {
+         "kind": "stairs_down",
+         "position": [
+          4,
+          1
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "east",
+         "to_level_number": 2,
+         "to_position": [
+          0,
+          0
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 0,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 5
+      },
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           2,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": {
+          "alignment": null,
+          "aware": true,
+          "hoard": true,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 3,
+            "template_id": "skeleton"
+           }
+          ],
+          "stance": null
+         },
+         "features": [],
+         "id": "crypt",
+         "name": "Crypt",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        }
+       },
+       "entrance": null,
+       "features": [],
+       "guidance": "",
+       "height": 3,
+       "number": 2,
+       "transitions": [
+        {
+         "kind": "stairs_up",
+         "position": [
+          0,
+          0
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "west",
+         "to_level_number": 1,
+         "to_position": [
+          4,
+          1
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 0,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 3
+      }
+     ],
+     "name": "The Delve"
+    }
+   ],
+   "hooks": [],
+   "items": [],
+   "monsters": [],
+   "name": "The Test Delve",
+   "party": null,
+   "quests": [
+    {
+     "activation": {
+      "conditions": [],
+      "pattern": {
+       "dungeon_id": "delve",
+       "pattern_type": "dungeon_entered"
+      }
+     },
+     "completion": "all",
+     "concludes_adventure": false,
+     "id": "the-idol",
+     "name": "The Jade Idol",
+     "narrative": {
+      "completion": "The idol sits on the altar where it began.",
+      "fired": "",
+      "guidance": "",
+      "journal": "",
+      "offer": "Sister Halda wants the idol back before the new moon.",
+      "progress": "",
+      "refusal": "",
+      "speaker": "Sister Halda",
+      "success": ""
+     },
+     "objectives": [
+      {
+       "hidden": false,
+       "id": "recover-idol",
+       "name": "Recover the idol",
+       "narrative": {
+        "completion": "",
+        "fired": "",
+        "guidance": "",
+        "journal": "",
+        "offer": "",
+        "progress": "The idol is lighter than it looks.",
+        "refusal": "",
+        "speaker": "",
+        "success": ""
+       },
+       "reveal_when": null,
+       "when": {
+        "conditions": [],
+        "pattern": {
+         "item_id": "holy_water",
+         "pattern_type": "item_acquired"
+        }
+       }
+      },
+      {
+       "hidden": true,
+       "id": "return-home",
+       "name": "Walk it home",
+       "narrative": {
+        "completion": "",
+        "fired": "",
+        "guidance": "",
+        "journal": "",
+        "offer": "And then there is the matter of walking out alive.",
+        "progress": "Threshold's gate closes behind you, the idol in the pack.",
+        "refusal": "",
+        "speaker": "",
+        "success": ""
+       },
+       "reveal_when": {
+        "conditions": [],
+        "pattern": {
+         "area_id": "room_a",
+         "dungeon_id": "delve",
+         "level_number": 1,
+         "pattern_type": "area_entered"
+        }
+       },
+       "when": {
+        "conditions": [
+         {
+          "condition_type": "has_item",
+          "consumes": false,
+          "item_id": "holy_water"
+         }
+        ],
+        "pattern": {
+         "pattern_type": "town_entered"
+        }
+       }
+      }
+     ],
+     "rewards": [
+      {
+       "amount": 200,
+       "character_id": "@party",
+       "command_type": "award_xp",
+       "source": null
+      }
+     ]
+    }
+   ],
+   "spells": [],
+   "town": {
+    "description": "",
+    "healing_prices": {},
+    "name": "Threshold",
+    "services": [
+     "inn",
+     "trader"
+    ],
+    "travel_turns": {
+     "delve": 6
+    }
+   },
+   "triggers": [
+    {
+     "conditions": [
+      {
+       "condition_type": "flag_equals",
+       "key": "door",
+       "value": "shut"
+      }
+     ],
+     "consequences": [],
+     "id": "lever",
+     "narrative": {
+      "completion": "",
+      "fired": "The lever drops.",
+      "guidance": "",
+      "journal": "Something gives below.",
+      "offer": "",
+      "progress": "",
+      "refusal": "",
+      "speaker": "the sexton",
+      "success": ""
+     },
+     "repeatable": false,
+     "when": {
+      "key": "lever",
+      "pattern_type": "flag_set",
+      "value": null
+     }
+    },
+    {
+     "conditions": [],
+     "consequences": [
+      {
+       "command_type": "set_flag",
+       "key": "goblin",
+       "source": null,
+       "value": true
+      }
+     ],
+     "id": "ogres",
+     "narrative": null,
+     "repeatable": false,
+     "when": {
+      "pattern_type": "monster_defeated",
+      "template_id": "goblin"
+     }
+    }
+   ]
+  },
+  "allocator": {
+   "counters": {
+    "character": 4,
+    "magic-item": 1
+   }
+  },
+  "battle": null,
+  "clock_rounds": 360,
+  "command_log": [
+   {
+    "command_type": "enter_dungeon",
+    "dungeon_id": "delve",
+    "source": null
+   },
+   {
+    "command_type": "activate_quest",
+    "quest_id": "the-idol",
+    "source": "quest:the-idol"
+   },
+   {
+    "command_type": "set_flag",
+    "key": "door",
+    "source": null,
+    "value": "shut"
+   },
+   {
+    "command_type": "set_flag",
+    "key": "lever",
+    "source": null,
+    "value": 1
+   },
+   {
+    "command_type": "mark_trigger_fired",
+    "narrative": "The lever drops.",
+    "source": "trigger:lever",
+    "trigger_id": "lever"
+   },
+   {
+    "command_type": "add_journal_entry",
+    "source": "trigger:lever",
+    "text": "Something gives below."
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "spell_scroll_2",
+    "quantity": 1,
+    "source": null
+   },
+   {
+    "command_type": "complete_quest",
+    "quest_id": "the-idol",
+    "source": null
+   }
+  ],
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "dungeon_state": {
+   "doors": {},
+   "emptied_caches": [],
+   "explored": {
+    "delve:1": [
+     [
+      0,
+      0
+     ]
+    ]
+   },
+   "found_traps": [],
+   "found_tricks": [],
+   "generated_caches": {},
+   "generated_lair_hoards": [],
+   "generated_treasure_areas": [],
+   "inspect_attempts": {},
+   "listen_attempts": {},
+   "location": {
+    "dungeon_id": "delve",
+    "facing": "north",
+    "kind": "dungeon",
+    "level_number": 1,
+    "position": [
+     0,
+     0
+    ]
+   },
+   "lock_failures": {},
+   "piles": {},
+   "removal_attempts": {},
+   "removed_traps": [],
+   "resolved_encounters": [],
+   "search_attempts": {},
+   "seen": {},
+   "sprung_traps": [],
+   "trap_doors": {},
+   "unnoticed_traps": []
+  },
+  "encounter": null,
+  "event_log": [
+   {
+    "code": "exploration.location.entered",
+    "display_name": "The Delve",
+    "dungeon_id": null,
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "delve",
+    "location_kind": "dungeon",
+    "narrative": null,
+    "transition_ref": null,
+    "via": "entrance",
+    "visibility": "player"
+   },
+   {
+    "code": "session.quest.activated",
+    "event_type": "quest_activated",
+    "name": "The Jade Idol",
+    "narrative": "Sister Halda wants the idol back before the new moon.",
+    "quest_id": "the-idol",
+    "visibility": "player"
+   },
+   {
+    "code": "session.flag.set",
+    "event_type": "flag_set",
+    "key": "door",
+    "value": "shut",
+    "visibility": "referee"
+   },
+   {
+    "code": "session.flag.set",
+    "event_type": "flag_set",
+    "key": "lever",
+    "value": 1,
+    "visibility": "referee"
+   },
+   {
+    "code": "session.trigger.fired",
+    "event_type": "trigger_fired",
+    "narrative": "The lever drops.",
+    "trigger_id": "lever",
+    "visibility": "referee"
+   },
+   {
+    "code": "session.journal.entry_added",
+    "event_type": "journal_entry_added",
+    "rounds": 360,
+    "text": "Something gives below.",
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "magic-item-0001"
+    ],
+    "item_names": {
+     "magic-item-0001": "scroll"
+    },
+    "item_names_plural": {
+     "magic-item-0001": "scrolls"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "code": "session.quest.completed",
+    "event_type": "quest_completed",
+    "name": "The Jade Idol",
+    "narrative": "The idol sits on the altar where it began.",
+    "quest_id": "the-idol",
+    "visibility": "player"
+   }
+  ],
+  "exploration": {
+   "alerted_areas": [],
+   "heard_areas": [],
+   "last_prepared_sleep": {},
+   "noise_since_check": false,
+   "odometer_thirds": 0,
+   "provisions_day": 0,
+   "sleep_count": 0,
+   "turns_since_rest": 0,
+   "wandering_counter": 0
+  },
+  "fired_triggers": [
+   "lever"
+  ],
+  "flags": {
+   "door": "shut",
+   "lever": 1
+  },
+  "journal": [
+   {
+    "rounds": 360,
+    "text": "Sister Halda wants the idol back before the new moon."
+   },
+   {
+    "rounds": 360,
+    "text": "Something gives below."
+   },
+   {
+    "rounds": 360,
+    "text": "The idol sits on the altar where it began."
+   }
+  ],
+  "ledger": {
+   "effects": []
+  },
+  "listener_state": {
+   "osrlib.interpreter": {}
+  },
+  "master_seed": 21,
+  "mode": "exploring",
+  "monsters": [],
+  "npcs": [],
+  "party": {
+   "members": [
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "fighter",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0001",
+     "inventory": {
+      "items": [
+       {
+        "base_item_id": null,
+        "charges_remaining": null,
+        "cursed_revealed": false,
+        "identified": false,
+        "instance_id": "magic-item-0001",
+        "instance_type": "magic_item",
+        "quantity": 1,
+        "sentience": null,
+        "state": {
+         "spell_list": "cleric",
+         "spells": [
+          "cure_light_wounds",
+          "growth_of_animal"
+         ]
+        },
+        "template_id": "spell_scroll_2"
+       }
+      ],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Brakk",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "thief",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0002",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Sable",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "cleric",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0003",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Wynn",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 13
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "magic_user",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0004",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Elara",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [
+      "sleep"
+     ],
+     "stat_modifiers": [],
+     "xp": 0
+    }
+   ]
+  },
+  "quests": {
+   "the-idol": {
+    "objectives": {
+     "recover-idol": {
+      "complete": false,
+      "revealed": true
+     },
+     "return-home": {
+      "complete": false,
+      "revealed": false
+     }
+    },
+    "status": "completed"
+   }
+  },
+  "rng_streams": {
+   "effects": {
+    "inc": 315281498630863548472442499383581199711,
+    "state": 212305229760147444865682963842332160668
+   },
+   "treasure": {
+    "inc": 71902289779642106543069209520632252559,
+    "state": 203193893047627142926018329763557339083
+   }
+  },
+  "ruleset": {
+   "ability_score_method": "3d6",
+   "aoe_friendly_fire": true,
+   "back_stab_needs_both_skills": true,
+   "deprivation_penalties": false,
+   "encumbrance": "basic",
+   "failed_trap_removal_springs": true,
+   "formation_width_limit": true,
+   "hd5_counts_as_magical": false,
+   "hp_reroll_at_first_level": false,
+   "individual_initiative": false,
+   "magic_item_death_save": true,
+   "max_hp_at_first_level": false,
+   "thac0_arithmetic": false,
+   "variable_weapon_damage": true,
+   "weapon_reload": false,
+   "xp_award_timing": "on_return"
+  },
+  "treasure_snapshot_cp": 0
+ },
+ "schema_version": 4
+}
