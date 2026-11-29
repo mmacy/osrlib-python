@@ -2207,11 +2207,13 @@ class DungeonState(_Model):
     `removed_traps` or `sprung_traps`. Arming the trap again with `SetTrapState` takes it off this list."""
     reset_traps: list[str] = []
     """The room traps with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set that have sprung in
-    play, as area references. Each one armed itself again, so it isn't in `sprung_traps`, and it still rolls
-    when the party triggers it. The party saw it spring, so the player view shows it as `"sprung"` until a
-    [`Search`][osrlib.crawl.commands.Search] finds it. A referee's
-    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] that arms a trap the party knows of takes it off this
-    list. A save from osrlib 2.16.0 or earlier has none."""
+    play, as area references. A trap here armed itself again when it sprang, so springing it in play doesn't put
+    it in `sprung_traps`. This list records only that the party saw the trap go off. Whether the trap rolls comes
+    from the other records, which can hold it at the same time: `found_traps` once a
+    [`Search`][osrlib.crawl.commands.Search] finds it, and `sprung_traps` or `removed_traps` once a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] springs or disarms it. A trap here and in none of those
+    still rolls when the party triggers it, and the player view shows it as `"sprung"`. A `SetTrapState` that
+    arms a trap the party knows of takes it off this list. A save from osrlib 2.16.0 or earlier has none."""
     found_tricks: list[str] = []
     """The construction tricks the party has found with a
     [`Search`][osrlib.crawl.commands.Search] for construction, as feature references."""

@@ -831,9 +831,11 @@ class EdgeView(_Model):
 
     When an edge has more than one known trap, it shows the one that can still hurt: `"sprung"` wins over
     `"found"`, and `"found"` wins over `"removed"`. A trap that resets shows `"sprung"` and can roll again, and a
-    found or removed trap can't. The field never names or describes the area. It's `None` on an edge with no trap the party knows
-    of, on a wall, and on an undiscovered secret door, which the view shows as a wall. A `PlayerView` that osrlib
-    2.16.0 or earlier built validates unchanged."""
+    found or removed trap can't. osrlib 2.16.0 and earlier ranked `"removed"` over `"sprung"` over `"found"`.
+
+    The field never names or describes the area. It's `None` on an edge with no trap the party knows of, on a
+    wall, and on an undiscovered secret door, which the view shows as a wall. A `PlayerView` that osrlib 2.16.0
+    or earlier built validates unchanged."""
     listen_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor] at this door now, for each
     party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
