@@ -882,7 +882,9 @@ class ScriptedPolicy:
     returns a list of [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s.
 
     A monster with a breath weapon uses it while the nearest member the group can see is within the
-    breath's length:
+    breath's length and the breath would reach someone. A breath that hits one target, like the
+    hellhound's, reaches no one while every member of the first row toward the group is invisible, and
+    then the monster takes its next action:
 
     - When the breath weapon has a number of uses per day, the monster breathes if it hasn't
       breathed yet that day. After that, it breathes or attacks with equal chance while uses remain,
@@ -1037,7 +1039,11 @@ class ScriptedPolicy:
             if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
                 continue  # the round handler resolves confusion, not the policy
             breath = monster.template.ability("breath_weapon")
-            if breath is not None and _breath_usable(monster, nearest):
+            if (
+                breath is not None
+                and _breath_usable(monster, nearest)
+                and _breath_reaches(session, breath.params, group, placement)
+            ):
                 chance_in_six = _optional_whole_number_param(breath.params, "per_round_chance_in_six")
                 uses_per_day = _optional_whole_number_param(breath.params, "uses_per_day")
                 if chance_in_six is not None:
@@ -1490,6 +1496,19 @@ def _pick_routine(monster: MonsterInstance, stream) -> int | None:
     if len(candidates) < 2:
         return None
     return candidates[stream.randbelow(len(candidates))]
+
+
+def _breath_reaches(session, params: Mapping[str, Any], group, placement: _Placement) -> bool:
+    """Whether a breath with these `breath_weapon` params would reach anyone, as `_resolve_breath` picks its targets.
+
+    A breath that hits one target reaches someone while the first row toward the group has a member the monsters can
+    see (see `_first_row_seen`). An area breath reaches the rows its footprint covers (see `_area_rows`), and its
+    shape always has a size, because a template whose area breath has none is refused when it's built. The call reads
+    state and takes no draw.
+    """
+    if str(params.get("targeting")) == "single":
+        return bool(_first_row_seen(session, group, placement))
+    return bool(_area_rows(group, placement, str(params.get("shape", "cone")), params))
 
 
 def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
