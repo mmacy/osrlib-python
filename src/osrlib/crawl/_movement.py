@@ -143,6 +143,16 @@ def _handle_reorder_party(session, command: ReorderParty) -> tuple[list[Rejectio
     return [], [PartyReorderedEvent(order=tuple(command.order))]
 
 
+def _most_columns(session) -> int:
+    """The largest `SetPartyColumns` the session accepts: every member of the party, or the setting in force if larger.
+
+    The dead count, because a dead member keeps a place in the party and can be raised, so a death never takes the
+    setting in force out of bounds. A `RemoveMember` can leave fewer members than the setting, and the setting in
+    force then stays sendable too.
+    """
+    return max(len(session.party.members), session.party.columns or 0)
+
+
 def _party_columns_rejections(session, columns: int | None) -> list[Rejection]:
     """Why the session would refuse a `SetPartyColumns` with `columns` now, or nothing when it accepts one.
 
@@ -157,9 +167,7 @@ def _party_columns_rejections(session, columns: int | None) -> list[Rejection]:
                 params={"command": SetPartyColumns.model_fields["command_type"].default, "mode": session.mode.value},
             )
         ]
-    # Every member counts, the dead too: a dead member keeps a place in the party and can be raised, so the
-    # current setting stays sendable after a death.
-    most = len(session.party.members)
+    most = _most_columns(session)
     if columns is not None and not 1 <= columns <= most:
         return [Rejection(code="exploration.party.bad_columns", params={"columns": columns, "max_columns": most})]
     return []

@@ -166,7 +166,7 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
-from osrlib.crawl._movement import _party_columns_rejections
+from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
@@ -2068,7 +2068,8 @@ class PlayerView(_Model):
     party_columns_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] now, for each value
     it can take, keyed by the value: `"none"` for `columns=None`, then `"1"`, `"2"`, and so on up to the number of
-    members in the party, the dead included, so the current setting always has a key.
+    members in the party, the dead included, or to `party_columns` when that's larger, as after a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. So the setting in force always has a key.
 
     Read it to offer a choice of formation with the choices the session would refuse disabled. Each value is a tuple
     of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `SetPartyColumns`
@@ -2888,7 +2889,7 @@ def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
 
 def _party_columns_offers(session) -> dict[str, tuple[Rejection, ...]]:
     """The view's `party_columns_rejections`, from the check `SetPartyColumns` runs."""
-    values: list[int | None] = [None, *range(1, len(session.party.members) + 1)]
+    values: list[int | None] = [None, *range(1, _most_columns(session) + 1)]
     return {
         "none" if value is None else str(value): tuple(_party_columns_rejections(session, value)) for value in values
     }

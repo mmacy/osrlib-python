@@ -471,7 +471,8 @@ class TestTheBoundIsTheWholeParty:
 
         offers = player(game).party_columns_rejections
 
-        assert list(offers) == ["none", "1", "2", "3", "4", "5"]
+        assert list(offers) == ["none", "1", "2", "3", "4", "5", "6"], "the setting in force keeps its key"
+        assert game.execute(SetPartyColumns(columns=6)).accepted
         assert game.execute(SetPartyColumns(columns=5)).accepted
         refused = game.execute(SetPartyColumns(columns=6))
         assert [(r.code, dict(r.params)) for r in refused.rejections] == [

@@ -671,8 +671,9 @@ class SetPartyColumns(Command):
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the session has ended.
-        - `exploration.party.bad_columns` - `columns` is less than 1 or more than the members in the party, the
-          dead included. The `columns` param is the number sent, and `max_columns` is the number of members.
+        - `exploration.party.bad_columns` - `columns` is less than 1, or more than the members in the party, the
+          dead included, and more than the setting in force. The `columns` param is the number sent, and
+          `max_columns` is the largest number the session accepts.
 
     Events:
         A [`PartyColumnsSetEvent`][osrlib.crawl.events.PartyColumnsSetEvent] with the new setting.
@@ -730,8 +731,9 @@ class SetPartyColumns(Command):
     stand as many abreast as the space allows, which is how a party stands until it sends this command. The bound
     counts the dead, because a dead member keeps a place in the party until a
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes them out, and can be raised. So a setting sent while
-    every member lived can be sent again after a death. A rank never holds more members than are living. The
-    session refuses any other number with `exploration.party.bad_columns`."""
+    every member lived can be sent again after a death. The setting in force is always accepted, even after a
+    `RemoveMember` leaves fewer members than it. A rank never holds more members than are living. The session
+    refuses any other number with `exploration.party.bad_columns`."""
 
 
 class OpenDoor(Command):
