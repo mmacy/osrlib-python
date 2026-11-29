@@ -134,6 +134,7 @@ from osrlib.core.items import (
     Inventory,
     ItemInstance,
     MagicItemInstance,
+    ValuableInstance,
     _goods_name_fields,
     _item_name_fields,
 )
@@ -141,7 +142,7 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatal
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
-from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
+from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
@@ -171,6 +172,7 @@ from osrlib.crawl.commands import (
     EndEncounter,
     GrantCoins,
     GrantItem,
+    GrantValuable,
     HealMember,
     IdentifyItem,
     IncrementFlag,
@@ -2747,24 +2749,79 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
     ]
 
 
+def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tuple[list[Rejection], list[Event]]:
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if command.value_gp is None:
+        # A rolled piece is made as the treasure tables make one, on the treasure stream, and then takes the
+        # command's name, phrase, and weight.
+        piece = _generate_valuable(
+            command.kind, stream=session.streams.get(TREASURE_STREAM), allocator=session.allocator
+        )
+        name = command.name or piece.name
+        weight = piece.weight_coins if command.weight_coins is None else command.weight_coins
+        piece = piece.model_copy(update={"name": name, "phrase": command.phrase, "weight_coins": weight})
+    else:
+        weight = command.weight_coins
+        if weight is None:
+            weight = next(row.weight_coins for row in load_equipment().treasure_weights if row.id == command.kind)
+        piece = ValuableInstance(
+            instance_id=session.allocator.allocate("valuable"),
+            kind=command.kind,
+            name=command.name,
+            phrase=command.phrase,
+            value_gp=command.value_gp,
+            weight_coins=weight,
+        )
+    member.inventory.valuables.append(piece)
+    return [], [
+        ItemAcquiredEvent(
+            character_id=_member_id(member),
+            item_ids=(piece.instance_id,),
+            origin="grant",
+            **_goods_name_fields([piece]),
+        )
+    ]
+
+
+def _authored_roll(session: GameSession, expression: str) -> tuple[int, Event]:
+    """Roll a command's dice on the adjudication stream: the amount, at least 1, and the referee's event for the roll.
+
+    A handler calls it only after every check has passed, so a refused command draws nothing.
+    """
+    from osrlib.core.dice import roll
+
+    result = roll(expression, session.streams.get(ADJUDICATION_STREAM))
+    return max(1, result.total), DiceRolledEvent(expression=expression, total=result.total, rolls=result.rolls)
+
+
 def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list[Rejection], list[Event]]:
     try:
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
-    if command.coins.total_coins == 0:
+    if command.coins is not None and command.coins.total_coins == 0:
         return [Rejection(code="items.coins.nothing_named", params={"character": command.character_id})], []
+    events: list[Event] = []
+    coins = command.coins
+    if command.coins_dice is not None:
+        count, rolled = _authored_roll(session, command.coins_dice)
+        events.append(rolled)
+        coins = Coins(**{command.denomination: count})
+    assert coins is not None  # the model requires one of the two
     purse = member.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
-        setattr(purse, denomination, getattr(purse, denomination) + getattr(command.coins, denomination))
-    events: list[Event] = [
+        setattr(purse, denomination, getattr(purse, denomination) + getattr(coins, denomination))
+    events.append(
         ItemAcquiredEvent(
             character_id=_member_id(member),
-            coins_gp_value=command.coins.value_gp,
-            coins=command.coins,
+            coins_gp_value=coins.value_gp,
+            coins=coins,
             origin="grant",
         )
-    ]
+    )
     return [], events
 
 
@@ -3335,7 +3392,9 @@ def _expand_selectors(
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
     the same way.
     """
-    if not isinstance(command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
+    if not isinstance(
+        command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
+    ):
         return [command]
     living = session.party.living_members()
     if command.character_id == PARTY_SELECTOR:
@@ -3855,9 +3914,15 @@ def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[
         kind="referee",
         destructive=command.destructive,
     )
-    events = deal_damage(
+    rolled: list[Event] = []
+    amount = command.amount
+    if command.amount_dice is not None:
+        amount, dice_event = _authored_roll(session, command.amount_dice)
+        rolled.append(dice_event)
+    assert amount is not None  # the model requires one of the two
+    events = rolled + deal_damage(
         member,
-        command.amount,
+        amount,
         source=source,
         clock=session.clock,
         ruleset=session.ruleset,
@@ -3883,11 +3948,15 @@ def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list
     reason = None
     if Condition.WEAKENED in held:
         reason = Condition.WEAKENED.value
-    elif command.source == "magical" and Condition.DISEASED in held:
+    elif command.healing_source == "magical" and Condition.DISEASED in held:
         reason = Condition.DISEASED.value
     if reason is not None:
         return [Rejection(code="party.heal.blocked", params={"character": _member_id(member), "reason": reason})], []
-    return [], apply_healing(member, command.amount, source=command.source)
+    if command.amount_dice is None:
+        assert command.amount is not None  # the model requires one of the two
+        return [], apply_healing(member, command.amount, source=command.healing_source)
+    amount, rolled = _authored_roll(session, command.amount_dice)
+    return [], [rolled, *apply_healing(member, amount, source=command.healing_source)]
 
 
 def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
@@ -3990,6 +4059,7 @@ _REFEREE_HANDLERS = {
     HealMember: _handle_heal_member,
     SetMemberCondition: _handle_set_member_condition,
     ClearMemberCondition: _handle_clear_member_condition,
+    GrantValuable: _handle_grant_valuable,
 }
 
 

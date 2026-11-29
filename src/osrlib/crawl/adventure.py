@@ -63,9 +63,12 @@ from osrlib.crawl.commands import (
     _ADVANCE_DAYS_LIMIT,
     AwardXP,
     ConsequenceCommand,
+    DamageMember,
     GrantCoins,
     GrantItem,
+    GrantValuable,
     HealingService,
+    HealMember,
     PlaceParty,
     RemoveCoins,
     RemoveItem,
@@ -889,7 +892,10 @@ def _validate_consequence(
     quest's rewards alike. `site` is the subject at the start of each error line, like
     `trigger 'reward': consequence 0` or `quest 'the-idol': reward 0`.
     """
-    if isinstance(consequence, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
+    if isinstance(
+        consequence,
+        GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable,
+    ):
         # Character ids are allocated per session, so a document can never contain one:
         # authored consequences address the party through the selectors. Only a `RemoveItem`
         # takes the carrier selector, because only a removal of an item has a carrier to look for.

@@ -12,6 +12,7 @@ from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     CONSEQUENCE_COMMAND_CLASSES,
     BattleDeclaration,
+    Command,
     CommandResult,
     ConsequenceCommand,
     MoveParty,
@@ -56,6 +57,7 @@ REFEREE_COMMANDS = {
     "set_hidden_state",
     "increment_flag",
     "resolve_area",
+    "grant_valuable",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -181,6 +183,7 @@ def sample_command(command_class):
         "SetHiddenState": dict(dungeon_id="delve", level_number=1, feature_id="flagstone", found=True),
         "IncrementFlag": dict(key="crypt.skeletons_destroyed", by=2),
         "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
+        "GrantValuable": dict(character_id="pc-1", kind="gem", name="Black pearl", value_gp=100),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -270,9 +273,7 @@ class TestConsequenceCensus:
             "remove_member",
             # A judgment about what one member carries now, which no document written before play can make.
             "set_carrying_treasure",
-            # A fixed amount or a member's state, where an authored harm needs dice the interpreter would roll.
-            "damage_member",
-            "heal_member",
+            # A referee's ruling on one member's state, which no document written before play can make.
             "set_member_condition",
             "clear_member_condition",
         }
@@ -282,14 +283,23 @@ class TestConsequenceCensus:
         names = [cls.__name__ for cls in CONSEQUENCE_COMMAND_CLASSES]
         assert len(set(names)) == len(names)
 
-    def test_the_character_addressing_consequences_are_exactly_five(self):
+    def test_the_character_addressing_consequences_are_the_selector_sites(self):
         # Two sites enumerate these classes by hand and must grow together when they do:
         # `Interpreter._expand` (which turns a party selector into concrete commands)
         # and `_validate_consequence` in adventure.py (which rejects a literal id). A new
         # consequence class carrying `character_id` that skipped both would silently
         # take a selector string as a character id.
         addressing = {cls.__name__ for cls in CONSEQUENCE_COMMAND_CLASSES if "character_id" in cls.model_fields}
-        assert addressing == {"GrantItem", "GrantCoins", "AwardXP", "RemoveItem", "RemoveCoins"}
+        assert addressing == {
+            "GrantItem",
+            "GrantCoins",
+            "AwardXP",
+            "RemoveItem",
+            "RemoveCoins",
+            "DamageMember",
+            "HealMember",
+            "GrantValuable",
+        }
 
     def test_the_union_members_are_the_census_in_order(self):
         # The union is spelled out for the type checker; this is the tripwire that
@@ -332,3 +342,13 @@ def test_the_temple_price_list_and_the_purchase_command_name_the_same_services()
     from osrlib.crawl.exploration import HEALING_SERVICES
 
     assert set(get_args(PurchaseHealing.model_fields["service"].annotation)) == set(HEALING_SERVICES)
+
+
+@pytest.mark.parametrize("command_class", ALL_COMMAND_CLASSES, ids=lambda cls: cls.__name__)
+def test_no_command_redeclares_a_field_of_the_base_class(command_class):
+    """A field named as one of `Command`'s own takes its place, as `HealMember.source` did in 2.18.0 (#549)."""
+    for name, field in Command.model_fields.items():
+        if name == "command_type":
+            continue
+        assert command_class.model_fields[name].annotation == field.annotation, name
+        assert command_class.model_fields[name].default == field.default, name

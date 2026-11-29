@@ -100,6 +100,9 @@ class TestConsequenceSurface:
             "SetHiddenState": dict(dungeon_id="delve", level_number=1, x=2, y=0, found=True),
             "IncrementFlag": dict(key="crypt.skeletons_destroyed"),
             "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
+            "DamageMember": dict(character_id="@party", amount_dice="1d6"),
+            "HealMember": dict(character_id="@first", amount_dice="1d6+1", healing_source="natural"),
+            "GrantValuable": dict(character_id="@first", kind="gem", value_gp=100),
         }
         for command_class in CONSEQUENCE_COMMAND_CLASSES:
             command = command_class(**samples[command_class.__name__])

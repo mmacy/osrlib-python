@@ -1037,3 +1037,19 @@ def test_every_text_field_of_a_player_event_is_withheld_or_allowed_with_a_reason
         f"declare each of these withheld in _WITHHELD_FROM_PLAYERS or allow it here: {unaccounted}"
     )
     assert set(ALLOWED) <= seen, f"allowed fields that no player event has: {sorted(set(ALLOWED) - seen)}"
+
+
+def test_a_granted_valuables_name_and_phrase_are_authored_text_the_players_read():
+    """`GrantValuable.name` and `phrase` are for the players, as `ValuableSpec`'s are, so the copy keeps them."""
+    from osrlib.crawl.commands import GrantValuable
+
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+    adventure = Adventure(name="A", town=TownSpec(name="T"), dungeons=(DungeonSpec(id="d", name="D", levels=(level,)),))
+    session = GameSession.new(build_party(), adventure, seed=1)
+    member = session.party.members[0].id
+    result = session.execute(
+        GrantValuable(character_id=member, kind="gem", name="Black pearl", phrase="the hermit's pearl", value_gp=100)
+    )
+    (event,) = result.events
+    text = player_text(event)
+    assert "Black pearl" in text and "the hermit's pearl" in text

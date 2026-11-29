@@ -750,8 +750,8 @@ class ItemAcquiredEvent(Event):
     Emitted by [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] once per carrier
     who took a share, by
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] in town, and by
-    the referee's [`GrantItem`][osrlib.crawl.commands.GrantItem] and
-    [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
+    the referee's [`GrantItem`][osrlib.crawl.commands.GrantItem],
+    [`GrantCoins`][osrlib.crawl.commands.GrantCoins], and [`GrantValuable`][osrlib.crawl.commands.GrantValuable].
 
     It reports what changed hands, not what the character now carries. Read the
     inventory itself from [`GameSession.view`][osrlib.crawl.session.GameSession.view]
@@ -794,7 +794,8 @@ class ItemAcquiredEvent(Event):
     """Where the goods came from: `"treasure"` for a share of a haul taken with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], `"purchase"` for gear bought with
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment], and `"grant"` for a referee's
-    [`GrantItem`][osrlib.crawl.commands.GrantItem] or [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
+    [`GrantItem`][osrlib.crawl.commands.GrantItem], [`GrantCoins`][osrlib.crawl.commands.GrantCoins], or
+    [`GrantValuable`][osrlib.crawl.commands.GrantValuable].
     Every command that emits this event fills it, so it is `None` only on an event loaded from a save
     written before the field existed."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()

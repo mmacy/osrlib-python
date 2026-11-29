@@ -170,7 +170,7 @@ class TestHealMember:
         session.execute(SetMemberCondition(character_id=FIGHTER, condition=Condition.WEAKENED))
         session.execute(DamageMember(character_id=FIGHTER, amount=1))
         before = save_game(session)
-        result = session.execute(HealMember(character_id=FIGHTER, amount=1, source="natural"))
+        result = session.execute(HealMember(character_id=FIGHTER, amount=1, healing_source="natural"))
         assert [(rejection.code, dict(rejection.params)) for rejection in result.rejections] == [
             ("party.heal.blocked", {"character": FIGHTER, "reason": "weakened"})
         ]
@@ -183,7 +183,7 @@ class TestHealMember:
         refused = session.execute(HealMember(character_id=FIGHTER, amount=1))
         assert [dict(rejection.params)["reason"] for rejection in refused.rejections] == ["diseased"]
         hp = _hp(session)
-        assert session.execute(HealMember(character_id=FIGHTER, amount=1, source="natural")).accepted
+        assert session.execute(HealMember(character_id=FIGHTER, amount=1, healing_source="natural")).accepted
         assert _hp(session) == hp + 1
 
 
