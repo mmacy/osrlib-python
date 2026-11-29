@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`MemberView.mode_missile_counts`][osrlib.crawl.views.MemberView.mode_missile_counts] and [`MemberView.reversed_mode_missile_counts`][osrlib.crawl.views.MemberView.reversed_mode_missile_counts] give how many missiles the member's cast of each usage of a spell shoots, keyed by spell id and then by usage key, for every usage whose [`SpellModeView.one_target_per_missile`][osrlib.crawl.views.SpellModeView.one_target_per_missile] is true (#445). A spell that an adventure bundles can have a second missile usage on different terms, and in 2.14.1 the view gave only [`MemberView.missile_counts`][osrlib.crawl.views.MemberView.missile_counts], the first usage's count, so a client that built a cast of the second usage from it sent the wrong number of targets and was refused with `magic.cast.target_count`. `missile_counts` and `reversed_missile_counts` still give the first usage's count. A `MemberView` that 2.14.1 built validates with the new maps empty.
+
 ### Fixed
 
 - [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells], [`CastSpell`][osrlib.crawl.commands.CastSpell], and [`TurnUndead`][osrlib.crawl.commands.TurnUndead] check a living member's class before they check whether the member can act (#516). `PrepareSpells` refuses a member whose class casts no spells with `magic.memorize.not_a_caster`, and `TurnUndead` refuses a member whose class can't turn undead with `magic.turning.not_a_turner`. `CastSpell` gives a member whose class casts no spells the refusals that an awake member of that class gets, which end at `magic.cast.not_memorized`. The order is the same for a built-in class and for a class that an adventure defines. In 2.14.1 and before, a sleeping, paralysed, or petrified fighter got `session.command.member_incapacitated` from all three commands. A member of a class that can do the action who can't act, and a dead member, still get `session.command.member_incapacitated`, and an id that names no party member still gets `session.command.unknown_member`.
+- A spell usage that shoots one missile per target is refused when its missile count can fall below 1 at some caster level (#449). Building the [`SpellTemplate`][osrlib.core.spells.SpellTemplate] raises `pydantic.ValidationError` for a `missiles_base` below 1, a `missiles_step` below 0, or a `missiles_per_levels` below 0 with a `missiles_step` above 0, so an adventure or a save that bundles such a spell is refused when it loads, as a `missiles_per_levels` of 0 already was. In 2.14.1 such a spell loaded: with a count of 0, a cast that named no target was accepted and did nothing, and with a negative count every cast was refused with `magic.cast.target_count`. No built-in spell is affected.
 
 ## [2.14.1] - 2026-11-29
 

@@ -546,16 +546,15 @@ def _missile_variant(spell_id: str, **params) -> SpellTemplate:
     ("params", "missiles"),
     [
         ({"missiles_base": 10**20}, 10**20 + 2),
-        ({"missiles_base": 0, "missiles_step": 0}, 0),
-        ({"missiles_base": -3, "missiles_step": 0}, -3),
     ],
-    ids=["10^20 missiles", "no missiles", "a negative count"],
+    ids=["10^20 missiles"],
 )
 def test_any_missile_count_judges_each_target_without_the_count(params, missiles):
     """The judgement never builds anything the size of the count, so a count of 10^20 answers at once.
 
-    In 2.13.0 every entry had `magic.cast.target_count` for these counts, and an earlier draft of this fix named the
-    target once per missile, which ran out of memory for the first count.
+    In 2.13.0 every entry had `magic.cast.target_count` for this count, and an earlier draft of this fix named the
+    target once per missile, which ran out of memory. A spell whose count can fall below 1 is refused when it loads
+    (#449), so this count is the one left to judge.
     """
     spell = _missile_variant("storm", **params)
     adventure = _bundling(spell)

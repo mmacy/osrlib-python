@@ -520,13 +520,35 @@ class MemberView(_Model):
     experience levels", so read the view again after the member levels up or is drained. A usage takes one target per
     missile when its [`SpellModeView.one_target_per_missile`][osrlib.crawl.views.SpellModeView.one_target_per_missile]
     is true. A reading from a scroll takes the scroll's number instead, in
-    [`SpellModeView.scroll_missile_count`][osrlib.crawl.views.SpellModeView.scroll_missile_count]. A `MemberView`
-    that osrlib 2.11.0 or earlier built validates with this map empty."""
+    [`SpellModeView.scroll_missile_count`][osrlib.crawl.views.SpellModeView.scroll_missile_count].
+
+    The count is the first such usage's count. A spell that an adventure bundles can have a second usage that takes one
+    target per missile on different terms, so read the count of the usage the player picked in
+    `mode_missile_counts`. A `MemberView` that osrlib 2.11.0 or earlier built validates with this map empty."""
     reversed_missile_counts: dict[str, int] = {}
     """How many missiles the member's cast of a spell's reverse shoots, keyed by spell id, for the spells in the same
     lists as `missile_counts` whose reverse has a usage that takes one target per missile. No built-in spell's
-    reverse has one, but a spell that an adventure bundles can. A `MemberView` that osrlib 2.11.0 or earlier built
+    reverse has one, but a spell that an adventure bundles can. The count is the first such usage's count, as in
+    `missile_counts`, so read the count of the usage the player picked in `reversed_mode_missile_counts`. A
+    `MemberView` that osrlib 2.11.0 or earlier built validates with this map empty."""
+    mode_missile_counts: dict[str, dict[str, int]] = {}
+    """How many missiles the member's cast of each usage of a spell shoots, keyed by spell id and then by usage key,
+    for the spells in `missile_counts`, such as `{"magic_missile": {"missiles": 3}}` for a 6th-level magic-user. A
+    cast of a usage takes exactly this many targets, and the session refuses any other number with
+    `magic.cast.target_count`.
+
+    A spell's entry lists every usage of its normal form whose
+    [`SpellModeView.one_target_per_missile`][osrlib.crawl.views.SpellModeView.one_target_per_missile] is true, and
+    no other usage, because a usage that shoots no missiles takes the number of targets that its `min_targets` and
+    `max_targets` allow. The first usage's count equals the spell's count in `missile_counts`. Every built-in spell
+    has at most one such usage, but a spell that an adventure bundles can have more, each with its own count. Read
+    the view again after the member levels up or is drained. A `MemberView` that osrlib 2.14.1 or earlier built
     validates with this map empty."""
+    reversed_mode_missile_counts: dict[str, dict[str, int]] = {}
+    """How many missiles the member's cast of each usage of a spell's reverse shoots, keyed by spell id and then by
+    usage key, for the spells in `reversed_missile_counts`. Each entry lists the reverse's usages whose
+    `one_target_per_missile` is true, as `mode_missile_counts` lists the normal form's. A `MemberView` that osrlib
+    2.14.1 or earlier built validates with this map empty."""
     reverses_at: Literal["memorize", "cast"] | None = None
     """When the member chooses the form of a spell that reverses: `"memorize"`, `"cast"`, or `None` for a
     class that casts nothing.
@@ -1576,8 +1598,10 @@ class SpellModeView(_Model):
     """True for a usage that shoots missiles and takes one target for each, such as *magic missile*'s. Name a
     creature more than once to send it more missiles. The number of targets has to equal the number of missiles,
     which grows with the caster's level, and the session refuses any other number with `magic.cast.target_count`.
-    Read the caster's number in [`MemberView.missile_counts`][osrlib.crawl.views.MemberView.missile_counts], or
-    `scroll_missile_count` for a reading from a scroll."""
+    Read the caster's number for this usage in
+    [`MemberView.mode_missile_counts`][osrlib.crawl.views.MemberView.mode_missile_counts], or in
+    [`MemberView.reversed_mode_missile_counts`][osrlib.crawl.views.MemberView.reversed_mode_missile_counts] for a
+    usage of the reverse, and `scroll_missile_count` for a reading from a scroll."""
     scroll_missile_count: int | None = None
     """How many targets a reading of the spell from a scroll takes, for a usage whose `one_target_per_missile` is
     true. A scroll's spell resolves at the lowest level that could cast it, whatever the reader's level, so every
@@ -2809,35 +2833,43 @@ def _form_modes(spell: SpellTemplate, *, reversed: bool) -> tuple[SpellMode, ...
     return spell.reversed_form.modes if reversed and spell.reversed_form is not None else spell.modes
 
 
-def _missile_counts(session, member, spell_ids) -> tuple[dict[str, int], dict[str, int]]:
-    """The member view's `missile_counts` and `reversed_missile_counts`, for the spell ids the member's sheet shows.
+def _missile_counts(
+    session, member, spell_ids
+) -> tuple[dict[str, int], dict[str, int], dict[str, dict[str, int]], dict[str, dict[str, int]]]:
+    """The member view's four missile count maps, for the spell ids the member's sheet shows.
 
-    The session keeps, for each spell in its catalog that has a missile usage in either form, the effect of the first
-    such usage of each form, so a view looks up the member's ids in a small map instead of in the catalog. The count is
-    `_missile_count` at the member's level, the number `validate_cast` asks for.
+    They are `missile_counts`, `reversed_missile_counts`, `mode_missile_counts`, and `reversed_mode_missile_counts`.
+    The session keeps, for each spell in its catalog that has a missile usage in either form, the key and the effect
+    of each such usage of each form, in the form's order, so a view looks up the member's ids in a small map instead of
+    in the catalog. Each count is `_missile_count` at the member's level, the number `validate_cast` asks for, and the
+    per-spell maps take the first usage's.
     """
     missiles = session._missile_effects
     if missiles is None:
         missiles = {}
         for spell in session.effective_spells.spells:
             reverse = spell.reversed_form.modes if spell.reversed_form is not None else ()
-            normal_effect = next((mode.effect for mode in spell.modes if _missile_mode(mode)), None)
-            reverse_effect = next((mode.effect for mode in reverse if _missile_mode(mode)), None)
-            if normal_effect is not None or reverse_effect is not None:
-                missiles[spell.id] = (normal_effect, reverse_effect)
+            normal_usages = tuple((mode.key, mode.effect) for mode in spell.modes if _missile_mode(mode))
+            reverse_usages = tuple((mode.key, mode.effect) for mode in reverse if _missile_mode(mode))
+            if normal_usages or reverse_usages:
+                missiles[spell.id] = (normal_usages, reverse_usages)
         session._missile_effects = missiles
     counts: dict[str, int] = {}
     reversed_counts: dict[str, int] = {}
+    mode_counts: dict[str, dict[str, int]] = {}
+    reversed_mode_counts: dict[str, dict[str, int]] = {}
     for spell_id in spell_ids:
-        effects = missiles.get(spell_id)
-        if effects is None or spell_id in counts or spell_id in reversed_counts:
+        usages = missiles.get(spell_id)
+        if usages is None or spell_id in mode_counts or spell_id in reversed_mode_counts:
             continue
-        normal, reverse = effects
-        if normal is not None:
-            counts[spell_id] = _missile_count(normal, member.level)
-        if reverse is not None:
-            reversed_counts[spell_id] = _missile_count(reverse, member.level)
-    return counts, reversed_counts
+        normal, reverse = usages
+        if normal:
+            mode_counts[spell_id] = {key: _missile_count(effect, member.level) for key, effect in normal}
+            counts[spell_id] = next(iter(mode_counts[spell_id].values()))
+        if reverse:
+            reversed_mode_counts[spell_id] = {key: _missile_count(effect, member.level) for key, effect in reverse}
+            reversed_counts[spell_id] = next(iter(reversed_mode_counts[spell_id].values()))
+    return counts, reversed_counts, mode_counts, reversed_mode_counts
 
 
 def _pile_view(pile: DropPile) -> PileView:
@@ -3245,7 +3277,7 @@ def _member_view(session, member) -> MemberView:
     profile = caster_profile(definition)
     can_prepare_now, needs_sleep_to_prepare = _prepare_now(session, member, profile)
     preparable_spells, learnable_spells = _spell_lists(session, member)
-    missile_counts, reversed_missile_counts = _missile_counts(
+    missile_counts, reversed_missile_counts, mode_missile_counts, reversed_mode_missile_counts = _missile_counts(
         session,
         member,
         (
@@ -3298,6 +3330,8 @@ def _member_view(session, member) -> MemberView:
         learnable_spells=learnable_spells,
         missile_counts=missile_counts,
         reversed_missile_counts=reversed_missile_counts,
+        mode_missile_counts=mode_missile_counts,
+        reversed_mode_missile_counts=reversed_mode_missile_counts,
         reverses_at=None if profile is None else _reverses_at(profile),
         can_prepare_now=can_prepare_now,
         needs_sleep_to_prepare=needs_sleep_to_prepare,

@@ -803,6 +803,10 @@ def _built_in_document(spell_id: str, mode_key: str, patch: dict[str, object], *
         ("cure_light_wounds", "heal", False, {"dice": "1d2-5"}, "can roll a total below 0"),
         ("magic_missile", "missiles", False, {"missiles_base": "many"}, "missiles_base param has to be a whole number"),
         ("magic_missile", "missiles", False, {"missiles_per_levels": 0}, "missiles_per_levels param can't be 0"),
+        ("magic_missile", "missiles", False, {"missiles_base": 0, "missiles_step": 0}, "can't be below 1"),
+        ("magic_missile", "missiles", False, {"missiles_base": -3}, "missiles_base param can't be below 1, got -3"),
+        ("magic_missile", "missiles", False, {"missiles_step": -1}, "missiles_step param can't be below 0, got -1"),
+        ("magic_missile", "missiles", False, {"missiles_per_levels": -5}, "can't be below 1 while missiles_step"),
         ("fire_ball", "damage", False, {"dice_per_level": None}, "the dice param is required"),
         ("cure_disease", "afflict", True, {"duration_unit": None}, "the duration_unit param is required"),
         ("cure_disease", "afflict", True, {"expiry": "explode"}, "expiry"),
@@ -844,6 +848,7 @@ def test_a_spell_param_play_cant_read_is_refused_with_the_mode_and_key(spell_id,
     ("spell_id", "mode_key", "patch"),
     [
         ("magic_missile", "missiles", {"missiles_base": "3", "missiles_step": True}),
+        ("magic_missile", "missiles", {"missiles_step": 0, "missiles_per_levels": -5}),
         ("cure_light_wounds", "heal", {"dice": "1d4-1"}),
         ("dispel_magic", "dispel", {"survival_pct_per_level": "10"}),
         ("haste", "haste", {"attacks_multiplier": "2", "rate_feet": "anything"}),
@@ -883,6 +888,17 @@ def test_an_adventure_and_a_save_with_a_spell_param_play_cant_read_are_refused_w
     spell["modes"][0]["effect"]["params"]["missiles_base"] = "many"
     with pytest.raises(ContentValidationError):
         load_game(document)
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"missiles_base": 0, "missiles_step": 0}, {"missiles_base": -3}],
+    ids=["no missiles", "a negative count"],
+)
+def test_an_adventure_whose_missile_spell_can_shoot_no_missile_is_refused(patch):
+    """In 2.14.1 the adventure loaded, and a cast with no target did nothing or every cast was refused (#449)."""
+    with pytest.raises(ValidationError, match="missiles_base param can't be below 1"):
+        _adventure(_built_in_document("magic_missile", "missiles", patch))
 
 
 @pytest.mark.parametrize("kind", sorted(LIGHT_EFFECT_KINDS))
