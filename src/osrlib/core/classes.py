@@ -67,9 +67,9 @@ print(level_title(fighter, character.level), character.thac0, character.saves.de
 
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 import osrlib.core
 from osrlib.core._descriptions import _StrEnum
@@ -472,7 +472,8 @@ class ClassAbility(_Model):
 
     Constructing the ability raises `pydantic.ValidationError` when a param that play reads as a whole number isn't
     one, so `model_validate` refuses a character, a party, or a save whose custom class has such a param. The check
-    reads the number with `int()`, as play does, so `"2"` passes. The whole-number params, by tag:
+    reads the number with `int()`, as play does, so `"2"` passes, and a boolean is refused. The whole-number params,
+    by tag:
 
     - `listening_at_doors`, `detect_secret_doors`, `detect_room_traps`, and `detect_construction_tricks`:
       `chance_in_six`.
@@ -485,6 +486,16 @@ class ClassAbility(_Model):
     The check doesn't constrain any other key, or any key of a tag the list leaves out. The casting tags' `spell_list`
     is checked by `ClassDefinition`, as the paragraph above says.
     """
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def _no_boolean_whole_numbers(cls, value: Any, info: ValidationInfo) -> Any:
+        # The field's type reads `true` as 1, so a boolean is refused before the type converts it.
+        if isinstance(value, Mapping):
+            for key in _WHOLE_NUMBER_PARAMS.get(info.data.get("tag", ""), ()):
+                if isinstance(value.get(key), bool):
+                    raise ValueError(f"the {key} param has to be a whole number, got {value[key]!r}")
+        return value
 
     @model_validator(mode="after")
     def _whole_number_params_read(self) -> ClassAbility:

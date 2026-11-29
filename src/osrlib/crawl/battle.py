@@ -128,7 +128,9 @@ A round follows the OSE SRD's combat sequence:
    attacks in the same declaration is judged at the distance the close leaves them. If any
    declaration fails, the session refuses the whole round, and nothing changes.
 2. The spells being cast are announced, and NPC adventurers choose their actions.
-3. Initiative decides which side acts first.
+3. Initiative decides which side acts first. A monster group whose stat block fixes its initiative
+   takes its turn apart from the side's roll: a pit viper's group before the party and the other
+   monsters, and a zombie's group after them.
 4. On the party's turn, the session resolves movement, then missile attacks, then magic, then
    melee. In the movement step, the members who fall back alone move first and the members who
    close move next, each in marching order. A fighting withdrawal or a retreat that every declarer
@@ -181,7 +183,9 @@ During a round, the session also applies these rules without a command for them:
   up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
   `battle.missile.fizzled`. The member spends no
   ammunition and keeps the flask.
-- Each monster group checks morale when the OSE SRD calls for it.
+- Each monster group checks morale when the OSE SRD calls for it. The calls are by side, the first
+  death on the monsters' side and half of it incapacitated, and the side is every group in the
+  encounter. When one holds, each group checks once for it with its own morale score.
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
   chose, so at most as many monsters of a group as the formation width attack in melee in a
   round. The session skips a `melee` by any other monster, and a confused monster behind the front
@@ -341,7 +345,7 @@ assert "combat.initiative.rolled" in [event.code for event in result.events]
 """
 
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from fractions import Fraction
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
@@ -435,6 +439,7 @@ from osrlib.core.monsters import (
     _attack_penalty_bonus,
     _disease_definition,
     _hit_effect_ability,
+    _initiative_terms,
     _missiles_left,
     _paralysis_definition,
     _poison_onset,
@@ -583,9 +588,25 @@ class BattleState(_Model):
     """The [`MoraleTracker`][osrlib.core.combat.MoraleTracker] for this battle. It counts each group's
     passed morale checks, and a group that has passed two doesn't check again."""
     morale_acted: dict[str, list[str]] = {}
-    """The morale triggers each group has already checked for, keyed by group id. A group checks morale
-    once per trigger per battle, so a group that has checked on losing its leader doesn't check again
-    for the same reason."""
+    """The morale triggers each group has already checked for, keyed by group id. The triggers are the
+    monster side's, counted over every group in the encounter, and a group checks once per trigger per
+    battle, so a group that checked when the side's first monster died doesn't check again for the same
+    reason. A group that splits off another starts with that group's list, and a group that a spawn adds
+    to the battle starts with the triggers that already held on the side."""
+    fought_in_melee: list[str] = []
+    """The ids of the monsters and NPC adventurers whose melee action has come up in this battle, in that order.
+
+    A morale alternate whose condition is `"in melee"`, the driver ant's, reads it with
+    `melee_engagements`: a group is engaged in melee once one of its own members has made a melee attack, or a party
+    member has made one on it. A save from osrlib 2.17.0 or earlier loads with it empty."""
+    attack_rounds: dict[str, int] = {}
+    """The number of rounds in which each group attacked, keyed by group id. A group with no entry hasn't attacked.
+
+    A round counts when a melee attack, a monster's shot, a breath, or an NPC adventurer's shot of the group comes up
+    in the group's turn, the monsters' free round after a surprise included. A shot isn't a melee attack, so it
+    doesn't count for `fought_in_melee`. The giant shrew's initiative reads it: "Always win
+    initiative in the round of their first attack. +1 to initiative in the round of their second attack." A save
+    from osrlib 2.17.0 or earlier loads with it empty."""
     fired_last_round: list[str] = []
     """The ids of the party members who, in the last round, fired a weapon that has to be reloaded.
     [`validate_attack`][osrlib.core.combat.validate_attack] reads it to apply the reload rule under the
@@ -5220,10 +5241,13 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         participants.append(Participant(key=member.id, side="party", slow=slow, modifier=participant_modifier(member)))
     active_groups = [group for group in session.encounter.groups if not group.fled]
     for group in active_groups:
-        participants.append(Participant(key=group.id, side="monsters", modifier=0))
+        place, modifier = _group_initiative(session, group)
+        participants.append(Participant(key=group.id, side="monsters", modifier=modifier, fixed=place))
     initiative = roll_initiative(participants, ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM))
     events.extend(initiative.events)
     party_first = _party_acts_first(initiative, by_member)
+    always_first = frozenset(entry.key for entry in initiative.fixed if entry.place == "first")
+    always_last = frozenset(entry.key for entry in initiative.fixed if entry.place == "last")
 
     disrupted: set[str] = set()
     acted: set[str] = set()
@@ -5284,24 +5308,47 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         _watch_disruption(block, pending_casters, disrupted, acted)
         return block
 
-    def monster_block() -> list[Event]:
-        if state.monsters_hold_rounds > 0:
-            state.monsters_hold_rounds -= 1
-            return []
-        return _monster_block(
-            session,
-            free_round=False,
-            pending_casters=pending_casters,
-            disrupted=disrupted,
-            acted=acted,
-            fire_damaged=fire_damaged_groups,
-            retreating=retreating,
-            retreat_reach=retreat_reach,
-            npc_actions=npc_actions,
-            mirrored=mirrored,
-        )
+    # The monsters' turn comes in up to three parts: the groups that always act first, the groups that act on the
+    # side's roll, and the groups that always act last (see `_MonsterTurns`).
+    monsters_held = state.monsters_hold_rounds > 0
+    hold_spent = False
+    turns = _MonsterTurns(first=always_first, last=always_last)
+    session._monster_turns = turns
 
-    blocks = (party_block, monster_block) if party_first else (monster_block, party_block)
+    def monster_part(part: str) -> Callable[[], list[Event]]:
+        def takes_turn(group_id: str) -> bool:
+            return turns.takes_turn(part, group_id)
+
+        def block() -> list[Event]:
+            nonlocal hold_spent
+            if monsters_held:
+                # The party's surprise holds the whole monster side for the round, and the round spends it once.
+                if not hold_spent:
+                    state.monsters_hold_rounds -= 1
+                    hold_spent = True
+                return []
+            return _monster_block(
+                session,
+                free_round=False,
+                pending_casters=pending_casters,
+                disrupted=disrupted,
+                acted=acted,
+                fire_damaged=fire_damaged_groups,
+                retreating=retreating,
+                retreat_reach=retreat_reach,
+                npc_actions=npc_actions,
+                mirrored=mirrored,
+                takes_turn=takes_turn,
+            )
+
+        return block
+
+    rolled = (party_block, monster_part("rolled")) if party_first else (monster_part("rolled"), party_block)
+    blocks = (
+        *((monster_part("first"),) if always_first else ()),
+        *rolled,
+        *((monster_part("last"),) if always_last else ()),
+    )
     for block in blocks:
         if session.battle is None:
             break
@@ -5372,15 +5419,84 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         if end is not None:
             events.extend(end)
     _end_averting(averting)
+    session._monster_turns = None
     return [], events
 
 
+class _MonsterTurns:
+    """Which monster groups have taken their turn in the battle round being resolved, and in which part of it.
+
+    A group fixed first acts in the first part, a group fixed last in the last part, and every other group in the
+    part that acts on the side's roll. A group that splits off another during the round, because some of its
+    members became afraid or turned or were left behind helpless, belongs to its source group's part. When the
+    source has already taken its turn, the new group has taken its turn too. When it hasn't, the new group acts in
+    the source's part. So no monster acts twice in a round.
+    """
+
+    def __init__(self, *, first: frozenset[str], last: frozenset[str]) -> None:
+        self.first = first
+        self.last = last
+        self.resolved: set[str] = set()
+        self.source: dict[str, str] = {}
+
+    def note_split(self, source_id: str, group_id: str) -> None:
+        """Record that `group_id` split off `source_id`, which `_split_off_shaken` and `_leave_helpless_behind` call."""
+        self.source[group_id] = self.source.get(source_id, source_id)
+        if source_id in self.resolved:
+            self.resolved.add(group_id)
+
+    def takes_turn(self, part: str, group_id: str) -> bool:
+        """Whether the group takes its turn in `part`, `"first"`, `"rolled"`, or `"last"`, recording it if it does."""
+        if group_id in self.resolved:
+            return False
+        root = self.source.get(group_id, group_id)
+        if root in self.first:
+            belongs = part == "first"
+        elif root in self.last:
+            belongs = part == "last"
+        else:
+            belongs = part == "rolled"
+        if belongs:
+            self.resolved.add(group_id)
+        return belongs
+
+
+def _note_split(session, source, group) -> None:
+    """Tell the round being resolved, if any, that `group` split off `source` (see `_MonsterTurns`)."""
+    turns = getattr(session, "_monster_turns", None)
+    if turns is not None:
+        turns.note_split(source.id, group.id)
+
+
 def _party_acts_first(initiative, by_member) -> bool:
+    """Whether the party's block comes before the block of the monster groups that rolled.
+
+    A group with a fixed place, like zombies that always lose, takes its turn apart from the roll, so the first key
+    in the order that isn't fixed decides.
+    """
+    fixed = {entry.key for entry in initiative.fixed}
     for key in initiative.order:
-        if key in by_member:
-            return True
-        return False
+        if key in fixed:
+            continue
+        return key in by_member
     return True
+
+
+def _group_initiative(session, group) -> tuple[Literal["first", "last"] | None, int]:
+    """A group's fixed place in the round's order, or `None`, and its modifier to an individual initiative roll.
+
+    They come from the `initiative` ability of the template of the group's first member, through
+    `_initiative_terms`, with the number of earlier rounds in which the group attacked from
+    `BattleState.attack_rounds`. A group of NPC adventurers, and a monster with no such ability or a `manual` one,
+    has neither. The modifier counts only under the `individual_initiative` ruleset flag, because `roll_initiative`
+    reads a participant's modifier only then. The SRD's Combat page gives a monster an initiative modifier only under
+    that optional rule: "The referee may determine an initiative modifier for monsters that are very fast or slow".
+    """
+    template = getattr(session.combatant(group.monster_ids[0]), "template", None)
+    ability = template.ability("initiative") if template is not None else None
+    if ability is None or ability.manual:
+        return None, 0
+    return _initiative_terms(ability.params, session.battle.attack_rounds.get(group.id, 0))
 
 
 def _retreating_members(session, declarations: Sequence[BattleDeclaration], formation: str | None) -> frozenset[str]:
@@ -6870,8 +6986,13 @@ def _monster_block(
     retreat_reach: Mapping[str, Collection[str]] | None = None,
     npc_actions: dict[str, list[MonsterAction]] | None = None,
     mirrored: Collection[str] = frozenset(),
+    takes_turn: Callable[[str], bool] | None = None,
 ) -> list[Event]:
     """Resolve the monster side's block: morale, flight, gazes, and the actions each group's policy chose.
+
+    `takes_turn`, when given, says by group id which groups act in this block. The round calls it once for each
+    group in the encounter, so a block can leave a group to a later one, as the groups that always act last are.
+    Without it, every group acts.
 
     A group that runs moves its full rate away, and it's gone once it stands farther than `FLEE_EXIT_FEET`
     from the nearest living member. The group's `MonsterEscapedEvent` then comes right after the
@@ -6907,12 +7028,15 @@ def _monster_block(
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
     events = _split_off_shaken(session)
+    state_fought = session.battle.fought_in_melee if session.battle is not None else []
     checked = 0
     for group in list(session.encounter.groups):
         # A change of ranks that the previous group's turn caused comes right after that turn's events.
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
+        if takes_turn is not None and not takes_turn(group.id):
+            continue
         if group.fled or not _living_monsters(session, group):
             continue
         if not free_round:
@@ -6944,6 +7068,7 @@ def _monster_block(
         events.extend(_confused_overrides(session, group, retreating=retreating))
         _note_damage(session, events)
         moved = False
+        attacked = False
         # The group's gazes and confused members' actions come first.
         if len(events) > checked:
             events.extend(_ranks_check(session))
@@ -6953,6 +7078,7 @@ def _monster_block(
             if ready is None:
                 continue
             actor = ready.actor
+            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
             if action.kind == "close":
                 moved = True
                 arrival = _closing_distance(session, group, _encounter_rate(actor, session))
@@ -6961,6 +7087,8 @@ def _monster_block(
                 events.extend(_resolve_breath(session, actor, group))
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "melee":
+                if actor.id not in state_fought:
+                    state_fought.append(actor.id)
                 exposed = ready.target.id in retreating
                 _stop_hiding(session, ready.target.id)
                 events.extend(
@@ -6997,6 +7125,8 @@ def _monster_block(
             if len(events) > checked:
                 events.extend(_ranks_check(session))
                 checked = len(events)
+        if attacked and session.battle is not None:
+            session.battle.attack_rounds[group.id] = session.battle.attack_rounds.get(group.id, 0) + 1
 
     events.extend(_ranks_check(session))
     return events
@@ -7310,6 +7440,8 @@ def _leave_helpless_behind(session, group) -> list[Event]:
             stay_behind.member_treasure[monster_id] = bundle
     group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(left_ids)]
     session.encounter.groups.append(stay_behind)
+    _inherit_morale(session, group, stay_behind)
+    _note_split(session, group, stay_behind)
     return [
         MonstersLeftBehindEvent(
             group_id=stay_behind.id,
@@ -7374,6 +7506,8 @@ def _split_off_shaken(session) -> list[Event]:
                 runners.member_treasure[monster_id] = bundle
         group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(shaken_ids)]
         session.encounter.groups.append(runners)
+        _inherit_morale(session, group, runners)
+        _note_split(session, group, runners)
         events.append(
             MonsterFledEvent(
                 code="battle.side.fled",
@@ -7386,11 +7520,94 @@ def _split_off_shaken(session) -> list[Event]:
     return events
 
 
+def _side_members(session, *, leaving_out: str | None = None) -> list:
+    """The members of the monsters' side, for its morale triggers: every member of every group in the encounter.
+
+    The side is what initiative treats as the monsters' side, so a group of NPC adventurers is on it too. A group
+    that has fled, a group that split off afraid or turned, and a group that joined the battle by a spawn all count,
+    and so do their dead. A member of a fled group counts as not incapacitated. `leaving_out` names a group whose
+    members don't count.
+    """
+    return [
+        session.combatant(monster_id)
+        for group in session.encounter.groups
+        if group.id != leaving_out
+        for monster_id in group.monster_ids
+    ]
+
+
+def _note_side_triggers(session, group) -> None:
+    """Record, for a group that joins a running battle, the side's triggers that already hold without it.
+
+    "The first time one of their number is killed in battle" happened before the group came, so the group doesn't
+    check for it. A trigger that first holds after the group has joined, it checks as every other group does.
+    """
+    state = session.battle
+    held = morale_triggers(_side_members(session, leaving_out=group.id))
+    if state is not None and held:
+        state.morale_acted[group.id] = held
+
+
+def _inherit_morale(session, source, group) -> None:
+    """Give a group that splits off `source` the morale record of `source`: the triggers checked and the checks held.
+
+    Its members made those checks as part of `source`, so they don't check again for the same trigger, and two
+    checks held before the split still count toward the SRD's "Two successes".
+    """
+    state = session.battle
+    if state is None:
+        return
+    if source.id in state.morale_acted:
+        state.morale_acted[group.id] = list(state.morale_acted[source.id])
+    if source.id in state.morale.passed:
+        state.morale.passed[group.id] = state.morale.passed[source.id]
+
+
+def _engaged_in_melee(session, group) -> bool:
+    """Whether a group counts as engaged in melee, for a morale alternate whose condition is `"in melee"`.
+
+    The driver ant's entry says "Attack relentlessly, once they are engaged in melee (morale 12)." A group is engaged
+    once one of its monsters has made a melee attack in this battle (`BattleState.fought_in_melee`), once a party
+    member has made a melee attack on one of its monsters (`BattleState.melee_engagements`), or while it stands
+    within 5' of a living member. The records are by monster, so a group that splits off keeps them.
+    """
+    members = set(group.monster_ids)
+    if members.intersection(session.battle.fought_in_melee):
+        return True
+    if any(members.intersection(fought) for fought in session.battle.melee_engagements.values()):
+        return True
+    return _nearest_member_distance(session, group) <= MELEE_RANGE_FEET
+
+
+def _pack_holds(session, template_id: str) -> bool:
+    """Whether a pack is still large enough for a morale alternate whose condition is `"in larger packs"`.
+
+    The wolf's entry says "Packs of 4 or more wolves have morale 8. If the pack is reduced to less than 50% of its
+    original size, this morale bonus is lost." The pack is every member of the monster side with the template, in
+    every group of the encounter, and its original size counts the dead. It holds while the pack started with 4 or
+    more, and the members that are neither dead nor in a fled group are at least half that start.
+    """
+    pack = [
+        (group, session.combatant(monster_id))
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if getattr(getattr(session.combatant(monster_id), "template", None), "id", None) == template_id
+    ]
+    standing = sum(1 for group, member in pack if not group.fled and not has_condition(member, Condition.DEAD))
+    return len(pack) >= 4 and standing * 2 >= len(pack)
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
 
+    The triggers are the monster side's, counted over every group in the encounter (see `_side_members`), and each
+    group checks once for each trigger with its own morale score and modifier. A group with no member awake, or one
+    that's running, checks later, as below.
+
     A conditional alternate resolves from the round's context. Fear of fire, for
-    example, applies when the round's damage included fire. The spell morale
+    example, applies when the round's damage included fire, `"in melee"` applies while
+    the group is engaged in melee (see `_engaged_in_melee`), and `"in larger packs"` applies
+    while the pack is large enough (see `_pack_holds`). The spell morale
     modifier applies under the usual morale-modifier rule.
 
     A group that's already running makes no check, whether it failed morale or its
@@ -7403,12 +7620,12 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         return []
     members = [session.combatant(monster_id) for monster_id in group.monster_ids]
     if all(incapacitated(member) for member in members):
-        # No one on the side is awake to break: a morale check is a decision, and
-        # a side that is entirely asleep, paralysed, or petrified makes none. The
+        # No one in the group is awake to break: a morale check is a decision, and
+        # a group that is entirely asleep, paralysed, or petrified makes none. The
         # triggers stay pending, unconsumed, so a member who can act again judges
         # them then.
         return []
-    triggers = morale_triggers(members)
+    triggers = morale_triggers(_side_members(session))
     acted = state.morale_acted.setdefault(group.id, [])
     events: list[Event] = []
     for trigger in triggers:
@@ -7419,6 +7636,10 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         first = session.combatant(group.monster_ids[0])
         for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
             if "fire" in alternate.condition and group.id in fire_damaged:
+                effective = alternate.score
+            elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
+                effective = alternate.score
+            elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
                 effective = alternate.score
         modifier = morale_modifier(first)
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))

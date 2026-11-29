@@ -2238,6 +2238,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "character-0001",
@@ -2563,6 +2564,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "character-0001",
@@ -2779,6 +2781,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "group-0001",
@@ -3205,6 +3208,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "character-0001",
@@ -4323,6 +4327,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "group-0003",
@@ -4573,6 +4578,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "group-0003",
@@ -4722,6 +4728,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "character-0005",
@@ -4939,6 +4946,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "character-0005",
@@ -5160,6 +5168,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "group-0003",

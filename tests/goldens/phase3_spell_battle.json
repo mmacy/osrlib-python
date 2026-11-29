@@ -123,6 +123,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "party",
@@ -151,6 +152,7 @@
         }
       ],
       "event_type": "initiative_rolled",
+      "fixed": [],
       "mode": "side",
       "order": [
         "monsters",

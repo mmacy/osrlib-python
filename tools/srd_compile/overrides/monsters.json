@@ -318,5 +318,25 @@
     "id": "cyclops",
     "reason": "The OSE SRD's Cyclops page says '- **Attack penalty:** -2 penalty on all hit rolls, due to limited depth perception.', so every attack roll the cyclops makes, with its club or a thrown rock, takes -2.",
     "set": { "abilities.0.manual": false, "abilities.0.params": {"attack_bonus": -2} }
+  },
+  {
+    "id": "zombie",
+    "reason": "The SRD's Zombie entry says 'Initiative: Always lose (no roll).' The battle reads place 'last' and puts the group after the party without a roll.",
+    "set": { "abilities.1.manual": false, "abilities.1.params": { "place": "last" } }
+  },
+  {
+    "id": "pit_viper",
+    "reason": "The SRD's Snake entry says of the pit viper 'Initiative: Always gains initiative (no roll), due to special senses.' The battle reads place 'first' and puts the group before the party without a roll.",
+    "set": { "abilities.1.manual": false, "abilities.1.params": { "place": "first" } }
+  },
+  {
+    "id": "shrew_giant",
+    "reason": "The SRD's Giant Shrew entry says 'Initiative: Always win initiative in the round of their first attack. +1 to initiative in the round of their second attack.' The battle reads first_attack_place 'first' in the round of the group's first attack, and second_attack_modifier 1 in the round of its second, under individual initiative only.",
+    "set": { "abilities.0.manual": false, "abilities.0.params": { "first_attack_place": "first", "second_attack_modifier": 1 } }
+  },
+  {
+    "id": "wood_golem",
+    "reason": "The SRD's Golem entry says of the wood golem 'Initiative: -1 penalty due to stiff movement.' The battle reads modifier -1 under individual initiative only, because the SRD's Combat page gives monsters an initiative modifier only under that optional rule.",
+    "set": { "abilities.2.manual": false, "abilities.2.params": { "modifier": -1 } }
   }
 ]

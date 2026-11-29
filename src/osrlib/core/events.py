@@ -86,6 +86,7 @@ __all__ = [
     "EffectTickedEvent",
     "EquipmentDestroyedEvent",
     "Event",
+    "FixedInitiative",
     "HealingAppliedEvent",
     "HitPointsReportedEvent",
     "InitiativeRoll",
@@ -262,6 +263,25 @@ class InitiativeRoll(_Model):
     the event's `order` shows."""
 
 
+class FixedInitiative(_Model):
+    """A combatant on an [`InitiativeRolledEvent`][osrlib.core.events.InitiativeRolledEvent] whose place needs no roll.
+
+    The SRD gives some monsters a fixed place in the order. The zombie's entry says "Initiative: Always lose (no
+    roll).", and the pit viper's says "Always gains initiative (no roll), due to special senses." Read these from the
+    event's `fixed` to show who acts first or last without a die.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    """The combatant's key, the same key that appears in the event's `order`. In a session's battle it's a group
+    id."""
+
+    place: Literal["first", "last"]
+    """`"first"` when the combatant acts before every combatant that rolled, and `"last"` when it acts after them.
+    A slow combatant still acts after every combatant that isn't slow."""
+
+
 class InitiativeRolledEvent(Event):
     """Who acts first this round, and what everyone rolled to get there.
 
@@ -292,6 +312,12 @@ class InitiativeRolledEvent(Event):
 
     order: tuple[str, ...]
     """Every combatant's key, usually its entity id, in the order they act this round, first to last."""
+
+    fixed: tuple[FixedInitiative, ...] = ()
+    """One [`FixedInitiative`][osrlib.core.events.FixedInitiative] for each combatant whose place needed no roll, in
+    the order `roll_initiative` received them. Such a combatant has no entry in `entries`, and its side's roll, if
+    the side rolled, doesn't move it. Empty when everyone rolled, and in an event recorded by osrlib 2.17.0 or
+    earlier."""
 
 
 class AttackRolledEvent(Event):

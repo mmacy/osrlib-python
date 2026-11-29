@@ -559,6 +559,8 @@ def _goblins_breaking(stage: str) -> GameSession:
                 break
             if not _living_ids(session, goblins):
                 break
+            if not {FIGHTER, ELF} <= set(_encounter(session).declarers):
+                break  # the tests that use the stage declare for the fighter and the elf
             if stage == "fleeing" and goblins.fleeing and not goblins.fled:
                 assert MELEE_RANGE_FEET < goblins.distance_feet <= FLEE_EXIT_FEET
                 return session

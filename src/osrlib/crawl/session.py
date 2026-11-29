@@ -796,6 +796,9 @@ class GameSession:
         # The party's ranks and each group's front rank as the players last learned them in the running battle
         # command, which `battle._ranks_check` compares against. A save doesn't include them.
         self._ranks_stated: tuple[Any, Any] | None = None
+        # The monster groups' turns in the battle round being resolved, which `battle._MonsterTurns` keeps, or None
+        # between rounds. A save doesn't include it.
+        self._monster_turns: Any = None
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See

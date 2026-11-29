@@ -631,7 +631,13 @@ class MoraleAlternate(_Model):
 
     The functions in `osrlib.core` never apply these, because deciding whether the situation holds
     is the referee's call. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package
-    uses an alternate whose `condition` mentions fire once the group has taken fire damage. Frozen.
+    applies three kinds, from state the battle holds. It uses an alternate whose `condition` mentions fire
+    once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
+    ant's, once one of the group's monsters has made a melee attack in the battle, once a party member
+    has made a melee attack on one of them, or while the group stands within 5' of a living member. It
+    uses one whose `condition` is `"in larger packs"`, the wolf's, while the monster side's members with
+    the template numbered 4 or more at the start and at least half of them are neither dead nor fled.
+    It applies no other alternate. Frozen.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -830,6 +836,13 @@ class MonsterAbility(_Model):
       light of the cleric's *continual light*.
     - `"surprise"`, when its `params` have `meets_gaze`. Every character the monster surprises
       is then affected by its gaze, as with a basilisk.
+    - `"initiative"`, at the start of each round. `place` gives the group a place in the order that
+      needs no roll, `"first"` before the party or `"last"` after it, as the zombie's "Always lose
+      (no roll)." does, and `first_attack_place` gives it one in every round until the group has
+      attacked, as the giant shrew's does. `modifier`, and `second_attack_modifier` in the round
+      after the first round in which the group attacked, change the group's roll only under the
+      `individual_initiative` ruleset flag, because the SRD's Combat page gives monsters an
+      initiative modifier only under that optional rule.
     - `attacks_others` in the `params` of a `"paralysis"` ability, as the ghoul's and the thoul's
       have. The default action policy then has the monster pass over every paralysed member,
       whoever paralysed them, while a target that's neither paralysed nor turned to stone is in
@@ -856,7 +869,8 @@ class MonsterAbility(_Model):
 
     Constructing the ability raises `pydantic.ValidationError` when a param that play reads has a value play can't
     use, so `model_validate` refuses an adventure, a content pack, or a save that contains such a monster. A whole
-    number is checked with `int()`, as play reads it, so `"90"` and `True` pass. A flag is read by its meaning:
+    number is checked with `int()`, as play reads it, so `"90"` passes, and a boolean is refused. A flag is read by
+    its meaning:
     `True`, `1`, and `"true"` in any letter case are true, `False`, `0`, and `"false"` in any letter case are false,
     and any other value is refused. The checked params, by tag:
 
@@ -883,6 +897,8 @@ class MonsterAbility(_Model):
     - `surprise`: `meets_gaze` is a flag, unless the ability is `manual`, which a battle never reads.
     - `attack_penalty`: `attack_bonus` is a whole number from -20 to 20, unless the ability is `manual`, which a
       battle never reads.
+    - `initiative`, unless the ability is `manual`: `place` and `first_attack_place` are `"first"` or `"last"`, and
+      `modifier` and `second_attack_modifier` are whole numbers.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
     isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
@@ -898,8 +914,9 @@ class MonsterAbility(_Model):
         if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
             # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
             return self
-        if self.tag in ("surprise", "attack_penalty") and self.manual:
-            # A battle reads a surprise's gaze only from an ability that isn't manual.
+        if self.tag in ("surprise", "attack_penalty", "initiative") and self.manual:
+            # A battle reads a surprise's gaze, an attack penalty, and an initiative's place only from an ability
+            # that isn't manual.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
         try:
@@ -1104,6 +1121,48 @@ def _check_surprise(params: Mapping[str, Any]) -> None:
     _flag_param(params, "meets_gaze")
 
 
+def _initiative_place(params: Mapping[str, Any], key: str) -> Literal["first", "last"] | None:
+    """Return an `initiative` param that fixes a place in the round's order, `"first"` or `"last"`, or None.
+
+    Raises:
+        ValueError: If the param is anything else.
+    """
+    value = params.get(key)
+    if value is None:
+        return None
+    if value == "first" or value == "last":
+        return value
+    raise ValueError(f"the {key} param has to be 'first' or 'last', got {value!r}")
+
+
+def _initiative_terms(params: Mapping[str, Any], attack_rounds: int) -> tuple[Literal["first", "last"] | None, int]:
+    """Return a monster's fixed place in a round's order, or None, and its modifier to an individual roll.
+
+    The `initiative` ability's params give them. `place` fixes the place in every round, as the zombie's "Always
+    lose (no roll)." does, and `modifier` is the modifier in every round, as the wood golem's "-1 penalty due to stiff
+    movement." is. `first_attack_place` fixes the place in every round until the group has attacked, and
+    `second_attack_modifier` adds to the modifier in the round after the first round in which it attacked. That's
+    osrlib's reading of the giant shrew's "Always win initiative in the round of their first attack. +1 to
+    initiative in the round of their second attack.", because initiative comes before a round's attacks.
+    `attack_rounds` is the number of earlier rounds in which the group attacked: 0 until it has attacked, and 1 in
+    the round after its first attacking round.
+    """
+    place = _initiative_place(params, "place")
+    first_attack = _initiative_place(params, "first_attack_place")
+    modifier = _whole_number_param(params, "modifier", 0)
+    second_attack = _whole_number_param(params, "second_attack_modifier", 0)
+    if attack_rounds == 0 and first_attack is not None:
+        place = first_attack
+    if attack_rounds == 1:
+        modifier += second_attack
+    return place, modifier
+
+
+def _check_initiative(params: Mapping[str, Any]) -> None:
+    for attack_rounds in (0, 1):
+        _initiative_terms(params, attack_rounds)
+
+
 def _poison_onset(params: Mapping[str, Any]) -> EffectDefinition | None:
     """Return the effect that kills when a poison's onset runs out, or None for a poison that kills at once.
 
@@ -1162,6 +1221,7 @@ _PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
     "breath_weapon": _check_breath_weapon,
     "disease": _disease_definition,
     "energy_drain": _energy_drain_terms,
+    "initiative": _check_initiative,
     "paralysis": _check_paralysis,
     "poison": _check_poison,
     "regeneration": _check_regeneration,
@@ -1805,9 +1865,11 @@ class MonsterInstance(_Model):
 
     @property
     def initiative_modifier(self) -> int:
-        """Always 0, because the SRD gives a monster no initiative modifier.
+        """Always 0, because a monster has no DEX score to give it one.
 
-        To give a monster one, pass it as `monster_modifier` to
+        A monster's own modifier, like the wood golem's, is in the params of its `initiative` ability (see
+        [`MonsterAbility.tag`][osrlib.core.monsters.MonsterAbility.tag]), and a session's battle reads it from
+        there. To give a monster one in your own initiative roll, pass it as `monster_modifier` to
         [`participant_modifier`][osrlib.core.combat.participant_modifier].
         """
         return 0

@@ -706,10 +706,10 @@ def _digest(game: GameSession) -> str:
     `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437),
     `MonsterDefeatedEvent.family_id` and `group_id` (#441), `MonsterFledEvent`'s `source_group_id`,
     `monster_ids`, and `distance_feet` for a whole group that broke, and the item events' `valuable_names` and
-    `valuable_phrases` when they're empty (#419). It also leaves out the movement events' `ranks`, `front_rank`, and
-    `group_front_ranks`, `BattleStartedEvent`'s `advance_feet`, `group_distance_feet`, and `group_member_ids`, every
-    `PartyLineMovedEvent`, and every `PartyRanksChangedEvent` (#439). It leaves out `AttackRolledEvent.missile` when
-    it's false (#492).
+    `valuable_phrases` when they're empty (#419), and `InitiativeRolledEvent.fixed` when it's empty (#497). It also
+    leaves out the movement events' `ranks`, `front_rank`, and `group_front_ranks`, `BattleStartedEvent`'s
+    `advance_feet`, `group_distance_feet`, and `group_member_ids`, every `PartyLineMovedEvent`, and every
+    `PartyRanksChangedEvent` (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -743,6 +743,8 @@ def _digest(game: GameSession) -> str:
         for key in ("valuable_names", "valuable_phrases"):
             if event.get(key) == {}:
                 del event[key]
+        if event["event_type"] == "initiative_rolled" and event["fixed"] == []:
+            del event["fixed"]
     record = {"events": events, "streams": _streams(game)}
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 

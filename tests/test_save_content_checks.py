@@ -637,6 +637,7 @@ def _with_item(document: dict, which: str, fields: dict) -> dict:
         ("sword_plus_1_energy_drain", {"template_id": ""}, "unknown magic item id ''"),
         ("sword_plus_1_energy_drain", {"base_item_id": "no_such_item"}, "unknown item id 'no_such_item'"),
         ("sword_plus_1_energy_drain", {"state": {"drains_remaining": "x"}}, "drains_remaining"),
+        ("sword_plus_1_energy_drain", {"state": {"drains_remaining": True}}, "drains_remaining"),
     ],
 )
 def test_a_magic_item_play_cant_use_is_refused_when_the_save_loads(template_id, fields, message):

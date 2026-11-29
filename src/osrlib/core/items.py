@@ -1951,7 +1951,8 @@ class MagicItemInstance(_Model):
     Constructing an instance raises `pydantic.ValidationError` when play couldn't use it, so `model_validate` refuses
     a character, a party, or a save that contains one. It refuses an instance whose `template_id` isn't in
     [`load_magic_items`][osrlib.data.load_magic_items], whose `base_item_id` isn't empty and isn't in
-    [`load_equipment`][osrlib.data.load_equipment], or whose `state` has a `drains_remaining` that `int()` can't read,
+    [`load_equipment`][osrlib.data.load_equipment], or whose `state` has a `drains_remaining` that's a boolean or
+    that `int()` can't read,
     as a hit with an energy-drain sword reads it.
     """
 
