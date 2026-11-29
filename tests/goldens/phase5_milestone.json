@@ -1322,8 +1322,11 @@
     },
     {
       "code": "battle.side.fled",
+      "distance_feet": null,
       "event_type": "monster_fled",
       "group_id": "group-0001",
+      "monster_ids": [],
+      "source_group_id": null,
       "visibility": "player"
     },
     {

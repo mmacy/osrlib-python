@@ -23,6 +23,8 @@ from osrlib.crawl.events import (
     MemberMovedEvent,
     MemberWithdrewEvent,
     MonsterEscapedEvent,
+    MonsterFledEvent,
+    MonstersLeftBehindEvent,
     PartyLineMovedEvent,
     PartyRanksChangedEvent,
     parse_any_event,
@@ -226,8 +228,19 @@ class Board:
         self.ranks = view.ranks
         self.front_rank = view.front_rank
         self.group_front_rank = {group.id: group.front_rank for group in view.groups}
+        self.members = {group.id: tuple(member.id for member in group.members) for group in view.groups}
 
     def apply(self, event) -> None:
+        split = isinstance(event, MonstersLeftBehindEvent) or (
+            isinstance(event, MonsterFledEvent) and event.source_group_id is not None
+        )
+        if split:
+            moved = set(event.monster_ids)
+            source = event.source_group_id
+            self.members[source] = tuple(member for member in self.members[source] if member not in moved)
+            self.members[event.group_id] = tuple(event.monster_ids)
+            self.distance_feet[event.group_id] = event.distance_feet
+            return
         if isinstance(event, PartyLineMovedEvent):
             self.advance_feet.update(event.advance_feet)
             self.distance_feet.update(event.group_distance_feet)
@@ -261,6 +274,7 @@ def as_view(view: EncounterView) -> dict:
         "front_rank": view.front_rank,
         "group_front_rank": {group.id: group.front_rank for group in view.groups},
         "member_distance_feet": {group.id: dict(group.member_distance_feet) for group in view.groups},
+        "members": {group.id: tuple(member.id for member in group.members) for group in view.groups},
     }
 
 
@@ -272,6 +286,7 @@ def as_board(board: Board) -> dict:
         "front_rank": board.front_rank,
         "group_front_rank": board.group_front_rank,
         "member_distance_feet": board.member_distance_feet(),
+        "members": board.members,
     }
 
 
@@ -538,6 +553,62 @@ class TestChangesOfRankThatNoMoveStates:
                 break
         assert escaped, "precondition: the near goblins got away"
         assert encounter(game).groups[0].fled
+
+
+class TestASplitIsStatedInFull:
+    def test_a_group_that_splits_is_drawn_from_the_events(self):
+        """One goblin of two is afraid, so it splits off as a new group that runs. The split event states who left,
+        and where the new group stands, and a ranks event lists the new group's front rank."""
+        game = battle(distance=5)
+        hold_monsters(game)
+        group = game.encounter.groups[0]
+        scared = group.monster_ids[0]
+        game.combatant(scared).conditions = (ActiveCondition(condition=Condition.AFRAID, effect_id="effect-9901"),)
+
+        events, board = replayed(game)
+
+        (fled,) = [event for event in events if isinstance(event, MonsterFledEvent)]
+        assert (fled.source_group_id, fled.monster_ids, fled.distance_feet) == (group.id, (scared,), 5)
+        index = events.index(fled)
+        changed = after(events, PartyRanksChangedEvent, after_index=index)
+        assert changed and fled.group_id in changed[0].group_front_ranks
+        assert as_board(board) == as_view(encounter(game))
+
+    def test_a_group_that_leaves_its_helpless_behind_is_drawn_from_the_events(self):
+        """Both goblins are afraid and one is asleep, so the group runs and leaves the sleeper as a new group."""
+        game = battle(distance=5)
+        group = game.encounter.groups[0]
+        runner, sleeper = group.monster_ids
+        game.combatant(runner).conditions = (ActiveCondition(condition=Condition.AFRAID, effect_id="effect-9901"),)
+        game.combatant(sleeper).conditions = (
+            ActiveCondition(condition=Condition.AFRAID, effect_id="effect-9902"),
+            ActiveCondition(condition=Condition.ASLEEP, effect_id="effect-9903"),
+        )
+
+        events, board = replayed(game)
+
+        (left,) = [event for event in events if isinstance(event, MonstersLeftBehindEvent)]
+        assert (left.source_group_id, left.monster_ids, left.distance_feet) == (group.id, (sleeper,), 5)
+        assert as_board(board) == as_view(encounter(game))
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"event_type": "monster_fled", "code": "battle.side.fled", "group_id": "group-2"},
+            {
+                "event_type": "monsters_left_behind",
+                "code": "battle.group.left_behind",
+                "group_id": "group-2",
+                "source_group_id": "group-1",
+                "count": 1,
+            },
+        ],
+        ids=["monster_fled", "monsters_left_behind"],
+    )
+    def test_an_event_from_2_14_1_parses_with_the_split_fields_empty(self, record):
+        event = parse_any_event({**record, "visibility": "player"})
+
+        assert event.monster_ids == () and event.distance_feet is None
 
 
 SWEEP_SEEDS = range(24)

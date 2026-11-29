@@ -1825,7 +1825,9 @@ class MonsterFledEvent(Event):
 
     When a cleric turns only some of a group, or a fear effect such as a wand of fear or *cause
     fear* frightens only some of it, the turned and afraid members leave the group and flee as a
-    new group, and `group_id` is the new group's id. A fear effect used outside a battle, during an
+    new group, and `group_id` is the new group's id. Then `source_group_id`, `monster_ids`, and
+    `distance_feet` say which group they left, who they are, and where the new group stands, so a
+    battle screen can draw the new group from the event. A fear effect used outside a battle, during an
     encounter or a pursuit, splits the group the same way, and the event comes in the result of the
     [`UseItem`][osrlib.crawl.commands.UseItem] that frightened them.
 
@@ -1850,6 +1852,20 @@ class MonsterFledEvent(Event):
     """Player visibility: the party sees them break."""
     group_id: str
     """Which group broke, as its encounter group id."""
+    source_group_id: str | None = None
+    """For a split, the group the turned or afraid members left, which keeps its id and fights on.
+    `None` when a whole group broke. An event written by osrlib 2.14.1 or earlier parses with it
+    `None`."""
+    monster_ids: tuple[str, ...] = ()
+    """For a split, the ids of the members who left `source_group_id` and make up the new group
+    `group_id`, in the order the new group lists them. They're the ids that
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] lists, so move
+    them from the source group's entry to a new entry. Empty when a whole group broke. An event
+    written by osrlib 2.14.1 or earlier parses with it empty."""
+    distance_feet: int | None = None
+    """For a split, the new group's distance from the party line, in feet, which is the source
+    group's distance. The new group has the source group's label too. `None` when a whole group
+    broke. An event written by osrlib 2.14.1 or earlier parses with it `None`."""
 
 
 class MonsterEscapedEvent(Event):
@@ -1928,6 +1944,16 @@ class MonstersLeftBehindEvent(Event):
     """The group that ran off without them."""
     count: int
     """How many were left behind."""
+    monster_ids: tuple[str, ...] = ()
+    """The ids of the members left behind, which make up the new group `group_id`, in the order it
+    lists them. They're the ids that
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] lists, so move
+    them from the source group's entry to a new entry. An event written by osrlib 2.14.1 or earlier
+    parses with it empty."""
+    distance_feet: int | None = None
+    """The new group's distance from the party line, in feet, which is where the source group stood
+    when it ran. The new group has the source group's label. An event written by osrlib 2.14.1 or
+    earlier parses with it `None`."""
 
 
 class MonsterDefeatedEvent(Event):

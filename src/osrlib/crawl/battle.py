@@ -6659,7 +6659,15 @@ def _leave_helpless_behind(session, group) -> list[Event]:
             stay_behind.member_treasure[monster_id] = bundle
     group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(left_ids)]
     session.encounter.groups.append(stay_behind)
-    return [MonstersLeftBehindEvent(group_id=stay_behind.id, source_group_id=group.id, count=len(left_ids))]
+    return [
+        MonstersLeftBehindEvent(
+            group_id=stay_behind.id,
+            source_group_id=group.id,
+            count=len(left_ids),
+            monster_ids=tuple(left_ids),
+            distance_feet=stay_behind.distance_feet,
+        )
+    ]
 
 
 def _shaken(combatant) -> bool:
@@ -6715,7 +6723,15 @@ def _split_off_shaken(session) -> list[Event]:
                 runners.member_treasure[monster_id] = bundle
         group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(shaken_ids)]
         session.encounter.groups.append(runners)
-        events.append(MonsterFledEvent(code="battle.side.fled", group_id=runners.id))
+        events.append(
+            MonsterFledEvent(
+                code="battle.side.fled",
+                group_id=runners.id,
+                source_group_id=group.id,
+                monster_ids=tuple(shaken_ids),
+                distance_feet=runners.distance_feet,
+            )
+        )
     return events
 
 
