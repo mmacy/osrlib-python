@@ -96,13 +96,10 @@ def hall_session(seed: int = 1, **traps) -> GameSession:
     """A session in the lit hall, standing on the entrance."""
     session = GameSession.new(build_party(), build_hall(**traps), seed=seed)
     for item_id in ("torch", "tinder_box"):
-        assert session.execute(GrantItem(character_id="character-0001", item_id=item_id, quantity=6)).accepted
+        assert session.execute(GrantItem(character_id="character-0001", item_id=item_id, quantity=20)).accepted
     assert session.execute(EnterDungeon(dungeon_id="hall")).accepted
-    for _ in range(20):
-        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
-        if any(event.code == "exploration.light.lit" for event in lit.events):
-            return session
-    raise AssertionError("the torch never lit")
+    relight(session)
+    return session
 
 
 def place(session, position, facing=Direction.EAST) -> None:
@@ -137,7 +134,17 @@ def edge_trap_state(session, key: str):
     raise AssertionError(f"the player view lists no edge {key!r}")
 
 
+def relight(session) -> None:
+    """Light a fresh torch, so a run of searches doesn't outlast the light."""
+    for _ in range(20):
+        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
+        if any(event.code == "exploration.light.lit" for event in lit.events):
+            return
+    raise AssertionError("the torch never lit")
+
+
 def search_all(session):
+    relight(session)
     return [session.execute(Search(character_id=member.id, kind="room_traps")) for member in session.party.members]
 
 
@@ -308,3 +315,143 @@ def test_a_save_from_before_reset_traps_loads_with_none():
     place(loaded, (1, 0))
     assert sprang(loaded.execute(MoveParty(direction=Direction.EAST)))
     assert loaded.dungeon_state.reset_traps == [PIT]
+
+
+# Searching the threshold (#544).
+
+
+def _search_until_found(seed_range, ref, *, at, **traps):
+    """A session whose party, standing at `at`, found the trap `ref` with its `room_traps` searches."""
+    for seed in seed_range:
+        session = hall_session(seed, **traps)
+        place(session, at)
+        results = search_all(session)
+        if ref in state(session).found_traps:
+            return session, results
+    raise AssertionError(f"no seed finds {ref}")
+
+
+def _finds(results):
+    return [find for result in results for event in result.events for find in getattr(event, "finds", ())]
+
+
+def test_a_search_finds_an_entry_trap_across_an_open_edge_before_the_party_steps_in():
+    """The issue's corridor: the party beside the pit finds it, names its direction, and then walks in safely."""
+    session, results = _search_until_found(range(80), PIT, at=(1, 0), pit=_trap(chance_in_six=6))
+    (find,) = [find for find in _finds(results) if find.kind == "room_trap"]
+    assert find.direction == "east"
+    found = [event for result in results for event in result.events if event.code == "exploration.trap.found"]
+    assert [event.direction for event in found] == ["east"]
+    assert spring_rolls(session.execute(MoveParty(direction=Direction.EAST))) == []
+    assert area_trap_state(session, "pit") == "found"
+    # A trap found across an open edge isn't a door trap, so no door records it.
+    assert state(session).trap_doors == {}
+
+
+def test_a_search_finds_an_entry_trap_through_an_open_door_but_not_a_shut_one():
+    shut = hall_session(1, cellar=_trap())
+    place(shut, (1, 0))
+    for seed in range(80):
+        session = hall_session(seed, cellar=_trap())
+        place(session, (1, 0))
+        assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+        results = search_all(session)
+        if CELLAR in state(session).found_traps:
+            break
+    else:
+        raise AssertionError("no seed finds the cellar through its open door")
+    assert [find.direction for find in _finds(results) if find.kind == "room_trap"] == ["south"]
+    for seed in range(80):
+        session = hall_session(seed, cellar=_trap())
+        place(session, (1, 0))
+        search_all(session)
+        assert CELLAR not in state(session).found_traps
+
+
+def test_a_shut_door_hides_the_threshold_and_a_spent_attempt_stays_spent_when_it_opens():
+    """A member who searched the cell while the door was shut doesn't get the attempt back when it opens."""
+    session = hall_session(1, cellar=_trap())
+    place(session, (1, 0))
+    first = session.party.members[0].id
+    assert session.execute(Search(character_id=first, kind="room_traps")).accepted
+    assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+    again = session.execute(Search(character_id=first, kind="room_traps"))
+    assert [rejection.code for rejection in again.rejections] == ["exploration.search.already_tried"]
+    other = session.party.members[1].id
+    assert session.execute(Search(character_id=other, kind="room_traps")).accepted
+
+
+def test_a_found_threshold_trap_stays_found_after_the_door_shuts_and_no_door_shows_it():
+    session = None
+    for seed in range(80):
+        session = hall_session(seed, cellar=_trap(chance_in_six=6))
+        place(session, (1, 0))
+        assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+        search_all(session)
+        if CELLAR in state(session).found_traps:
+            break
+    else:
+        raise AssertionError("no seed finds the cellar")
+    assert session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
+    assert CELLAR in state(session).found_traps
+    assert edge_trap_state(session, "1,1:north") is None
+    assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+    assert spring_rolls(session.execute(MoveParty(direction=Direction.SOUTH))) == []
+    assert area_trap_state(session, "cellar") == "found"
+
+
+def test_an_undiscovered_secret_door_hides_the_trap_behind_it():
+    for seed in range(40):
+        session = hall_session(seed, crypt=_trap())
+        place(session, (3, 0))
+        results = search_all(session)
+        assert CRYPT not in state(session).found_traps
+        assert not [find for find in _finds(results) if find.kind == "room_trap"]
+
+
+def test_a_search_that_finds_nothing_reads_the_same_beside_a_trap_and_beside_none():
+    """A passing roll beside an untrapped cell and a failing roll beside the pit both report nothing."""
+
+    def outcome(result):
+        (completed,) = [event for event in result.events if event.code.startswith("exploration.search.")]
+        return completed.code, completed.found, completed.finds
+
+    empty = []
+    trapped = []
+    for seed in range(60):
+        for traps, bucket in (({}, empty), ({"pit": _trap()}, trapped)):
+            session = hall_session(seed, **traps)
+            place(session, (1, 0))
+            result = session.execute(Search(character_id=session.party.members[0].id, kind="room_traps"))
+            (roll,) = [event for event in result.events if isinstance(event, DetectionRolledEvent)]
+            if traps and roll.passed:
+                continue
+            bucket.append(outcome(result))
+    assert empty and trapped
+    assert set(empty) == set(trapped) == {("exploration.search.nothing", (), ())}
+
+
+def test_arming_a_threshold_trap_gives_back_the_searches_of_the_cells_that_see_it():
+    """The refund walks the same cells a search covers, so the cell beside the pit gets its searches back."""
+    session, _ = _search_until_found(range(80), PIT, at=(1, 0), pit=_trap())
+    arm = session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="armed"))
+    assert arm.accepted and arm.events
+    assert all(result.accepted for result in search_all(session))
+
+
+def test_the_arming_refund_reads_the_doors_as_they_stand_when_the_trap_is_armed():
+    """A threshold searched through an open door that has since shut gets no refund when the trap is armed."""
+    for seed in range(80):
+        session = hall_session(seed, cellar=_trap())
+        place(session, (1, 0))
+        assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+        search_all(session)
+        if CELLAR in state(session).found_traps:
+            break
+    else:
+        raise AssertionError("no seed finds the cellar")
+    assert session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="cellar", state="armed")).events
+    assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+    codes = {rejection.code for result in search_all(session) for rejection in result.rejections}
+    assert codes == {"exploration.search.already_tried"}

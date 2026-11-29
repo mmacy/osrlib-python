@@ -888,7 +888,7 @@ Locked by `test_exploration.py::TestDoors` and `TestListening`.
 
 ### Searching and traps
 
-A search covers the party's current cell, costs a turn, and reveals every matching hidden feature on the cell. Finding a trap protects the party from a room trap but not from a treasure trap.
+A search covers the party's current cell, costs a turn, and reveals every matching hidden feature on the cell. A `room_traps` search also reaches the cells beyond the cell's doors and the threshold the party can see into. Finding a trap protects the party from a room trap but not from a treasure trap.
 
 Searching:
 
@@ -896,6 +896,8 @@ Searching:
 - Each character may search a cell once for each kind of search: `secret_doors`, `room_traps`, and `construction`.
 - The engine rolls a search whatever the cell contains.
 - A `room_traps` search also covers the searched cell's door edges. So the party can find an `open`-trigger trap on the far side of a known door from the side it threatens, before opening the door.
+- A `room_traps` search also covers the threshold: each cell beside the searched cell that the party can see into, across an open side or through a door that stands open at the time of the search. An `enter`-trigger trap of another area on that cell can be found there, before the party steps onto it. The SRD lets adventurers "search a 10' × 10' area for room traps", and a trap's trigger is an action such as "walking into a specific area", so a party that searches the floor ahead before it walks on finds the trap before it rolls. A shut door hides the floor beyond it. The find states the side the party looked across, as a find through a door states the door's side.
+- A member who searched a cell while a door was shut has used that cell's `room_traps` attempt, and opening the door doesn't give it back. A refund would also give the member a second chance at the trap of the cell's own area, which the SRD's one chance rules out: "Each character can only make one attempt to search a specific area or item." Another member can search, or the same member can search from another cell beside the threshold. Shutting the door again doesn't hide a trap the party has already found, and no door shows such a trap, because it lies on the floor beyond the door and not on the door.
 - An undiscovered secret door hides its trap along with itself, because a search result never reveals hidden state.
 - Discovering a secret door clears the `room_traps` attempts of both cells that the door's edge joins. Without that, a cell searched before the discovery would keep its trap hidden for good, because each character searches a cell once. The discovery is new information about both cells' 10' squares, so osrlib lets the party search again on either side. That holds whichever side the discovery named, and whether it came from a `secret_doors` search or from the referee's `SetDoorState` with `discovered=True`. Every other attempt, on those two cells or anywhere else, stays as it was.
 
@@ -903,6 +905,7 @@ Finding a trap depends on the trap's kind, because in B/X anyone can find and av
 
 - A found room trap never springs, at its area's edge or at one of its doors. The party walks around the known pit.
 - A found treasure trap still rolls its spring chance on every `TakeTreasure`, until a thief removes it or a referee's `SetTrapState` disarms or springs it.
+- When a referee's `SetTrapState` arms a room trap the party knew of, every cell where a `room_traps` search can find the trap gets its attempts back. The session reads the doors as they stand when the trap is armed, so a threshold that the party searched through a door that has since shut gets no attempts back.
 - Each character may try once to find a treasure trap and once to remove it, until a referee's `SetTrapState` arms a trap the party knew of again, which gives the tries back. The SRD says removal "may be attempted only once per trap", and it doesn't say what a failure does. By default, a failed removal springs the trap on the thief, which is the classic reading.
 - With the ruleset's `failed_trap_removal_springs` off, a failed removal leaves the trap armed, and the party still knows where it is. In the SRD, a trap springs "when a character performs the action that triggers a trap", and the action that triggers a treasure trap is opening the cache. So the trap gets its spring roll at the next `TakeTreasure`, as any found treasure trap does. The thief who failed can't try again, and another thief can.
 - The engine reports the player-visible `exploration.trap.safe` only for a known treasure trap whose trigger resolved without springing. Past a found room trap, the engine rolls no die, so there's nothing to report. An unknown trap's spring die is visible only to the referee.

@@ -516,8 +516,9 @@ class SearchFind(_Model):
     """What was found: `"secret_door"`, `"room_trap"`, or `"construction"`."""
     direction: str | None = None
     """The side of the searched cell the find is on, as a [`Direction`][osrlib.crawl.dungeon.Direction] value: the
-    secret door's side for a secret door, and the door's side for a room trap found through a door. `None` for a
-    room trap in the searched area and for a construction trick."""
+    secret door's side for a secret door, and the door's side for a room trap found through a door or the side the
+    party looked across for one found on the threshold. `None` for a room trap in the searched area and for a
+    construction trick."""
     area_handle: str | None = None
     """The `area:` handle of a room trap's area, the value of
     [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] on the matching `exploration.trap.found`
@@ -561,7 +562,7 @@ class SearchCompletedEvent(Event):
     found: tuple[str, ...] = ()
     """What turned up, as references like `"secret_door:north"`, `"room_trap:<area id>"`, or
     `"construction:<feature id>"`, and empty when nothing did. A room trap found through a door
-    from the searched cell has the door's direction in a third segment,
+    or on the threshold from the searched cell has that side's direction in a third segment,
     `"room_trap:<area id>:<direction>"`, and one found inside the searched area has none. A found
     secret door becomes an ordinary door the party can see and use, and a found room trap no longer
     springs on the party."""
@@ -659,11 +660,12 @@ class TrapEvent(Event):
     tried. For a room trap found with [`Search`][osrlib.crawl.commands.Search], it's the member
     who searched."""
     direction: str | None = None
-    """The direction of the door that ties a room trap to this event, from the party's cell, as a
+    """The side of the party's cell that ties a room trap to this event, a door or an open side, as a
     [`Direction`][osrlib.crawl.dungeon.Direction] value.
 
-    It's set on `exploration.trap.found` for a room trap found through a door, and on
-    `exploration.trap.sprung` for a room trap that sprang when a member opened or forced a door with
+    It's set on `exploration.trap.found` for a room trap found through a door, and for one that springs
+    on entry found on the cell across an open side or an open door, before the party steps onto it. It's
+    also set on `exploration.trap.sprung` for a room trap that sprang when a member opened or forced a door with
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. It is
     `None` on a room trap found inside the searched area, on one that sprang when the party entered its
     area, and on every treasure trap. osrlib 2.14.1 and earlier left it `None` on a trap sprung at a
@@ -679,10 +681,10 @@ class TrapEvent(Event):
     """The `area:` handle of the area whose room trap this is, and `None` for a treasure trap.
 
     It's the [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the
-    player view lists the area once the party has entered it. A trap found or sprung through a door
-    identifies an area the party may not have entered yet, so the view may not list the handle until the
-    party walks in. Until then, `direction` says which door the trap is behind. An event recorded by
-    osrlib 2.14.1 or earlier has this field `None`."""
+    player view lists the area once the party has entered it. A trap found or sprung through a door,
+    or found on the threshold, identifies an area the party may not have entered yet, so the view may not
+    list the handle until the party walks in. Until then, `direction` states which side of the searched
+    cell the trap is beyond. An event recorded by osrlib 2.14.1 or earlier has this field `None`."""
 
 
 class ItemAcquiredEvent(Event):
