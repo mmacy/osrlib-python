@@ -37,11 +37,13 @@ The battle reference uses these terms:
   default, a rank is as wide as the space the party stands in, divided by
   [`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]. That's two members side by
   side in a ten-foot corridor, and in a room, as many as the room's shorter side allows. With the
-  option off, every member at the same distance stands in one rank.
+  option off, every member at the same distance stands in one rank. A party that chose its
+  [`Party.columns`][osrlib.crawl.party.Party.columns] stands no wider than that, wherever the
+  space allows more.
 - The **monsters' front rank** in a group is its first living monsters in the group's order, as
-  many as the same width allows. Only those monsters make melee attacks on the party, and the
-  party's melee attacks on the group reach only them. A monster keeps its place while it lives,
-  even when it can't act, as a party member does in the party's front rank. With
+  many as the space's width allows, whatever the party's `columns`. Only those monsters make
+  melee attacks on the party, and the party's melee attacks on the group reach only them. A
+  monster keeps its place while it lives, even when it can't act, as a party member does in the party's front rank. With
   `formation_width_limit` off, every living monster of the group is in it.
 - The **formation** is the party moving as one body. A `fighting_withdrawal` or a `retreat` that
   every declarer makes is a formation move. Every other move is the declaring member's alone.
@@ -1581,7 +1583,8 @@ FIGHTER_FRONTAGE_FEET = 5
 """The width, in feet, that one combatant needs to fight side by side with the next.
 
 Each rank of the party is as wide as the space it stands in, divided by this, so two fit abreast in
-a ten-foot corridor, and a room fits as many as its shorter side allows. The session rejects a
+a ten-foot corridor, and a room fits as many as its shorter side allows. A party that chose its
+[`Party.columns`][osrlib.crawl.party.Party.columns] stands no wider than that. The session rejects a
 melee attack declared by a member within reach of a group but outside its front rank with
 `battle.declaration.not_in_front_rank`. The rank check doesn't apply to missile attacks, so the back
 ranks can still shoot. Each monster group's front rank is as wide, and only the monsters in it make
@@ -1696,15 +1699,32 @@ def _formation_width(session) -> int | None:
     return max(1, frontage_feet // FIGHTER_FRONTAGE_FEET)
 
 
+def _rank_width(session) -> int | None:
+    """How many members each row of the party holds: the smaller of the space's width and the party's `columns`.
+
+    The space's width is `_formation_width`, which the monsters' front rank and an area's footprint use as they are.
+    The party's `columns` is the width the players chose, which the SRD leaves to them ("players may decide to move in
+    a two-column formation"). So a narrow line puts fewer members in front and leaves the monsters' front rank as wide
+    as before. With `columns` unset, this is the space's width. With the ruleset's `formation_width_limit` flag off,
+    the space has no limit, so this is `columns`, or None when that's unset too. In town there's no space to measure,
+    so it's `columns`. The call reads state and takes no draw.
+    """
+    columns = session.party.columns
+    space = _formation_width(session) if _party_location._location(session).kind == "dungeon" else None
+    if columns is None:
+        return space
+    return columns if space is None else min(space, columns)
+
+
 def _party_ranks(session) -> list[list]:
-    """The living members cut into rows of the formation width in marching order, ignoring where each one stands.
+    """The living members cut into rows of the rank width in marching order, ignoring where each one stands.
 
     These are the ranks while every member stands on the party line, as they do outside a battle. They stand in
     for the ranks toward a group only where there's no group to measure toward (see `_ranks_toward_nearest`
     and `_ally_protection_bonus`). Every rule that measures reach reads the ranks toward each group by distance
     (see `_ranks_toward`).
     """
-    width = _formation_width(session)
+    width = _rank_width(session)
     living = session.party.living_members()
     if width is None:
         return [living] if living else []
@@ -1880,7 +1900,7 @@ class _Placement(NamedTuple):
     order: tuple[str, ...]
     """The living members' ids, in marching order."""
     width: int | None
-    """The formation width, or None when the ruleset's `formation_width_limit` flag is off."""
+    """How many members a row of the party holds (see `_rank_width`), or None when nothing limits a row."""
     group_offset_feet: int = 0
     """How much farther from the party line every group stands than its `distance_feet` says.
 
@@ -1929,7 +1949,7 @@ def _placement(session) -> _Placement:
         advance_feet=dict(state.advance_feet) if state is not None else {},
         arrived_round=dict(state.arrived_round) if state is not None else {},
         order=tuple(member.id for member in session.party.living_members()),
-        width=_formation_width(session),
+        width=_rank_width(session),
     )
 
 
@@ -1981,7 +2001,7 @@ def _projected_placement(
         advance_feet=advance_feet,
         arrived_round=arrived_round,
         order=tuple(order),
-        width=_formation_width(session),
+        width=_rank_width(session),
         group_offset_feet=offset,
     )
 
@@ -2235,7 +2255,7 @@ def _current_rank_fields(session) -> dict:
 def _rank_fingerprint(session) -> tuple:
     """Everything the rank fields read, in a form that's cheap to build and compare.
 
-    It's the living members in marching order with each one's advance and arrival round, the formation width, and
+    It's the living members in marching order with each one's advance and arrival round, the rank width, and
     each group's id, fled flag, distance, and whether it has a living member, in the encounter's order. Equal
     fingerprints mean equal rank fields, so `_ranks_check` builds the fields again only when the fingerprint
     changes. The fields can stay equal when it changes, as when a group moves without reaching anyone. The call
@@ -2258,7 +2278,7 @@ def _rank_fingerprint(session) -> tuple:
         )
         for group in session.encounter.groups
     )
-    return (members, _formation_width(session), groups)
+    return (members, _rank_width(session), groups)
 
 
 def _rank_fields(session) -> dict:
@@ -2529,7 +2549,9 @@ def group_front_rank(session, group_id: str) -> tuple[str, ...]:
 
     The ranks toward a group are the party's living members sorted by their distance to it, nearest
     first, and cut into rows as wide as the formation allows
-    ([`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]). A row never
+    ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]): the space's width
+    ([`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]), or the party's
+    [`Party.columns`][osrlib.crawl.party.Party.columns] when that's smaller. A row never
     mixes distances. Among members at the same distance, the one who got there in an earlier round
     ([`BattleState.arrived_round`][osrlib.crawl.battle.BattleState.arrived_round]) stands in front, and
     marching order settles a tie. The front rank is the first row. With the ruleset's
@@ -4207,7 +4229,9 @@ def _area_candidates(
     placement = _placement(session)
     gap = group.distance_feet if caster_id is None else placement.distance(caster_id, group)
     span = _area_span_feet(shape, dimensions, gap)
-    capacity = 10**9 if placement.width is None else math.ceil(span / 10) * placement.width
+    # The footprint lies across the monsters, so it's as wide as the space, whatever the party's own `columns`.
+    width = _formation_width(session)
+    capacity = 10**9 if width is None else math.ceil(span / 10) * width
     candidates: list = list(_living_monsters(session, group))[:capacity]
     if session.ruleset.aoe_friendly_fire:
         for member_id in _reachable_front_rank(group, placement):

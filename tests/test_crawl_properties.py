@@ -562,6 +562,9 @@ PLAYER_VIEW_KEYS = {
     "encounter",
     "supplies",
     "take_items_rejections",
+    "party_columns",
+    "party_columns_rejections",
+    "rank_width",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 

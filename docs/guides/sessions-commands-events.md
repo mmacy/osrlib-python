@@ -63,7 +63,7 @@ assert MoveParty.allowed_modes == frozenset({SessionMode.EXPLORING})
 Play commands follow the party's current phase:
 
 - **Dungeon exploration** (`MoveParty`, `TurnParty`, `OpenDoor`, `Search`, and related exploration actions): legal in `exploring`.
-- **Camp and preparation** (`ReorderParty`, `LightSource`, `Rest`, `CastSpell`): legal in both `town` and `exploring`. Each strike of a tinder box is a round, so set [`LightSource.until_lit`][osrlib.crawl.commands.LightSource.until_lit] to keep striking as one command, and read the closing `LightEvent`'s `tries` and `rounds` to say how long it took.
+- **Camp and preparation** (`ReorderParty`, `SetPartyColumns`, `LightSource`, `Rest`, `CastSpell`): legal in both `town` and `exploring`. Each strike of a tinder box is a round, so set [`LightSource.until_lit`][osrlib.crawl.commands.LightSource.until_lit] to keep striking as one command, and read the closing `LightEvent`'s `tries` and `rounds` to say how long it took.
 - **Town business** (`EnterDungeon`, `PurchaseEquipment`, `SellTreasure`, `PurchaseHealing`, `ExchangeCoins`): legal in `town`.
 - **Encounter actions** (`Parley`, `Evade`, `EngageBattle`, `Wait`, `TurnUndead`): legal in `encounter`.
 - **Combat rounds** (`ResolveBattleRound`): legal in `battle`.

@@ -1,0 +1,247 @@
+{
+ "kind": "save",
+ "schema_version": 4,
+ "engine_version": "2.16.0",
+ "payload": {
+  "master_seed": 7,
+  "ruleset": {
+   "hp_reroll_at_first_level": false,
+   "max_hp_at_first_level": false,
+   "ability_score_method": "3d6",
+   "encumbrance": "basic",
+   "variable_weapon_damage": true,
+   "individual_initiative": false,
+   "thac0_arithmetic": false,
+   "weapon_reload": false,
+   "hd5_counts_as_magical": false,
+   "magic_item_death_save": true,
+   "xp_award_timing": "on_return",
+   "deprivation_penalties": false,
+   "aoe_friendly_fire": true,
+   "formation_width_limit": true,
+   "failed_trap_removal_springs": true,
+   "back_stab_needs_both_skills": true
+  },
+  "party": {
+   "members": [
+    {
+     "id": "character-0001",
+     "name": "Hild",
+     "class_id": "fighter",
+     "custom_class": null,
+     "race": "human",
+     "level": 1,
+     "xp": 0,
+     "scores": {
+      "str": 12,
+      "int": 12,
+      "wis": 12,
+      "dex": 12,
+      "con": 12,
+      "cha": 12
+     },
+     "alignment": "lawful",
+     "extra_languages": [],
+     "max_hp": 8,
+     "current_hp": 8,
+     "nonregen_damage": 0,
+     "inventory": {
+      "items": [],
+      "purse": {
+       "pp": 0,
+       "gp": 0,
+       "ep": 0,
+       "sp": 0,
+       "cp": 0
+      },
+      "valuables": [],
+      "worn_armour": null,
+      "shield": null,
+      "wielded": [],
+      "rings": []
+     },
+     "carrying_treasure": false,
+     "conditions": [],
+     "stat_modifiers": [],
+     "spell_book": [],
+     "memorized_spells": []
+    },
+    {
+     "id": "character-0002",
+     "name": "Osric",
+     "class_id": "fighter",
+     "custom_class": null,
+     "race": "human",
+     "level": 1,
+     "xp": 0,
+     "scores": {
+      "str": 12,
+      "int": 12,
+      "wis": 12,
+      "dex": 12,
+      "con": 12,
+      "cha": 12
+     },
+     "alignment": "lawful",
+     "extra_languages": [],
+     "max_hp": 8,
+     "current_hp": 8,
+     "nonregen_damage": 0,
+     "inventory": {
+      "items": [],
+      "purse": {
+       "pp": 0,
+       "gp": 0,
+       "ep": 0,
+       "sp": 0,
+       "cp": 0
+      },
+      "valuables": [],
+      "worn_armour": null,
+      "shield": null,
+      "wielded": [],
+      "rings": []
+     },
+     "carrying_treasure": false,
+     "conditions": [],
+     "stat_modifiers": [],
+     "spell_book": [],
+     "memorized_spells": []
+    }
+   ]
+  },
+  "adventure": {
+   "name": "A",
+   "description": "",
+   "hooks": [],
+   "party": null,
+   "town": {
+    "name": "T",
+    "description": "",
+    "services": [],
+    "travel_turns": {
+     "crypt": 1
+    },
+    "healing_prices": {}
+   },
+   "dungeons": [
+    {
+     "id": "crypt",
+     "name": "C",
+     "levels": [
+      {
+       "number": 1,
+       "width": 1,
+       "height": 1,
+       "edges": {},
+       "areas": [],
+       "features": [],
+       "transitions": [],
+       "wandering": {
+        "chance_in_six": 1,
+        "interval_turns": 2,
+        "table": null
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "guidance": ""
+      }
+     ]
+    }
+   ],
+   "monsters": [],
+   "items": [],
+   "spells": [],
+   "triggers": [],
+   "quests": []
+  },
+  "mode": "exploring",
+  "clock_rounds": 60,
+  "allocator": {
+   "counters": {
+    "character": 2
+   }
+  },
+  "ledger": {
+   "effects": []
+  },
+  "dungeon_state": {
+   "location": {
+    "kind": "dungeon",
+    "dungeon_id": "crypt",
+    "level_number": 1,
+    "position": [
+     0,
+     0
+    ],
+    "facing": "north"
+   },
+   "explored": {
+    "crypt:1": [
+     [
+      0,
+      0
+     ]
+    ]
+   },
+   "seen": {},
+   "doors": {},
+   "sprung_traps": [],
+   "removed_traps": [],
+   "found_traps": [],
+   "trap_doors": {},
+   "unnoticed_traps": [],
+   "found_tricks": [],
+   "emptied_caches": [],
+   "piles": {},
+   "generated_caches": {},
+   "generated_treasure_areas": [],
+   "generated_lair_hoards": [],
+   "resolved_encounters": [],
+   "listen_attempts": {},
+   "search_attempts": {},
+   "inspect_attempts": {},
+   "removal_attempts": {},
+   "lock_failures": {}
+  },
+  "monsters": [],
+  "npcs": [],
+  "flags": {},
+  "fired_triggers": [],
+  "journal": [],
+  "quests": {},
+  "listener_state": {},
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "treasure_snapshot_cp": 0,
+  "exploration": {
+   "odometer_thirds": 0,
+   "turns_since_rest": 0,
+   "wandering_counter": 0,
+   "noise_since_check": false,
+   "sleep_count": 0,
+   "last_prepared_sleep": {},
+   "alerted_areas": [],
+   "heard_areas": [],
+   "provisions_day": 0
+  },
+  "encounter": null,
+  "battle": null,
+  "rng_streams": {
+   "effects": {
+    "state": 323578275112908533770403587567316273018,
+    "inc": 110921974297112361420962594425958014099
+   }
+  },
+  "command_log": [
+   {
+    "command_type": "enter_dungeon",
+    "source": null,
+    "dungeon_id": "crypt"
+   }
+  ]
+ }
+}

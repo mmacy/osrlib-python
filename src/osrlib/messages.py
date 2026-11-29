@@ -426,6 +426,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.party.moved": lambda event: f"The party moves to ({event.x}, {event.y}), facing {event.facing}.",
     "exploration.party.turned": lambda event: f"The party turns to face {event.facing}.",
     "exploration.party.reordered": lambda event: f"The party's marching order is now {', '.join(event.order)}.",
+    "exploration.party.columns_set": lambda event: (
+        "The party now stands as many abreast as the space allows."
+        if event.columns is None
+        else f"The party now stands at most {event.columns} abreast."
+    ),
     "exploration.location.entered": _entered,
     "exploration.door.opened": lambda event: f"The door {event.direction} of ({event.x}, {event.y}) opens.",
     "exploration.door.closed": lambda event: f"The door {event.direction} of ({event.x}, {event.y}) closes.",

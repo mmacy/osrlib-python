@@ -1,7 +1,7 @@
 """The commands that move the party around a dungeon, and between a dungeon and town.
 
-They're `MoveParty`, `TurnParty`, `ReorderParty`, `UseStairs`, `EnterDungeon`, and `TravelToTown`. A step and a
-crossing both end in the arrival checks of `osrlib.crawl._arrival`.
+They're `MoveParty`, `TurnParty`, `ReorderParty`, `SetPartyColumns`, `UseStairs`, `EnterDungeon`, and
+`TravelToTown`. A step and a crossing both end in the arrival checks of `osrlib.crawl._arrival`.
 """
 
 from osrlib.core.combat import cannot_move
@@ -21,9 +21,18 @@ from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
 from osrlib.crawl._odometer import _accrue_movement
 from osrlib.crawl._party_location import _can_travel_to_town, _cell_ref, _level, _location, _position
 from osrlib.crawl._treasure import _area_treasure_check
-from osrlib.crawl.commands import EnterDungeon, MoveParty, ReorderParty, SessionMode, TravelToTown, TurnParty, UseStairs
+from osrlib.crawl.commands import (
+    EnterDungeon,
+    MoveParty,
+    ReorderParty,
+    SessionMode,
+    SetPartyColumns,
+    TravelToTown,
+    TurnParty,
+    UseStairs,
+)
 from osrlib.crawl.dungeon import Direction, EdgeKind, PartyLocation, TransitionSpec, step
-from osrlib.crawl.events import LocationEnteredEvent, PartyMovedEvent, PartyReorderedEvent
+from osrlib.crawl.events import LocationEnteredEvent, PartyColumnsSetEvent, PartyMovedEvent, PartyReorderedEvent
 
 
 def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], list[Event]]:
@@ -132,6 +141,34 @@ def _handle_reorder_party(session, command: ReorderParty) -> tuple[list[Rejectio
         return [Rejection(code="exploration.party.bad_order")], []
     session.party.reorder(command.order)
     return [], [PartyReorderedEvent(order=tuple(command.order))]
+
+
+def _party_columns_rejections(session, columns: int | None) -> list[Rejection]:
+    """Why the session would refuse a `SetPartyColumns` with `columns` now, or nothing when it accepts one.
+
+    The handler and the player view's `party_columns_rejections` both call this, so the view never offers a value the
+    session refuses. The mode check is the one `GameSession.execute` makes first, with the same params. The call reads
+    state and takes no draw.
+    """
+    if session.mode not in SetPartyColumns.allowed_modes:
+        return [
+            Rejection(
+                code="session.command.wrong_mode",
+                params={"command": SetPartyColumns.model_fields["command_type"].default, "mode": session.mode.value},
+            )
+        ]
+    most = len(session.party.living_members())
+    if columns is not None and not 1 <= columns <= most:
+        return [Rejection(code="exploration.party.bad_columns", params={"columns": columns, "max_columns": most})]
+    return []
+
+
+def _handle_set_party_columns(session, command: SetPartyColumns) -> tuple[list[Rejection], list[Event]]:
+    rejections = _party_columns_rejections(session, command.columns)
+    if rejections:
+        return rejections, []
+    session.party.columns = command.columns
+    return [], [PartyColumnsSetEvent(columns=command.columns)]
 
 
 def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], list[Event]]:

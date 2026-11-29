@@ -80,6 +80,7 @@
   "exploration.lock.not_locked": "The character tried to pick a lock on a door that isn't locked, or whose lock is already open.",
   "exploration.move.blocked": "The party tried to move in a direction that isn't passable, such as a wall, a closed door, or an undiscovered secret door.",
   "exploration.move.cannot_move": "The party can't move because a member is carrying more than their maximum load, or because a living member is incapacitated or entangled.",
+  "exploration.party.bad_columns": "A `SetPartyColumns` asked for fewer than 1 member side by side, or for more than the party's living members. The `columns` param is the number sent, and `max_columns` is the number of living members.",
   "exploration.party.bad_order": "The proposed marching order doesn't list exactly the party's current members.",
   "exploration.search.already_tried": "The character already searched here for this same kind of thing and can't try again.",
   "exploration.stairs.none": "The party tried to use stairs or a level transition at a location that has none.",
