@@ -456,3 +456,101 @@ def test_an_authored_consequence_must_name_a_trap(name, message):
     adventure = build_adventure(wandering_chance=0).model_copy(update={"triggers": (trigger,)})
     with pytest.raises(ContentValidationError, match=message):
         validate_adventure(adventure, load_monsters(), load_equipment())
+
+
+# ---------------------------------------------------------------------- traps the party doesn't know of
+
+
+def _player_json(session) -> str:
+    return session.view(Visibility.PLAYER).model_dump_json()
+
+
+def _searched_without_finding(session, *, kind: str, refs: tuple[str, ...]) -> bool:
+    """Have every member search the party's cell for `kind`, and say whether none of `refs` was found."""
+    for member in session.party.members:
+        session.execute(Search(character_id=member.id, kind=kind))
+    return not set(refs) & set(session.view(Visibility.REFEREE).dungeon_state.found_traps)
+
+
+def _unknown_pit() -> GameSession:
+    """The party stands in the pit room, placed there without a roll, and every member searched and found nothing."""
+    for seed in range(60):
+        session = _session(seed)
+        _enter(session)
+        _place(session, (1, 1))
+        if _searched_without_finding(session, kind="room_traps", refs=(PIT,)):
+            return session
+    raise AssertionError("every seed below 60 finds the pit")
+
+
+def _unknown_blades() -> GameSession:
+    """The party stands before the blade room's door and the vault's secret door, and found neither trap."""
+    for seed in range(60):
+        session = _session(seed, adventure=build_blade_adventure())
+        _enter(session, "blades")
+        _place(session, (1, 0), dungeon_id="blades")
+        if _searched_without_finding(session, kind="room_traps", refs=(BLADE, "blades:1:vault")):
+            return session
+    raise AssertionError("every seed below 60 finds the blade")
+
+
+def _unknown_chest() -> GameSession:
+    """The party stands at the chest, and the thief inspected it and found nothing."""
+    for seed in range(60):
+        session = _at_chest(seed)
+        result = session.execute(InspectTreasure(character_id=THIEF, feature_id="chest"))
+        if not any(event.code == "exploration.trap.found" for event in result.events):
+            return session
+    raise AssertionError("every seed below 60 finds the chest's trap")
+
+
+def test_arming_a_treasure_trap_the_party_never_found_gives_no_inspection_back():
+    """The reviewer's case A: an inspection that came back would tell the players the chest is trapped."""
+    session = _unknown_chest()
+    before = _player_json(session)
+    assert _set(session, "sprung", feature_id="chest").accepted
+    assert _set(session, "armed", feature_id="chest").accepted
+    assert _player_json(session) == before
+
+
+def test_arming_a_trap_behind_an_undiscovered_secret_door_gives_no_search_back():
+    """The reviewer's case B: a search that came back would reveal the secret door and the trapped vault behind it."""
+    session = _unknown_blades()
+    before = _player_json(session)
+    vault = {"dungeon_id": "blades", "level_number": 1, "area_id": "vault"}
+    assert session.execute(SetTrapState(**vault, state="sprung")).accepted
+    assert session.execute(SetTrapState(**vault, state="armed")).accepted
+    assert _player_json(session) == before
+
+
+_STATES = ("armed", "disarmed", "sprung")
+_SEQUENCES = [(first,) for first in _STATES] + [(first, second) for first in _STATES for second in _STATES]
+_UNKNOWN_TRAPS = {
+    "pit": (_unknown_pit, {"dungeon_id": "delve", "area_id": "pit_room"}),
+    "blade": (_unknown_blades, {"dungeon_id": "blades", "area_id": "blade_room"}),
+    "vault": (_unknown_blades, {"dungeon_id": "blades", "area_id": "vault"}),
+    "chest": (_unknown_chest, {"dungeon_id": "delve", "feature_id": "chest"}),
+}
+
+
+@pytest.mark.parametrize("trap", sorted(_UNKNOWN_TRAPS))
+def test_no_ruling_on_a_trap_the_party_doesnt_know_of_changes_the_player_view(trap):
+    """The whole player view is the same before and after every sequence of up to two rulings."""
+    build, name = _UNKNOWN_TRAPS[trap]
+    for sequence in _SEQUENCES:
+        session = build()
+        before = _player_json(session)
+        for state in sequence:
+            assert session.execute(SetTrapState(level_number=1, state=state, **name)).accepted
+        assert _player_json(session) == before, sequence
+
+
+def test_arming_a_known_trap_gives_its_attempts_back_and_shows_the_reset():
+    session = _found_chest_session()
+    before = _chest_view(session)
+    assert before.trap_state == "found"
+    assert [rejection.code for rejection in before.inspect_rejections[THIEF]] == ["exploration.search.already_tried"]
+    assert _set(session, "armed", feature_id="chest").accepted
+    after = _chest_view(session)
+    assert after.trap_state is None
+    assert after.inspect_rejections[THIEF] == ()

@@ -140,7 +140,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _party_location, _party_members, _treasure
+from osrlib.crawl import _doors, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -182,7 +182,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, _level_key_parts, edge_ref
+from osrlib.crawl.dungeon import DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -1061,8 +1061,6 @@ class GameSession:
 
     @dungeon_state.setter
     def dungeon_state(self, state: DungeonState) -> None:
-        from osrlib.crawl import _doors
-
         state._start_doors_from(lambda ref: _doors._new_door_state(self.adventure, ref))
         self._dungeon_state = state
 
@@ -3098,9 +3096,6 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
         level = dungeon.level(command.level_number)
     except ValueError:
         return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
-    from osrlib.crawl import _doors, _search
-    from osrlib.crawl.dungeon import EdgeKind
-
     edge = level.edge((command.x, command.y), command.direction)
     if edge.kind is not EdgeKind.DOOR:
         return [Rejection(code="session.command.no_door", params={"x": command.x, "y": command.y})], []
@@ -3147,24 +3142,6 @@ def _current_trap_state(dungeon_state: DungeonState, ref: str) -> Literal["armed
     return "armed"
 
 
-def _room_trap_search_cells(level, area) -> set[tuple[int, int]]:
-    """The cells where a `room_traps` search can find `area`'s trap.
-
-    A search finds the trap of the area the searcher stands in, and an open-trigger trap of an area
-    on either side of a door of the searched cell, as `_search._reveal` reads them.
-    """
-    from osrlib.crawl.dungeon import Direction, EdgeKind, step
-
-    owned = {cell for cell in area.cells if level.area_at(cell) is area}
-    cells = set(owned)
-    if area.trap.trigger == "open":
-        for cell in owned:
-            for direction in Direction:
-                if level.edge(cell, direction).kind is EdgeKind.DOOR:
-                    cells.add(step(cell, direction))
-    return cells
-
-
 def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple[list[Rejection], list[Event]]:
     try:
         dungeon = session.adventure.dungeon(command.dungeon_id)
@@ -3198,20 +3175,25 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
         if ref in records:
             records.remove(ref)
     if command.state == "armed":
-        if ref in state.found_traps:
-            state.found_traps.remove(ref)
         if ref in state.unnoticed_traps:
             state.unnoticed_traps.remove(ref)
-        state.trap_doors.pop(ref, None)
-        if area is not None:
-            from osrlib.crawl.dungeon import cell_ref
-
-            for cell in sorted(_room_trap_search_cells(level, area)):
-                key = f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps"
-                state.search_attempts.pop(key, None)
-        else:
-            state.inspect_attempts.pop(ref, None)
-            state.removal_attempts.pop(ref, None)
+        if known:
+            # The players saw this trap, so they see it reset: the party forgets it, and the attempts spent on it
+            # come back. For a trap they never knew of, nothing they can see changes, because an attempt that came
+            # back would tell them that the cell or the cache is trapped.
+            if ref in state.found_traps:
+                state.found_traps.remove(ref)
+            state.trap_doors.pop(ref, None)
+            if area is not None:
+                for cell in _search._room_trap_search_cells(
+                    session, command.dungeon_id, command.level_number, level, area
+                ):
+                    state.search_attempts.pop(
+                        f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps", None
+                    )
+            else:
+                state.inspect_attempts.pop(ref, None)
+                state.removal_attempts.pop(ref, None)
     else:
         (state.removed_traps if command.state == "disarmed" else state.sprung_traps).append(ref)
         if not known and ref not in state.unnoticed_traps:
