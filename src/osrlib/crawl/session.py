@@ -104,7 +104,7 @@ print(restored.view(Visibility.PLAYER) == view)
 # command handlers are at the bottom of this module.
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, Protocol, overload
 
 from pydantic import ConfigDict, Field
@@ -226,7 +226,13 @@ from osrlib.crawl.gates import ConditionSpec, HasItemCondition
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
-from osrlib.crawl.triggers import ItemAcquiredPattern, TriggerPattern
+from osrlib.crawl.triggers import (
+    CARRIER_SELECTOR,
+    FIRST_LIVING_SELECTOR,
+    PARTY_SELECTOR,
+    ItemAcquiredPattern,
+    TriggerPattern,
+)
 from osrlib.data import load_equipment, load_magic_items, load_monsters, load_spells
 from osrlib.errors import ContentValidationError
 from osrlib.versioning import SCHEMA_VERSION, engine_version
@@ -3149,6 +3155,99 @@ def _handle_complete_objective(session: GameSession, command: CompleteObjective)
     ]
 
 
+def _issue_authored(
+    session: GameSession,
+    authored: Sequence[Command],
+    label: str,
+    slot: str,
+    issue: Callable[[Command], CommandResult],
+) -> None:
+    """Issue an authored sequence, a trigger's consequences or a quest's rewards, through `issue`.
+
+    The commands go in authored order, with their party selectors expanded to the members they select, and each is
+    accepted or dropped on its own, so one rejection never stops the rest. A dropped command, and a selector that
+    selects nobody, gets a [`RecordNote`][osrlib.crawl.commands.RecordNote] that names `label` (like
+    `quest the-idol`), the command's position in `slot`, its type, and the rejection code or the reason. The
+    interpreter passes an `issue` that executes each command as its own logged command, and a referee's
+    `CompleteQuest` with `grant_rewards` passes one that applies it inside the completion.
+    """
+    for position, command in enumerate(authored):
+        site = f"{slot} {position}"
+        for expanded in _expand_selectors(session, command, label, site, issue):
+            result = issue(expanded)
+            if not result.accepted:
+                _note_drop(label, site, expanded, result.rejections[0].code, issue)
+
+
+def _expand_selectors(
+    session: GameSession, command: Command, label: str, site: str, issue: Callable[[Command], CommandResult]
+) -> list[Command]:
+    """Resolve an authored command's party selector into the commands it stands for.
+
+    A literal character id isn't a selector, so it passes through unchanged. The session rejects it like any other
+    bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
+    the same way.
+    """
+    if not isinstance(command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
+        return [command]
+    living = session.party.living_members()
+    if command.character_id == PARTY_SELECTOR:
+        return [command.model_copy(update={"character_id": member.id}) for member in living]
+    if command.character_id == FIRST_LIVING_SELECTOR:
+        if not living:
+            _note_drop(label, site, command, f"no living member for {FIRST_LIVING_SELECTOR}", issue)
+            return []
+        return [command.model_copy(update={"character_id": living[0].id})]
+    if command.character_id == CARRIER_SELECTOR and isinstance(command, RemoveItem):
+        # The carrier is the first living member the removal would succeed against. The check
+        # is the one the session runs, so the session never refuses the expanded command.
+        carrier = next(
+            (member for member in living if _removal_rejection(member, command.item_id, command.quantity) is None),
+            None,
+        )
+        if carrier is None:
+            _note_drop(label, site, command, f"no living member carries it for {CARRIER_SELECTOR}", issue)
+            return []
+        return [command.model_copy(update={"character_id": carrier.id})]
+    return [command]
+
+
+def _note_drop(label: str, site: str, command: Command, reason: str, issue: Callable[[Command], CommandResult]) -> None:
+    """Record an authored command that was dropped, from the facts alone."""
+    issue(RecordNote(text=f"{label}: {site} ({command.command_type}) dropped ({reason})"))
+
+
+def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
+    """Apply a quest's rewards inside the command that completed it, and return their events.
+
+    Each reward goes through the mode check and the handler that `execute` would run for it, without being logged as
+    a command of its own, because the completion in the log already stands for it. A replay runs the completion
+    again and pays the same rewards with the same draws. A reward the session refuses is dropped with the note the
+    interpreter records.
+    """
+    events: list[Event] = []
+
+    def apply(command: Command) -> CommandResult:
+        if session.mode not in type(command).allowed_modes:
+            return CommandResult(
+                accepted=False,
+                rejections=(
+                    Rejection(
+                        code="session.command.wrong_mode",
+                        params={"command": command.command_type, "mode": session.mode.value},
+                    ),
+                ),
+            )
+        rejections, applied = session._handler_table()[type(command)](session, command)
+        if rejections:
+            return CommandResult(accepted=False, rejections=tuple(rejections))
+        events.extend(applied)
+        return CommandResult(accepted=True, events=tuple(applied))
+
+    _issue_authored(session, spec.rewards, f"quest {spec.id}", "reward", apply)
+    return events
+
+
 def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tuple[list[Rejection], list[Event]]:
     pair = _quest_pair(session, command.quest_id)
     if pair is None:
@@ -3176,6 +3275,8 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         events.append(
             AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
         )
+    if command.grant_rewards:
+        events.extend(_pay_rewards_inline(session, spec))
     return [], events
 
 

@@ -831,6 +831,7 @@
     },
     {
       "command_type": "complete_quest",
+      "grant_rewards": false,
       "quest_id": "the-idol",
       "source": "quest:the-idol"
     },

@@ -3160,7 +3160,8 @@ class QuestCompletedEvent(Event):
     active, not that every objective was completed.
 
     A quest's rewards arrive after this event, as the events of the commands that pay
-    them. When the quest concludes the adventure, an
+    them, or, for a referee's `CompleteQuest` with `grant_rewards`, in the same result. When the
+    quest concludes the adventure, an
     [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent] follows
     in the same result.
     """

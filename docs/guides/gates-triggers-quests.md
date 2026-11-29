@@ -178,6 +178,8 @@ Set `concludes_adventure=True` on the main quest whose completion should end the
 
 `QuestSpec.rewards` accepts the same [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand] types and character selectors (`"@party"`, `"@first"`, `"@carrier"`) as trigger consequences, executed in authored order *after* the quest completes with `source="quest:{id}"`. To remove a fetched quest item upon delivery, place `RemoveItem(character_id="@carrier", item_id=...)` first in `rewards`.
 
+The interpreter pays the rewards only after a completion it decides. When the party earns a quest in a way no objective watches, such as talking a creature into leaving, the referee completes it with `CompleteQuest(quest_id=..., grant_rewards=True)`, and the session pays the same rewards in the same way: in authored order, with selectors expanded, and with a `RecordNote` for each reward it drops. The rewards' events follow the completion in that command's result, and the command log records the completion alone, so a replay pays them again from it. Without `grant_rewards`, a referee's `CompleteQuest` pays nothing. A quest that's already completed refuses `CompleteQuest` with `session.command.quest_state`, so the rewards are never paid twice. `grant_rewards` was added in osrlib 2.17.0.
+
 Keep reward ordering in mind for concluding quests:
 
 - Because the session enters `victory` *before* `Interpreter` runs `rewards`, commands illegal in `victory` (`SpawnMonsters`, `SpawnNpcParty`, and `PlaceParty`) are rejected and logged via `RecordNote`, whereas item grants, coin grants, XP awards, and flags succeed.

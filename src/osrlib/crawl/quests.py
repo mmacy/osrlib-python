@@ -195,9 +195,11 @@ class QuestSpec(_Model):
     [`QuestState`][osrlib.crawl.session.QuestState] in `session.quests`, and you get each
     active quest as a [`QuestView`][osrlib.crawl.views.QuestView].
 
-    The interpreter runs the rewards after the quest completes, in the order you write
-    them, and only when the interpreter completed the quest. A quest you complete
-    with [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] pays no rewards.
+    The interpreter runs the rewards after a completion it decides, in the order you write
+    them. A quest you complete with [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest]
+    pays the rewards the same way when you set its `grant_rewards`, and pays none
+    otherwise. Either way, only the command that completes the quest pays them, so they're
+    never paid twice.
 
     Examples:
         A quest that starts when the party enters the crypt and ends when a member picks up a

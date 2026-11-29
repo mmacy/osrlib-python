@@ -5926,11 +5926,26 @@ class CompleteQuest(Command):
     [`ActivateQuest`][osrlib.crawl.commands.ActivateQuest] describes, and the `ActivateQuest`
     example shows a quest from start to finish.
 
-    This command grants no rewards. Whoever completes the quest issues the quest's rewards
-    afterwards as separate commands, so a completion you send yourself grants nothing
-    unless you send the rewards too, and every reward granted is in the log. When the
-    quest's author wrote a `completion` text in its narrative, the completion adds that text
-    to the journal, and the events include it. No
+    By default this command grants no rewards. When the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] completes a quest, it issues the
+    quest's rewards afterwards as separate commands. When you rule a quest done yourself,
+    because the party earned it in a way no objective watches, set `grant_rewards=True` and
+    the session pays the quest's authored rewards as part of this command. It pays them
+    exactly as the interpreter does: in the order the quest lists them, with the party
+    selectors replaced by the living members they select, each reward accepted or dropped on
+    its own, and a [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each
+    reward it drops, such as `quest the-idol: reward 0 (spawn_monsters) dropped
+    (session.command.wrong_mode)`. The rewards' events follow the completion's events in the
+    result. The rewards aren't separate commands in the log, because this command in the log
+    stands for them, and a replay of it pays them again with the same draws.
+
+    A quest's rewards are paid only by the command that completes it, so they're never paid
+    twice. A quest that's already completed, by the interpreter or by you, refuses this
+    command with `session.command.quest_state`, `grant_rewards` or not. To pay a reward for
+    a quest you completed without them, send the reward's command yourself.
+
+    When the quest's author wrote a `completion` text in its narrative, the completion adds
+    that text to the journal, and the events include it. No
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] follows.
 
     Completing a quest whose spec sets `concludes_adventure` ends the adventure. The session
@@ -5954,7 +5969,8 @@ class CompleteQuest(Command):
         quest id, the quest's name, and the completion text. An
         [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent]
         with the same text follows when the quest concludes the adventure and the
-        session hadn't already ended.
+        session hadn't already ended. With `grant_rewards=True`, the events of the
+        rewards follow, with a `NoteRecordedEvent` for each reward the session drops.
     """
 
     command_type: Literal["complete_quest"] = "complete_quest"
@@ -5962,6 +5978,12 @@ class CompleteQuest(Command):
     """Which quest to complete, by
     [`QuestSpec.id`][osrlib.crawl.quests.QuestSpec]. It has to be active, and that's the only
     check: whoever issues the command decides whether the objectives are done."""
+    grant_rewards: bool = False
+    """Whether the session also pays the quest's authored
+    [`QuestSpec.rewards`][osrlib.crawl.quests.QuestSpec.rewards], as the interpreter does after
+    a completion it decides. `False`, the default, completes the quest with no rewards. The
+    interpreter never sets it, because it issues the rewards as commands of their own. Added in
+    osrlib 2.17.0. An older release ignores the field and pays no rewards."""
 
 
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (

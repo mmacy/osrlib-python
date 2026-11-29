@@ -45,28 +45,20 @@ from osrlib.core.events import Event
 from osrlib.crawl.commands import (
     ActivateQuest,
     AddJournalEntry,
-    AwardXP,
     Command,
     CommandResult,
     CompleteObjective,
     CompleteQuest,
-    GrantCoins,
-    GrantItem,
     MarkTriggerFired,
     RecordNote,
-    RemoveCoins,
-    RemoveItem,
     RevealObjective,
 )
 from osrlib.crawl.events import FlagSetEvent, ItemAcquiredEvent, LocationEnteredEvent, MonsterDefeatedEvent
 from osrlib.crawl.gates import ConditionSpec, condition_holds, flag_values_equal
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
-from osrlib.crawl.session import GameSession, QuestState, _removal_rejection
+from osrlib.crawl.session import GameSession, QuestState, _issue_authored
 from osrlib.crawl.triggers import (
-    CARRIER_SELECTOR,
-    FIRST_LIVING_SELECTOR,
-    PARTY_SELECTOR,
     AreaEnteredPattern,
     DungeonEnteredPattern,
     FlagSetPattern,
@@ -289,9 +281,11 @@ class Interpreter:
     The interpreter doesn't follow up on quest commands you execute yourself. It checks
     the completion rule only after a completion it issued, and no pattern matches the quest
     events, so if you complete the last objective yourself, complete the quest yourself too. For
-    the same reason, a [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] command you
-    execute grants no rewards. Only the interpreter issues rewards, and a replay executes the
-    reward commands themselves.
+    the same reason, the interpreter issues no rewards for a
+    [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] command you execute. Set the
+    command's `grant_rewards` to have the session pay them in the same way. A replay executes
+    the reward commands the interpreter issued, and a `CompleteQuest` with `grant_rewards`
+    pays its rewards again.
 
     When a command fails, the interpreter drops it, goes on with the others, and records why
     in a [`RecordNote`][osrlib.crawl.commands.RecordNote]. The note gives the trigger or
@@ -552,55 +546,12 @@ class Interpreter:
     # ------------------------------------------------------------------ issuing
 
     def _issue_authored(self, authored: Sequence[Command], owner: _Owner, slot: str) -> None:
-        """Issue an authored sequence: a trigger's consequences, or a quest's rewards.
+        """Issue an authored sequence, a trigger's consequences or a quest's rewards, each as its own command.
 
-        In authored order, selectors expanded to the members they select, each command
-        accepted or dropped independently so one rejection never stops the rest.
+        The expansion, the order, and the notes for a dropped command are the session's, shared with a referee's
+        `CompleteQuest` that grants the rewards, so both pay a quest's rewards the same way.
         """
-        for position, command in enumerate(authored):
-            site = f"{slot} {position}"
-            for expanded in self._expand(command, owner, site):
-                result = self._issue(expanded, owner)
-                if not result.accepted:
-                    self._note_drop(owner, site, expanded, result.rejections[0].code)
-
-    def _expand(self, consequence: Command, owner: _Owner, site: str) -> list[Command]:
-        """Resolve an authored command's party selector into the commands it stands for.
-
-        A literal character id isn't a selector, so the method passes it through unchanged. The
-        session rejects it like any other bad id, and the interpreter drops the command and notes
-        it. The carrier selector on any command but a `RemoveItem` goes the same way.
-        """
-        if not isinstance(consequence, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
-            return [consequence]
-        living = self._session.party.living_members()
-        if consequence.character_id == PARTY_SELECTOR:
-            return [consequence.model_copy(update={"character_id": member.id}) for member in living]
-        if consequence.character_id == FIRST_LIVING_SELECTOR:
-            if not living:
-                self._note_drop(owner, site, consequence, f"no living member for {FIRST_LIVING_SELECTOR}")
-                return []
-            return [consequence.model_copy(update={"character_id": living[0].id})]
-        if consequence.character_id == CARRIER_SELECTOR and isinstance(consequence, RemoveItem):
-            # The carrier is the first living member the removal would succeed against. The check
-            # is the one the session runs, so the session never refuses the expanded command.
-            carrier = next(
-                (
-                    member
-                    for member in living
-                    if _removal_rejection(member, consequence.item_id, consequence.quantity) is None
-                ),
-                None,
-            )
-            if carrier is None:
-                self._note_drop(owner, site, consequence, f"no living member carries it for {CARRIER_SELECTOR}")
-                return []
-            return [consequence.model_copy(update={"character_id": carrier.id})]
-        return [consequence]
-
-    def _note_drop(self, owner: _Owner, site: str, command: Command, reason: str) -> None:
-        """Record an authored command that was dropped, from the facts alone."""
-        self._issue(RecordNote(text=f"{owner.label}: {site} ({command.command_type}) dropped ({reason})"), owner)
+        _issue_authored(self._session, authored, owner.label, slot, lambda command: self._issue(command, owner))
 
     def _truncated(self, owner: _Owner, what: str, depth: int) -> None:
         """Record what the depth limit suppressed. No state changed, so it can happen again."""
