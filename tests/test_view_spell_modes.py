@@ -193,6 +193,66 @@ def test_a_bundled_reverse_that_shoots_missiles_has_its_own_count():
     assert game.execute(cast.model_copy(update={"targets": (hild,)})).accepted
 
 
+def _twin_bolt() -> SpellTemplate:
+    """A spell of the adventure's own with two missile usages on different terms, from issue #445."""
+    document = custom_spell("magic_missile", "twin_bolt").model_dump()
+    (missiles,) = document["modes"]
+    volley = {**missiles, "key": "volley", "display_name": "Volley"}
+    volley["effect"] = {
+        **missiles["effect"],
+        "params": {**missiles["effect"]["params"], "missiles_base": 4, "missiles_step": 1, "missiles_per_levels": 3},
+    }
+    document["modes"] = [missiles, volley]
+    return SpellTemplate.model_validate(document)
+
+
+def test_each_missile_usage_has_its_own_count_on_the_members_sheet():
+    """The issue's repro: at levels 1, 6, and 14 the first usage shoots 1, 3, and 5 missiles and `volley` 4, 5, and 8.
+
+    In 2.14.1 the view gave only `missile_counts`, the first usage's count, so a client sent 3 targets for a 6th-level
+    caster's `volley` and was refused. `missile_counts` still gives the first usage's count.
+    """
+    casters = {"Ash": 1, "Birch": 6, "Cedar": 14}
+    members = [pf.character("Hild", "fighter")]
+    for name, level in casters.items():
+        member = pf.character(name, "magic_user", level=level)
+        member.spell_book = ("twin_bolt",)
+        members.append(member)
+    game = GameSession.new(Party(members=members), adventure(_twin_bolt()), seed=7)
+
+    view = _player_view(game)
+
+    sheets = {member.name: member for member in view.party}
+    assert {name: sheets[name].mode_missile_counts["twin_bolt"] for name in casters} == {
+        "Ash": {"missiles": 1, "volley": 4},
+        "Birch": {"missiles": 3, "volley": 5},
+        "Cedar": {"missiles": 5, "volley": 8},
+    }
+    assert {name: sheets[name].missile_counts["twin_bolt"] for name in casters} == {"Ash": 1, "Birch": 3, "Cedar": 5}
+    assert sheets["Hild"].mode_missile_counts == {}
+    assert all(sheets[name].reversed_mode_missile_counts == {} for name in casters)
+    scroll = {mode.key: mode.scroll_missile_count for mode in view.spell_modes["twin_bolt"]}
+    assert scroll == {"missiles": 1, "volley": 4}
+
+    assert game.execute(Rest(kind="night")).accepted
+    birch, hild = pf.named(game, "Birch"), pf.named(game, "Hild")
+    assert game.execute(PrepareSpells(character_id=birch, selections=(MemorizedSpell(spell_id="twin_bolt"),))).accepted
+    sheet = next(member for member in _player_view(game).party if member.id == birch)
+    count = sheet.mode_missile_counts["twin_bolt"]["volley"]
+    short = CastSpell(character_id=birch, spell_id="twin_bolt", mode="volley", targets=(hild,) * 3)
+    assert [rejection.code for rejection in game.execute(short).rejections] == ["magic.cast.target_count"]
+    assert game.execute(short.model_copy(update={"targets": (hild,) * count})).accepted
+
+
+def test_a_bundled_reverses_missile_usage_has_its_own_count():
+    """`reversed_mode_missile_counts` counts each missile usage of the reverse, keyed by its key."""
+    game = session(_sparks(), book=("sparks",))
+    sheet = next(member for member in _player_view(game).party if member.name == "Wren")
+
+    assert sheet.reversed_mode_missile_counts == {"sparks": {"missiles": 1}}
+    assert "sparks" not in sheet.mode_missile_counts
+
+
 def test_a_target_group_is_required_or_optional_as_the_view_says():
     """*Fire ball* takes its targets from a group, and *sleep*'s `hd_budget` usage may take them from one."""
     roster = (pf.HILD, pf.OSRIC, pf.WREN)
@@ -301,6 +361,8 @@ def test_a_view_from_2_11_0_validates_with_the_new_maps_empty():
     for member in document["party"]:
         del member["missile_counts"]
         del member["reversed_missile_counts"]
+        del member["mode_missile_counts"]
+        del member["reversed_mode_missile_counts"]
 
     old = PlayerView.model_validate(document)
 
@@ -308,6 +370,7 @@ def test_a_view_from_2_11_0_validates_with_the_new_maps_empty():
     assert (old.spell_ranges, old.reversed_spell_ranges) == ({}, {})
     assert (old.spell_range_texts, old.reversed_spell_range_texts) == ({}, {})
     assert all(member.missile_counts == {} == member.reversed_missile_counts for member in old.party)
+    assert all(member.mode_missile_counts == {} == member.reversed_mode_missile_counts for member in old.party)
 
 
 def test_the_view_round_trips_through_json():

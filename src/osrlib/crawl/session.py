@@ -769,8 +769,9 @@ class GameSession:
         if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items()):
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
-        # effects of the spells that shoot missiles. Both depend on the catalog alone, which never changes in a
-        # session, so `views._spell_mode_views` and `views._missile_counts` build each one once.
+        # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
+        # which never changes in a session, so `views._spell_mode_views` and `views._missile_counts` build each one
+        # once.
         self._spell_mode_views: dict[tuple[str, bool], tuple[Any, ...]] = {}
         self._missile_effects: dict[str, tuple[Any, Any]] | None = None
         # The catalog's spells by id, which `views._spell_names` builds once.
