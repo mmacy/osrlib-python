@@ -2436,7 +2436,8 @@ class GameSession:
         Args:
             visibility: `Visibility.PLAYER` for what a player may see, `Visibility.REFEREE` for
                 everything except the master seed, the random streams' positions, and the
-                player-handle key.
+                player-handle key. The serialized values `"player"` and `"referee"` select the same
+                views as the members.
 
         Returns:
             A [`PlayerView`][osrlib.crawl.views.PlayerView] for `Visibility.PLAYER` and a
@@ -2445,6 +2446,9 @@ class GameSession:
                 `Visibility.PLAYER` written in the call, so you can read a field that only one of the
                 two views has without narrowing the result. For an argument declared as `Visibility`, it
                 infers either view.
+
+        Raises:
+            ValueError: If `visibility` is neither a `Visibility` member nor one of its two values.
 
         Examples:
             ```python
@@ -2488,7 +2492,9 @@ class GameSession:
             # False
             ```
         """
-        if visibility is Visibility.PLAYER:
+        # `Visibility` is a string enum, so its serialized value `"player"` equals the member without being it.
+        # Converting first gives that string the players' view and refuses any other value.
+        if Visibility(visibility) is Visibility.PLAYER:
             return osrlib.crawl.views.build_player_view(self)
         return osrlib.crawl.views.build_referee_view(self)
 
