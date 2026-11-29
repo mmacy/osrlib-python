@@ -5602,8 +5602,8 @@ class SetTrapState(Command):
     The player view shows, for each trap the party knows of, the state the party last learned, from a
     spring, a find, a removal, or a referee ruling it witnessed, and it shows nothing about a trap the
     party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or
-    removed it. So a ruling on a trap the party knows of that the party witnesses, which is the
-    default, changes what the players see at once:
+    removed it. So a ruling that the party witnesses, the default, on a trap it knows of changes
+    what the players see at once:
 
     - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
     - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
@@ -5622,12 +5622,12 @@ class SetTrapState(Command):
     to `False`. The trap's true state changes, and play resolves from it: a re-armed pit rolls when the
     party next walks in. Nothing the players see changes. The player view and the refusals of
     `RemoveTreasureTrap` go on answering from what the party last learned, which
-    [`DungeonState.trap_beliefs`][osrlib.crawl.dungeon.DungeonState.trap_beliefs] keeps, no attempt comes
+    [`DungeonState.trap_beliefs`][osrlib.crawl.dungeon.DungeonState.trap_beliefs] records, no attempt comes
     back, and the party keeps where it found the trap. The party learns the true state when it meets
     the trap: the trap springs, a member who hasn't tried finds it with a `Search` or an
     `InspectTreasure`, a thief's `RemoveTreasureTrap` reaches it, or a witnessed `SetTrapState` rules on
-    it. A pass over the trap that doesn't spring teaches nothing, because the spring roll is the
-    referee's. Arming a trap the party has found, without the party seeing it, changes nothing, because
+    it. A pass over the trap that doesn't spring shows the party nothing new, because the spring roll
+    is the referee's. Arming a trap the party has found, without the party seeing it, changes nothing, because
     the trap is armed already and the party still knows where it is.
 
     Setting the state the trap already has changes nothing and emits no event. There are two
