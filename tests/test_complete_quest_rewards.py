@@ -191,7 +191,6 @@ class TestOlderSave:
             session.adventure,
             session.ruleset,
             session.command_log,
-            recorded_engine_version=document["engine_version"],
         )
         assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
         assert session.execute(IncrementFlag(key="lever")).accepted, "a flag 2.16.0 stored as 1 counts on"
