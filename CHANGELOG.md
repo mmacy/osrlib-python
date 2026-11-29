@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-11-30
+
 ### Added
 
 - [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] and [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] let an author write a trap's own odds and a room trap that springs more than once (#489). `chance_in_six` is a whole number from 1 to 6 with a default of 2, the OSE SRD's 2-in-6 rule, and the spring roll's referee [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] states it in its `chance`. The session throws one d6 at every chance, so a trap left at the default draws exactly as before. A room trap with `resets` set arms itself again after it springs, so it rolls at every trigger until the party finds it with a [`Search`][osrlib.crawl.commands.Search] or a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] disarms or springs it. Such a trap goes in the new [`DungeonState.reset_traps`][osrlib.crawl.dungeon.DungeonState.reset_traps] when it springs, not in `sprung_traps`, and the player view shows its `trap_state` as `"sprung"`, because the party saw it go off. Arming a resetting trap the party has seen spring makes the party forget it and gives back the searches spent on it, as arming a found trap does. A save from 2.17.0 loads with `reset_traps` empty. A chance outside 1 to 6, and `resets` on a treasure trap, are refused when the document loads, because the party empties a cache the first time it opens it. Neither field is in the player view or a player event. In 2.17.0 every trap sprang on a 1 or 2 and sprang once.
@@ -1061,7 +1063,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.17.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.18.0...HEAD
+[2.18.0]: https://github.com/mmacy/osrlib-python/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...v2.15.0
