@@ -99,7 +99,7 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
         events.extend(turn_events)
         return [], events
     from osrlib.core.items import ValuableInstance
-    from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
+    from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item, instantiate_magic_item
 
     haul = DropPile(
         coins=feature.coins,
@@ -127,6 +127,18 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
                 allocator=session.allocator,
             )
             for item_id in feature.magic_item_ids
+        ]
+        # Then the items with stated details, in the order the author lists them. A scroll whose spells the
+        # author stated draws none for them.
+        + [
+            _instantiate_magic_item(
+                spec.template_id,
+                tier=_treasure_tier(session),
+                stream=session.streams.get(TREASURE_STREAM),
+                allocator=session.allocator,
+                scroll_state=_stated_scroll_state(session, spec.template_id, spec.spell_ids),
+            )
+            for spec in feature.magic_items
         ],
     )
     state.emptied_caches.append(ref)
@@ -134,6 +146,20 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     turn_events, _ = _spend_turn(session)
     events.extend(turn_events)
     return [], events
+
+
+def _stated_scroll_state(session, template_id: str, spell_ids: tuple[str, ...]) -> dict | None:
+    """The state the spells an author stated give a placed scroll, or `None` when the author stated none.
+
+    The session checked every placed item's spells when it was built, so a refusal here can't happen.
+    """
+    from osrlib.crawl._authored_scrolls import _authored_scroll_state
+    from osrlib.data import load_magic_items
+
+    state, reason = _authored_scroll_state(load_magic_items().get(template_id), spell_ids, session.effective_spells)
+    if reason is not None:  # unreachable: `_play_reference_problems` refuses the document
+        raise ValueError(f"placed {template_id!r} states spells the session can't use: {reason}")
+    return state
 
 
 _DENOMINATIONS: tuple[str, ...] = tuple(COIN_VALUES_CP)

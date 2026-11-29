@@ -403,8 +403,8 @@ class PackFinding(_Model):
     - `pack.wandering.unknown_monster`: a section's wandering table uses a monster id the catalogs
       don't have.
     - `pack.feature.unknown_item`: a feature's `item_ids` has an id the equipment catalog doesn't have.
-    - `pack.feature.unknown_magic_item`: a feature's `magic_item_ids` has an id the magic-item catalog
-      doesn't have.
+    - `pack.feature.unknown_magic_item`: a feature's `magic_item_ids`, or the `template_id` of one of its
+      `magic_items`, has an id the magic-item catalog doesn't have.
     - `pack.treasure.unknown_type`: an entry's `treasure` has a letter that isn't a treasure type.
     - `pack.monster.unknown_treasure_type`: a bundled monster's `treasure` has a letter that isn't a
       treasure type. The finding's `entry_id` is `None`."""
@@ -444,10 +444,11 @@ def validate_content_pack(
 
     It checks each monster id in the entries' encounters and the sections' wandering tables against
     `monsters` combined with the pack's `monsters`. It checks each feature's `item_ids` against
-    `equipment`, and each feature's `magic_item_ids` against the built-in magic-item catalog, which it
-    loads itself with [`load_magic_items`][osrlib.data.load_magic_items] because packs bundle no magic
-    items. It checks each treasure type letter in an entry's `treasure` and in a bundled monster's
-    `treasure` against the treasure types, `A` to `V`.
+    `equipment`, and each feature's `magic_item_ids` and `magic_items` template ids against the built-in
+    magic-item catalog, which it loads itself with [`load_magic_items`][osrlib.data.load_magic_items]
+    because packs bundle no magic items. It doesn't check the spells a placed scroll states, because the
+    adventure you apply the pack to can bundle spells. It checks each treasure type letter in an entry's
+    `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`.
 
     It never raises for a gap. A dangling reference is as allowed in a pack as in an adventure you're
     still writing, so the gaps come back as data.
@@ -513,7 +514,7 @@ def validate_content_pack(
                             entry_id=entry_id,
                         )
                     )
-            for item_id in feature.magic_item_ids:
+            for item_id in (*feature.magic_item_ids, *(spec.template_id for spec in feature.magic_items)):
                 try:
                     magic.get(item_id)
                 except ValueError:

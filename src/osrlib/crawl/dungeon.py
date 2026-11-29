@@ -107,6 +107,7 @@ __all__ = [
     "KeyedGroupState",
     "KeyedMonster",
     "LevelSpec",
+    "MagicItemSpec",
     "PartyLocation",
     "Position",
     "TransitionSpec",
@@ -1191,6 +1192,52 @@ class GeneratedCache(_Model):
     caches."""
 
 
+class MagicItemSpec(_Model):
+    """One magic item placed in a treasure cache, with the details the author states for it.
+
+    Put these in a cache's [`FeatureSpec.magic_items`][osrlib.crawl.dungeon.FeatureSpec.magic_items] when
+    the adventure says what an item holds, like a printed module's "a scroll of *sleep* and *light*". The OSE
+    SRD's page on scrolls says "The referee may choose the spells or may roll for them randomly." A scroll
+    with `spell_ids` takes those spells and draws none of its own. Every other detail of the item, and the
+    spells of a scroll without `spell_ids`, rolls when the party takes the cache, as for an id in
+    [`FeatureSpec.magic_item_ids`][osrlib.crawl.dungeon.FeatureSpec.magic_item_ids].
+
+    The item arrives unidentified, and the player view hides a stated scroll's spells until the scroll is
+    identified, exactly as it hides rolled ones. Added in osrlib 2.17.0. An older release ignores a cache's
+    `magic_items`, so the cache holds none of these items there.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import FeatureSpec, MagicItemSpec
+
+        chest = FeatureSpec(
+            id="altar_chest",
+            kind="treasure_cache",
+            description="A banded chest under the altar.",
+            cell=(3, 0),
+            magic_items=(MagicItemSpec(template_id="spell_scroll_2", spell_ids=("sleep", "light_mu")),),
+        )
+        print(chest.magic_items[0].spell_ids)
+        # ('sleep', 'light_mu')
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    template_id: str = Field(min_length=1)
+    """The magic item, by an id from [`load_magic_items`][osrlib.data.load_magic_items]`()`, listed in
+    [the magic item id index](https://mmacy.github.io/osrlib-python/reference/content-ids/magic-items/)."""
+    spell_ids: tuple[str, ...] = Field(default=(), max_length=7)
+    """The spells on a spell scroll, in the order the scroll lists them, or empty to roll them. A spell can
+    appear more than once. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] and
+    [`GameSession.new`][osrlib.crawl.session.GameSession.new] refuse the document with
+    [`ContentValidationError`][osrlib.errors.ContentValidationError] unless the item is a spell scroll, the
+    number of spells is the number the scroll holds, every id is in the session's spell catalog (the built-in
+    spells and the adventure's bundled ones), and all the spells are on one spell list, the magic-user or the
+    cleric list. That list makes the scroll an arcane or a divine scroll. The player view shows the spells only
+    after the scroll is identified."""
+
+
 class FeatureSpec(_Model):
     """A keyed thing in a room: a treasure cache, a construction trick, or custom content.
 
@@ -1217,6 +1264,7 @@ class FeatureSpec(_Model):
         cell: The cell it is on, or `None` to bind it to a whole area.
         item_ids: Ordinary items in a cache.
         magic_item_ids: Magic items in a cache.
+        magic_items: Magic items in a cache with details the author states.
         coins: Coins in a cache.
         valuables: Named gems and jewellery in a cache.
         trap: A treasure trap guarding the cache.
@@ -1278,7 +1326,7 @@ class FeatureSpec(_Model):
     The players read a cache's description before anyone opens it, and they still read it after
     the party empties it. So write what the party sees from outside, like "A banded chest under
     the altar", and never what's inside or a trap the party hasn't found. Put the contents in the
-    cache's `item_ids`, `magic_item_ids`, `coins`, and `valuables`, the trap in `trap`, and
+    cache's `item_ids`, `magic_item_ids`, `magic_items`, `coins`, and `valuables`, the trap in `trap`, and
     anything else meant for the referee alone in `referee_notes`.
 
     Events contain the feature's id, not its text, so look the text up here."""
@@ -1305,7 +1353,14 @@ class FeatureSpec(_Model):
     """Magic items in the cache, by template id. Use an id from
     [`load_magic_items`][osrlib.data.load_magic_items]`()`, listed in
     [the magic item id index](https://mmacy.github.io/osrlib-python/reference/content-ids/magic-items/).
-    You can't bundle magic items in an adventure, so only built-in ids work here."""
+    You can't bundle magic items in an adventure, so only built-in ids work here. Each item's details,
+    a scroll's spells included, roll when the party takes the cache. To state a scroll's spells, list the
+    scroll in `magic_items` instead."""
+    magic_items: tuple[MagicItemSpec, ...] = ()
+    """Magic items in the cache with details the author states, like the spells on a scroll. See
+    [`MagicItemSpec`][osrlib.crawl.dungeon.MagicItemSpec]. The party takes them after the items in
+    `magic_item_ids`, in the order you list them. The player view never shows a cache's contents. Added in
+    osrlib 2.17.0. An older release ignores the field, so the cache holds none of these items there."""
     coins: Coins = Coins()
     """Coins in the cache, by denomination."""
     valuables: tuple[ValuableSpec, ...] = ()

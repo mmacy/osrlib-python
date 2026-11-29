@@ -4137,6 +4137,8 @@ class GrantItem(Command):
     [`instantiate_magic_item`][osrlib.core.treasure.instantiate_magic_item] rolls whatever the
     item's page leaves to chance, like a wand's charges, on
     [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM]. A mundane grant makes no draws.
+    To grant a spell scroll with the spells you choose, list them in `spell_ids`, and the scroll
+    draws none for its spells.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4146,6 +4148,13 @@ class GrantItem(Command):
         - `session.command.unknown_item` - `item_id` matches no item in the session's
           [`effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment]
           catalog or the magic item catalog.
+        - `session.command.scroll_spells` - `spell_ids` can't go on the item. The `item` param
+          names the item and the `reason` param says why: `not_a_scroll` when the item isn't a
+          spell scroll, `spell_count` when the number of spells isn't the number the scroll
+          holds, `unknown_spell` when a spell isn't in the session's
+          [`effective_spells`][osrlib.crawl.session.GameSession.effective_spells] catalog,
+          `spell_list` when a spell is on neither the magic-user nor the cleric list, and
+          `mixed_lists` when the spells come from both. The session checks them in that order.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin`
@@ -4177,6 +4186,19 @@ class GrantItem(Command):
     item, it's the number of separate magic items to create, each with its own instance id
     and its own rolls. `quantity=2` of a bundle of arrows +1 grants two bundles. To grant more
     than 1,000, send the command again."""
+    spell_ids: tuple[str, ...] = Field(default=(), max_length=7)
+    """The spells on a granted spell scroll, in the order the scroll lists them, or empty, the
+    default, to roll them. The OSE SRD's page on scrolls says "The referee may choose the spells or
+    may roll for them randomly." A spell can appear more than once. The item has to be a spell
+    scroll, the number of spells has to be the number it holds, and the spells have to be in the
+    session's spell catalog and all on the magic-user list or all on the cleric list, which makes
+    the scroll arcane or divine. The session refuses anything else with
+    `session.command.scroll_spells`, and [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]
+    refuses it in a consequence or a reward. With `quantity` above 1, every scroll gets these spells.
+
+    The scroll arrives unidentified, and the player view hides its spells until it's identified,
+    exactly as it hides rolled ones. Added in osrlib 2.17.0. An older release ignores the field and
+    rolls the spells."""
 
 
 class GrantCoins(Command):

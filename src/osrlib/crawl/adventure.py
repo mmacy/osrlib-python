@@ -58,6 +58,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.spells import SpellCatalog, SpellTemplate
+from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
 from osrlib.crawl.commands import (
     _ADVANCE_DAYS_LIMIT,
     AwardXP,
@@ -691,6 +692,7 @@ def _validate_feature(
     adventure: Adventure,
     equipment: EquipmentCatalog,
     magic: MagicItemCatalog,
+    spells: SpellCatalog,
     errors: list[str],
 ) -> None:
     """Check one feature, listed on `area`, or on the level itself when `area` is `None`."""
@@ -708,13 +710,22 @@ def _validate_feature(
             f"which is listed before area {area.id!r}, so the party can't reach the feature"
         )
     _validate_trap(feature.trap, level, subject, adventure, errors)
-    _validate_feature_items(feature, owner, equipment, magic, errors)
+    _validate_feature_items(feature, owner, equipment, magic, spells, errors)
 
 
 def _validate_feature_items(
-    feature: FeatureSpec, owner: str, equipment: EquipmentCatalog, magic: MagicItemCatalog, errors: list[str]
+    feature: FeatureSpec,
+    owner: str,
+    equipment: EquipmentCatalog,
+    magic: MagicItemCatalog,
+    spells: SpellCatalog,
+    errors: list[str],
 ) -> None:
-    """Check that the ids in a feature's `item_ids` and `magic_item_ids` resolve. Taking the treasure looks them up."""
+    """Check that a feature's item and magic item ids resolve, and that a placed scroll's stated spells fit it.
+
+    Taking the treasure looks the ids up and puts the stated spells on the scroll. `spells` is the effective spell
+    catalog, the built-in spells plus the adventure's bundled ones.
+    """
     for item_id in feature.item_ids:
         try:
             equipment.get(item_id)
@@ -725,6 +736,15 @@ def _validate_feature_items(
             magic.get(item_id)
         except ValueError:
             errors.append(f"{owner}: feature {feature.id!r} references unknown magic item {item_id!r}")
+    for spec in feature.magic_items:
+        try:
+            template = magic.get(spec.template_id)
+        except ValueError:
+            errors.append(f"{owner}: feature {feature.id!r} references unknown magic item {spec.template_id!r}")
+            continue
+        _, reason = _authored_scroll_state(template, spec.spell_ids, spells)
+        if reason is not None:
+            errors.append(f"{owner}: feature {feature.id!r} {_scroll_problem_line(template, spec.spell_ids, reason)}")
 
 
 def _dangling_condition_item(
@@ -853,6 +873,8 @@ def _validate_consequence(
     if isinstance(consequence, GrantItem | RemoveItem):
         if _dangling_condition_item(HasItemCondition(item_id=consequence.item_id), equipment, magic) is not None:
             errors.append(f"{site} references unknown item {consequence.item_id!r}")
+        elif isinstance(consequence, GrantItem) and consequence.spell_ids:
+            errors.extend(f"{site} {line}" for line in _grant_scroll_problems(consequence, adventure, equipment, magic))
     elif isinstance(consequence, SpawnMonsters):
         try:
             monsters.get(consequence.template_id)
@@ -919,6 +941,23 @@ def _validate_consequence(
             errors.append(f"{site} references unknown {location.dungeon_id!r} level {location.level_number}")
         elif location.position is not None and not level.in_bounds(location.position):
             errors.append(f"{site} places the party out of bounds at {location.position}")
+
+
+def _grant_scroll_problems(
+    grant: GrantItem, adventure: Adventure, equipment: EquipmentCatalog, magic: MagicItemCatalog
+) -> list[str]:
+    """Return the line for a grant whose stated spells can't go on the item it grants, or no lines.
+
+    The grant's item resolves, because the caller checked it first. A mundane item is never a spell scroll.
+    """
+    try:
+        equipment.get(grant.item_id)
+    except ValueError:
+        template = magic.get(grant.item_id)
+        spells, _ = _effective_spells(adventure, load_spells())
+        _, reason = _authored_scroll_state(template, grant.spell_ids, spells)
+        return [] if reason is None else [_scroll_problem_line(template, grant.spell_ids, reason)]
+    return [f"states spells for {grant.item_id!r}, which is not a spell scroll"]
 
 
 def _validate_trigger(
@@ -1027,19 +1066,23 @@ def _validate_wandering(level: LevelSpec, owner: str, monsters: MonsterCatalog, 
 
 
 def _play_reference_problems(
-    adventure: Adventure, monsters: MonsterCatalog, equipment: EquipmentCatalog, magic: MagicItemCatalog
+    adventure: Adventure,
+    monsters: MonsterCatalog,
+    equipment: EquipmentCatalog,
+    magic: MagicItemCatalog,
+    spells: SpellCatalog,
 ) -> list[str]:
     """Return a line for each reference in the adventure that play or a view looks up with a lookup that raises.
 
     These are the checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure makes a
     command raise, through the same functions and with the same lines: the treasure type letters of the bundled
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
-    table's monsters, each feature's item and magic item ids, where each transition and each trap's transition
-    lead, and each hidden stairs, trapdoor, or chute that shares its cell with another, which play can't tell apart. A
-    [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
-    [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
-    `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`
-    and `equipment` are the session's effective catalogs.
+    table's monsters, each feature's item and magic item ids and the spells it states for a scroll, where each
+    transition and each trap's transition lead, and each hidden stairs, trapdoor, or chute that shares its cell with
+    another, which play can't tell apart. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's
+    built, so [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
+    `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`,
+    `equipment`, and `spells` are the session's effective catalogs.
     """
     errors: list[str] = []
     _validate_bundled_treasure(adventure, errors)
@@ -1052,10 +1095,10 @@ def _play_reference_problems(
                 _validate_area_contents(area, owner, monsters, errors)
                 for feature in area.features:
                     _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
-                    _validate_feature_items(feature, owner, equipment, magic, errors)
+                    _validate_feature_items(feature, owner, equipment, magic, spells, errors)
             for feature in level.features:
                 _validate_trap_target(feature.trap, f"{owner}: feature {feature.id!r}", adventure, errors)
-                _validate_feature_items(feature, owner, equipment, magic, errors)
+                _validate_feature_items(feature, owner, equipment, magic, spells, errors)
             _validate_wandering(level, owner, monsters, errors)
             for transition in level.transitions:
                 _validate_transition_target(
@@ -1214,12 +1257,17 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     - Each monster id in a keyed encounter resolves, and an encounter's fixed `alignment` is one the
       monster's template allows.
     - The monster ids in the level's `wandering.table`, when it has one, resolve.
-    - The ids in each feature's `item_ids` and `magic_item_ids` resolve.
+    - The ids in each feature's `item_ids` and `magic_item_ids` resolve, and so does the `template_id` of each of
+      its `magic_items`.
+    - Each placed item that states `spell_ids` is a spell scroll, the number of spells is the number the scroll
+      holds, every spell is in the spell catalog (the built-in spells and the adventure's bundled ones), and the
+      spells are all on the magic-user list or all on the cleric list.
 
     For each trigger, it checks that the id is unique, and that the area, level, dungeon, item, or
     monster its pattern refers to exists. For each of the trigger's consequences, it checks that:
 
     - A granted or removed item is in the equipment catalog or the magic item catalog.
+    - A grant that states `spell_ids` grants a spell scroll, and the spells fit it as a placed scroll's do.
     - A spawned monster resolves.
     - A door-state change refers to an edge where a door stands.
     - A party placement is on the grid.
@@ -1243,8 +1291,9 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     You don't pass a magic-item catalog. You can't bundle magic items in an adventure, so the function
     loads the built-in one with [`load_magic_items`][osrlib.data.load_magic_items]. You don't pass a
-    spell catalog either. The function checks the bundled spells against the built-in catalog from
-    [`load_spells`][osrlib.data.load_spells], and nothing else in an adventure refers to a spell id.
+    spell catalog either. The function combines the built-in catalog from
+    [`load_spells`][osrlib.data.load_spells] with the bundled spells, checks that no bundled id repeats, and
+    resolves the spell ids that a placed scroll or a grant states against the result.
 
     It checks quest ids and trigger ids separately, so a quest can have the same id as a trigger.
 
@@ -1296,7 +1345,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(conflicts.lines("monster"))
     effective_items, item_conflicts = _effective_equipment(adventure, equipment)
     errors.extend(item_conflicts.lines("item"))
-    _, spell_conflicts = _effective_spells(adventure, load_spells())
+    effective_spells, spell_conflicts = _effective_spells(adventure, load_spells())
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
@@ -1345,9 +1394,13 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
                 _validate_area_contents(area, owner, effective, errors)
                 for feature in area.features:
-                    _validate_feature(feature, area, level, owner, adventure, effective_items, magic, errors)
+                    _validate_feature(
+                        feature, area, level, owner, adventure, effective_items, magic, effective_spells, errors
+                    )
             for feature in level.features:
-                _validate_feature(feature, None, level, owner, adventure, effective_items, magic, errors)
+                _validate_feature(
+                    feature, None, level, owner, adventure, effective_items, magic, effective_spells, errors
+                )
             _validate_wandering(level, owner, effective, errors)
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):

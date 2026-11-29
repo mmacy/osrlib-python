@@ -140,9 +140,10 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatal
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
-from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
+from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
+from osrlib.crawl._authored_scrolls import _authored_scroll_state
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -780,7 +781,7 @@ class GameSession:
         if lines := spell_conflicts.lines("spell"):
             raise ContentValidationError("adventure bundles colliding spell ids:\n" + "\n".join(lines))
         self._spell_catalog = spells
-        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items()):
+        if lines := _play_reference_problems(adventure, catalog, equipment, load_magic_items(), spells):
             raise ContentValidationError("adventure refers to what play can't find:\n" + "\n".join(lines))
         # The player view's usages of each spell form, keyed by spell id and whether the form is the reverse, and the
         # keys and effects of each spell's usages that shoot missiles, by form. Both depend on the catalog alone,
@@ -2578,6 +2579,10 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
         template = session.effective_equipment.get(command.item_id)
     except ValueError:
         template = None
+    if template is not None and command.spell_ids:
+        return [
+            Rejection(code="session.command.scroll_spells", params={"item": command.item_id, "reason": "not_a_scroll"})
+        ], []
     if template is not None:
         granted_stack = ItemInstance(template=template, quantity=command.quantity)
         member.inventory.items.append(granted_stack)
@@ -2585,15 +2590,24 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
         granted_goods: list = [granted_stack]
     else:
         try:
-            load_magic_items().get(command.item_id)
+            magic_template = load_magic_items().get(command.item_id)
         except ValueError:
             return [Rejection(code="session.command.unknown_item", params={"item": command.item_id})], []
+        scroll_state, reason = _authored_scroll_state(magic_template, command.spell_ids, session.effective_spells)
+        if reason is not None:
+            return [
+                Rejection(code="session.command.scroll_spells", params={"item": command.item_id, "reason": reason})
+            ], []
         # A granted magic item is made exactly as a placed one is when its cache is
         # emptied: its rolls come off the treasure stream at the tier in force now.
         tier = _treasure_tier(session)
         granted = [
-            instantiate_magic_item(
-                command.item_id, tier=tier, stream=session.streams.get(TREASURE_STREAM), allocator=session.allocator
+            _instantiate_magic_item(
+                command.item_id,
+                tier=tier,
+                stream=session.streams.get(TREASURE_STREAM),
+                allocator=session.allocator,
+                scroll_state=scroll_state,
             )
             for _ in range(command.quantity)
         ]
