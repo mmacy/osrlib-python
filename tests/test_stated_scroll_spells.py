@@ -153,7 +153,7 @@ def cache_adventure(*placed: MagicItemSpec, magic_item_ids: tuple[str, ...] = ()
     )
     return Adventure(
         name="A Chest",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="The Crypt", levels=(level,)),),
         spells=spells,
     )

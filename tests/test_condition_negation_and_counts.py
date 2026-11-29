@@ -119,7 +119,7 @@ def gated_by_absence() -> Adventure:
         number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": door}, wandering=WanderingSpec(chance_in_six=0)
     )
     crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-    return Adventure(name="Unholy", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+    return Adventure(name="Unholy", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 
 
 class TestNegatedGate:
