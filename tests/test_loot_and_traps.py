@@ -421,17 +421,18 @@ class TestWorldKnownCaches:
     def test_authored_and_generated_area_caches_remain_independently_actionable(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
         encounter_module.end_encounter(session, "parley")
-        # The orcs still guard the authored coffer, and the area's rolled treasure isn't guarded.
-        guarded = session.execute(TakeTreasure(feature_id=authored_id))
-        assert [rejection.code for rejection in guarded.rejections] == ["exploration.feature.unknown"]
-
-        area = session.execute(TakeTreasure(feature_id=area_cache_id))
-        assert area.accepted, [rejection.code for rejection in area.rejections]
-        assert set(session.dungeon_state.generated_caches) == {lair_cache_id}
+        # The orcs still guard the authored coffer and the area's rolled treasure.
+        for cache_id in (authored_id, area_cache_id):
+            guarded = session.execute(TakeTreasure(feature_id=cache_id))
+            assert [rejection.code for rejection in guarded.rejections] == ["exploration.feature.unknown"]
 
         defeat_the_orcs(session)
         authored = session.execute(TakeTreasure(feature_id=authored_id))
         assert authored.accepted, [rejection.code for rejection in authored.rejections]
+        assert set(session.dungeon_state.generated_caches) == {area_cache_id, lair_cache_id}
+
+        area = session.execute(TakeTreasure(feature_id=area_cache_id))
+        assert area.accepted, [rejection.code for rejection in area.rejections]
         assert set(session.dungeon_state.generated_caches) == {lair_cache_id}
 
     def test_public_generated_handle_takes_only_its_cache(self):
@@ -440,6 +441,7 @@ class TestWorldKnownCaches:
         handle = next(
             feature.id for feature in shared_cache_features(session).values() if feature.kind == "generated_cache"
         )
+        defeat_the_orcs(session)  # the orcs guard the area's treasure until the area is resolved
 
         result = session.execute(TakeTreasure(feature_id=handle))
 

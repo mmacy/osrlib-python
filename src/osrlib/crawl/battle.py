@@ -3320,7 +3320,8 @@ def _flee_if_unwilling(session, group) -> list[Event]:
 def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
     """Return the end-of-battle events when a terminal state holds, else `None`.
 
-    Defeat ends the battle and does nothing else. Defeat holds when no member stands,
+    Defeat ends the battle and its encounter with no rewards, through `_abandon_encounter`: the monsters' effects
+    end, and a keyed area keeps its survivors. Defeat holds when no member stands,
     which means every member is dead or petrified. The session's check for a lost party makes
     the transition to `game_over` and posts the ending event, so a party lost to a
     blade trap and a party lost to ogres end the same way.
@@ -3328,9 +3329,7 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
     from osrlib.crawl import encounter as encounter_module
 
     if not _anyone_standing(session.party):
-        session.battle = None
-        session.encounter = None
-        return [BattleEndedEvent(code="battle.ended.defeat")]
+        return [BattleEndedEvent(code="battle.ended.defeat"), *encounter_module._abandon_encounter(session)]
     groups = session.encounter.groups
     done = all(group.fled or not _living_monsters(session, group) or _all_routed(session, group) for group in groups)
     if done:

@@ -1041,7 +1041,7 @@ class InspectTreasure(Command):
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
-          or matches no available treasure cache on this cell. A cache you wrote in a keyed area
+          or matches no available treasure cache on this cell. A cache in a keyed area
           whose monsters remain isn't available: they guard it until the area is resolved.
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to inspect a cache.
@@ -1189,7 +1189,7 @@ class TakeTreasure(Command):
         - `session.command.member_incapacitated` - the recipient can't act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
-          pile on it. A cache you wrote in a keyed area whose monsters remain isn't available:
+          pile on it. A cache in a keyed area whose monsters remain isn't available:
           they guard it until the area is resolved, whatever their stance.
         - `exploration.feature.emptied` - the cache has already been emptied.
 

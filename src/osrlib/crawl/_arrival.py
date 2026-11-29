@@ -604,7 +604,9 @@ def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Po
         party_aware=area_ref in session.heard_areas,
         pinned_stance=encounter.stance,
     )
-    if session.encounter is not None and entered_from is not None:
+    if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
+        # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
+        # after a `PlaceParty` or on a save from an older engine, records no cell.
         session.encounter.entered_from = entered_from
     return events
 

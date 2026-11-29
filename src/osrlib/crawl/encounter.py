@@ -407,12 +407,14 @@ class EncounterState(_Model):
     entered_from: Position | None = None
     """The cell the party stepped in from when a keyed encounter opened, or None.
 
-    It's set only when the party entered the keyed area with a
-    [`MoveParty`][osrlib.crawl.commands.MoveParty] step from a cell outside it. When the encounter ends
+    It's set only when a [`MoveParty`][osrlib.crawl.commands.MoveParty] step from a cell outside the
+    keyed area opened the encounter, so it always names a cell outside the area. When the encounter ends
     because the party evaded or escaped a chase, [`end_encounter`][osrlib.crawl.encounter.end_encounter]
     moves the party back to this cell. It's None for a wandering or spawned encounter, for a party that
-    arrived in the area by a stair, a passage, a slide, or the way in from town, and in an encounter
-    saved by osrlib 2.16.0 or earlier. Then a party that gets away stays where it is."""
+    arrived in the area by a stair, a passage, a slide, or the way in from town, for an encounter that
+    a step between two cells of the area opened (after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]
+    into the area, or on a save from osrlib 2.16.0 or earlier), and in an encounter saved by osrlib 2.16.0
+    or earlier. Then a party that gets away stays where it is."""
 
 
 def _monsters(session, state: EncounterState | None = None) -> list:
@@ -1843,8 +1845,7 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
 
     dungeon_state = session.dungeon_state
     area_ref = state.area_ref
-    location = dungeon_state.location
-    if location.kind == "dungeon" and _area_ref_at(session, location) == area_ref:
+    if _party_area_ref(session) == area_ref:
         # The check for the area has run for this stay, an encounter restored from an older save included.
         dungeon_state.entry_checked_area = area_ref
     record = dungeon_state.keyed_groups.get(area_ref)
@@ -1878,11 +1879,50 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
         dungeon_state.resolved_encounters.append(area_ref)
 
 
-def _area_ref_at(session, location) -> str | None:
-    """The area reference of the area a dungeon location stands in, or None for a cell outside every area."""
-    level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
-    area = level.area_at(location.position)
-    return None if area is None else f"{location.dungeon_id}:{location.level_number}:{area.id}"
+def _abandon_encounter(session) -> list[Event]:
+    """Close the open encounter and its battle when the party has fallen, with none of the rewards of a victory.
+
+    No experience is recorded, nothing drops, and no time passes, because no member stands to earn, take, or spend
+    any of it. The monsters' effects end, as they do with every encounter, so a troll stops regenerating once the
+    party is gone. A keyed area keeps its monsters that are neither slain nor routed, with their treasure and the
+    round, as `end_encounter` keeps them, so a referee who resumes play finds the same monsters there. The function
+    returns the events of the effects ending. With no encounter open, it closes the battle, if any, and returns no
+    events.
+    """
+    from osrlib.crawl.battle import _group_all_shaken
+
+    session.battle = None
+    state = session.encounter
+    if state is None:
+        return []
+    standing: set[str] = set()
+    for group in state.groups:
+        running = group.fled or group.fleeing or _group_all_shaken(session, group)
+        for monster_id in group.monster_ids:
+            combatant = session.combatant(monster_id)
+            if combatant is None or running:
+                continue
+            if not has_condition(combatant, Condition.DEAD) and not has_condition(combatant, Condition.TURNED):
+                standing.add(monster_id)
+    events: list[Event] = []
+    for group in state.groups:
+        for monster_id in group.monster_ids:
+            for effect in list(session.ledger.active_on(monster_id)):
+                events.extend(session.ledger.release(effect.effect_id, session.registry()))
+    if state.area_ref is not None:
+        _record_keyed_survivors(session, state, standing, all_defeated=False)
+    session.encounter = None
+    return events
+
+
+def _party_area_ref(session) -> str | None:
+    """The area reference of the area the party stands in, or None in a corridor or outside a dungeon."""
+    from osrlib.crawl._party_location import _area_ref, _level, _position
+
+    if session.dungeon_state.location.kind != "dungeon":
+        return None
+    area = _level(session).area_at(_position(session))
+    return None if area is None else _area_ref(session, area.id)
 
 
 def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
@@ -1895,27 +1935,20 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     for the cell. The party faces the way it went.
     """
     from osrlib.crawl._arrival import _boundary_events, _swing_shut
-    from osrlib.crawl._doors import _door_state
-    from osrlib.crawl.dungeon import Direction, EdgeKind, PartyLocation, step
+    from osrlib.crawl._movement import _step_passable
+    from osrlib.crawl.dungeon import Direction, PartyLocation, step
     from osrlib.crawl.events import PartyMovedEvent
 
     location = session.dungeon_state.location
     target = state.entered_from
-    if target is None or location.kind != "dungeon" or _area_ref_at(session, location) != state.area_ref:
+    if target is None or _party_area_ref(session) != state.area_ref:
         return []
     level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
     old_area = level.area_at(location.position)
     if not level.in_bounds(target) or level.area_at(target) is old_area:
         return []
     direction = next((side for side in Direction if step(location.position, side) == target), None)
-    if direction is None:
-        return []
-    edge = level.edge(location.position, direction)
-    passable = edge.kind is EdgeKind.OPEN
-    if edge.kind is EdgeKind.DOOR:
-        door = _door_state(session, direction)
-        passable = (edge.door.kind != "secret" or door.discovered) and door.open
-    if not passable:
+    if direction is None or not _step_passable(session, direction):
         return []
     session.dungeon_state.location = PartyLocation(
         kind="dungeon",
@@ -1924,10 +1957,7 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
         position=target,
         facing=direction,
     )
-    landed = level.area_at(target)
-    session.dungeon_state.entry_checked_area = (
-        None if landed is None else f"{location.dungeon_id}:{location.level_number}:{landed.id}"
-    )
+    session.dungeon_state.entry_checked_area = _party_area_ref(session)
     events: list[Event] = [
         PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value)
     ]

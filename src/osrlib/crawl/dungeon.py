@@ -1248,7 +1248,7 @@ class KeyedEncounter(_Model):
     but healed 1d3 hit points for each full day since, with the treasure they carry. The count, the hit
     points, and the carried treasure are rolled once. A party that evades or escapes a chase goes back to
     the cell it stepped in from, outside the area. While any of the area's monsters remain, they guard
-    the treasure caches you put in the area, and the session refuses
+    every treasure cache in the area, and the session refuses
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them, whatever the monsters' stance.
@@ -2012,6 +2012,7 @@ class KeyedGroupState(_Model):
         monster_ids: The group's monsters that are still standing.
         member_treasure: The treasure each of them carries, by monster id.
         group_treasure: The treasure the group shares, or `None`.
+        ended_round: The round the area's encounter last ended, or `None`.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -2195,8 +2196,8 @@ class DungeonState(_Model):
     resolved_encounters: list[str] = []
     """The areas whose keyed encounter ended with every one of the area's monsters slain or routed, or that a
     referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `resolve_area=True` cleared, as area
-    references. When the party enters one of these areas again, no monsters spawn, and the authored treasure
-    caches in it are no longer guarded."""
+    references. When the party enters one of these areas again, no monsters spawn, and the treasure caches
+    in it are no longer guarded."""
     keyed_groups: dict[str, list[KeyedGroupState]] = {}
     """The monsters of each keyed area that the party has met and not yet cleared, keyed by area reference.
 
@@ -2219,10 +2220,11 @@ class DungeonState(_Model):
     cell outside every area, and opens the area's keyed encounter if it isn't resolved. When they're the
     same, the party has only moved within the area, so no encounter opens. A stair, a passage, a slide,
     and the way in from town each count as entering the area the party lands in, and a trip to town clears
-    the field. [`PlaceParty`][osrlib.crawl.commands.PlaceParty] runs no arrival checks and leaves the field
-    as it was, so the party's first step inside the area it was placed in opens the area's encounter. A
-    save from osrlib 2.16.0 or earlier has `None`, so its party's first step inside an unresolved area opens
-    the encounter once."""
+    the field. [`PlaceParty`][osrlib.crawl.commands.PlaceParty] runs no arrival checks. It keeps the field
+    only when it puts the party in the area the field names, and otherwise sets it to `None`, so the party's
+    next step into an area from outside it, or its first step inside an area it was placed in, opens the
+    area's encounter. A placement in town clears it. A save from osrlib 2.16.0 or earlier has `None`, so its
+    party's first step inside an unresolved area opens the encounter once."""
     listen_attempts: dict[str, list[str]] = {}
     """Which characters have listened at each door, as lists of character ids keyed by
     [`edge_ref`][osrlib.crawl.dungeon.edge_ref]. Each character gets one try at each door, so a bad

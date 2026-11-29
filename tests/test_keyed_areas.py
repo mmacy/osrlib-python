@@ -25,12 +25,13 @@ import pytest
 
 from crawl_fixtures import DEN_REF, build_den_adventure, build_party
 from osrlib.core.character import party_to_document
-from osrlib.core.combat import DamageSource, deal_damage
+from osrlib.core.combat import DamageSource, deal_damage, incapacitated
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition, kill
 from osrlib.core.events import HealingAppliedEvent, HitPointsReportedEvent, Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.commands import (
+    AddMember,
     AdvanceTime,
     BattleDeclaration,
     EndEncounter,
@@ -51,13 +52,14 @@ from osrlib.crawl.commands import (
     UseStairs,
     Wait,
 )
-from osrlib.crawl.dungeon import Direction, KeyedEncounter, KeyedMonster, PartyLocation
+from osrlib.crawl.dungeon import AreaTreasureSpec, Direction, KeyedEncounter, KeyedMonster, PartyLocation
 from osrlib.crawl.events import EncounterStartedEvent, PartyMovedEvent
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.triggers import AreaEnteredPattern, TriggerSpec
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
+from positions_fixtures import character
 
 EAST, WEST = Direction.EAST, Direction.WEST
 
@@ -65,6 +67,9 @@ SAVES = Path(__file__).parent / "saves"
 
 FARM_SEED = 52
 """A seed on which the front rank slays two of the six goblins in three rounds and the rest stand their ground."""
+
+WIPE_SEED = 9
+"""A seed on which three hostile trolls wipe out the party in the den and all three are still standing."""
 
 TURN_SEED = 3
 """A seed on which the cleric's first `TurnUndead` turns both skeletons."""
@@ -107,6 +112,11 @@ def step_out_and_back(game: GameSession):
     result = game.execute(MoveParty(direction=EAST))
     assert result.accepted
     return result
+
+
+def place(game: GameSession, x: int) -> None:
+    location = PartyLocation(kind="dungeon", dungeon_id="den", level_number=1, position=(x, 0), facing=EAST)
+    assert game.execute(PlaceParty(location=location)).accepted
 
 
 def monster_ids(game: GameSession) -> list[str]:
@@ -197,6 +207,41 @@ class TestEntering:
         result = game.execute(MoveParty(direction=EAST))
         assert started(result)
         assert game.encounter.area_ref == DEN_REF
+
+    def test_a_placement_outside_the_area_lets_the_next_step_in_open_it(self):
+        game = new_game()
+        enter_den(game)
+        first = monster_ids(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        place(game, 5)
+        assert game.dungeon_state.entry_checked_area is None
+        result = game.execute(MoveParty(direction=EAST))
+        assert started(result)
+        assert monster_ids(game) == first
+        assert game.encounter.entered_from == (5, 0)
+
+    def test_a_placement_back_inside_the_same_area_after_a_parley_opens_nothing(self):
+        game = new_game()
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        place(game, 8)
+        assert game.dungeon_state.entry_checked_area == DEN_REF
+        assert not started(game.execute(MoveParty(direction=WEST)))
+
+    def test_a_placement_in_town_clears_the_record(self):
+        game = new_game()
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(PlaceParty(location=PartyLocation(kind="town"))).accepted
+        assert game.dungeon_state.entry_checked_area is None
+
+    def test_a_step_inside_after_a_placement_opens_the_area_with_no_cell_to_go_back_to(self):
+        game = new_game(goblins(ReactionResult.UNCERTAIN))
+        place(game, 7)
+        assert started(game.execute(MoveParty(direction=EAST)))
+        assert game.encounter.entered_from is None
+        assert game.execute(Evade(drop="none")).accepted
+        assert game.dungeon_state.location.position == (8, 0)
 
     def test_stairs_that_land_inside_the_area_open_it(self):
         game = new_game()
@@ -629,6 +674,77 @@ class TestGuardedTreasure:
         assert game.execute(TakeTreasure(feature_id=handle)).accepted
 
 
+class TestRolledAreaTreasure:
+    def test_the_areas_rolled_treasure_is_guarded_too(self):
+        adventure = build_den_adventure(goblins())
+        level = adventure.dungeons[0].levels[0]
+        den = level.areas[0].model_copy(update={"treasure": AreaTreasureSpec(letters=("A",))})
+        level = level.model_copy(update={"areas": (den,)})
+        dungeon = adventure.dungeons[0].model_copy(update={"levels": (level, *adventure.dungeons[0].levels[1:])})
+        game = GameSession.new(build_party(), adventure.model_copy(update={"dungeons": (dungeon,)}), seed=7)
+        assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+        enter_den(game)
+        assert any(cache.origin == "area" for cache in game.dungeon_state.generated_caches.values())
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        level_view = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+        handle = next(feature.id for feature in level_view.features if feature.kind == "generated_cache")
+        assert game.view(Visibility.PLAYER).features_here == ()
+        refused = game.execute(TakeTreasure(feature_id=handle))
+        assert [rejection.code for rejection in refused.rejections] == ["exploration.feature.unknown"]
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert started(game.execute(MoveParty(direction=EAST)))
+        assert game.execute(EndEncounter(outcome="parley", resolve_area=True)).accepted
+        assert handle in game.view(Visibility.PLAYER).features_here
+        assert game.execute(TakeTreasure(feature_id=handle)).accepted
+
+
+class TestPartyWipedOut:
+    def wiped(self) -> GameSession:
+        encounter = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="troll", count_fixed=3),), stance=ReactionResult.HOSTILE, aware=True
+        )
+        game = new_game(encounter, seed=WIPE_SEED)
+        enter_den(game)
+        if game.mode is SessionMode.ENCOUNTER:
+            assert game.execute(EngageBattle()).accepted
+        for _ in range(40):
+            if game.mode is not SessionMode.BATTLE:
+                break
+            group = game.encounter.groups[0]
+            declarations = tuple(
+                BattleDeclaration(character_id=member.id, action="attack", target_group_id=group.id)
+                for member in game.party.living_members()
+                if not incapacitated(member)
+            )
+            game.execute(ResolveBattleRound(declarations=declarations))
+        assert game.mode is SessionMode.GAME_OVER
+        return game
+
+    def test_the_survivors_are_recorded_and_their_effects_end(self):
+        game = self.wiped()
+        groups = game.dungeon_state.keyed_groups[DEN_REF]
+        assert [monster_id for group in groups for monster_id in group.monster_ids] == [
+            "monster-0001",
+            "monster-0002",
+            "monster-0003",
+        ]
+        assert all(group.ended_round == game.clock.rounds for group in groups)
+        for monster_id in recorded_ids(game):
+            assert game.ledger.active_on(monster_id) == []
+        hit_points = {monster_id: game.combatant(monster_id).current_hp for monster_id in recorded_ids(game)}
+        assert game.execute(AdvanceTime(n=10, unit=TimeUnit.TURN)).accepted
+        assert {monster_id: game.combatant(monster_id).current_hp for monster_id in recorded_ids(game)} == hit_points
+
+    def test_a_referee_who_resumes_play_finds_the_same_trolls(self):
+        game = self.wiped()
+        survivors = recorded_ids(game)
+        place(game, 5)
+        assert game.execute(AddMember(character=character("Newt", "fighter", hp=50))).accepted
+        result = game.execute(MoveParty(direction=EAST))
+        assert started(result)
+        assert monster_ids(game) == survivors
+
+
 # ---------------------------------------------------------------------- what the players see
 
 
@@ -688,6 +804,7 @@ class TestSaves:
         assert started(result)
         assert set(monster_ids(game)).isdisjoint(old_ids), "a 2.16.0 save has no record, so a new group spawns"
         assert recorded_ids(game) == monster_ids(game)
+        assert game.encounter.entered_from is None, "the step that opened it was inside the area"
         assert game.execute(EndEncounter(outcome="parley")).accepted
         assert not started(walk_to(game, 8))
 
