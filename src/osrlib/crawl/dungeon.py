@@ -1468,6 +1468,7 @@ class LevelSpec(_Model):
         wandering: The wandering-monster check.
         entrance: Where the party arrives from town.
         guidance: Instructions for a narrator that uses a language model.
+        light: Whether the level is dark or lit by daylight.
 
     Examples:
         ```python
@@ -1543,6 +1544,26 @@ class LevelSpec(_Model):
     osrlib never reads it, no event includes it, and no rule depends on it. To use it, read it from
     the adventure document. The player view doesn't include it, so treat it like an area's
     description, and don't show it to a player as written."""
+    light: Literal["dark", "daylight"] = "dark"
+    """How the level is lit: `"dark"`, the default, for a dungeon where the party sees only by the light it
+    carries, or `"daylight"` for a place open to the sky, such as a hillside or a ruined courtyard by day.
+
+    The OSE SRD's light rules assume the dark: "Characters will usually want to bring a source of light
+    with them on underground expeditions." On a `"daylight"` level the session reads them like this:
+
+    - The party counts as lit without a torch, as
+      [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] reports, so its members can
+      search, read, and pick locks. A darkness effect on a member still puts the light out.
+    - The party sees every cell that sight reaches from where it stands, with no limit from a light's radius.
+      Walls and shut doors still stop sight.
+    - A light the party carries doesn't stop the party surprising monsters, and light as bright as daylight
+      doesn't raise the wandering-monster chance, because those rules apply "in a dark environment".
+    - A torch or a lantern still burns down when it's lit.
+    - In a battle, every monster group is lit, and orcs and goblins take −1 on their attack rolls, from their
+      "Hate the sun: -1 to-hit in full daylight."
+
+    The player view shows it as [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light],
+    because the players can see the sky."""
 
     def in_bounds(self, position: Position) -> bool:
         """Return whether a cell is on this level's grid.

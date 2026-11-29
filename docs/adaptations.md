@@ -952,12 +952,27 @@ While a living member is entangled, the party can't move. The party doesn't leav
 
 The web's flammability, *cloudkill*, and the walls stay manual, for the referee. The visible-cell rule is a simplification of the visible flag in the spec. Locked by `test_exploration.py::TestLight` and `TestLocationEffects`, and the cell targets by `test_cast_cell_targets.py`.
 
+### A level lit by daylight
+
+A level's `LevelSpec.light` is `"dark"` by default, or `"daylight"` for a place open to the sky, such as a hillside or a ruined courtyard by day ([#487](https://github.com/mmacy/osrlib-python/issues/487)). The SRD's light rules assume the dark. The Hazards and Challenges page says "Characters will usually want to bring a source of light with them on underground expeditions.", "Parties carrying a light in a dark environment usually cannot surprise others", and raises the wandering chance for a party "carrying bright light sources in a dark environment". osrlib reads a daylight level as the place those rules don't cover:
+
+- The party counts as lit without a light of its own, so `Search`, `InspectTreasure`, `PickLock`, and reading need no torch. A darkness effect on a member still puts the light out, as it puts out a torch.
+- The party sees every cell that sight reaches from where it stands, with no limit from a light's radius. The reveal floods through open floor and open doors, so it sees past corners, and walls and shut or undiscovered doors stop it.
+- A light the party carries doesn't stop the party surprising monsters, because the place isn't dark. The monsters roll for surprise as they do against an unlit party.
+- The party is lit, so it's surprised on 1-2, and the blind-party adaptation doesn't apply.
+- Light as bright as daylight, such as *continual light*, doesn't add 1 to the wandering-monster chance, because the place isn't dark.
+- In a battle, every monster group is lit, so every member who isn't blind sees every group.
+- A torch or a lantern still burns down when it's lit, and lighting one still needs a flame or a tinder box. Daylight doesn't light a torch.
+- Orcs and goblins take −1 on their attack rolls. Their pages say "Hate the sun: -1 to-hit in full daylight.", and osrlib reads a daylight level as full daylight. The goblin page exempts the goblin king and his bodyguards, and osrlib spawns neither.
+
+The player view shows the setting as `ExploredLevelView.light`, because the players can see the sky. The setting covers a whole level, and osrlib has no setting for one lit room in a dark level. The vampire's "Sunlight: Save versus death each round or be disintegrated." stays manual, for the referee. Locked by `test_daylight_level.py`.
+
 ### Wandering monsters
 
 Each level has a chance of wandering monsters, which the SRD prints as 1-in-6. osrlib adjusts that chance with these modifiers:
 
 - +1 for noise since the last check.
-- +1 for light as bright as daylight, which is the brightness of *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes.
+- +1 for light as bright as daylight, which is the brightness of *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes.
 - −1 while the party hides.
 
 The chance is clamped to 0-6, and a chance of zero skips the roll. RAW says only that the referee "may increase" or "may decrease" the chance and gives no amounts, so osrlib sets each modifier at 1.
@@ -990,7 +1005,7 @@ Surprise:
 
 - A keyed encounter's monsters expect the party when the area's flag says so.
 - A failed attempt to force a door alerts the room.
-- When the party carries light in darkness, the monsters don't roll for surprise at all.
+- When the party carries light in darkness, the monsters don't roll for surprise at all. On a level lit by daylight, they roll.
 - A successful listen at a door makes the party aware of the monsters.
 - Surprise gives the other side one free round, however the battle starts. Surprised monsters give the party a free battle round, in which the monsters hold while the party acts. A surprised party loses an encounter round, in which hostile or attacking monsters can open battle with a surprise round that the session runs.
 
@@ -1186,7 +1201,7 @@ The Hazards and Challenges page says "Typical light sources enable normal vision
 
 With members spread along the track, a group can stand beyond every member's light. osrlib reports what each member can see, and the session refuses nothing because of it:
 
-- `EncounterGroupView.lit` is true when a living member with a burning light, like a torch or a lantern, stands within that light's radius of the group, measured along the track. A darkness effect that puts out the party's light leaves every group unlit.
+- `EncounterGroupView.lit` is true when a living member with a burning light, like a torch or a lantern, stands within that light's radius of the group, measured along the track. A darkness effect that puts out the party's light leaves every group unlit. On a level lit by daylight, every group is lit unless such a darkness puts the light out.
 - `EncounterGroupView.seen_by` lists the living members who see the group: every member who isn't blind when the group is lit, and otherwise each member whose infravision reaches it. A blind member is never in it, even when the group is lit. A darkness effect that stops infravision leaves it working for nobody.
 - The SRD says "Visible light (normal or magical) and large heat sources prevent infravision from functioning." osrlib doesn't apply that in battle, so an elf beside a torchbearer still sees a group past the torchlight by infravision.
 - The session accepts a missile attack, a thrown item, or a spell aimed at a group nobody can see. Your game decides whether to offer one, and how to describe it.

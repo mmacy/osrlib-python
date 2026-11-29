@@ -11137,7 +11137,7 @@
           "tag": "infravision"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Hate the sun",
           "params": {},
           "prose": "-1 to-hit in full daylight.",
@@ -20670,7 +20670,7 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Hate the sun",
           "params": {},
           "prose": "-1 to-hit in full daylight.",

@@ -1102,6 +1102,12 @@ class ExploredLevelView(_Model):
     """The transitions on known cells, without destinations or gates."""
     entrance: Position | None = None
     """The level's entrance when the party knows that cell, otherwise `None`."""
+    light: Literal["dark", "daylight"] = "dark"
+    """How the level is lit, from [`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]: `"dark"` for a
+    dungeon where the party sees by the light it carries, or `"daylight"` for a place open to the sky. The
+    players can see the sky, so the view shows it for every level on the map, and your game draws it however it
+    likes. A darkness effect can still leave the party unlit on a daylight level, so ask
+    [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] whether the party is lit."""
 
 
 class EncounterMemberView(_Model):
@@ -1305,7 +1311,9 @@ class EncounterGroupView(_Model):
     The group is lit when a living member with a burning light, like a torch or a lantern, stands
     within that light's radius of it, 30' for a torch or a lantern. A darkness effect that puts out
     the party's light, as [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light]
-    reports, leaves every group unlit. The session refuses no declaration because a group is unlit, so
+    reports, leaves every group unlit. On a level lit by daylight
+    ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]), every group is lit unless such a darkness puts
+    the light out. The session refuses no declaration because a group is unlit, so
     use this field and `seen_by` to decide what your game offers or how it describes the fight."""
     seen_by: tuple[str, ...] = ()
     """The living members who can see this group, in marching order. Empty outside a battle.
@@ -3476,6 +3484,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
             features=tuple(features),
             transitions=transitions,
             entrance=entrance,
+            light=level.light,
         )
 
 

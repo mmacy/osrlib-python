@@ -2010,6 +2010,9 @@ class GameSession:
         puts that light out while it lasts, because the spell's printed radius covers a whole
         marching party. Some darkness stops infravision as well.
 
+        On a level whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"daylight"`, the party is lit
+        without a light of its own, unless a darkness effect puts the light out as it would a torch.
+
         Returns:
             A pair: whether the party is lit, and whether infravision works. Infravision is
                 allowed unless a darkness effect blocks it. Whether a member has infravision at all
@@ -2058,6 +2061,8 @@ class GameSession:
         if darkness:
             blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
             return False, not blocks
+        if _party_location._daylight(self):
+            return True, True
         lit = any(
             effect.target_ref in living_ids and effect.definition.kind in LIGHT_EFFECT_KINDS
             for effect in self.ledger.effects

@@ -2342,11 +2342,14 @@ def _group_lit(session, group, placement: _Placement) -> bool:
 
     The group is lit when a living member with a light effect on them, like a burning torch, stands within that
     light's radius of the group, measured along the range track. A darkness effect that puts out the party's light,
-    as `GameSession.party_light` reports it, leaves the group unlit. The call reads state and takes no draw.
+    as `GameSession.party_light` reports it, leaves the group unlit. On a level lit by daylight, every group is lit
+    unless such a darkness puts the light out. The call reads state and takes no draw.
     """
     lit, _ = session.party_light()
     if not lit:
         return False
+    if _party_location._daylight(session):
+        return True
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
     for member in session.party.living_members():
@@ -7001,7 +7004,7 @@ def _resolve_monster_melee(
                 continue
             context = AttackContext(
                 distance_feet=MELEE_RANGE_FEET,
-                situational_modifier=_gazer_bonus(monster, target),
+                situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
             )
@@ -7244,6 +7247,10 @@ _AVERT_EYES_PENALTY = -4
 _GAZER_BONUS_AGAINST_AVERTED = 2
 """A gazer's attack bonus against a creature averting its eyes: "the basilisk gains a +2 bonus to attack"."""
 
+_HATE_THE_SUN_PENALTY = -1
+"""The attack roll penalty for an orc or a goblin on a level lit by daylight: "Hate the sun: -1 to-hit in full
+daylight"."""
+
 _MIRROR_PENALTY = -1
 """The attack roll penalty for fighting by a mirror: "Fighting by looking in a mirror incurs a -1 penalty to attack"."""
 
@@ -7294,6 +7301,19 @@ def _gazer_bonus(monster, target) -> int:
     if ability is None or ability.manual or not has_condition(target, Condition.AVERTED_EYES):
         return 0
     return _GAZER_BONUS_AGAINST_AVERTED
+
+
+def _sun_penalty(session, monster) -> int:
+    """The attack roll penalty for a monster that hates the sun, from its `hate_the_sun` ability, in daylight.
+
+    The penalty applies on a level whose `light` is `"daylight"`, the SRD's "full daylight", and only to a monster
+    whose `hate_the_sun` ability isn't manual. The call reads state and takes no draw.
+    """
+    template = getattr(monster, "template", None)
+    ability = template.ability("hate_the_sun") if template is not None else None
+    if ability is None or ability.manual or not _party_location._daylight(session):
+        return 0
+    return _HATE_THE_SUN_PENALTY
 
 
 def _resolve_breath(session, monster, group) -> list[Event]:
