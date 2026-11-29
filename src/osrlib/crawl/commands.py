@@ -3352,7 +3352,9 @@ class BattleDeclaration(_Model):
     that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
     staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
     because the range track has no positions inside a group. It covers the group's living members
-    in the order they were spawned, as many as its size and the party's rank width allow.
+    in the order they were spawned, as many as its size and the party's rank width allow. An area
+    that deals damage also covers each of the group's fallen creatures that the damage still counts
+    against, such as a troll's body under a *fire ball*, and never an ordinary corpse.
 
     A `cast` or a scroll read of a spell whose area covers creatures, such as *protection from evil
     10' radius*, *bless*, or *fire ball*, can leave this field unset to centre the area on the party.

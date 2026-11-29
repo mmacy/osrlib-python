@@ -369,3 +369,128 @@ class TestASaveFrom2_18_0:
 
         assert "exploration.light.lit" in [event.code for event in lit.events]
         assert len(_flames(game)) == 2
+
+
+WREN = positions_fixtures.WREN
+
+
+def _area_fight(*, count: int, regenerates: bool = True, warden: bool = True, spell: str = "fire_ball") -> GameSession:
+    """Bog hulks at 5' from Hild and Osric, Wren a 6th-level magic-user with `spell`, and the warden 120' away."""
+    game = battle(
+        roster=(HILD, OSRIC, WREN),
+        template_id="bog_hulk",
+        count=count,
+        distance=5,
+        adventure=fallen.adventure(regenerates=regenerates),
+        spells={WREN[0]: (spell, spell)},
+        levels={WREN[0]: 6},
+    )
+    if warden:
+        assert game.execute(fallen.SpawnMonsters(template_id="stone_warden", count_fixed=1, distance_feet=120)).accepted
+    hold_monsters(game)
+    return game
+
+
+def _cast_at_hulks(game: GameSession, spell: str = "fire_ball") -> list:
+    wren = named(game, WREN[0])
+    return play(
+        game, declare(wren, "cast", spell_id=spell, spell_mode="damage", target_group_id=game.encounter.groups[0].id)
+    )
+
+
+class TestAnAreaAtAGroupWithABody:
+    def test_a_fire_ball_burns_a_fallen_regenerator_for_good(self):
+        game = _area_fight(count=2)
+        body = fallen.fell(game)
+
+        events = _cast_at_hulks(game)
+
+        (burn,) = fallen.damage_to(events, body)
+        assert "fire" in burn.keys and burn.non_regenerable
+        assert "combat.death.permanent" in [event.code for event in events]
+        saves = [
+            event
+            for event in events
+            if event.code.startswith("combat.save") and getattr(event, "target_id", None) == body
+        ]
+        assert not saves, "a body makes no saving throw"
+
+    def test_an_ordinary_corpse_is_neither_a_target_nor_an_event(self):
+        game = _area_fight(count=2, regenerates=False)
+        body = fallen.fell(game)
+
+        events = _cast_at_hulks(game)
+
+        assert not [event for event in events if getattr(event, "target_id", None) == body]
+
+    def test_a_lightning_bolt_does_not_reach_a_fallen_troll(self):
+        """The hulk's regeneration, like the troll's, is blocked by fire and acid only."""
+        game = _area_fight(count=2, spell="lightning_bolt")
+        body = fallen.fell(game)
+
+        events = _cast_at_hulks(game, "lightning_bolt")
+
+        assert not fallen.damage_to(events, body)
+
+    def test_a_body_takes_no_place_of_the_area_s_capacity(self):
+        """A 20' radius in the 10' corridor covers 8 creatures. With 9 standing and 1 down, 8 standing are caught."""
+        game = _area_fight(count=10)
+        body = fallen.fell(game)
+        hulks = game.encounter.groups[0].monster_ids
+
+        events = _cast_at_hulks(game)
+
+        caught = {event.target_id for event in _dealt(events) if event.target_id in hulks}
+        assert body in caught
+        assert len(caught - {body}) == 8
+
+    def test_a_wand_of_fire_balls_burns_the_body(self):
+        game = _area_fight(count=2)
+        body = fallen.fell(game)
+        wren = named(game, WREN[0])
+        fallen.grant(game, WREN[0], "wand_of_fire_balls")
+        wand = next(
+            item
+            for item in game.member(wren).inventory.items
+            if getattr(item, "template_id", None) == "wand_of_fire_balls"
+        )
+
+        events = play(
+            game, declare(wren, "use_item", item_id=wand.instance_id, target_group_id=game.encounter.groups[0].id)
+        )
+
+        (burn,) = fallen.damage_to(events, body)
+        assert burn.non_regenerable
+        assert "combat.death.permanent" in [event.code for event in events]
+
+    def test_the_party_is_paid_once_for_a_troll_the_area_finishes(self):
+        """The last hulk standing dies in the same blast that burns the fallen one, which ends the battle."""
+        game = _area_fight(count=2, warden=False)
+        body = fallen.fell(game)
+
+        events = _cast_at_hulks(game)
+
+        assert "combat.death.permanent" in [event.code for event in events]
+        assert game.mode is not SessionMode.BATTLE, "precondition: the blast ended the battle"
+        ids = [record.monster_id for record in game.defeated_monsters]
+        assert sorted(ids) == sorted(game_ids := list(dict.fromkeys(ids)))
+        assert body in game_ids
+
+    @pytest.mark.parametrize("spell", ["fire_ball", "lightning_bolt"])
+    def test_until_it_lands_the_players_cannot_tell_a_body_that_regenerates(self, spell):
+        """The preview, the player view, and the refusals are the same for a regenerator's body and a goblin's."""
+
+        def record(regenerates: bool) -> list:
+            game = _area_fight(count=2, regenerates=regenerates, spell=spell)
+            fallen.fell(game)
+            wren = named(game, WREN[0])
+            cast = declare(
+                wren, "cast", spell_id=spell, spell_mode="damage", target_group_id=game.encounter.groups[0].id
+            )
+            return [
+                build_player_view(game).model_dump(mode="json"),
+                preview_battle_round(game, plan(game, cast)).model_dump(mode="json"),
+                refused(game, declare(wren, "cast", spell_id=spell, spell_mode="nope", target_group_id="nobody")),
+            ]
+
+        assert record(True) == record(False)

@@ -598,24 +598,33 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
     stream = session.streams.get(MAGIC_STREAM)
     events: list[Event] = []
     candidates = battle_module._area_candidates(
-        session, group, effect_spec.shape, dict(effect_spec.dimensions), caster_id=member.id
+        session,
+        group,
+        effect_spec.shape,
+        dict(effect_spec.dimensions),
+        caster_id=member.id,
+        damage_element=effect_spec.element if effect_spec.kind == "damage_area" else None,
     )
     for target in candidates:
-        save = saving_throw(
-            target,
-            SaveCategory(str(effect_spec.save_category)),
-            magical=True,
-            element=effect_spec.element,
-            stream=stream,
-        )
-        events.extend(save.events)
+        # A body in the area, such as a fallen troll under a wand of fire balls, can't save, so it takes full damage.
+        body = has_condition(target, Condition.DEAD)
+        save = None
+        if not body:
+            save = saving_throw(
+                target,
+                SaveCategory(str(effect_spec.save_category)),
+                magical=True,
+                element=effect_spec.element,
+                stream=stream,
+            )
+            events.extend(save.events)
         if effect_spec.kind == "damage_area":
             source = DamageSource(
                 keys=("magic",), element=effect_spec.element, magical=True, kind="device", destructive=True
             )
             result = roll(str(effect_spec.damage_dice), stream)
             amount = result.total
-            if save.passed:
+            if save is not None and save.passed:
                 amount //= 2
             if amount < 1:
                 continue
@@ -632,7 +641,7 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
                 )
             )
         else:
-            if save.passed:
+            if save is None or save.passed:
                 continue
             condition = Condition(str(effect_spec.condition))
             definition = EffectDefinition(

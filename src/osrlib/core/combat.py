@@ -2144,12 +2144,14 @@ def deal_damage(
 _DEATH_SAVE_CATEGORIES = {"breath": SaveCategory.BREATH, "spell": SaveCategory.SPELLS, "device": SaveCategory.WANDS}
 
 
-def _douse_counts(target: Any, element: str | None) -> bool:
-    """Whether a splash weapon's second die still matters to `target` when its douse comes due.
+def _damage_counts(target: Any, element: str | None) -> bool:
+    """Whether damage of `element` still matters to `target`: a splash weapon's second die, or an area's damage.
 
     It always matters to a living target. A fallen one takes it only when the damage still counts against it: when
-    the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the douse's element is one its
-    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die.
+    the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the element is one its
+    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die and no area's damage.
+    The douse that deals a flask's second die and the battle's areas aimed at a group (`_area_candidates`) both ask
+    this function.
     """
     if not has_condition(target, Condition.DEAD):
         return True

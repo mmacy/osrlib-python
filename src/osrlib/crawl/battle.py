@@ -233,7 +233,9 @@ During a round, the session also applies these rules without a command for them:
   with the target group's living members in the order they were spawned, as many as the area's
   size and the rank width allow. Under the `Ruleset` option `aoe_friendly_fire`, which is on by
   default, an area cast at a group also catches the members in that group's front rank who stand
-  within 5' of it, while the area has room. A member's area spell that names no group is centred on
+  within 5' of it, while the area has room. An area that deals damage then also covers each fallen
+  creature of the group that the damage still counts against, such as a troll's body under a *fire
+  ball*, outside the area's capacity. A member's area spell that names no group is centred on
   the party instead, on a member, and covers the members whose ranks lie within its reach of the
   centre's rank, as [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id]
   describes. An area aimed at the party, like a dragon's breath,
@@ -4567,6 +4569,7 @@ def _cast_targets(
                 targeting.dimensions,
                 caster_id=declaration.character_id,
                 friendly_fire=scope == "all",
+                damage_element=_damage_element(mode) if targeting.mode is TargetingMode.AREA else None,
             )
         else:
             candidates = _living_monsters(session, group)
@@ -4683,8 +4686,16 @@ def _area_candidates(
     *,
     caster_id: str | None = None,
     friendly_fire: bool = True,
+    damage_element: str | None = None,
 ) -> list:
     """Fill the capacity of a party member's area aimed at a group, in stable spawn order, then add friendly fire.
+
+    An area that deals damage passes its element in `damage_element`. After the living creatures and the friendly
+    fire, the area then also covers each fallen creature of the group that the damage still counts against, as
+    `combat._damage_counts` decides for a flask's second die: a troll's body under a *fire ball*, and never an
+    ordinary corpse or a fallen troll under a *lightning bolt*. Bodies lie on the floor under the creatures still
+    standing, so they take no place of the area's capacity, and a fallen party member is never one. A body makes no
+    saving throw.
 
     A cone's gap, the stretch it crosses before it reaches the group, is the distance from the member it comes
     from, `caster_id`, to the group. Without `caster_id`, it's the group's distance from the party line. Under the
@@ -4706,7 +4717,23 @@ def _area_candidates(
             if len(candidates) >= capacity:
                 break
             candidates.append(session.member(member_id))
+    if damage_element is not None:
+        from osrlib.core.combat import _damage_counts
+
+        for monster_id in group.monster_ids:
+            body = session.combatant(monster_id)
+            if has_condition(body, Condition.DEAD) and _damage_counts(body, damage_element):
+                candidates.append(body)
     return candidates
+
+
+def _damage_element(mode) -> str | None:
+    """The element of a spell usage's damage, like *fire ball*'s `fire`, or None when it deals none or has none."""
+    effect = mode.effect
+    if effect is None or effect.kind != "damage":
+        return None
+    element = effect.params.get("element")
+    return element if isinstance(element, str) else None
 
 
 def _area_rows(group, placement: _Placement, shape: str | None, dimensions: Mapping[str, Any]) -> list[str]:

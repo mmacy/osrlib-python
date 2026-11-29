@@ -2023,7 +2023,8 @@ class SpellModeView(_Model):
 
     - `optional`: an `area` usage whose page doesn't name allies only, such as *fire ball*'s or *blight*'s, or an
       `hd_budget` usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that
-      the area covers and ignores `targets`. One with no group is centred on the party: on the one member in
+      the area covers, and for a usage that deals damage the fallen ones it still counts against, and ignores
+      `targets`. One with no group is centred on the party: on the one member in
       `targets`, or on the caster when `targets` is empty, as
       [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes. An
       `hd_budget` declaration with a group and no `targets` takes the group's living members, and one with
