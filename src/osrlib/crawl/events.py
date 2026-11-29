@@ -197,6 +197,8 @@ class PartyMovedEvent(Event):
     - A [`UseStairs`][osrlib.crawl.commands.UseStairs] to another cell of the same level
       emits it only when the gate on the stairs has success text. The event is for the
       landing cell, and its `narrative` contains the text.
+    - A [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to a cell of the level the party is on
+      emits it with that cell and the placement's facing.
 
     A step that a wall, a closed door, or the edge of the map blocks emits no event. The
     session refuses the command with the rejection code `exploration.move.blocked`, and
@@ -295,7 +297,10 @@ class LocationEnteredEvent(Event):
       an area, and so does a `MoveParty` step into a different area.
     - [`TravelToTown`][osrlib.crawl.commands.TravelToTown] reports a town entry.
     - [`PlaceParty`][osrlib.crawl.commands.PlaceParty], when a referee puts the party
-      somewhere, reports a dungeon entry or a town entry.
+      somewhere, reports a dungeon entry when the party comes from town or another dungeon, a
+      level entry when it comes from another level of the same dungeon, and a town entry when it
+      comes from a dungeon. It also reports an area entry when it puts the party in an area the
+      party wasn't in.
 
     Which fields are filled depends on the scale, because an area id is unique only
     within its level. An area entry has the area, its level number, and its dungeon. A

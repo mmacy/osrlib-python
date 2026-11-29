@@ -4895,8 +4895,16 @@ class PlaceParty(Command):
     with [`EndEncounter`][osrlib.crawl.commands.EndEncounter]. Placing the party in a dungeon
     marks the cell explored and switches the session to `exploring`. Placing it in town
     switches the session to `town`. The party arrives without the entry checks of a step, so
-    no treasure roll, room trap, or encounter happens on the destination cell, and no game
-    time passes.
+    no location effect, treasure roll, room trap, or encounter happens on the destination cell,
+    and no game time passes. The doors the party opened and left open swing shut behind it, as
+    they do after a step or when the party leaves a level.
+
+    The events say what changed, as they do for a walk. Triggers on
+    [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
+    [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern],
+    [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], and
+    [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern] fire on a placement only when
+    it crosses into the dungeon, level, area, or town they name.
 
     Because the switch restarts play, the command isn't legal in `victory`. It's legal in
     `game_over`, where it's the only way out: placing the dead party in town lets you buy
@@ -4913,9 +4921,18 @@ class PlaceParty(Command):
         - `session.command.out_of_bounds` - the position is off the level's grid.
 
     Events:
-        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for the
-        destination. A dungeon destination has `via` set to `"placed"`, so the log
-        shows that the referee moved the party rather than that it took the stairs.
+        - [`DoorEvent`][osrlib.crawl.events.DoorEvent]s with code `exploration.door.swung_shut` for the doors
+          that close behind the party.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"dungeon"`
+          when the party comes from town or from another dungeon, or `"level"` when it comes from another level
+          of the same dungeon. Either one has `via` set to `"placed"`, so the log shows that the referee moved the
+          party rather than that it took the stairs.
+        - [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] with the destination cell and facing, when the
+          party stays on the level it was on.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"area"` when
+          the destination cell is in an area the party wasn't in.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
+          placement in town from a dungeon. A placement in town while the party is in town emits no event.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(

@@ -1955,8 +1955,12 @@ class TestArrivalStatesTheMeans:
                 )
             )
         )
-        placed = self._entered(result, "dungeon")
+        # The party stays in the delve, so the placement to level 2 is a level entry (#479).
+        placed = self._entered(result, "level")
         assert (placed.via, placed.transition_ref) == ("placed", None)
+        assert not any(
+            event.location_kind == "dungeon" for event in result.events if event.event_type == "location_entered"
+        )
 
     def test_an_area_entry_has_no_means(self):
         session = quiet_session()

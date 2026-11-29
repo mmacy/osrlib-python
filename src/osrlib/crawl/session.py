@@ -3262,47 +3262,38 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
 
 
 def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _arrival
+
     location = command.location
-    events: list[Event] = []
     if location.kind == "dungeon":
         dungeon_id, level_number, position = location.dungeon_id, location.level_number, location.position
-        if dungeon_id is None or level_number is None or position is None:
+        if dungeon_id is None or level_number is None or position is None or location.facing is None:
             # Unreachable: the location model validates that the dungeon fields are set together.
-            raise ValueError("a dungeon location carries dungeon_id, level_number, and position")
+            raise ValueError("a dungeon location carries dungeon_id, level_number, position, and facing")
         try:
             level = session.adventure.dungeon(dungeon_id).level(level_number)
         except ValueError:
             return [Rejection(code="session.command.unknown_location", params={"dungeon": dungeon_id})], []
         if not level.in_bounds(position):
             return [Rejection(code="session.command.out_of_bounds")], []
-        session.dungeon_state.location = location
-        session.dungeon_state.mark_explored(dungeon_id, level_number, position)
-        # A placement runs no arrival checks. It keeps the record of the area whose keyed encounter the party has
-        # met only when it puts the party back in that area, so the next step into an area from outside opens it.
-        from osrlib.crawl._party_location import _area_ref
-
-        placed_area = level.area_at(position)
-        if placed_area is None or _area_ref(session, placed_area.id) != session.dungeon_state.entry_checked_area:
-            session.dungeon_state.entry_checked_area = None
         session.mode = SessionMode.EXPLORING
-        events.append(
-            LocationEnteredEvent(
-                location_kind="dungeon",
-                location_id=dungeon_id,
-                display_name=session.adventure.dungeon(dungeon_id).name.strip(),
-                level_number=level_number,
-                via="placed",
-            )
+        # The placement reports what changed, as a walk would: a dungeon entry for another dungeon, a level entry
+        # for another level of this one, and a step for another cell of this level.
+        events = _arrival._relocate(
+            session, dungeon_id, level_number, position, location.facing, via="placed", placed=True
         )
-    else:
+        return [], events
+    events: list[Event] = []
+    if session.dungeon_state.location.kind == "dungeon":
+        events.extend(_arrival._swing_shut_on_leave(session))
         session.dungeon_state.location = location
         session.dungeon_state.entry_checked_area = None
-        session.mode = SessionMode.TOWN
         events.append(
             LocationEnteredEvent(
                 location_kind="town", location_id="town", display_name=session.adventure.town.name.strip()
             )
         )
+    session.mode = SessionMode.TOWN
     return [], events
 
 
