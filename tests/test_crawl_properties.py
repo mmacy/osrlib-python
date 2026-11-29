@@ -733,7 +733,7 @@ def test_the_player_view_never_leaks(seed, commands):
     if parsed.get("encounter"):
         for group in parsed["encounter"]["groups"]:
             assert set(group) == GROUP_VIEW_KEYS
-            assert all(set(member) == {"id", "status"} for member in group["members"])
+            assert all(set(member) == {"id", "status", "helpless"} for member in group["members"])
     # Referee-visibility outcomes never appear (views carry no events at all).
     assert "exploration.detection.rolled" not in blob
     # Gate wiring is content wiring, and content wiring is the game's secret: the
