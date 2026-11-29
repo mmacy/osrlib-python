@@ -2149,12 +2149,16 @@ def _damage_counts(target: Any, element: str | None) -> bool:
 
     It always matters to a living target. A fallen one takes it only when the damage still counts against it: when
     the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the element is one its
-    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die and no area's damage.
-    The douse that deals a flask's second die and the battle's areas aimed at a group (`_area_candidates`) both ask
-    this function.
+    regeneration can't heal, as fire is for a troll, and the creature isn't dead for good yet. The troll's page says
+    "Fire and acid: Cannot regenerate damage from these sources. The only way to permanently kill a troll.", so once
+    its fire and acid total reaches its maximum hit points, its body is an ordinary corpse. An ordinary corpse takes
+    no second die and no area's damage. The douse that deals a flask's second die and the battle's areas aimed at a
+    group (`_area_candidates`) both ask this function.
     """
     if not has_condition(target, Condition.DEAD):
         return True
+    if getattr(target, "nonregen_damage", 0) >= target.max_hp:
+        return False
     regeneration = _monster_ability_params(target, "regeneration") or _item_effect_params(target, "regeneration")
     return regeneration is not None and element is not None and element in _regeneration_blocked_by(regeneration)
 

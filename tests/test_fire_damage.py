@@ -468,6 +468,16 @@ class TestAnAreaAtAGroupWithABody:
 
         assert not [event for event in events if getattr(event, "target_id", None) == body]
 
+    def test_a_body_already_dead_for_good_is_an_ordinary_corpse(self):
+        """The troll's page: fire is "The only way to permanently kill a troll", so after that, fire changes nothing."""
+        game = _area_fight(count=2)
+        body = fallen.fell(game)
+        assert "combat.death.permanent" in [event.code for event in _cast_at_hulks(game)], "precondition: burned"
+
+        events = _cast_at_hulks(game)
+
+        assert not [event for event in events if getattr(event, "target_id", None) == body]
+
     def test_a_lightning_bolt_does_not_reach_a_fallen_troll(self):
         """The hulk's regeneration, like the troll's, is blocked by fire and acid only."""
         game = _area_fight(count=2, spell="lightning_bolt")
