@@ -10,6 +10,7 @@ time a check asks for it and gives the same answer after that.
 from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.validation import Rejection
 from osrlib.crawl._feature_handles import _current_feature_candidates
 from osrlib.crawl._light import _requires_light
@@ -62,6 +63,23 @@ class _Readings:
         if found is None:
             found = self._thieves[member.id] = bool(member.definition.thief_skills)
         return found
+
+    def living_non_thief(self, character_id: str) -> Any:
+        """Return the member with `character_id` when they are alive and their class has no thief skills, else `None`.
+
+        A thief-only check asks this before it asks whether the member can act, because a class is a permanent fact
+        and a sleeping fighter is no more a thief than an awake one. It answers `None` for an id that names no party
+        member and for a dead member, so those keep the refusals that `_member_able` gives them: "not a thief" says
+        nothing true about someone who isn't there or who has died. A paralysed, petrified, or sleeping member counts
+        as alive.
+        """
+        try:
+            member = self.session.member(character_id)
+        except ValueError:
+            return None
+        if has_condition(member, Condition.DEAD) or self.thief(member):
+            return None
+        return member
 
     def light_rejections(self, member, *, infravision_suffices: bool) -> tuple[Rejection, ...]:
         """Return `_requires_light`'s answer for `member`, asking it once for each member and each value of the flag."""

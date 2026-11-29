@@ -440,6 +440,89 @@ class TestMemberState:
                 assert cache.remove_trap_rejections[member] == refused
         assert_view_matches_commands(session)
 
+    @pytest.mark.parametrize("condition", [Condition.ASLEEP, Condition.PARALYSED, Condition.PETRIFIED])
+    def test_a_member_who_is_not_a_thief_is_refused_as_one_whether_or_not_they_can_act(self, condition):
+        """#512: the class comes before the member's state, so a sleeping fighter is not a thief, not incapacitated."""
+        session = vault_session()
+        for member in (FIGHTER, CLERIC):
+            grant_condition(session.member(member), condition, None)
+        grant_condition(session.member(THIEF), condition, None)
+        current = view(session)
+        (explored,) = current.explored
+        incapacitated = (Rejection(code="session.command.member_incapacitated", params={"character": THIEF}),)
+        for member in (FIGHTER, CLERIC):
+            for key in (NORTH_DOOR, EAST_DOOR):
+                assert explored.edges[key].pick_lock_rejections[member] == not_a_thief("lock", member)
+            for handle in current.features_here:
+                cache = next(entry for entry in explored.features if entry.id == handle)
+                assert cache.inspect_rejections[member] == not_a_thief("trap", member)
+                assert cache.remove_trap_rejections[member] == not_a_thief("trap", member)
+            direction = {NORTH_DOOR: Direction.NORTH, EAST_DOOR: Direction.EAST}
+            for bearing in direction.values():
+                refused = session.execute(PickLock(character_id=member, direction=bearing)).rejections
+                assert refused == not_a_thief("lock", member)
+            for handle in current.features_here:
+                inspected = session.execute(InspectTreasure(character_id=member, feature_id=handle)).rejections
+                removed = session.execute(RemoveTreasureTrap(character_id=member, feature_id=handle)).rejections
+                assert inspected == removed == not_a_thief("trap", member)
+        for key in (NORTH_DOOR, EAST_DOOR):
+            assert explored.edges[key].pick_lock_rejections[THIEF] == incapacitated
+        for handle in current.features_here:
+            cache = next(entry for entry in explored.features if entry.id == handle)
+            assert cache.inspect_rejections[THIEF] == incapacitated
+            assert cache.remove_trap_rejections[THIEF] == incapacitated
+        assert session.execute(PickLock(character_id=THIEF, direction=Direction.EAST)).rejections == incapacitated
+        coffer, _ = current.features_here
+        assert session.execute(InspectTreasure(character_id=THIEF, feature_id=coffer)).rejections == incapacitated
+        assert session.execute(RemoveTreasureTrap(character_id=THIEF, feature_id=coffer)).rejections == incapacitated
+        assert_view_matches_commands(session)
+
+    def test_a_dead_member_who_is_not_a_thief_is_still_incapacitated_and_an_unknown_id_is_unknown(self):
+        session = vault_session()
+        kill(session.member(FIGHTER))
+        current = view(session)
+        (explored,) = current.explored
+        dead = (Rejection(code="session.command.member_incapacitated", params={"character": FIGHTER}),)
+        assert explored.edges[EAST_DOOR].pick_lock_rejections[FIGHTER] == dead
+        for handle in current.features_here:
+            cache = next(entry for entry in explored.features if entry.id == handle)
+            assert cache.inspect_rejections[FIGHTER] == dead
+            assert cache.remove_trap_rejections[FIGHTER] == dead
+        coffer, _ = current.features_here
+        assert session.execute(PickLock(character_id=FIGHTER, direction=Direction.EAST)).rejections == dead
+        assert session.execute(InspectTreasure(character_id=FIGHTER, feature_id=coffer)).rejections == dead
+        assert session.execute(RemoveTreasureTrap(character_id=FIGHTER, feature_id=coffer)).rejections == dead
+        nobody = (Rejection(code="session.command.unknown_member", params={"character": "character-9999"}),)
+        assert session.execute(PickLock(character_id="character-9999", direction=Direction.EAST)).rejections == nobody
+        assert session.execute(InspectTreasure(character_id="character-9999", feature_id=coffer)).rejections == nobody
+        assert (
+            session.execute(RemoveTreasureTrap(character_id="character-9999", feature_id=coffer)).rejections == nobody
+        )
+
+    def test_the_maps_follow_from_what_the_player_view_shows_of_each_member(self):
+        """A refusal turns on the class and the conditions that `PlayerView.party` lists, and on nothing else."""
+        session = vault_session()
+        grant_condition(session.member(FIGHTER), Condition.ASLEEP, None)
+        grant_condition(session.member(CLERIC), Condition.PARALYSED, None)
+        kill(session.member(MAGIC_USER))
+        current = view(session)
+        (explored,) = current.explored
+        coffer, _ = current.features_here
+        cache = next(entry for entry in explored.features if entry.id == coffer)
+        for member in current.party:
+            if Condition.DEAD.value in member.conditions:
+                expected = "session.command.member_incapacitated"
+            elif not member.thief_skills:
+                expected = "exploration.trap.not_a_thief"
+            elif {Condition.ASLEEP.value, Condition.PARALYSED.value, Condition.PETRIFIED.value} & set(
+                member.conditions
+            ):
+                expected = "session.command.member_incapacitated"
+            else:
+                expected = None
+            shown = cache.inspect_rejections[member.id]
+            assert (shown[0].code if shown else None) == expected, member.id
+
     def test_without_light_the_view_agrees_with_each_command(self):
         roster = (("Brakk", "fighter"), ("Sable", "thief"), ("Gimli", "dwarf"), ("Elara", "magic_user"))
         session = vault_session(party=build_party(roster), light=False)

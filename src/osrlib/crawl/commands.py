@@ -910,8 +910,9 @@ class PickLock(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `exploration.lock.not_a_thief` - the member is alive and has no thief skills, whether or not the
+          member can act.
         - `session.command.member_incapacitated` - the member cannot act.
-        - `exploration.lock.not_a_thief` - the member has no thief skills.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.lock.not_locked` - the door has no lock left to pick.
@@ -1018,8 +1019,9 @@ class InspectTreasure(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
+          member can act.
         - `session.command.member_incapacitated` - the member cannot act.
-        - `exploration.trap.not_a_thief` - the member has no thief skills.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
           or matches no available treasure cache on this cell.
         - `exploration.action.requires_light` - the party has no light. Infravision
@@ -1073,8 +1075,9 @@ class RemoveTreasureTrap(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
+          member can act.
         - `session.command.member_incapacitated` - the member cannot act.
-        - `exploration.trap.not_a_thief` - the member has no thief skills.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
           with no trap, or names a trap the party hasn't found.
