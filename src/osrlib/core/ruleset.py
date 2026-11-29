@@ -106,7 +106,9 @@ class EncumbranceMode(_StrEnum):
     """Set movement rate from worn armour, and from whether the character carries a significant amount of treasure.
 
     This is the SRD's default and the mode `Ruleset()` uses. A character whose tracked
-    weight passes the maximum load can't move at all.
+    weight passes the maximum load can't move at all. The SRD leaves "a significant amount of
+    treasure" to the referee, so osrlib has no weight threshold for it. In a session, a referee
+    records the judgment with [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure].
     """
 
     DETAILED = "detailed"

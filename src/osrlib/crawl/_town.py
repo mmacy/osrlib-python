@@ -1,8 +1,9 @@
-"""The town commands: buying equipment, selling treasure, and buying healing at the temple.
+"""The town commands: buying equipment, selling treasure, exchanging coins, and buying healing at the temple.
 
 The temple's services and standard prices are `HEALING_SERVICES` in `osrlib.crawl.exploration`.
 """
 
+from math import gcd
 from typing import Any
 
 from osrlib.core._params import _flag_param
@@ -10,7 +11,7 @@ from osrlib.core.character import Character
 from osrlib.core.combat import _healing_blocked
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition
 from osrlib.core.events import Event
-from osrlib.core.items import _item_name_fields
+from osrlib.core.items import COIN_VALUES_CP, Coins, _item_name_fields
 from osrlib.core.spells import (
     MAGIC_STREAM,
     CastContext,
@@ -26,8 +27,8 @@ from osrlib.core.spells import (
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_members import _member_able
 from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift
-from osrlib.crawl.commands import HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
-from osrlib.crawl.events import HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
+from osrlib.crawl.commands import ExchangeCoins, HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
+from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
 from osrlib.data import load_classes, load_equipment
 
 
@@ -104,6 +105,57 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
             )
         )
     return [], events
+
+
+_DENOMINATIONS = ("pp", "gp", "ep", "sp", "cp")
+"""The coin denominations, largest first."""
+
+
+def _fewest_coins(value_cp: int) -> Coins:
+    """Return the fewest coins worth `value_cp`, largest denomination first.
+
+    Each denomination's value divides the next larger one's (1, 10, 50, 100, 500 cp), so taking as many of each
+    coin as fit, largest first, gives the fewest coins.
+    """
+    counts: dict[str, int] = {}
+    for denomination in _DENOMINATIONS:
+        counts[denomination], value_cp = divmod(value_cp, COIN_VALUES_CP[denomination])
+    return Coins(**counts)
+
+
+def _handle_exchange_coins(session, command: ExchangeCoins) -> tuple[list[Rejection], list[Event]]:
+    member, rejections = _member_able(session, command.character_id)
+    if rejections:
+        return rejections, []
+    purse = member.inventory.purse
+    given = command.coins
+    for denomination in _DENOMINATIONS:
+        if getattr(given, denomination) > getattr(purse, denomination):
+            return [
+                Rejection(code="items.coins.insufficient", params={"character": member.id, "coin": denomination})
+            ], []
+    value_cp = given.value_cp
+    if command.into == "fewest":
+        received = _fewest_coins(value_cp)
+    else:
+        target_cp = COIN_VALUES_CP[command.into]
+        count, remainder_cp = divmod(value_cp, target_cp)
+        if remainder_cp:
+            params: dict[str, Any] = {"character": member.id, "into": command.into, "remainder_cp": remainder_cp}
+            held = [denomination for denomination in _DENOMINATIONS if getattr(given, denomination)]
+            if len(held) == 1:
+                # `amount` coins of the source exchange exactly when `amount` is a multiple of this step.
+                (coin,) = held
+                amount = getattr(given, coin)
+                source_cp = COIN_VALUES_CP[coin]
+                step = target_cp // gcd(source_cp, target_cp)
+                params |= {"coin": coin, "exact_amount": amount - amount % step}
+            return [Rejection(code="town.exchange.inexact", params=params)], []
+        received = Coins(**{command.into: count})
+    for denomination in _DENOMINATIONS:
+        held = getattr(purse, denomination) - getattr(given, denomination) + getattr(received, denomination)
+        setattr(purse, denomination, held)
+    return [], [CoinsExchangedEvent(character_id=member.id, given=given, received=received)]
 
 
 def _purse_payable_gp(member: Character) -> int:

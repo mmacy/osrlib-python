@@ -33,10 +33,10 @@ an item or spawning monsters.
 Game logic issues referee commands, not the players. The issuer can be a
 [`Listener`][osrlib.crawl.session.Listener] you write, the interpreter that runs an
 adventure's triggers, or an LLM referee. Referee commands grant and take away items and coins, award
-XP, add and remove party members, set flags, spawn monsters, end encounters, move the clock, and record
-quest progress. Each one's summary starts with "Referee:". The session logs and replays them
-like any other command. Most referee commands are legal in every mode. These are the
-exceptions:
+XP, add and remove party members, set flags, spawn monsters, end encounters, move the clock, record
+whether a member is carrying treasure, and record quest progress. Each one's summary starts with
+"Referee:". The session logs and replays them like any other command. Most referee commands are
+legal in every mode. These are the exceptions:
 
 - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `exploring`, and
   `game_over`. It can't move the party out of an open encounter, and in `victory` it would
@@ -90,8 +90,9 @@ The commands, grouped by what the party is doing:
   [`CastSpell`][osrlib.crawl.commands.CastSpell].
 - Town (`town`): [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon],
   [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment],
-  [`SellTreasure`][osrlib.crawl.commands.SellTreasure], and
-  [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing].
+  [`SellTreasure`][osrlib.crawl.commands.SellTreasure],
+  [`PurchaseHealing`][osrlib.crawl.commands.PurchaseHealing], and
+  [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins].
 - Meeting monsters (`encounter`): [`Parley`][osrlib.crawl.commands.Parley],
   [`Evade`][osrlib.crawl.commands.Evade], [`Wait`][osrlib.crawl.commands.Wait],
   [`TurnUndead`][osrlib.crawl.commands.TurnUndead], and
@@ -104,6 +105,7 @@ The commands, grouped by what the party is doing:
   [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
   [`RemoveItem`][osrlib.crawl.commands.RemoveItem],
   [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins],
+  [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure],
   [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`AwardXP`][osrlib.crawl.commands.AwardXP],
@@ -207,6 +209,7 @@ __all__ = [
     "BattleDeclaration",
     "CastSpell",
     "CloseDoor",
+    "CoinExchangeTarget",
     "Command",
     "CommandResult",
     "CompleteObjective",
@@ -218,6 +221,7 @@ __all__ = [
     "EnterDungeon",
     "EquipItem",
     "Evade",
+    "ExchangeCoins",
     "ExtinguishSource",
     "ForceDoor",
     "GiveItems",
@@ -250,6 +254,7 @@ __all__ = [
     "RollDice",
     "Search",
     "SessionMode",
+    "SetCarryingTreasure",
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
@@ -2294,6 +2299,100 @@ class SellTreasure(Command):
     `town.sell.no_fixed_value`."""
 
 
+CoinExchangeTarget = Literal["pp", "gp", "ep", "sp", "cp", "fewest"]
+"""What an [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins] gives back: one denomination, or `"fewest"`.
+
+A denomination is the name of a [`Coins`][osrlib.core.items.Coins] field. `"fewest"` asks for the fewest coins
+that make up the value given, largest denomination first."""
+
+
+class ExchangeCoins(Command):
+    """Change some of one member's coins into other denominations in town, at the SRD's rates (takes no game time).
+
+    Use it to lighten a purse, or to make change. Every coin weighs 1 whatever its metal, so 50 sp changed into
+    1 pp weighs 49 coins less. The OSE SRD gives the rates as "1 pp = 5 gp = 10 ep = 50 sp = 500 cp" in its coin
+    conversion table, and the exchange charges no fee. Value is never created or lost: the session refuses an exchange
+    into one denomination whose value doesn't come to a whole number of those coins. Exchange `into="fewest"` to
+    change any coins into the fewest coins of the same value, which always comes out exactly and makes the purse as
+    light as its value allows. An exchange that gives back the coins it was given is accepted and changes nothing.
+
+    The party must be in town. The command makes no draws.
+
+    Modes:
+        `town`
+
+    Rejections:
+        - `session.command.wrong_mode` - the party is not in town.
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `session.command.member_incapacitated` - the member can't act.
+        - `items.coins.insufficient` - the purse has fewer coins of some denomination than `coins` asks for. The
+          `coin` param is the first such denomination, from `pp` to `cp`.
+        - `town.exchange.inexact` - the value of `coins` isn't a whole number of `into` coins. The `remainder_cp`
+          param is the value, in copper pieces, that would be left over. When `coins` has one denomination, the
+          `coin` param is that denomination and `exact_amount` is the largest amount of it, up to the amount given, that
+          exchanges exactly. It can be 0.
+
+    Events:
+        [`CoinsExchangedEvent`][osrlib.crawl.events.CoinsExchangedEvent] with the coins given and the coins
+        received.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.items import Coins
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import ExchangeCoins, GrantCoins
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+        session.execute(GrantCoins(character_id=hero.id, coins=Coins(gp=1903, sp=887)))
+
+        refused = session.execute(ExchangeCoins(character_id=hero.id, coins=Coins(gp=1903), into="pp"))
+        print(refused.rejections[0].code, refused.rejections[0].params["exact_amount"])
+        # town.exchange.inexact 1900
+
+        result = session.execute(ExchangeCoins(character_id=hero.id, coins=Coins(gp=1903, sp=887), into="fewest"))
+        print(result.events[0].received)
+        # pp=398 gp=1 ep=1 sp=2 cp=0
+        print(result.events[0].given.total_coins - result.events[0].received.total_coins)
+        # 2388
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN})
+
+    command_type: Literal["exchange_coins"] = "exchange_coins"
+    character_id: str
+    """The member whose coins change, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The coins given
+    come out of this member's purse, and the coins received go into it."""
+    coins: Coins
+    """The coins to hand over, by denomination, in any mix. The purse must have at least this many coins of each
+    denomination. To change a whole purse, copy the member's `purse` from
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory]. A pile with no coins fails validation when
+    the command is constructed."""
+    into: CoinExchangeTarget
+    """What to receive for them: a denomination, such as `"pp"`, or `"fewest"` for the fewest coins of the same
+    value. Any other value fails validation when the command is constructed."""
+
+    @model_validator(mode="after")
+    def _some_coins(self) -> ExchangeCoins:
+        if self.coins.total_coins == 0:
+            raise ValueError("an exchange needs at least one coin")
+        return self
+
+
 HealingService = Literal[
     "cure_light_wounds",
     "cure_serious_wounds",
@@ -3791,6 +3890,42 @@ class RemoveCoins(Command):
     denomination."""
 
 
+class SetCarryingTreasure(Command):
+    """Referee: record whether a member is carrying a significant amount of treasure, for basic encumbrance.
+
+    The OSE SRD's basic encumbrance sets the movement rate from the armour worn "and whether they are carrying a
+    significant amount of treasure (as judged by the referee)". This command records that judgment in
+    [`Character.carrying_treasure`][osrlib.core.character.Character.carrying_treasure]. While it's true, the member
+    moves at the "Carrying Treasure" rate: 90' unarmoured, 60' in light armour, and 30' in heavy armour. osrlib has no
+    weight threshold for the judgment and never sets it by itself, so send this command when your referee, or a rule
+    of your game, decides. The judgment doesn't change the maximum load: a member carrying more than 1,600 coins
+    of treasure can't move either way.
+
+    Under detailed encumbrance and with encumbrance off, the session records the judgment and the movement rate
+    doesn't change, because those options don't read it. The judgment is part of the character, so it stays in a
+    save and comes back with [`load_game`][osrlib.persistence.load_game]. Setting the value the member already has
+    is accepted and changes nothing, and the session emits no event for it. This command is legal in every mode,
+    `game_over` and `victory` included. It makes no draws and takes no time.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+
+    Events:
+        [`CarryingTreasureSetEvent`][osrlib.crawl.events.CarryingTreasureSetEvent] when the judgment changes.
+    """
+
+    command_type: Literal["set_carrying_treasure"] = "set_carrying_treasure"
+    character_id: str
+    """The member the judgment is about, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    carrying: bool
+    """True when the member is carrying a significant amount of treasure, and false to clear the judgment.
+    Read the current judgment from
+    [`EncumbranceView.carrying_treasure`][osrlib.crawl.views.EncumbranceView.carrying_treasure]."""
+
+
 class AddMember(Command):
     """Referee: add a character to the party during play.
 
@@ -4851,6 +4986,8 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RemoveCoins,
     AddMember,
     RemoveMember,
+    ExchangeCoins,
+    SetCarryingTreasure,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -4929,6 +5066,8 @@ The other referee commands are left out for these reasons:
 - [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes a player's character out of the
   game, which is a decision for your game, not for an adventure. It can also name a member to
   take the leaving member's goods, and no selector can name that member.
+- [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure] records a referee's judgment of what one
+  member carries at the moment, which an adventure written before play can't make.
 
 In an authored consequence, the `character_id` of a grant, a removal, or an award is a
 selector, never a member id, because the session assigns member ids when it starts. The

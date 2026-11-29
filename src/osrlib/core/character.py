@@ -376,7 +376,9 @@ class Character(_Model):
 
     The basic encumbrance rules leave the amount to the referee, so osrlib leaves it to you. Set this flag, and
     [`movement_rate`][osrlib.core.character.Character.movement_rate] drops the character to the next slower rate.
-    The other encumbrance modes ignore it.
+    The other encumbrance modes ignore it. In a session, a referee sets and clears it with
+    [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure], and the player view shows it in
+    [`EncumbranceView.carrying_treasure`][osrlib.crawl.views.EncumbranceView.carrying_treasure].
     """
 
     conditions: tuple[ActiveCondition, ...] = ()

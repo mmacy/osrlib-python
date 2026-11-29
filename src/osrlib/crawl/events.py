@@ -97,7 +97,9 @@ __all__ = [
     "BattleRoundEvent",
     "BattleStartedEvent",
     "CRAWL_EVENT_CLASSES",
+    "CarryingTreasureSetEvent",
     "CharacterLeveledUpEvent",
+    "CoinsExchangedEvent",
     "CurseRevealedEvent",
     "DetectionRolledEvent",
     "DiceRolledEvent",
@@ -2691,6 +2693,57 @@ class MemberRemovedEvent(Event):
     all left the game with them."""
 
 
+class CoinsExchangedEvent(Event):
+    """A member changed coins into other denominations in town.
+
+    Emitted by [`ExchangeCoins`][osrlib.crawl.commands.ExchangeCoins]. The coins in `given` have left the member's
+    purse and the coins in `received` are in it. The two piles have the same value, so the exchange neither adds to
+    nor takes from the treasure the experience award counts. The member's load is lighter by
+    `given.total_coins - received.total_coins` coins, or heavier when the exchange made change.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"town.coins.exchanged"})
+    """The only message code this event uses."""
+
+    event_type: Literal["coins_exchanged"] = "coins_exchanged"
+    """The event type, `coins_exchanged`, which identifies this class in serialized form."""
+    code: str = "town.coins.exchanged"
+    """The message code, always `town.coins.exchanged`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party made the exchange."""
+    character_id: str
+    """The member whose coins changed."""
+    given: Coins
+    """The coins the member handed over, by denomination."""
+    received: Coins
+    """The coins the member got back, by denomination, worth the same as `given`."""
+
+
+class CarryingTreasureSetEvent(Event):
+    """A referee judged whether a member is carrying a significant amount of treasure.
+
+    Emitted by [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure] when the judgment changes. Under
+    basic encumbrance it changes the member's movement rate, so read
+    [`MemberView.movement_rate_feet`][osrlib.crawl.views.MemberView.movement_rate_feet] again. Under the other
+    encumbrance options the rate stays as it was.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.encumbrance.carrying_treasure"})
+    """The only message code this event uses."""
+
+    event_type: Literal["carrying_treasure_set"] = "carrying_treasure_set"
+    """The event type, `carrying_treasure_set`, which identifies this class in serialized form."""
+    code: str = "session.encumbrance.carrying_treasure"
+    """The message code, always `session.encumbrance.carrying_treasure`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players see what their characters carry, and the movement rate in the player view
+    changes with the judgment."""
+    character_id: str
+    """The member the judgment is about."""
+    carrying: bool
+    """The judgment now: true when the member is carrying a significant amount of treasure."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -2757,6 +2810,8 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     ItemsRemovedEvent,
     MemberAddedEvent,
     MemberRemovedEvent,
+    CoinsExchangedEvent,
+    CarryingTreasureSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

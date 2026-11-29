@@ -47,6 +47,7 @@ REFEREE_COMMANDS = {
     "remove_coins",
     "add_member",
     "remove_member",
+    "set_carrying_treasure",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -160,6 +161,8 @@ def sample_command(command_class):
         "RemoveCoins": dict(character_id="pc-1", coins={"gp": 5}),
         "AddMember": dict(character=_recruit()),
         "RemoveMember": dict(character_id="character-0002", give_to="character-0001"),
+        "ExchangeCoins": dict(character_id="character-0001", coins={"gp": 1903, "sp": 887}, into="fewest"),
+        "SetCarryingTreasure": dict(character_id="character-0002", carrying=True),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -247,6 +250,8 @@ class TestConsequenceCensus:
             "add_member",
             # A player's character leaving play is the game's decision, not the adventure's.
             "remove_member",
+            # A judgment about what one member carries now, which no document written before play can make.
+            "set_carrying_treasure",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

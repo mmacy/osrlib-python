@@ -3161,6 +3161,27 @@ def _max_load_coins(inventory: Inventory, mode: EncumbranceMode) -> int:
     return MAX_LOAD_COINS + _load_bonus_coins(inventory, mode)
 
 
+def _movement_bands(inventory: Inventory, mode: EncumbranceMode) -> tuple[tuple[int, int], ...]:
+    """Return the detailed encumbrance bands as `(up_to_coins, movement_rate_feet)` pairs, lightest first.
+
+    Each band's limit includes its own value, and worn gauntlets of ogre power raise every limit by their bonus.
+    [`movement_rate_feet`][osrlib.core.items.movement_rate_feet] reads its detailed rate from these bands, and the
+    player view shows them, so the two can't disagree. The other modes have no weight bands, so the answer is empty
+    for them.
+
+    Args:
+        inventory: The inventory whose equipped items to read.
+        mode: The encumbrance mode in play.
+
+    Returns:
+        The bands, or an empty tuple under `none` and `basic`.
+    """
+    if mode is not EncumbranceMode.DETAILED:
+        return ()
+    bonus = _load_bonus_coins(inventory, mode)
+    return tuple((threshold + bonus, rate) for threshold, rate in _DETAILED_RATES)
+
+
 def _worn_armour_category(worn: Any) -> ArmourCategory | None:
     """Return the worn body armour's category, resolving enchanted armour's base.
 
@@ -3248,9 +3269,8 @@ def movement_rate_feet(inventory: Inventory, ruleset: Ruleset, carrying_treasure
     if mode is EncumbranceMode.BASIC:
         without, with_treasure = _BASIC_RATES[_worn_armour_category(inventory.worn_armour)]
         return with_treasure if carrying_treasure else without
-    bonus = _load_bonus_coins(inventory, mode)
-    for threshold, rate in _DETAILED_RATES:
-        if tracked <= threshold + bonus:
+    for up_to_coins, rate in _movement_bands(inventory, mode):
+        if tracked <= up_to_coins:
             return rate
     return 0  # unreachable: tracked past the maximum load returned above
 

@@ -63,6 +63,7 @@ Play commands follow the party's current phase:
 
 - **Dungeon exploration** (`MoveParty`, `TurnParty`, `OpenDoor`, `Search`, and related exploration actions): legal in `exploring`.
 - **Camp and preparation** (`ReorderParty`, `LightSource`, `Rest`, `CastSpell`): legal in both `town` and `exploring`.
+- **Town business** (`EnterDungeon`, `PurchaseEquipment`, `SellTreasure`, `PurchaseHealing`, `ExchangeCoins`): legal in `town`.
 - **Encounter actions** (`Parley`, `Evade`, `EngageBattle`, `Wait`, `TurnUndead`): legal in `encounter`.
 - **Combat rounds** (`ResolveBattleRound`): legal in `battle`.
 - **Item transfers**: `DropItems` works in `exploring` and `encounter` (allowing a fleeing party to drop treasure to distract pursuers). `GiveItems` works in `town`, `exploring`, and `encounter` (where handing over an item consumes the encounter round), whereas in `battle` a character transfers an item by submitting a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="give_item"`.

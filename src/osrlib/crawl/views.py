@@ -130,13 +130,16 @@ from osrlib.core.items import (
     MagicItemInstance,
     ValuableInstance,
     _masked_names,
+    _max_load_coins,
+    _movement_bands,
     _player_item_names,
     _scroll_spells,
     _with_article,
     magic_item_template,
+    tracked_weight_coins,
 )
 from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
-from osrlib.core.ruleset import Ruleset
+from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.core.spells import (
     RangeSpec,
     SpellMode,
@@ -197,6 +200,8 @@ from osrlib.crawl.session import (
 __all__ = [
     "DungeonNameView",
     "EdgeView",
+    "EncumbranceBandView",
+    "EncumbranceView",
     "EnteredAreaView",
     "EncounterGroupView",
     "EncounterMemberView",
@@ -218,6 +223,78 @@ __all__ = [
     "build_player_view",
     "build_referee_view",
 ]
+
+
+class EncumbranceBandView(_Model):
+    """One band of detailed encumbrance: the heaviest load at which a member moves at one rate.
+
+    [`EncumbranceView.movement_bands`][osrlib.crawl.views.EncumbranceView.movement_bands] lists them, lightest
+    first.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    up_to_coins: int
+    """The heaviest load in the band, in coins. The band includes this value, so a member carrying exactly 400
+    coins moves at the 120' rate."""
+    movement_rate_feet: int
+    """The movement rate in feet per turn of a member whose load is in the band and above the band before it."""
+
+
+class EncumbranceView(_Model):
+    """What a member carries, in the terms of the ruleset's encumbrance option, and where the movement rate changes.
+
+    Read it from [`MemberView.encumbrance`][osrlib.crawl.views.MemberView.encumbrance] to show a load such as
+    "1,590 of 1,600 coins", or to work out before a sale or an exchange what the member's movement rate will be. The
+    numbers come from the same functions that set
+    [`MemberView.movement_rate_feet`][osrlib.crawl.views.MemberView.movement_rate_feet], so the two always agree.
+
+    The OSE SRD's two encumbrance options state different limits, and the view states only the limits of the option
+    in play:
+
+    - `basic`: the SRD tracks the weight of treasure "to make sure that the character's maximum load is not
+      exceeded", and "The actual weight of the treasure carried does not affect movement rate." The rate comes from
+      the armour worn and from the referee's judgment in `carrying_treasure`. So `carried_coins` is the weight of
+      the member's treasure, `max_load_coins` is the maximum load, and `movement_bands` is empty, because the
+      option has no weight bands. Past the maximum load the member can't move.
+    - `detailed`: the rate comes from "the total weight of all significant items carried, including treasure,
+      weapons, and armour". So `carried_coins` counts the treasure and the equipment, and `movement_bands` lists
+      the four bands. Past the last band the member can't move.
+    - `none`: nothing is weighed. `carried_coins` is 0, `max_load_coins` is `None`, and `movement_bands` is
+      empty.
+
+    The weight counts what the member carries whether or not the party has identified it, as the movement rate
+    does. An unidentified magic item weighs what its kind weighs: a potion 10 coins, a wand 10, a staff 40, a rod
+    20, and a scroll 1. Rings and miscellaneous magic items weigh nothing. Under detailed encumbrance, enchanted
+    armour weighs half its mundane base, cursed or not, so the weight never shows a curse. Worn gauntlets of ogre
+    power raise every band and the maximum load by 1,000 coins under detailed encumbrance, and a bag of holding
+    lowers the weight of the treasure in it, before the party identifies either one. The player view shows the
+    same effect in `movement_rate_feet`, and in `effective_strength` for the gauntlets.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: Literal["none", "basic", "detailed"]
+    """The session's encumbrance option, the value of
+    [`Ruleset.encumbrance`][osrlib.core.ruleset.Ruleset.encumbrance]."""
+    carried_coins: int = 0
+    """The weight the option counts, in coins, as
+    [`tracked_weight_coins`][osrlib.core.items.tracked_weight_coins] gives it: the treasure under `basic`, the
+    treasure and the equipment under `detailed`, and 0 under `none`. Every coin weighs 1, whatever its metal."""
+    max_load_coins: int | None = None
+    """The most weight the member can carry and still move, in coins. A member whose `carried_coins` is more than
+    this has a movement rate of 0. It's 1,600 coins, raised under detailed encumbrance by worn gauntlets of ogre
+    power, and `None` under `none`, where no load limit applies."""
+    movement_bands: tuple[EncumbranceBandView, ...] = ()
+    """The detailed encumbrance bands, lightest first. The member moves at the rate of the first band whose
+    `up_to_coins` is at least `carried_coins`. The last band ends at `max_load_coins`. It's empty under `basic` and
+    `none`, which have no weight bands."""
+    carrying_treasure: bool = False
+    """The referee's judgment of whether the member is carrying a significant amount of treasure, from
+    [`Character.carrying_treasure`][osrlib.core.character.Character.carrying_treasure]. Under `basic`, it moves the
+    member from the "Without Treasure" rate to the "Carrying Treasure" rate for their armour. Under the other
+    options it has no effect. A referee sets it with
+    [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure]."""
 
 
 class MemberView(_Model):
@@ -435,6 +512,10 @@ class MemberView(_Model):
     """How far the member moves in one exploration turn, in feet, as
     [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns it under the
     session's ruleset. The party moves at the rate of its slowest living member."""
+    encumbrance: EncumbranceView | None = None
+    """What the member carries and where their movement rate changes, under the session's encumbrance option. See
+    [`EncumbranceView`][osrlib.crawl.views.EncumbranceView]. The session always fills it. It's `None` only on a
+    `MemberView` that osrlib 2.14.1 or earlier built."""
     languages: tuple[str, ...] = ()
     """The ids of the languages the member speaks, as
     [`Character.languages`][osrlib.core.character.Character.languages] lists them."""
@@ -3323,6 +3404,7 @@ def _member_view(session, member) -> MemberView:
         armour_class_ascending=shown.armour_class_ascending,
         saves=member.saves.model_dump(),
         movement_rate_feet=member.movement_rate(session.ruleset),
+        encumbrance=_encumbrance_view(session, member),
         languages=member.languages,
         spell_book=member.spell_book,
         spell_slots=definition.row(member.level).spell_slots,
@@ -3336,6 +3418,23 @@ def _member_view(session, member) -> MemberView:
         can_prepare_now=can_prepare_now,
         needs_sleep_to_prepare=needs_sleep_to_prepare,
         thief_skills=thief_skills,
+    )
+
+
+def _encumbrance_view(session, member) -> EncumbranceView:
+    """The member's load and limits, from the kernel functions that set their movement rate."""
+    mode = session.ruleset.encumbrance
+    inventory = member.inventory
+    tracked = mode is not EncumbranceMode.NONE
+    return EncumbranceView(
+        mode=mode.value,
+        carried_coins=tracked_weight_coins(inventory, mode),
+        max_load_coins=_max_load_coins(inventory, mode) if tracked else None,
+        movement_bands=tuple(
+            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=rate)
+            for up_to, rate in _movement_bands(inventory, mode)
+        ),
+        carrying_treasure=member.carrying_treasure,
     )
 
 
