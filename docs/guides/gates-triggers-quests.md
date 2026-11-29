@@ -75,6 +75,8 @@ session = GameSession.new(Party(members=[hero.character]), adventure, seed=11)
 session.register_listener(Interpreter(session))
 ```
 
+Give a trigger a `name` to label it for the referee, such as `"The sentinel notices the key"`. A referee tool can show the name in place of the `id`, and the name reaches the referee-only `TriggerFiredEvent` and never the players. The narrative's `speaker` is different: the players see it with the trigger's `journal` line.
+
 When multiple triggers in `Adventure.triggers` match the same event, `Interpreter` fires them in document order. By default, each trigger fires at most once per session (tracked in `session.fired_triggers` across saves and replays). Set `repeatable=True` to fire on every match.
 
 ### Patterns and conditions
