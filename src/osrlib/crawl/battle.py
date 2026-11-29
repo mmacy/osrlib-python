@@ -695,6 +695,16 @@ class MonsterAction(_Model):
     that's no longer possible, like a melee attack on a target that died earlier in the round, and one
     that never was, like a `"breath"` by a monster with no breath weapon. The entry for each field below
     gives the cases where the session skips an action for that field.
+
+    Each monster or NPC carries out one action a round. The first of its actions other than a `"close"` that the
+    session carries out spends its action, and the session skips every later one by it except a `"close"`, drawing
+    nothing. So a `"close"` and then a `"melee"` both resolve, a second `"melee"` or `"shoot"` by the same monster
+    doesn't, and a `"hold"` spends the action like any other. An action the session skips spends nothing, so a
+    policy can list a fallback after an action that may not come up. One action can roll several attacks: a
+    `"melee"` or a `"shoot"` rolls every attack in its routine, such as a bear's claw, claw, and bite. Under *haste*,
+    a `"melee"`, a `"shoot"`, or an `"npc_shoot"` resolves twice, because the OSE SRD's Haste page says "Subjects
+    may make double the normal number of attacks per round". The second time needs everything the first needed, as
+    things stand then, so a hasted monster whose first blow kills its target makes no second.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -820,7 +830,9 @@ class ActionPolicy(Protocol):
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). Your policy can't change who
     stands in front, and the session skips a `melee` by any other monster. The session also skips
     every action of a monster that can't act when the action comes up, and a `melee` on a member
-    whom a ward or *protection from evil* keeps the monster from. To plan for the front rank, take
+    whom a ward or *protection from evil* keeps the monster from. Each monster carries out one action a round,
+    besides a `close`, however many your policy returns for it (see
+    [`MonsterAction`][osrlib.crawl.battle.MonsterAction]). To plan for the front rank, take
     the group's first living `monster_ids`, as many as the player view's
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
 
@@ -2056,6 +2068,18 @@ def _haste_multiplier(session, entity_id: str, key: str) -> int:
         if value is not None:
             multiplier = max(multiplier, value)
     return multiplier
+
+
+def _haste_swings(session, actor) -> int:
+    """How many times a monster's or an NPC adventurer's `melee`, `shoot`, or `npc_shoot` resolves this round.
+
+    The OSE SRD's Haste page says "Subjects may make double the normal number of attacks per round", so a hasted
+    monster rolls its whole attack routine twice, and a hasted NPC adventurer strikes or shoots twice, as a hasted
+    party member's attack declaration resolves twice. A breath, a cast, a drink, and a curse resolve once, because
+    the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices such
+    as wands is also not doubled". The call draws nothing.
+    """
+    return _haste_multiplier(session, actor.id, "attacks_multiplier")
 
 
 def _side_move_multiplier(session, combatants) -> int:
@@ -5530,6 +5554,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     hold_spent = False
     turns = _MonsterTurns(first=always_first, last=always_last)
     session._monster_turns = turns
+    spent: set[str] = set()  # the monsters and NPCs that have carried out their action this round
 
     def monster_part(part: str) -> Callable[[], list[Event]]:
         def takes_turn(group_id: str) -> bool:
@@ -5555,6 +5580,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 npc_actions=npc_actions,
                 mirrored=mirrored,
                 takes_turn=takes_turn,
+                spent=spent,
             )
 
         return block
@@ -7317,12 +7343,20 @@ def _monster_block(
     npc_actions: dict[str, list[MonsterAction]] | None = None,
     mirrored: Collection[str] = frozenset(),
     takes_turn: Callable[[str], bool] | None = None,
+    spent: set[str] | None = None,
 ) -> list[Event]:
     """Resolve the monster side's block: morale, flight, gazes, and the actions each group's policy chose.
 
     `takes_turn`, when given, says by group id which groups act in this block. The round calls it once for each
     group in the encounter, so a block can leave a group to a later one, as the groups that always act last are.
     Without it, every group acts.
+
+    `spent` holds the ids of the monsters and NPCs that have carried out their action this round. The round passes
+    the same set to each of its parts. A monster's first action other than a `close` that the session carries out
+    spends its action for the round, and the session skips every later action by it except a `close`, before
+    `_ready` and without a draw. An action the session skips spends nothing. One action can roll several attacks:
+    a `melee` or a `shoot` rolls every attack of its routine, and under *haste* a `melee`, a `shoot`, or an
+    `npc_shoot` resolves twice (see `_haste_swings`).
 
     A group that runs moves its full rate away, and it's gone once it stands farther than `FLEE_EXIT_FEET`
     from the nearest living member. The group's `MonsterEscapedEvent` then comes right after the
@@ -7357,6 +7391,7 @@ def _monster_block(
     acted = acted if acted is not None else set()
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
+    spent = spent if spent is not None else set()
     events = _split_off_shaken(session)
     state_fought = session.battle.fought_in_melee if session.battle is not None else []
     checked = 0
@@ -7409,10 +7444,14 @@ def _monster_block(
             events.extend(_ranks_check(session))
             checked = len(events)
         for action in actions:
+            if action.kind != "close" and action.monster_id in spent:
+                continue  # the monster has carried out its action this round
             ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
             if ready is None:
                 continue
             actor = ready.actor
+            if action.kind != "close":
+                spent.add(actor.id)
             attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
             if action.kind == "close":
                 moved = True
@@ -7421,31 +7460,34 @@ def _monster_block(
             elif action.kind == "breath":
                 events.extend(_resolve_breath(session, actor, group))
                 _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "melee":
-                if actor.id not in state_fought:
-                    state_fought.append(actor.id)
-                exposed = ready.target.id in retreating
-                _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_melee(session, actor, ready.target, group, retreating=exposed, routine=action.routine)
-                )
-                _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "shoot":
-                exposed = ready.target.id in retreating
-                _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_monster_shot(
-                        session, actor, ready.target, group, retreating=exposed, routine=action.routine
-                    )
-                )
-                _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "npc_shoot":
-                exposed = ready.target.id in retreating
-                _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_npc_attack(session, actor, ready.target, group, missile=True, retreating=exposed)
-                )
-                _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind in ("melee", "shoot", "npc_shoot"):
+                for swing in range(_haste_swings(session, actor)):
+                    if swing:
+                        # A later swing under *haste* needs everything the first one needed, as things stand now.
+                        ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
+                        if ready is None:
+                            break
+                    exposed = ready.target.id in retreating
+                    _stop_hiding(session, ready.target.id)
+                    if action.kind == "melee":
+                        if actor.id not in state_fought:
+                            state_fought.append(actor.id)
+                        events.extend(
+                            _resolve_melee(
+                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                            )
+                        )
+                    elif action.kind == "shoot":
+                        events.extend(
+                            _resolve_monster_shot(
+                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                            )
+                        )
+                    else:
+                        events.extend(
+                            _resolve_npc_attack(session, actor, ready.target, group, missile=True, retreating=exposed)
+                        )
+                    _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_cast":
                 events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
