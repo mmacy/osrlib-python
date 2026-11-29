@@ -797,7 +797,7 @@ class EdgeView(_Model):
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] with `exploration.door.held`, except a `ForceDoor` by a member at
     least 3 levels above the hold's caster, which breaks the hold. A *knock* ends the hold and opens the door. When
     the hold runs out, a player [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` reports
-    it and this turns false. A `PlayerView` that osrlib 2.16.0 or earlier built
+    it and this turns false. A `PlayerView` that osrlib 2.17.0 or earlier built
     validates with it `None`."""
     door_wizard_locked: bool | None = None
     """Whether a *wizard lock* that the party knows of locks the door. `None` on an edge that is not a door.
@@ -805,7 +805,7 @@ class EdgeView(_Model):
     The party knows of the lock when a party member cast it, or when a member passed it while opening the door. A
     wizard lock that the adventure wrote, or that a referee set, stays `False` until then, so the view of such a door
     is the view of a locked door. A *knock* opens the door and leaves the lock, so it's still true once the door is
-    shut. A `PlayerView` that osrlib 2.16.0 or earlier built validates with it `None`."""
+    shut. A `PlayerView` that osrlib 2.17.0 or earlier built validates with it `None`."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The state of a room trap the party knows of beyond this edge, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
@@ -2208,7 +2208,7 @@ class PlayerView(_Model):
     [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true, such as *knock*'s, and
     send the chosen door's `ref`. An undiscovered secret door isn't listed, because the view shows it as a wall. It's
     empty unless the session is exploring, because a door spell is cast outside a battle in a dungeon. A `PlayerView`
-    that osrlib 2.16.0 or earlier built validates with it empty."""
+    that osrlib 2.17.0 or earlier built validates with it empty."""
     features_here: tuple[str, ...] = ()
     """The handles that the feature commands accept in `feature_id` from where the party stands, in
     the order the current level's [`features`][osrlib.crawl.views.ExploredLevelView.features] lists

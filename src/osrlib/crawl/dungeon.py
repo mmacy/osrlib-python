@@ -2054,7 +2054,7 @@ class DoorState(_Model):
     `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
     `exploration.door.stuck`, and a `ForceDoor` is accepted and fails, with the noise and the
     `exploration.door.stuck` event of a failed attempt and no roll. A member at least 3 levels above
-    `hold_caster_level` breaks either hold with `ForceDoor`. A save from osrlib 2.16.0 or earlier loads with it
+    `hold_caster_level` breaks either hold with `ForceDoor`. A save from osrlib 2.17.0 or earlier loads with it
     `None`."""
     hold_caster_level: int | None = Field(default=None, ge=1)
     """The level of the caster of the *hold portal*, or `None` when the door isn't held. The OSE SRD's page says
@@ -2071,7 +2071,7 @@ class DoorState(_Model):
     [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level] is set starts with it, a
     referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets or lifts it, and a *dispel magic* at a cell
     beside the door can end it. A *knock* opens the door and
-    leaves the lock, which applies again once the door is shut. A save from osrlib 2.16.0 or earlier loads with it
+    leaves the lock, which applies again once the door is shut. A save from osrlib 2.17.0 or earlier loads with it
     `None`."""
     wizard_lock_caster_id: str | None = None
     """The id of the party member who cast the *wizard lock*, or `None` for a lock that the author wrote or the referee
@@ -2089,7 +2089,7 @@ class DoorState(_Model):
     know of it, each with the thief's level at the time, keyed by member id. Such a pick is recorded as a failed pick
     in [`DungeonState.lock_failures`][osrlib.crawl.dungeon.DungeonState.lock_failures]. When the lock is lifted while
     the party knows of it, the session gives those attempts back, so the thieves can pick the ordinary lock that
-    remains. Lifting the lock clears it. A save from osrlib 2.16.0 or earlier loads with it empty."""
+    remains. Lifting the lock clears it. A save from osrlib 2.17.0 or earlier loads with it empty."""
 
     # `DungeonState.door` sets this hook on a state it returns for a door with no entry. Setting a field
     # calls the hook, which stores the state in `DungeonState.doors`. Reading the state never adds an entry.
