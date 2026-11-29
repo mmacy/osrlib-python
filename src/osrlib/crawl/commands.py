@@ -4239,6 +4239,8 @@ class GrantCoins(Command):
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `items.coins.nothing_named` - `coins` has no coins. As a trigger's consequence or a
+          quest's reward, the interpreter drops the refused grant with a note.
 
     Events:
         [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with the coins' value
@@ -4343,6 +4345,7 @@ class RemoveCoins(Command):
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than
           `coins` asks for.
         - `items.coins.insufficient_value` - the purse is worth less than `value_cp`.
+        - `items.coins.nothing_named` - `coins` has no coins.
 
     Events:
         [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins that left the purse, and, for a

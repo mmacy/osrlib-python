@@ -2645,6 +2645,8 @@ def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if command.coins.total_coins == 0:
+        return [Rejection(code="items.coins.nothing_named", params={"character": command.character_id})], []
     purse = member.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(purse, denomination, getattr(purse, denomination) + getattr(command.coins, denomination))
@@ -2756,6 +2758,8 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
         ]
     # The command's validator sets exactly one of the two fields.
     coins = command.coins or Coins()
+    if coins.total_coins == 0:
+        return [Rejection(code="items.coins.nothing_named", params={"character": command.character_id})], []
     denominations = ("pp", "gp", "ep", "sp", "cp")
     for denomination in denominations:
         if getattr(coins, denomination) > getattr(purse, denomination):
