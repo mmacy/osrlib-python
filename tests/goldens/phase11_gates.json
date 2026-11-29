@@ -207,6 +207,7 @@
       "item_names_plural": {
         "brass_key": "Brass keys"
       },
+      "lit_item_ids": [],
       "recipient_id": "character-0004",
       "valuable_names": {},
       "valuable_phrases": {},

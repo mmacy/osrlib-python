@@ -21,6 +21,7 @@ from osrlib.crawl.commands import (
     GiveItems,
     GrantItem,
     LightSource,
+    RemoveItem,
     RemoveMember,
     SessionMode,
     TakeItems,
@@ -251,25 +252,38 @@ def assert_consistent(game: GameSession) -> None:
     assert lit == (supplies.light_burning_rounds > 0 or supplies.light_permanent)
 
 
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("seed", range(30))
 def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
     """Random gives, takes, drops, deaths, sleeps, departures, lightings, and waits keep the lights and the lanterns in
     step, and every change in the count of burning lanterns has the event that reports it."""
     rng = random.Random(seed)
     game = pf.session(seed)
     for member in game.party.members:
-        for item in ("lantern", "oil_flask", "oil_flask", "tinder_box", "torch", "torch"):
+        for item in ("lantern", "lantern", "oil_flask", "oil_flask", "tinder_box", "torch", "torch", "dagger"):
             assert game.execute(GrantItem(character_id=member.id, item_id=item)).accepted
     for _ in range(40):
         if game.mode is not SessionMode.EXPLORING or len(game.party.members) < 2:
             break
         members = [member.id for member in game.party.members]
         actor, other = rng.sample(members, 2)
-        choice = rng.choice(["light", "torch", "give", "take", "take torch", "drop", "kill", "sleep", "remove", "wait"])
+        choice = rng.choice(
+            [
+                *("light", "torch", "give", "take", "take torch", "give torch", "drop", "kill", "sleep", "remove"),
+                *("wait", "referee removes a lantern", "give a dagger", "drop an oil flask"),
+            ]
+        )
         if choice == "light":
             command = LightSource(character_id=actor, item_id="lantern", until_lit=True)
         elif choice == "torch":
             command = LightSource(character_id=actor, item_id="torch", until_lit=True)
+        elif choice == "give torch":
+            command = GiveItems(character_id=actor, recipient_id=other, item_ids=("torch",))
+        elif choice == "referee removes a lantern":
+            command = RemoveItem(character_id=actor, item_id="lantern")
+        elif choice == "give a dagger":
+            command = GiveItems(character_id=actor, recipient_id=other, item_ids=("dagger",))
+        elif choice == "drop an oil flask":
+            command = DropItems(character_id=actor, item_ids=("oil_flask",))
         elif choice == "take torch":
             command = TakeItems(character_id=actor, from_id=other, item_ids=("torch",))
         elif choice == "give":

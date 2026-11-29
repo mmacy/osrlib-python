@@ -906,8 +906,9 @@ _allow(
     "ItemsTakenEvent.item_ids",
 )
 _allow(
-    "the catalog id of a torch or a lantern the players took, which burned in their sight",
+    "the catalog id of a torch or a lantern that changed hands in the party, which burned in the players' sight",
     "ItemsTakenEvent.lit_item_ids",
+    "ItemsGivenEvent.lit_item_ids",
 )
 _allow(
     "a name as the players see it, which keeps an unidentified item unidentified",

@@ -1451,6 +1451,7 @@ class GameSession:
         if ranks_before is not None:
             events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)
+        events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())
         self._record_deaths(events)
         if self._felled_a_member(events):
@@ -2375,6 +2376,18 @@ class GameSession:
                     _party_members._remove_instance(member, instance)
                     pile.magic_items.append(instance)
 
+    def _settle_lantern_lights(self) -> list[Event]:
+        """Put out each burning lantern's light whose lantern left its holder without being handed over or dropped.
+
+        A referee's [`RemoveItem`][osrlib.crawl.commands.RemoveItem], a toll that a gate or a trigger takes, and an
+        attack that destroys equipment can take a burning lantern from a member. The light goes out with the lantern,
+        with an `exploration.light.extinguished` [`LightEvent`][osrlib.crawl.events.LightEvent], after every accepted
+        command. A hand-over or a drop has already moved the light or put it out, so this finds nothing then.
+        """
+        from osrlib.crawl._light import _settle_lantern_lights
+
+        return _settle_lantern_lights(self)
+
     def _identify_filled_bags(self) -> list[Event]:
         """Identify each member's bag of holding that the command just made take treasure, and return the events.
 
@@ -2954,15 +2967,17 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
     recipient_purse = recipient.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + getattr(purse, denomination))
-    giver.inventory = Inventory()
-    from osrlib.crawl._light import _carry_lantern_lights
+    from osrlib.crawl._light import _carry_lantern_lights, _lanterns_carried
 
-    _carry_lantern_lights(session, giver, recipient)
+    lanterns = _lanterns_carried(giver)
+    giver.inventory = Inventory()
+    lit = ["lantern"] * _carry_lantern_lights(session, giver, recipient, lanterns, burning_first=True)
     if item_ids or moved.total_coins:
         events.append(
             ItemsGivenEvent(
                 character_id=_member_id(giver),
                 recipient_id=_member_id(recipient),
+                lit_item_ids=tuple(lit),
                 item_ids=tuple(item_ids),
                 coins_gp_value=moved.value_gp,
                 coins=moved,
@@ -3285,6 +3300,7 @@ def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
         rejections, applied = session._handler_table()[type(command)](session, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
+        applied.extend(session._settle_lantern_lights())
         applied.extend(session._identify_filled_bags())
         session._persist_sight()
         events.extend(applied)

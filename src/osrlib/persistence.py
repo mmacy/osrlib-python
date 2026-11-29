@@ -119,6 +119,7 @@ from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
+from osrlib.crawl._light import _mark_lights_without_lanterns
 from osrlib.crawl.adventure import Adventure, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, SessionMode, parse_command
@@ -779,6 +780,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
         _identify_packed_bags(session)
+        _mark_lights_without_lanterns(session)
     except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise

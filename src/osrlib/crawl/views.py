@@ -1830,16 +1830,16 @@ class SuppliesView(_Model):
     """Whether the party has what [`LightSource`][osrlib.crawl.commands.LightSource] needs to light a carried torch
     or lantern now.
 
-    It's true when a living member who can act carries a torch, or carries a lantern and an oil flask, and either
-    carries a tinder box or stands in a party where a living member already has a flame burning. `LightSource`
-    uses the same carrying check. So while the session is in a mode that accepts
-    `LightSource`, `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
+    It's true when a living member who can act carries a torch, or carries a lantern that isn't burning and an oil
+    flask, and either carries a tinder box or stands in a party where a living member already has a flame burning.
+    `LightSource` uses the same carrying check. So while the session is in a mode that accepts `LightSource`,
+    `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
     this is true, and every one is refused when it's false. The flag doesn't depend on the mode. In an encounter or
     a battle, the session refuses `LightSource` with `session.command.wrong_mode` whatever this flag says, so read
     [`PlayerView.mode`][osrlib.crawl.views.PlayerView.mode] to learn whether the party can light anything this
     moment. When the reserve isn't zero and this is false, the likely cause is that no member who carries a torch
-    or a lantern has a tinder box, that the oil and the lantern are in different packs, or that the carriers can't
-    act.
+    or a lantern has a tinder box, that the oil and the lantern are in different packs, that every lantern with oil
+    beside it is already burning, or that the carriers can't act.
 
     An accepted command strikes the tinder box when the party has no flame, and the strike can fail, so an
     accepted command doesn't always light the source. Setting fire to a flask dropped on the
