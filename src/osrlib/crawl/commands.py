@@ -4788,7 +4788,9 @@ class RemoveMember(Command):
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
     the items in all its clauses, even an objective that is already complete. A gate and a door's
-    key always protect their item, because the party can come back to the door.
+    key always protect their item, because the party can come back to the door. An item named only
+    in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
+    nothing, because without it the party finds the monsters home or away and is never shut out.
 
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they

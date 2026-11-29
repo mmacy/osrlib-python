@@ -4,10 +4,18 @@ Issues #483, #484, #488, #495, #553, and #587. Each section names its issue.
 """
 
 from crawl_fixtures import DEN_REF, build_den_adventure, build_party
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Visibility
 from osrlib.core.tables import ReactionResult
 from osrlib.core.treasure import TREASURE_STREAM
-from osrlib.crawl.commands import EndEncounter, EnterDungeon, MoveParty
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    EndEncounter,
+    EnterDungeon,
+    MoveParty,
+    ResolveBattleRound,
+    SessionMode,
+)
 from osrlib.crawl.dungeon import Direction, KeyedEncounter, KeyedMonster
 from osrlib.crawl.session import GameSession
 
@@ -956,3 +964,118 @@ class TestListeningAndRequires:
             game.execute(CloseDoor(direction=EAST))
             heard.append(self.listen(game).events[-1].code)
         assert set(heard) == {"exploration.listen.silent"}
+
+
+# ---------------------------------------------------------------------- requires with the newer condition types
+
+
+class TestRequiresWithNegationAndCounts:
+    def increment(self, game: GameSession, by: int = 1) -> None:
+        from osrlib.crawl.commands import IncrementFlag
+
+        assert game.execute(IncrementFlag(key="den.slain", by=by)).accepted
+
+    def test_a_negated_condition_keeps_the_monsters_home_until_the_flag_is_set(self):
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        game = requires_game(FlagEqualsCondition(key="den.freed", value=True, negate=True))
+        enter_den(game)
+        assert game.encounter is not None, "an unset flag doesn't equal True, so the negation holds"
+        assert game.execute(EndEncounter(outcome="departed")).accepted
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        from osrlib.crawl.commands import SetFlag
+
+        assert game.execute(SetFlag(key="den.freed", value=True)).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is None and game.dungeon_state.entry_found_away == DEN_REF
+
+    def test_a_negated_condition_holds_for_the_stay_too(self):
+        from osrlib.crawl.commands import SetFlag, TakeTreasure
+        from osrlib.crawl.gates import FlagEqualsCondition
+
+        game = requires_game(FlagEqualsCondition(key="den.freed", value=True, negate=True), ReactionResult.FRIENDLY)
+        enter_den(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        walk_to(game, 7)
+        assert game.execute(SetFlag(key="den.freed", value=True)).accepted
+        assert chest_view(game).guarded, "the goblins the players can see are still home"
+        result = game.execute(TakeTreasure(feature_id=chest_handle(game)))
+        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
+
+    def test_a_count_brings_the_monsters_home_once_it_is_reached(self):
+        from osrlib.crawl.gates import FlagAtLeastCondition
+
+        game = requires_game(FlagAtLeastCondition(key="den.slain", value=2))
+        self.increment(game)
+        enter_den(game)
+        assert game.encounter is None
+        self.increment(game)
+        assert game.encounter is None, "the answer holds for the stay"
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is not None
+
+    def test_a_negated_count_sends_them_away_once_it_is_reached(self):
+        from osrlib.crawl.gates import FlagAtLeastCondition
+
+        game = requires_game(FlagAtLeastCondition(key="den.slain", value=3, negate=True))
+        enter_den(game)
+        assert game.encounter is not None
+        assert game.execute(EndEncounter(outcome="departed")).accepted
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        self.increment(game, by=3)
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is None
+        walk_to(game, 7)
+        assert not chest_view(game).guarded
+
+    def test_an_item_named_only_in_requires_doesnt_keep_a_member_in_the_party(self):
+        from osrlib.crawl.commands import GrantItem, RemoveMember
+        from osrlib.crawl.gates import HasItemCondition
+
+        game = requires_game(HasItemCondition(item_id="holy_water"))
+        leaving = game.party.members[1].id
+        assert game.execute(GrantItem(character_id=leaving, item_id="holy_water")).accepted
+        assert game.execute(RemoveMember(character_id=leaving)).accepted
+
+
+# ---------------------------------------------------------------------- a retreat from zombies in a keyed area
+
+
+class TestRetreatFromZombies:
+    def test_the_party_outruns_them_and_goes_back_out(self):
+        zombies = KeyedEncounter(monsters=(KeyedMonster(template_id="zombie", count_fixed=2),), aware=True)
+        outcomes = set()
+        for seed in range(1, 30):
+            game = new_game(zombies, seed=seed)
+            enter_den(game)
+            if game.mode is not SessionMode.BATTLE:
+                continue
+            ids = list(game.encounter.groups[0].monster_ids)
+            retreat = tuple(
+                BattleDeclaration(character_id=member.id, action="move", move="retreat")
+                for member in game.party.living_members()
+            )
+            result = game.execute(ResolveBattleRound(declarations=retreat))
+            if game.mode is not SessionMode.EXPLORING:
+                continue
+            codes = [event.code for event in result.events]
+            ended = [event for event in result.events if event.code == "encounter.ended"]
+            assert ended and ended[0].outcome == "evaded", codes
+            assert game.dungeon_state.location.position == (5, 0)
+            assert game.dungeon_state.entry_checked_area is None
+            assert game.dungeon_state.entry_found_away is None
+            standing = [
+                monster_id for monster_id in ids if not has_condition(game.combatant(monster_id), Condition.DEAD)
+            ]
+            assert recorded_den_ids(game) == standing
+            assert game.execute(MoveParty(direction=EAST)).accepted
+            assert game.encounter is not None and game.encounter.groups[0].monster_ids == standing
+            outcomes.add("evaded")
+        assert outcomes == {"evaded"}
+
+
+def recorded_den_ids(game: GameSession) -> list[str]:
+    return [
+        monster_id for group in game.dungeon_state.keyed_groups.get(DEN_REF, ()) for monster_id in group.monster_ids
+    ]
