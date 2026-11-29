@@ -1078,7 +1078,7 @@
             "kind": "attach_only",
             "modifiers": [],
             "params": {
-              "brightness": "daylight",
+              "brightness": "reading",
               "effect_kind": "continual_light",
               "radius_feet": 30
             }

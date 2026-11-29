@@ -189,24 +189,34 @@ _DARKNESS_MODES = [
     ),
 ]
 
-_CONTINUAL_LIGHT_MODES = [
-    _mode(
-        "illuminate",
-        targeting={"mode": "single"},
-        effect={
-            "kind": "attach_only",
-            "params": {"effect_kind": "continual_light", "radius_feet": 30, "brightness": "daylight"},
-        },
-        usage=1,
-    ),
-    _mode("blind", targeting={"mode": "single"}, save={"category": "spells"}, effect=_cond("blind"), usage=2),
-    _mode(
-        "cancel",
-        targeting={"mode": "single"},
-        effect={"kind": "cure", "cures_effect_kinds": ["continual_darkness"]},
-        usage=3,
-    ),
-]
+
+def _continual_light_modes(brightness: str) -> list:
+    """The modes of a *continual light*, whose light has the brightness its page states."""
+    return [
+        _mode(
+            "illuminate",
+            targeting={"mode": "single"},
+            effect={
+                "kind": "attach_only",
+                "params": {"effect_kind": "continual_light", "radius_feet": 30, "brightness": brightness},
+            },
+            usage=1,
+        ),
+        _mode("blind", targeting={"mode": "single"}, save={"category": "spells"}, effect=_cond("blind"), usage=2),
+        _mode(
+            "cancel",
+            targeting={"mode": "single"},
+            effect={"kind": "cure", "cures_effect_kinds": ["continual_darkness"]},
+            usage=3,
+        ),
+    ]
+
+
+# The cleric's page: "The magical light is as bright as full daylight (creatures that suffer attack penalties in
+# daylight are affected)." The magic-user's page: "The magical light is sufficient for reading, but is not as bright
+# as daylight.", the brightness of *light*.
+_CONTINUAL_LIGHT_C_MODES = _continual_light_modes("daylight")
+_CONTINUAL_LIGHT_MU_MODES = _continual_light_modes("reading")
 
 _CONTINUAL_DARKNESS_MODES = [
     _mode(
@@ -658,8 +668,8 @@ _SPELL_MECHANICS: dict[str, dict[str, list[dict[str, object]]]] = {
     # --- light and darkness ---------------------------------------------------------
     "light_c": {"modes": _LIGHT_MODES, "reversed_modes": _DARKNESS_MODES},
     "light_mu": {"modes": _LIGHT_MODES, "reversed_modes": _DARKNESS_MODES},
-    "continual_light_c": {"modes": _CONTINUAL_LIGHT_MODES, "reversed_modes": _CONTINUAL_DARKNESS_MODES},
-    "continual_light_mu": {"modes": _CONTINUAL_LIGHT_MODES, "reversed_modes": _CONTINUAL_DARKNESS_MODES},
+    "continual_light_c": {"modes": _CONTINUAL_LIGHT_C_MODES, "reversed_modes": _CONTINUAL_DARKNESS_MODES},
+    "continual_light_mu": {"modes": _CONTINUAL_LIGHT_MU_MODES, "reversed_modes": _CONTINUAL_DARKNESS_MODES},
     # --- silence, web, dispel, feeblemind -----------------------------------------
     "silence_15_radius": {
         "modes": [

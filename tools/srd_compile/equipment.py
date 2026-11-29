@@ -78,8 +78,8 @@ _GEAR_LOT_SIZES = {"torch": 6, "iron_spikes": 12, "rations_iron": 7, "rations_st
 # hours (24 turns)"; tinder box "one round per attempt, 2-in-6 chance of success";
 # rations mark the daily consumable (the 7-day lot quantity already ships via
 # `_GEAR_LOT_SIZES`, so no duplicate day count; the standard/iron distinction rides
-# the ids). Flame brightness is the printed 1-in-6 wandering baseline; *continual
-# light* carries `"daylight"`.
+# the ids). Flame brightness is the printed 1-in-6 wandering baseline; the cleric's
+# *continual light* carries `"daylight"`.
 _GEAR_MECHANICS: dict[str, dict[str, int | str | bool]] = {
     "torch": {"burn_turns": 6, "light_radius_feet": 30, "brightness": "flame"},
     "lantern": {"burn_turns_per_flask": 24, "light_radius_feet": 30, "brightness": "flame"},

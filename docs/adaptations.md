@@ -960,7 +960,7 @@ A level's `LevelSpec.light` is `"dark"` by default, or `"daylight"` for a place 
 - The party sees every cell that sight reaches from where it stands, with no limit from a light's radius. The reveal floods through open floor and open doors, so it sees past corners, and walls and shut or undiscovered doors stop it.
 - A light the party carries doesn't stop the party surprising monsters, because the place isn't dark. The monsters roll for surprise as they do against an unlit party.
 - The party is lit, so it's surprised on 1-2, and the blind-party adaptation doesn't apply.
-- Light as bright as daylight, such as *continual light*, doesn't add 1 to the wandering-monster chance, because the place isn't dark.
+- Light as bright as daylight, such as the cleric's *continual light*, doesn't add 1 to the wandering-monster chance, because the place isn't dark.
 - In a battle, every monster group is lit, so every member who isn't blind sees every group.
 - A torch or a lantern still burns down when it's lit, and lighting one still needs a flame or a tinder box. Daylight doesn't light a torch.
 - Orcs and goblins take −1 on their attack rolls. Their pages say "Hate the sun: -1 to-hit in full daylight.", and osrlib reads a daylight level as full daylight. The goblin page exempts the goblin king and his bodyguards, and osrlib spawns neither.
@@ -972,8 +972,10 @@ The player view shows the setting as `ExploredLevelView.light`, because the play
 Each level has a chance of wandering monsters, which the SRD prints as 1-in-6. osrlib adjusts that chance with these modifiers:
 
 - +1 for noise since the last check.
-- +1 for light as bright as daylight, which is the brightness of *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes.
+- +1 for light as bright as daylight, which is the brightness of the cleric's *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes.
 - −1 while the party hides.
+
+The cleric's and the magic-user's *continual light* differ in brightness ([#487](https://github.com/mmacy/osrlib-python/issues/487)). The cleric's page says "The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are affected).", so its effect's brightness is `"daylight"` and it adds the +1. The magic-user's page says "The magical light is sufficient for reading, but is not as bright as daylight.", so its brightness is `"reading"`, as the *light* spell's is, and it adds nothing.
 
 The chance is clamped to 0-6, and a chance of zero skips the roll. RAW says only that the referee "may increase" or "may decrease" the chance and gives no amounts, so osrlib sets each modifier at 1.
 

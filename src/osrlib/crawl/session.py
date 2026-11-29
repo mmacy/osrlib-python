@@ -2076,7 +2076,8 @@ class GameSession:
         The wandering-monster chance goes up by 1 in 6 for a party that can be seen coming. osrlib treats the
         flame of a torch or lantern as the baseline for the printed chance, so only a
         light whose data gives its brightness as daylight counts here, which in the built-in catalog
-        means *continual light*. See
+        means the cleric's *continual light*. The magic-user's *continual light* is "not as bright as
+        daylight", so it doesn't count. See
         [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), the page
         that lists where osrlib settles an ambiguous rule or supplies a default.
 
