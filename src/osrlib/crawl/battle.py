@@ -881,10 +881,10 @@ class ScriptedPolicy:
     the monster group to choose for, and the stream of random numbers the session passes in, and it
     returns a list of [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s.
 
-    A monster with a breath weapon uses it while the nearest member the group can see is within the
-    breath's length and the breath would reach someone. A breath that hits one target, like the
-    hellhound's, reaches no one while every member of the first row toward the group is invisible, and
-    then the monster takes its next action:
+    A monster with a breath weapon uses it while the nearest member the group can see is within the breath's length and
+    its range, such as the sea dragon's 100', and the breath would reach someone. A breath that hits one target, like
+    the hellhound's, reaches no one while every member of the first row toward the group is invisible, and then the
+    monster takes its next action:
 
     - When the breath weapon has a number of uses per day, the monster breathes if it hasn't
       breathed yet that day. After that, it breathes or attacks with equal chance while uses remain,
@@ -1518,7 +1518,18 @@ def _breath_usable(monster: MonsterInstance, distance_feet: int) -> bool:
     if ability is None:  # unreachable: validate_breath rejected the tagless monster
         return False
     length_feet = _optional_whole_number_param(ability.params, "length_feet")
-    return length_feet is None or distance_feet < length_feet
+    return (length_feet is None or distance_feet < length_feet) and _breath_in_range(ability.params, distance_feet)
+
+
+def _breath_in_range(params: Mapping[str, Any], distance_feet: int) -> bool:
+    """Whether a breath with these `breath_weapon` params reaches `distance_feet`, by its `range_feet`.
+
+    The sea dragon's is "Poison spittle, 100' range, 20' diameter", so it can't spit at a member farther than 100'
+    away. A breath with no `range_feet` has no range limit here. The distance is the nearest member the group can
+    see (see `_nearest_seen_distance`). The call reads state and takes no draw.
+    """
+    range_feet = _optional_whole_number_param(params, "range_feet")
+    return range_feet is None or distance_feet <= range_feet
 
 
 def _living_monsters(session, group) -> list:
@@ -5966,7 +5977,8 @@ def _ready(
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`), whose state
-      allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack.
+      allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack. A breath with
+      a `range_feet` needs the nearest member the group can see within that range (see `_breath_in_range`).
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
       `_cannot_attack`). Its target isn't invisible, because an invisible combatant can't be targeted.
     - A `melee` has a `target_id` that's a living, visible party member in the group's reach (see
@@ -6001,6 +6013,10 @@ def _ready(
         return None if moved or cannot_move(actor) else _Ready(actor)
     if action.kind == "breath":
         if not monster or validate_breath(actor) or _cannot_attack(session, actor):
+            return None
+        breath = actor.template.ability("breath_weapon")
+        nearest = _nearest_seen_distance(session, group, _placement(session))
+        if breath is None or not _breath_in_range(breath.params, nearest):
             return None
         return _Ready(actor)
     if action.kind == "melee":

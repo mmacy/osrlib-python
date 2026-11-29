@@ -114,3 +114,57 @@ def test_a_hellhound_doesnt_choose_its_breath_when_the_first_row_is_invisible():
         rounds += 1
         if rounds == 4:
             return
+
+
+def _sea_dragon_round(distance: int, *, policy=None):
+    """One round against a sea dragon at `distance`, with the dragon awake. Returns the dragon and the events."""
+    for seed in pf.seeds(roster=(pf.HILD, pf.OSRIC), template_id="sea_dragon", count=1, distance=distance):
+        game = pf.battle(
+            roster=(pf.HILD, pf.OSRIC), template_id="sea_dragon", count=1, distance=distance, first_seed=seed
+        )
+        dragon = game.combatant(game.encounter.groups[0].monster_ids[0])
+        if dragon.conditions:
+            continue  # a sleeping dragon doesn't breathe
+        if policy is not None:
+            game.action_policies[pf.group_id(game)] = policy(dragon.id)
+        return dragon, pf.play(game)
+    raise AssertionError("precondition: no seed opened a battle against an awake sea dragon")
+
+
+def _breaths(events):
+    from osrlib.core.events import SavingThrowRolledEvent
+
+    return [event for event in events if isinstance(event, SavingThrowRolledEvent) and event.category == "breath"]
+
+
+@pytest.mark.parametrize(("distance", "breathes"), [(100, True), (110, False)])
+def test_the_sea_dragon_spits_only_within_its_100_foot_range(distance, breathes):
+    """The OSE SRD's sea dragon: "Poison spittle, 100' range, 20' diameter"."""
+    dragon, events = _sea_dragon_round(distance)
+
+    assert bool(_breaths(events)) is breathes
+    assert dragon.breath_uses_today == (1 if breathes else 0)
+
+
+def test_a_policy_of_your_own_cant_make_the_sea_dragon_spit_past_its_range():
+    class Spits:
+        def __init__(self, dragon_id: str) -> None:
+            self.dragon_id = dragon_id
+
+        def choose(self, session, group, stream):
+            return [MonsterAction(monster_id=self.dragon_id, kind="breath")]
+
+    dragon, events = _sea_dragon_round(110, policy=Spits)
+
+    assert _breaths(events) == []
+    assert dragon.breath_uses_today == 0
+
+
+def test_only_the_sea_dragon_has_a_breath_range():
+    """Every other built-in breath reaches as far as its length, which the policy already checks."""
+    ranged = [
+        template.id
+        for template in load_monsters().monsters
+        if (ability := template.ability("breath_weapon")) is not None and "range_feet" in ability.params
+    ]
+    assert ranged == ["sea_dragon"]
