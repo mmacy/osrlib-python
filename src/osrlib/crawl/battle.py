@@ -5778,6 +5778,19 @@ def _fizzle_event(caster_id: str, spell_id: str, *, reversed: bool, reason: str)
     )
 
 
+def _disrupted_cast(member, spell_id: str, *, reversed: bool) -> list[Event]:
+    """Report a declared cast that the round disrupted, and take the memorized copy when the caster still has it.
+
+    The hit that disrupted the cast can also have taken the copy. An energy drain, such as a wight's, lowers the
+    caster's level, and the caster forgets the spells the new level can't hold, which can include the one they
+    declared. [`disrupt_casting`][osrlib.core.spells.disrupt_casting] raises for a caster with no copy of the spell,
+    so a caster who has already lost it gets the same `magic.cast.disrupted` event and loses nothing more.
+    """
+    if any(copy.spell_id == spell_id for copy in member.memorized_spells):
+        return disrupt_casting(member, spell_id, reversed=reversed)
+    return [SpellDisruptedEvent(caster_id=member.id, spell_id=spell_id, reversed=reversed)]
+
+
 def _fizzle_cast(session, member, spell_id: str, *, reversed: bool, reason: str, state) -> list[Event]:
     """Lose a declared cast the magic phase's re-check refused, the way a disruption loses it.
 
@@ -5915,7 +5928,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             acted.add(member.id)
             continue
         if member.id in disrupted:
-            events.extend(disrupt_casting(member, declaration.spell_id, reversed=declaration.reversed))
+            events.extend(_disrupted_cast(member, declaration.spell_id, reversed=declaration.reversed))
             events.extend(_release_concentration(session, member.id, state))
             acted.add(member.id)
             continue
