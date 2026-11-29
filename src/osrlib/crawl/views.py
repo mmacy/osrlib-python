@@ -699,9 +699,10 @@ class EdgeView(_Model):
       since. The refusal lifts when the thief's level rises above the level they failed at.
     - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and on a door with no lock
       that stands open because the party opened it.
-    - `exploration.lock.not_a_thief`, for a member with no thief skills, and `exploration.lock.no_tools`, for a
-      thief who carries no thieves' tools.
-    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.lock.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
+      petrified, or asleep, and `exploration.lock.no_tools`, for a thief who carries no thieves' tools.
+    - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
+      asleep.
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
@@ -862,8 +863,10 @@ class MapFeatureView(_Model):
 
     - `exploration.search.already_tried`, for a thief who has inspected this cache before. Each thief inspects a
       cache once, and the refusal never lifts.
-    - `exploration.trap.not_a_thief`, for a member with no thief skills.
-    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.trap.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
+      petrified, or asleep.
+    - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
+      asleep.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The check doesn't read whether the cache is trapped, so the map is the same for a trapped cache and for one with
@@ -888,8 +891,10 @@ class MapFeatureView(_Model):
       [`Ruleset.failed_trap_removal_springs`][osrlib.core.ruleset.Ruleset.failed_trap_removal_springs] is off, because
       with it on, a failed removal springs the trap.
     - `exploration.trap.already_resolved`, for every thief, once the trap has been removed or has sprung.
-    - `exploration.trap.not_a_thief`, for a member with no thief skills.
-    - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `exploration.trap.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
+      petrified, or asleep.
+    - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
+      asleep.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The map has an entry for every party member, the dead included, on each cache whose `id` is in

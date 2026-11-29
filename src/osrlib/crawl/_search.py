@@ -217,12 +217,14 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
 def _treasure_trap_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
     """The first steps of the `InspectTreasure` and `RemoveTreasureTrap` checks, which read only the member.
 
-    They ask whether the member can act and is a thief. The two commands make the same steps with the same codes.
+    They ask whether a living member is a thief, then whether the member can act. The two commands make the same
+    steps with the same codes. A living member who isn't a thief gets `exploration.trap.not_a_thief` even when they
+    can't act, and a dead member or an unknown id gets the refusal of `_member_able`.
     """
-    member, rejections = readings.able[character_id]
-    if not rejections and not readings.thief(member):
-        rejections = (Rejection(code="exploration.trap.not_a_thief", params={"character": member.id}),)
-    return member, rejections
+    outsider = readings.living_non_thief(character_id)
+    if outsider is not None:
+        return outsider, (Rejection(code="exploration.trap.not_a_thief", params={"character": outsider.id}),)
+    return readings.able[character_id]
 
 
 def _inspect_place(readings: _Readings, feature_id: str) -> tuple[Any, str | None, Sequence[str]]:
@@ -243,7 +245,7 @@ def _inspect_rejections(readings: _Readings, feature_id: str) -> dict[str, tuple
 
     `_handle_inspect_treasure` asks for its one member, and the player view's `MapFeatureView.inspect_rejections`
     asks for the whole party, so the view and the command can't disagree. The checks for each member run in this
-    order: whether the member can act and is a thief, whether `feature_id` names a treasure cache where the party
+    order: whether a living member is a thief and can act, whether `feature_id` names a treasure cache where the party
     stands, the party's light, and whether the member has inspected the cache before. They read nothing about whether
     the cache is trapped. The steps that read only the member run once for each member, in
     `_treasure_trap_member_rejections`. The cache is resolved the first time a member passes them, and once for all
@@ -349,11 +351,11 @@ def _remove_trap_rejections(readings: _Readings, feature_id: str) -> dict[str, t
 
     `_handle_remove_treasure_trap` asks for its one member, and the player view's
     `MapFeatureView.remove_trap_rejections` asks for the whole party, so the view and the command can't disagree. The
-    checks for each member run in this order: whether the member can act and is a thief, whether `feature_id` names a
-    treasure cache where the party stands whose trap the party has found, whether the trap has been removed or has
-    sprung, the party's light, and whether the member has tried to remove the trap before. A cache with no trap and a
-    cache whose trap the party hasn't found get the same rejection, so the answer doesn't tell the players which one a
-    cache is. The steps that read only the member run once for each member, in `_treasure_trap_member_rejections`.
+    checks for each member run in this order: whether a living member is a thief and can act, whether `feature_id`
+    names a treasure cache where the party stands whose trap the party has found, whether the trap has been removed
+    or has sprung, the party's light, and whether the member has tried to remove the trap before. A cache with no trap
+    and a cache whose trap the party hasn't found get the same rejection, so the answer doesn't tell the players which
+    one a cache is. The steps that read only the member run once for each member, in `_treasure_trap_member_rejections`.
     The cache and its trap are read the first time a member passes them, and once for all the members, so a command
     refused on a member step resolves no cache. The call draws nothing and changes nothing.
 

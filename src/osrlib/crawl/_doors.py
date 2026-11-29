@@ -353,11 +353,14 @@ def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejecti
 def _pick_lock_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
     """The first steps of the `PickLock` check, which read only the member.
 
-    They ask whether the member can act, is a thief, and carries thieves' tools.
+    They ask whether a living member is a thief, whether the member can act, and whether the member carries
+    thieves' tools, in that order. A living member who isn't a thief gets `exploration.lock.not_a_thief` even when
+    they can't act, and a dead member or an unknown id gets the refusal of `_member_able`.
     """
+    outsider = readings.living_non_thief(character_id)
+    if outsider is not None:
+        return outsider, (Rejection(code="exploration.lock.not_a_thief", params={"character": outsider.id}),)
     member, rejections = readings.able[character_id]
-    if not rejections and not readings.thief(member):
-        rejections = (Rejection(code="exploration.lock.not_a_thief", params={"character": member.id}),)
     if not rejections and _find_item(member, "thieves_tools") is None:
         rejections = (Rejection(code="exploration.lock.no_tools", params={"character": member.id}),)
     return member, rejections
@@ -387,11 +390,12 @@ def _pick_lock_rejections(
 
     `_handle_pick_lock` asks for its one member, and the player view's `EdgeView.pick_lock_rejections` asks for the
     whole party, so the view and the command can't disagree. The checks for each member run in this order: whether
-    the member can act, is a thief, and carries thieves' tools, whether a door the party knows of faces `direction`,
-    whether the door is locked, the party's light, and whether the thief failed at this lock at their current level
-    or higher. The steps that read only the member run once for each member, in `_pick_lock_member_rejections`. The
-    door and its lock are read the first time a member passes them, and once for all the members, so a command
-    refused on a member step reads no door. The call draws nothing and changes nothing.
+    a living member is a thief, whether the member can act, whether the member carries thieves' tools, whether a door
+    the party knows of faces `direction`, whether the door is locked, the party's light, and whether the thief failed
+    at this lock at their current level or higher. The steps that read only the member run once for each member, in
+    `_pick_lock_member_rejections`. The door and its lock are read the first time a member passes them, and once for
+    all the members, so a command refused on a member step reads no door. The call draws nothing and changes
+    nothing.
 
     Whether a door is locked is authored and hidden: the players learn it by trying the door. With `players_view`,
     the lock check reads the door's authored lock only while the door stands open because the party opened it, with
