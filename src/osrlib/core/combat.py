@@ -2299,6 +2299,7 @@ def resolve_attack(
     ruleset: Ruleset,
     stream: RngStream,
     clock: GameClock | None = None,
+    source: DamageSource | None = None,
 ) -> AttackResult:
     """Resolve one attack from start to finish: the roll, the immunity check, and the damage.
 
@@ -2352,6 +2353,12 @@ def resolve_attack(
             for each damage die, and more when the attacker is under *striking*.
         clock: The game clock. When you pass it, the function sets a monster defender's
             `last_damaged_round` on a damaging hit, which delays a troll's regeneration.
+        source: The hit's damage source, for the immunity check and the damage. Leave it out
+            and the function builds it with
+            [`damage_source_for`][osrlib.core.combat.damage_source_for]. Pass one when the
+            attack's stats and its damage come from different things, as when a session swings a
+            torch's `combat` facet, which reports the attack as `"improvised"`, and the torch is
+            burning, so the damage is fire.
 
     Returns:
         The attack's outcome. `attack_roll` has the roll. `absorbed` is true when the
@@ -2412,7 +2419,8 @@ def resolve_attack(
     if isinstance(attack, GearTemplate) and attack.id == "oil_flask" and not context.lit:
         # Unlit oil deals no damage. The caller may build a pool instead.
         return AttackResult(attack_roll=rolled, damage=0, events=tuple(events))
-    source = damage_source_for(attacker, attack, context)
+    if source is None:
+        source = damage_source_for(attacker, attack, context)
     if check_immunity(defender, source, ruleset=ruleset, attacker=attacker):
         events.append(_absorbed(defender, attacker, source))
         return AttackResult(attack_roll=rolled, absorbed=True, events=tuple(events))

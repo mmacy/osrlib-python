@@ -357,6 +357,7 @@ from osrlib.core.classes import thief_skill_check
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
+    DamageSource,
     MoraleTracker,
     Participant,
     SaveCategory,
@@ -4383,7 +4384,7 @@ def _fallen_damage(session, member, body, attack, context: AttackContext) -> lis
     """Roll `attack`'s damage at a fallen creature and deal it, or report that the creature is immune to it."""
     ruleset = session.ruleset
     stream = session.streams.get(COMBAT_STREAM)
-    source = damage_source_for(member, attack, context)
+    source = _blow_source(session, member, attack, context)
     if check_immunity(body, source, ruleset=ruleset, attacker=member):
         keys = source.keys if source.element is None else (*source.keys, source.element)
         return [DamageAbsorbedEvent(target_id=body.id, attacker_id=member.id, keys=keys)]
@@ -6523,6 +6524,7 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
         ruleset=session.ruleset,
         stream=session.streams.get(COMBAT_STREAM),
         clock=session.clock,
+        source=_blow_source(session, member, weapon, context),
     )
     events = list(result.events)
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
@@ -6536,6 +6538,29 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
         # Attacking a warded monster in melee breaks the whole circle (RAW).
         events.extend(_break_party_wards(session, target))
     return events
+
+
+def _blow_source(session, member, weapon, context: AttackContext) -> DamageSource:
+    """The damage source of a member's blow with `weapon`, at a living creature or a body.
+
+    A gear item swung as an improvised weapon deals its damage as `damage_source_for` gives it for the item, except a
+    torch that isn't burning. The SRD's torch is a melee weapon ("Torch ... 1d4 ... Melee") that, "When lit, casts
+    light", and the yellow mould's page says "a burning torch does 1d4 damage" against a creature that only fire
+    harms. A member's lit torch is a light effect on the member, because lighting one uses up a torch from the
+    member's stack, so the blow is fire when the member wields torches and has a torch burning, and plain damage from
+    the torch's `combat` facet otherwise. Every other weapon deals what `damage_source_for` gives it. The call reads
+    state and takes no draw.
+    """
+    if isinstance(weapon, GearTemplate) and weapon.id == "torch" and not _burning_torch(session, member):
+        return damage_source_for(member, weapon.combat, context)
+    return damage_source_for(member, weapon, context)
+
+
+def _burning_torch(session, member) -> bool:
+    """Whether `member` has a torch burning: a light effect whose source is a torch."""
+    return any(
+        effect.definition.params.get("source") == "torch" for effect in session.ledger.active_on(member.id, "light")
+    )
 
 
 def _after_party_attack(
