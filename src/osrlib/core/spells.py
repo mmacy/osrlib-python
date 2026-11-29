@@ -104,7 +104,6 @@ stream.
 Typical usage:
 
 ```python
-from osrlib.core._descriptions import _StrEnum
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
 from osrlib.core.clock import GameClock
@@ -761,7 +760,7 @@ class ManualTarget(_StrEnum):
 
     It's the value of [`SpellMode.manual_target`][osrlib.core.spells.SpellMode.manual_target]. osrlib resolves
     nothing for a manual usage, and the session accepts a cast of one with or without targets, so the value is a
-    statement for a client and changes nothing the session checks. Each value says what to collect:
+    statement for a client and changes nothing the session checks. For each value, a cast dialog collects this:
 
     - `none`: nothing. The usage works around the caster or conjures something beside them, as *find traps* and
       *create food* do. Send no targets.
