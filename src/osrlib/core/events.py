@@ -959,7 +959,27 @@ class EquipmentDestroyedEvent(Event):
     `name`, like `"Torches (6)"`, an identified magic item's `name`, and an unidentified magic item's
     masked name, like `"a sword with a faint aura"`, the `display` that
     [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] showed for it. The event has
-    player visibility, so it never names an unidentified item by its true name."""
+    player visibility, so it never names an unidentified item by its true name. The three forms differ, and the
+    field lists no ids, so read `destroyed_item_ids` and `destroyed_item_names` to name the items as the other item
+    events do."""
+
+    destroyed_item_ids: tuple[str, ...] = ()
+    """The items that were destroyed, by the ids the other item events list them by: a catalog id once for each unit
+    of mundane gear, so six torches are `torch` six times, and an instance id for each magic item. They're the ids
+    the player view's inventory listed the items by, so a client can strike them from the sheet it drew. It's empty
+    on an event written by osrlib 2.18.0 or earlier."""
+
+    destroyed_item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call one of each item in `destroyed_item_ids`, keyed by the same id, such as
+    `{"torch": "torch", "magic-item-0003": "sword with a faint aura"}`, as
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] named it before the item was destroyed, so
+    an unidentified magic item has its masked name. These are the names the other item events use, in place of the
+    mixed forms of `item_names`. It's empty on an event written by osrlib 2.18.0 or earlier."""
+
+    destroyed_item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of each item in `destroyed_item_names`, with the same keys, such as
+    `{"torch": "torches"}`, from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural].
+    It's empty on an event written by osrlib 2.18.0 or earlier."""
 
     saved_items: tuple[str, ...] = ()
     """The instance ids of the magic items that passed their save and still exist. Empty when none survived,

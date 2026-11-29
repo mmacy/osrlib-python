@@ -529,7 +529,7 @@
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
     "The party enters the area \"Shrine of the Nine\" (level 1).",
-    "character-0001 acquires votive_idol.",
+    "character-0001 acquires 1 Votive idol of jade.",
     "Quest The Votive Idol: objective Recover the idol is done. The idol comes out of its niche as if it were waiting.",
     "The party moves to (3, 0), facing east.",
     "The party enters the area \"Crypt of the Ninth\" (level 1).",
@@ -545,6 +545,6 @@
     "character-0003 gains 105 XP (base 100), now level 1.",
     "character-0004 gains 100 XP (base 100), now level 1.",
     "Flag quest.idol = 'recovered'.",
-    "character-0001 acquires torch, torch, torch, torch, torch, and torch."
+    "character-0001 acquires 6 torches."
   ]
 }

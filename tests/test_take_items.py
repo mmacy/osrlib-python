@@ -98,7 +98,7 @@ class TestTakingFromTheHelpless:
         assert taken.item_ids == ("tinder_box", "torch")
         assert taken.visibility is Visibility.PLAYER
         assert taken.item_names == {"tinder_box": "tinder box", "torch": "torch"}
-        assert format_message(taken) == f"{hild} takes tinder_box and torch from {wren}."
+        assert format_message(taken) == f"{hild} takes 1 tinder box and 1 torch from {wren}."
         assert (carries(game, "Wren", "torch"), carries(game, "Hild", "torch")) == (1, 1)
         assert game.view(Visibility.PLAYER).supplies.light_reserve_usable
         for _ in range(30):

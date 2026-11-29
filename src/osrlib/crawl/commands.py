@@ -1398,7 +1398,7 @@ class TakeTreasure(Command):
 
         result = session.execute(TakeTreasure(feature_id="chest"))
         print([format_message(copy) for event in result.events if (copy := player_copy(event)) is not None])
-        # ['character-0001 acquires rope and 50 gp in coin.']
+        # ['character-0001 acquires 50’ coil of rope and 50 gp in coin.']
 
         # The chest is empty now, so a second try is refused.
         print(session.execute(TakeTreasure(feature_id="chest")).rejections[0].code)

@@ -528,7 +528,7 @@ def assert_device_fizzle(
     assert template_id not in fizzle.model_dump_json(), "the fizzle names an unidentified device"
     message = format_message(fizzle)
     assert message and message != fizzle.code
-    assert instance_id in message
+    assert f"the {fizzle.item_names[instance_id]}" in message, "the line names the device as the players know it"
     assert "lost" not in message.lower(), "a device that fizzles loses nothing"
 
 

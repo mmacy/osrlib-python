@@ -774,6 +774,7 @@ _allow(
 _allow(
     "a catalog id of the players' own gear or spells, or an instance id for a valuable or magic item",
     "EquipmentDestroyedEvent.saved_items",
+    "EquipmentDestroyedEvent.destroyed_item_ids",
     "SpellsMemorizedEvent.prepared.spell_id",
     "SpellCastEvent.spell_id",
     "SpellDisruptedEvent.spell_id",
@@ -797,6 +798,8 @@ _allow(
     "EquipmentDestroyedEvent.item_names",
     "EquipmentDestroyedEvent.saved_item_names",
     "EquipmentDestroyedEvent.saved_item_names_plural",
+    "EquipmentDestroyedEvent.destroyed_item_names",
+    "EquipmentDestroyedEvent.destroyed_item_names_plural",
     "SpellCastEvent.mode_display_name",
     "DeclarationFizzledEvent.item_names",
     "DeclarationFizzledEvent.item_names_plural",

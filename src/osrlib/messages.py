@@ -22,10 +22,12 @@ Use this formatter for a log, a transcript, a debugging view, or the first worki
 of a game. When you want your own wording, replace the whole formatter: read the event's
 fields and write your own line, or pass the event to a narrator. There's nothing here to
 configure, no way to register a template, and no translation. You have the same structured
-fields this formatter reads, so you can write any wording you like. Entity ids
-come out as ids, like `orc-1`, because an event refers to creatures by id. The quest and
-objective events are the exception: they include a display name the adventure's author
-wrote, and the line uses it.
+fields this formatter reads, so you can write any wording you like. Party members and
+creatures come out as ids, like `orc-1`, because an event refers to them by id. Where an event
+carries the name the players know a thing by, the line uses it: an item's name from the event's
+`item_names`, a group's label and count, an area's name, and the display names that the quest
+and objective events take from the adventure's author. An event from an older log that has no
+such name gets the id instead.
 
 `format_message` only builds a string. It reads no files, makes no calls, and changes nothing,
 so you can call it on any event from any source.
@@ -295,16 +297,82 @@ def _coins(event: Any) -> str:
     return f"{_listed(parts)} in coin" if parts else ""
 
 
+def _item_parts(event: Any, ids: Any) -> list[str]:
+    """The items an event lists by `ids`, named, like `["6 torches", "the Prior's chain of office", "1 potion"]`.
+
+    Each name comes once, with its count: the event's `item_quantities` when it has them, or how many times `ids`
+    lists the id, summed over the ids with that name, so two gems read "2 gems". A valuable with a name of its own
+    takes its phrase from `valuable_phrases`, and every other item takes its name from `item_names` and
+    `item_names_plural`, so an unidentified item keeps its masked name. An event recorded before the events named
+    their items has no `item_names`, and its parts are its ids, as they were.
+    """
+    names = getattr(event, "item_names", None) or {}
+    if not names:
+        return list(ids)
+    plurals = getattr(event, "item_names_plural", None) or {}
+    phrases = getattr(event, "valuable_phrases", None) or {}
+    quantities = getattr(event, "item_quantities", None) or {}
+    counts: dict[str, int] = {}
+    for item_id in ids:
+        counts[item_id] = counts.get(item_id, 0) + 1
+    # Items under the same name make one part, so two gems read "2 gems". A named valuable is a part of its own.
+    parts: dict[str, list] = {}
+    for item_id, listed in counts.items():
+        if item_id in phrases:
+            parts[f"valuable:{item_id}"] = [phrases[item_id], None, 0]
+            continue
+        name = names.get(item_id, item_id)
+        part = parts.setdefault(f"name:{name}", [name, plurals.get(item_id, name), 0])
+        part[2] += quantities.get(item_id, listed)
+    return [_counted(name, plural, count) for name, plural, count in parts.values()]
+
+
+def _counted(name: str, plural: str | None, count: int) -> str:
+    """One part of an item list: `"6 torches"`, `"1 sword"`, or a phrase as it is when `plural` is `None`.
+
+    A single item whose name starts with a number, such as `"50' coil of rope"`, keeps its name alone, because
+    `"1 50' coil of rope"` doesn't read as English.
+    """
+    if plural is None:
+        return name
+    if count == 1:
+        return name if name[:1].isdigit() else f"1 {name}"
+    return f"{count} {plural}"
+
+
+def _destroyed_parts(event: Any) -> list[str]:
+    """The items an `EquipmentDestroyedEvent` lists, by `destroyed_item_ids`, or by the older `item_names` form."""
+    if not event.destroyed_item_ids:
+        return list(event.item_names)
+    names = _Names(event.destroyed_item_names, event.destroyed_item_names_plural)
+    return _item_parts(names, event.destroyed_item_ids)
+
+
+class _Names:
+    """An item event's names under the field names `_item_parts` reads, for an event that keeps them under others."""
+
+    def __init__(self, item_names: Any, item_names_plural: Any) -> None:
+        self.item_names = item_names
+        self.item_names_plural = item_names_plural
+
+
+def _item_name(event: Any, item_id: str) -> str:
+    """One item an event names, like `"the potion"`, or its id for an event recorded before the events named items."""
+    name = (getattr(event, "item_names", None) or {}).get(item_id)
+    return f"the {name}" if name else item_id
+
+
 def _goods(event: Any) -> str:
-    """The items and coins an event moved, like `"jade-idol, 3 pp, and 40 cp in coin"`.
+    """The items and coins an event moved, like `"6 torches, 1 potion, 3 pp, and 40 cp in coin"`.
 
     With coins, the items and the denominations make one list, with "and" before the last part. Items
-    alone make the same kind of list, like `"brass_key and toll_token"`.
+    alone make the same kind of list, like `"1 brass key and 1 toll token"`.
     """
+    items = _item_parts(event, event.item_ids)
     coins = _coin_parts(event)
     if not coins:
-        return _listed(list(event.item_ids)) if event.item_ids else ""
-    return _listed([*event.item_ids, *coins]) + " in coin"
+        return _listed(items)
+    return _listed([*items, *coins]) + " in coin"
 
 
 def _tries(count: int) -> str:
@@ -499,7 +567,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "combat.death.permanent": lambda event: f"{event.target_id} is permanently destroyed.",
     "combat.equipment.destroyed": lambda event: (
-        f"{event.target_id}'s equipment is destroyed: " + _listed(list(event.item_names)) + "."
+        f"{event.target_id}'s equipment is destroyed: " + _listed(_destroyed_parts(event)) + "."
     ),
     "combat.drain.drained": lambda event: (
         f"{event.target_id} loses {event.levels_lost} level(s) "
@@ -522,14 +590,15 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.caster_id}'s casting of {event.spell_id} fizzles, and the spell is lost."
     ),
     "magic.device.fizzled": lambda event: (
-        f"{event.actor_id}'s use of {event.item_id} fizzles. The device keeps its charge."
+        f"{event.actor_id}'s use of {_item_name(event, event.item_id)} fizzles. The device keeps its charge."
     ),
     "magic.potion.fizzled": lambda event: (
-        f"{event.actor_id} can't give {event.item_id} to {event.target_id or 'another member'} to drink, "
-        "and keeps the potion."
+        f"{event.actor_id} can't give {_item_name(event, event.item_id)} to {event.target_id or 'another member'}"
+        " to drink, and keeps the potion."
     ),
     "battle.give.fizzled": lambda event: (
-        f"{event.actor_id} can't hand {event.item_id} to {event.target_id or 'another member'}, and keeps it."
+        f"{event.actor_id} can't hand {_item_name(event, event.item_id)} to {event.target_id or 'another member'},"
+        " and keeps it."
     ),
     "magic.turning.fizzled": lambda event: f"{event.actor_id}'s attempt to turn undead fizzles.",
     "battle.melee.fizzled": lambda event: (
@@ -651,7 +720,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         (event.character_id or "The party") + f" fails to remove the trap{_trap(event)}."
     ),
     "exploration.item.acquired": lambda event: f"{event.character_id} acquires " + _goods(event) + ".",
-    "exploration.item.consumed": lambda event: f"{event.character_id} uses up {event.item_id}.",
+    "exploration.item.consumed": lambda event: f"{event.character_id} uses up {_item_name(event, event.item_id)}.",
     "exploration.item.dropped": lambda event: f"{event.character_id} drops " + _goods(event) + ".",
     "exploration.item.left_behind": lambda event: (
         "The party cannot carry it all, so " + _goods(event) + " stays where it lies."
@@ -749,24 +818,28 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + f"{len(event.magic_item_ids)} magic item(s)."
     ),
     "items.potion.drunk": lambda event: (
-        f"{event.character_id} gives {event.target_id} {event.instance_id} to drink."
+        f"{event.character_id} gives {event.target_id} {_item_name(event, event.instance_id)} to drink."
         if event.target_id
-        else f"{event.character_id} drinks {event.instance_id}."
+        else f"{event.character_id} drinks {_item_name(event, event.instance_id)}."
     ),
     "items.potion.mixed": lambda event: (
         f"{event.target_id or event.character_id} mixes potions. Both effects cancel and sickness takes hold!"
     ),
-    "items.scroll.read": lambda event: f"{event.character_id} reads {event.instance_id}, and the words disappear.",
-    "items.scroll.cursed": lambda event: (
-        f"{event.character_id} looks upon {event.instance_id}, and a curse takes hold!"
+    "items.scroll.read": lambda event: (
+        f"{event.character_id} reads {_item_name(event, event.instance_id)}, and the words disappear."
     ),
-    "items.device.activated": lambda event: f"{event.character_id} activates {event.instance_id}.",
+    "items.scroll.cursed": lambda event: (
+        f"{event.character_id} looks upon {_item_name(event, event.instance_id)}, and a curse takes hold!"
+    ),
+    "items.device.activated": lambda event: f"{event.character_id} activates {_item_name(event, event.instance_id)}.",
     # An event recorded before `display_name` existed has it empty, and names the item by its template id.
     "items.item.identified": lambda event: (
         f"{event.instance_id} is identified: {event.display_name or event.template_id}."
     ),
     "items.curse.revealed": lambda event: (
-        f"{event.instance_id} reveals its curse ({event.template_id}), and {event.character_id} cannot be rid of it."
+        f"{_capital(_item_name(event, event.instance_id))} reveals its curse"
+        + ("" if event.item_names else f" ({event.template_id})")
+        + f", and {event.character_id} cannot be rid of it."
     ),
     "encounter.npc_party.spawned": lambda event: (
         f"An NPC party ({event.party_kind}, {event.alignment}) takes the field: "
@@ -783,7 +856,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"and each of {len(event.survivors)} survivor(s) gets {event.share} XP."
     ),
     "town.treasure.sold": lambda event: (
-        f"{event.character_id} sells {len(event.instance_ids)} valuable(s) for {event.gp_value} gp."
+        f"{event.character_id} sells "
+        + (
+            _listed(_item_parts(event, event.instance_ids))
+            if event.item_names
+            else f"{len(event.instance_ids)} valuable(s)"
+        )
+        + f" for {event.gp_value} gp."
     ),
     "town.healing.purchased": _healing_purchased,
     "town.coins.exchanged": lambda event: (
@@ -878,8 +957,8 @@ def format_message(event: Event) -> str:
     moment. When there is one, it's added to the end of the templated line, word for word,
     because the wording of authored text belongs to the author.
 
-    Write your own formatter when you want control of the wording. This one prints entity
-    ids as ids, writes only English, and has no way to change a template. Every fact it uses
+    Write your own formatter when you want control of the wording. This one prints party members
+    and creatures by their ids, writes only English, and has no way to change a template. Every fact it uses
     is a typed field on the event, so your version can read the same fields and use your
     own names for things.
 
