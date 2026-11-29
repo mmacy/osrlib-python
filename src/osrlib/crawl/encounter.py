@@ -151,7 +151,7 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
 from osrlib.core.combat import cannot_move, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
-from osrlib.core.events import Event, UndeadTurnedEvent
+from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins, _goods_name_fields, _item_name_fields
 from osrlib.core.monsters import MonsterInstance, _regular_plural
@@ -1902,10 +1902,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                 )
             )
     events.extend(_drop_loot(session, state))
-    for group in state.groups:
-        for monster_id in group.monster_ids:
-            for effect in list(session.ledger.active_on(monster_id)):
-                events.extend(session.ledger.release(effect.effect_id, session.registry()))
+    events.extend(_release_left_behind(session, state))
     from osrlib.core.ruleset import XpAwardTiming
 
     if session.ruleset.xp_award_timing is XpAwardTiming.IMMEDIATE and session.defeated_monsters:
@@ -2016,13 +2013,27 @@ def _abandon_encounter(session) -> list[Event]:
             if not has_condition(combatant, Condition.DEAD) and not has_condition(combatant, Condition.TURNED):
                 standing.add(monster_id)
     events: list[Event] = []
-    for group in state.groups:
-        for monster_id in group.monster_ids:
-            for effect in list(session.ledger.active_on(monster_id)):
-                events.extend(session.ledger.release(effect.effect_id, session.registry()))
+    events.extend(_release_left_behind(session, state))
     if state.area_ref is not None:
         _record_keyed_survivors(session, state, standing, all_defeated=False)
     session.encounter = None
+    return events
+
+
+def _release_left_behind(session, state: EncounterState) -> list[Event]:
+    """End every effect on the encounter's creatures as the encounter closes, and return the referee's events for it.
+
+    The creatures leave play with the encounter, so their effects end. The players don't watch that happen: the
+    creatures are dead, gone, or left behind, and an effect's end could show them a condition they never saw, such as
+    the invisibility of a creature in a group nobody could see (#602). So every event the release reports is the
+    referee's. The call takes no draw.
+    """
+    events: list[Event] = []
+    for group in state.groups:
+        for monster_id in group.monster_ids:
+            for effect in list(session.ledger.active_on(monster_id)):
+                for event in session.ledger.release(effect.effect_id, session.registry()):
+                    events.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
     return events
 
 

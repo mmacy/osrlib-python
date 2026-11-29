@@ -5531,7 +5531,7 @@
       "target_dead": false,
       "target_id": "monster-0015",
       "target_petrified": false,
-      "visibility": "player"
+      "visibility": "referee"
     },
     {
       "code": "effects.effect.released",
@@ -5549,7 +5549,7 @@
       "target_dead": false,
       "target_id": "monster-0016",
       "target_petrified": false,
-      "visibility": "player"
+      "visibility": "referee"
     },
     {
       "code": "effects.effect.released",
@@ -5567,7 +5567,7 @@
       "target_dead": false,
       "target_id": "monster-0017",
       "target_petrified": false,
-      "visibility": "player"
+      "visibility": "referee"
     },
     {
       "code": "effects.effect.released",
@@ -5585,7 +5585,7 @@
       "target_dead": false,
       "target_id": "monster-0018",
       "target_petrified": false,
-      "visibility": "player"
+      "visibility": "referee"
     },
     {
       "code": "encounter.ended",

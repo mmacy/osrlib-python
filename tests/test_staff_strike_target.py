@@ -25,7 +25,7 @@ from positions_fixtures import (
 
 def staff_battle(monkeypatch):
     monkeypatch.setitem(positions_fixtures.WEAPONS, TAM[0], ("staff_of_striking",))
-    game = battle(roster=(TAM, HILD), count=4, distance=5)
+    game = battle(roster=(TAM, HILD), count=4, distance=5, light=True)
     hold_monsters(game)
     tam = named(game, TAM[0])
     (staff,) = game.member(tam).inventory.wielded

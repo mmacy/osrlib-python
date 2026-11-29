@@ -2075,7 +2075,40 @@ def _group_front_rank(session, group) -> list[MonsterInstance]:
 
 
 def _monster_pool(session, group) -> list[MonsterInstance]:
-    return [monster for monster in _group_front_rank(session, group) if not has_condition(monster, Condition.INVISIBLE)]
+    """The monsters of the group's front rank that a party member's blow without a named target can go to.
+
+    They're the front rank (see `_group_front_rank`) without the monsters whose invisibility keeps the party from
+    striking them (see `_invisible_to_party`).
+    """
+    return [
+        monster for monster in _group_front_rank(session, group) if not _invisible_to_party(session, monster, group)
+    ]
+
+
+def _party_sees_group(session, group) -> bool:
+    """Whether a living member can see the group now, as `EncounterGroupView.seen_by` reports it.
+
+    The call reads state and takes no draw.
+    """
+    placement = _placement(session)
+    return bool(_members_seeing(session, group, placement, lit=_group_lit(session, group, placement)))
+
+
+def _invisible_to_party(session, creature, group) -> bool:
+    """Whether the creature's invisibility keeps the party from naming or striking it, a creature of `group`.
+
+    An invisible creature can't be targeted. In a battle, though, a group that no living member can see shows no
+    conditions in the player view, because the players can't see what such a group is doing. There, the darkness
+    already hides every creature of the group, and the session accepts an attack or a spell at any of them, so
+    invisibility makes no difference: an invisible creature of such a group is named, struck, and judged as a visible
+    one is (#602). So a refusal, a fizzle, or the choice of whom a blow goes to never tells the players that a
+    creature they can't see is invisible. A creature of a group a member can see, a party member (whose `group` is
+    `None`), and any creature outside a battle, where the view has no sight model, is kept out by its invisibility.
+    The call reads state and takes no draw.
+    """
+    if not has_condition(creature, Condition.INVISIBLE):
+        return False
+    return group is None or session.battle is None or _party_sees_group(session, group)
 
 
 NPC_PARTY_MORALE = 9
@@ -4352,15 +4385,15 @@ def _living_target_rejection(session, member, creature, group, *, missile: bool)
     rank (see `_in_front_rank`), the first living members as many as the formation width allows, which are the ones
     the party's melee reaches. A missile reaches any member of the group, at the group's range, which
     `validate_attack` checks. An invisible creature gets `battle.declaration.invisible_target`, with its id as
-    `target`, the code a spell aimed at it gets. A melee blow at a creature behind its group's front rank gets
-    `battle.declaration.unknown_target`, with the member's id as `character`, the creature's id as `target`, and the
-    reason `"out_of_reach"`. The player view shows that a group
-    has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal names which one, as a
-    spell's refusal of an invisible target does. The front rank follows the order of the view's `members`. The call
-    reads state and takes no draw.
+    `target`, the code a spell aimed at it gets, unless no member can see its group (see `_invisible_to_party`). A
+    melee blow at a creature behind its group's front rank gets `battle.declaration.unknown_target`, with the member's
+    id as `character`, the creature's id as `target`, and the reason `"out_of_reach"`. The player view shows that a
+    group a member can see has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal
+    names which one, as a spell's refusal of an invisible target does. The front rank follows the order of the view's
+    `members`. The call reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
-    if has_condition(creature, Condition.INVISIBLE):
+    if _invisible_to_party(session, creature, group):
         return Rejection(code="battle.declaration.invisible_target", params={"target": creature.id})
     if not missile and not _in_front_rank(session, creature, group):
         return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
@@ -4387,7 +4420,7 @@ def _named_still_there(session, named, group, *, missile: bool) -> bool:
     return (
         not has_condition(named, Condition.DEAD)
         and named.id in group.monster_ids
-        and not has_condition(named, Condition.INVISIBLE)
+        and not _invisible_to_party(session, named, group)
         and (missile or _in_front_rank(session, named, group))
     )
 
@@ -8200,7 +8233,7 @@ def _npc_target_rejection(session, npc, target) -> Rejection | None:
         return None
     if has_condition(target, Condition.DEAD):
         return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id)[2]
+    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id, by_npc=True)[2]
 
 
 def _resolve_npc_cast(

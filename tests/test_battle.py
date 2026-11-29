@@ -343,7 +343,8 @@ class TestExplicitBattleSpellTargets:
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
     def test_visibility_checks_still_apply_to_current_enemy_ids(self, enemy):
-        session = npc_battle_session() if enemy == "npc" else battle_session()
+        # The torch reaches the enemies at 20', so the members see them and an invisible one is refused (#602).
+        session = npc_battle_session(distance=20) if enemy == "npc" else battle_session(distance=20)
         target_id = session.encounter.groups[-1].monster_ids[0]
         session.combatant(target_id).conditions = (
             ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9999"),

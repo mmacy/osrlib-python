@@ -218,7 +218,7 @@ def _spell_cell(session, target_ref: str) -> str | None:
 
 
 def _named_spell_target(
-    session, target_ref: str, *, in_battle: bool, caster_id: str | None = None
+    session, target_ref: str, *, in_battle: bool, caster_id: str | None = None, by_npc: bool = False
 ) -> tuple[Any, Any, Rejection | None]:
     """Resolve one target a spell or a scroll names, as a `(target, group, rejection)` triple.
 
@@ -231,7 +231,9 @@ def _named_spell_target(
     - With `in_battle`, for a battle's `cast` and scroll declarations, an invisible creature other than the caster
       gets `battle.declaration.invisible_target`: a monster, an NPC adventurer, or another member. The caster, whose
       id is `caster_id`, can name themself while invisible, because a caster doesn't have to see themself to touch
-      themself.
+      themself. For a party member's declaration, a creature of a group that no living member can see isn't refused
+      for its invisibility, because the player view shows no conditions for such a group (see
+      `battle._invisible_to_party`). An NPC adventurer's cast, `by_npc`, is refused for any invisible target.
     - Without it, for `CastSpell` and a scroll read with `UseItem`, an invisible monster or NPC adventurer of the
       open encounter gets `magic.cast.invisible_target`. An invisible party member is still a target. `CastSpell`
       is never legal while an encounter is open, so only a scroll read can get this code.
@@ -261,7 +263,9 @@ def _named_spell_target(
         # The player view shows that the group has an invisible member, in `visible_conditions` and
         # `condition_counts`, and a party member's conditions. A refusal tells the players which member it is.
         if in_battle:
-            if creature.id == caster_id:
+            from osrlib.crawl.battle import _invisible_to_party
+
+            if creature.id == caster_id or (not by_npc and not _invisible_to_party(session, creature, group)):
                 return creature, group, None
             return None, None, Rejection(code="battle.declaration.invisible_target", params={"target": target_ref})
         if group is not None:

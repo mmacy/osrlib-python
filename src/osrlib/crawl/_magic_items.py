@@ -234,7 +234,12 @@ def _healing_target(session, user, instance: MagicItemInstance, target_id: str |
         # Only a creature that stands is checked, because the player view counts the conditions of living creatures
         # alone. The rule is the one a spell aimed at the creature follows (see `_party_members._named_spell_target`).
         if has_condition(target, Condition.INVISIBLE) and (in_battle or group is not None):
-            return None, [Rejection(code="items.use.invisible_target", params={"target": target_id})]
+            from osrlib.crawl.battle import _invisible_to_party
+
+            # In a battle, a creature of a group no member can see is touched as a visible one is (see
+            # `battle._invisible_to_party`).
+            if not in_battle or _invisible_to_party(session, target, group):
+                return None, [Rejection(code="items.use.invisible_target", params={"target": target_id})]
     if _healed_today(session, instance, target.id):
         return None, [
             Rejection(code="items.use.target_healed_today", params={"item": instance.instance_id, "target": target.id})
