@@ -66,6 +66,7 @@ from osrlib.crawl.events import (
     MonsterDefeatedEvent,
     MonsterEscapedEvent,
     MonsterFledEvent,
+    PartyRanksChangedEvent,
     parse_any_event,
 )
 from osrlib.crawl.party import Party
@@ -329,7 +330,10 @@ def test_a_group_that_will_not_fight_gets_away_beside_one_that_does():
 
 
 def test_a_group_that_joins_a_battle_and_will_not_fight_gets_away_last():
-    """A referee's spawn adds morale 2 goblins to a running battle. Their escape is the spawn's last event."""
+    """A referee's spawn adds morale 2 goblins to a running battle. Their escape is the spawn's last event.
+
+    The session then states the ranks, which now list the new group's empty front rank (#482).
+    """
     session = craven_session()
 
     result = execute_checked(session, SpawnMonsters(template_id="craven_goblin", count_fixed=2, distance_feet=10))
@@ -337,7 +341,9 @@ def test_a_group_that_joins_a_battle_and_will_not_fight_gets_away_last():
     events = list(result.events)
     joined = session.encounter.groups[-1]
     escape_at = assert_escape_follows_flight(events, joined.id)
-    assert escape_at == len(events) - 1
+    assert escape_at == len(events) - 2
+    assert isinstance(events[-1], PartyRanksChangedEvent)
+    assert events[-1].group_front_ranks[joined.id] == ()
     assert session.mode is SessionMode.BATTLE
 
 
