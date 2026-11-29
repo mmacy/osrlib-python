@@ -4325,9 +4325,11 @@ class DamageMember(Command):
     don't identify the referee as the cause, and the command has no field for a reason. Read the command's `source`
     from [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log] when you need to know.
 
-    In a battle, a death can change the party's ranks. When it does, a
-    [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new ranks after the damage's
-    events, as it does in a round, so a client that builds a board from the events stays in step.
+    In a battle, damage above 0 ends the member's attempt to hide, as it does in a round. A death can change the
+    party's ranks, and then a [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new
+    ranks after the damage's events, as it does after any command sent between rounds that changes them. When the
+    damage leaves nobody standing, a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code
+    `battle.ended.defeat` comes before the [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
 
     The command takes no time. It draws nothing, except that when a destructive source kills a member who carries
     magic items and the ruleset's

@@ -1418,10 +1418,21 @@ class GameSession:
         handler = self._handler_table().get(type(command))
         if handler is None:
             raise ValueError(f"no handler for command type {command.command_type!r}")
+        # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
+        between_rounds = (
+            self.battle is not None and self.encounter is not None and command.command_type != "resolve_battle_round"
+        )
+        ranks_before = None
+        if between_rounds:
+            from osrlib.crawl import battle
+
+            ranks_before = battle._current_rank_fields(self)
         rejections, events = handler(self, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
         self.command_log.append(command)
+        if ranks_before is not None:
+            events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)
         events.extend(self._identify_filled_bags())
         self._record_deaths(events)
@@ -1464,6 +1475,35 @@ class GameSession:
             accumulated.extend(emitted)
             self.event_log.extend(emitted)
         return CommandResult(accepted=True, events=tuple(envelope))
+
+    def _between_rounds(self, events: Sequence[Event], ranks_before: dict) -> list[Event]:
+        """Carry out what a battle needs after a command sent between its rounds, and return the events.
+
+        A command other than [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] can change a battle:
+        a referee's damage or an [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] whose poison runs out can kill
+        a member, and a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] can add a nearer group. Damage above
+        0 to a hiding member ends their attempt to hide, as it does in a round. When the party's rows or a group's
+        front rank differ from `ranks_before`, the fields the battle had before the command, a
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new ones and the session
+        records them as stated, so the next round compares against them. A command that ended the battle, or left
+        nobody standing, gets no ranks event, because the battle is over. The call takes no draw.
+
+        Args:
+            events: The command's events.
+            ranks_before: The rank fields before the command, from `battle._current_rank_fields`.
+        """
+        from osrlib.crawl import battle
+
+        if self.battle is None or self.encounter is None:
+            return []
+        battle._note_damage(self, events)
+        if not _anyone_standing(self.party):
+            return []
+        ranks_after = battle._current_rank_fields(self)
+        if ranks_after == ranks_before:
+            return []
+        self._ranks_stated = (battle._rank_fingerprint(self), ranks_after)
+        return [PartyRanksChangedEvent(**ranks_after)]
 
     def _persist_sight(self) -> None:
         """Mark the cells the party's light shows right now as seen on the party's map.
@@ -2402,15 +2442,23 @@ class GameSession:
         later death in a session that has already ended changes nothing.
 
         Returns:
-            The ending event, or nothing when a member still stands.
+            The ending events, or nothing when a member still stands. When a battle was open, as when a referee's
+                damage or a poison that runs out between rounds fells the party, a
+                [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code `battle.ended.defeat` comes
+                before the `GameOverEvent`, as it does when the party falls in a round.
         """
         if self.mode.terminal or _anyone_standing(self.party):
             return []
         from osrlib.crawl import encounter as encounter_module
 
-        events = encounter_module._abandon_encounter(self)
+        # A wipe inside a round has already ended the battle. One between rounds, such as a referee's damage or a
+        # poison that runs out during AdvanceTime, ends it here, with the event a round would emit, before the
+        # monsters' effects end.
+        events: list[Event] = [BattleEndedEvent(code="battle.ended.defeat")] if self.battle is not None else []
+        events.extend(encounter_module._abandon_encounter(self))
         self.mode = SessionMode.GAME_OVER
-        return [*events, GameOverEvent(reason="the party has fallen")]
+        events.append(GameOverEvent(reason="the party has fallen"))
+        return events
 
     # ------------------------------------------------------------------ views
 
@@ -3386,7 +3434,6 @@ def _dead_member(member: Character) -> list[Rejection]:
 
 def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[list[Rejection], list[Event]]:
     from osrlib.core.combat import DamageSource, deal_damage
-    from osrlib.crawl import battle
 
     try:
         member = session.member(command.character_id)
@@ -3394,8 +3441,6 @@ def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
     if Condition.DEAD in {record.condition for record in member.conditions}:
         return _dead_member(member), []
-    in_battle = session.battle is not None and session.encounter is not None
-    ranks_before = battle._current_rank_fields(session) if in_battle else None
     source = DamageSource(
         element=None if command.element is None else command.element.value,
         kind="referee",
@@ -3412,12 +3457,6 @@ def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[
         # session's saved streams even when nothing draws, so a non-destructive source doesn't ask.
         stream=session.streams.get(ADJUDICATION_STREAM) if command.destructive else None,
     )
-    if ranks_before is not None:
-        ranks_after = battle._current_rank_fields(session)
-        if ranks_after != ranks_before:
-            # A death between rounds changes the rows, and no round is running to state it.
-            session._ranks_stated = (battle._rank_fingerprint(session), ranks_after)
-            events.append(PartyRanksChangedEvent(**ranks_after))
     return [], events
 
 
