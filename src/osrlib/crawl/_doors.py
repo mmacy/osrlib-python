@@ -268,7 +268,9 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
         return [Rejection(code="exploration.door.locked")], []
     if _held(session, state):
         # A hold the party doesn't know of reads as a stuck door, so the refusal tells it nothing more.
-        return [Rejection(code="exploration.door.held" if state.known_held else "exploration.door.stuck")], []
+        if state.known_held:
+            return [Rejection(code="exploration.door.held")], []
+        return [Rejection(code="exploration.door.stuck")], []
     if edge.door.stuck:
         return [Rejection(code="exploration.door.stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
