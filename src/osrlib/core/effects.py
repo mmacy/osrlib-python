@@ -209,7 +209,9 @@ class Condition(_StrEnum):
     ASLEEP = "asleep"
     """Unconscious. Like `paralysed`, the creature can't attack, cast, or move, it counts as incapacitated for
     morale, and a melee attack against it hits automatically. A melee hit with a bladed weapon also kills the
-    sleeper outright, with no damage roll. *Cure light wounds* doesn't cure it."""
+    sleeper outright, with no damage roll. *Cure light wounds* doesn't cure it. A sleep from the *sleep* spell, an
+    effect of the kind `sleep`, ends when a companion shakes the sleeper awake, with
+    [`WakeMember`][osrlib.crawl.commands.WakeMember] or a battle's `wake` declaration."""
 
     BLIND = "blind"
     """Unable to see. [`validate_attack`][osrlib.core.combat.validate_attack] rejects the creature's attacks with

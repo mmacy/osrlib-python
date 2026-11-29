@@ -175,6 +175,7 @@ from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
+from osrlib.crawl._waking import _wake_rejections
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
@@ -187,6 +188,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     TakeItems,
     TurnUndead,
+    WakeMember,
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -2623,6 +2625,23 @@ class PlayerView(_Model):
     `encounter` modes, and it's empty in every other mode, because the session refuses every `TakeItems` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.16.0 or earlier built validates with this map
     empty."""
+    wake_member_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`WakeMember`][osrlib.crawl.commands.WakeMember] now, for each pair of party
+    members, keyed by the sleeper and then by the member who would wake them, each by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id], in marching order.
+
+    Read it on a member's character sheet to offer "wake" only where the session accepts it. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `WakeMember` of that
+    sleeper by that member gets, from the same check the command makes. An empty tuple means that the session
+    accepts the pair. The waker's checks come first, so a member who can't act gets the same refusal under every
+    sleeper, such as `session.command.member_incapacitated`. Under a member who can act, every waker who can act gets
+    `exploration.wake.not_asleep`.
+
+    Each member has an entry, the dead included, and each entry lists every other member. The map is filled in the
+    `town`, `exploring`, and `encounter` modes, and it's empty in every other mode, because the session refuses every
+    `WakeMember` there with `session.command.wrong_mode`. In a battle, a `wake` declaration's rejections come from
+    [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]. A `PlayerView` that osrlib 2.18.0 or earlier
+    built validates with this map empty."""
 
 
 class ExplorationCounters(_Model):
@@ -3102,6 +3121,7 @@ def build_player_view(session) -> PlayerView:
         encounter=_encounter_view(session),
         supplies=_supplies_view(session),
         take_items_rejections=_take_items_rejections(session),
+        wake_member_rejections=_wake_member_rejections(session),
     )
 
 
@@ -3117,6 +3137,21 @@ def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
             if taker is not source
         }
         for source in members
+    }
+
+
+def _wake_member_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `wake_member_rejections`, from `_wake_rejections`, the check `WakeMember` makes of its members."""
+    if session.mode not in WakeMember.allowed_modes:
+        return {}
+    members = session.party.members
+    return {
+        sleeper.id: {
+            waker.id: tuple(_wake_rejections(session, waker.id, sleeper.id)[2])
+            for waker in members
+            if waker is not sleeper
+        }
+        for sleeper in members
     }
 
 

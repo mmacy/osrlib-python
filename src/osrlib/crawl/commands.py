@@ -304,6 +304,7 @@ __all__ = [
     "UseItem",
     "UseStairs",
     "Wait",
+    "WakeMember",
     "WedgeDoor",
     "parse_command",
 ]
@@ -1703,6 +1704,75 @@ class TakeItems(Command):
     coins: Coins = Coins()
     """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
     purse to the taker's."""
+
+
+class WakeMember(Command):
+    """Wake a party member whom a *sleep* spell put to sleep, by shaking or slapping them awake.
+
+    The OSE SRD's Sleep page says "**Awakening:** Enchanted creatures can be forcefully awakened (e.g. by
+    slapping)." `character_id` is the member who acts, and `target_id` is the sleeper. The command ends every
+    effect of the kind `sleep` on the sleeper, the kind a *sleep* spell attaches, whether a member, a monster, an
+    NPC adventurer, a scroll, or a device cast it. The sleeper can act again at once.
+
+    The rule is about creatures "enchanted by this spell", so only that sleep ends this way. The session refuses a
+    sleeper with `exploration.wake.not_enchanted` when any sleep on them comes from another source: a referee's
+    [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] with `asleep`, whose effect has the kind
+    `asleep`, or an authored trap's sleep, whose kind is `trap_asleep`. The kinds are in
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], so the refusal tells the players nothing the view
+    doesn't.
+
+    It's legal in town, while exploring, and during an encounter, with the timing of
+    [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town and while exploring, it takes no game time. During an
+    encounter, it uses up the encounter round, and the monsters then act on their reaction to the party, as for a
+    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round of the pursuit. In
+    a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="wake"`
+    instead, which takes the member's action for the round.
+
+    [`PlayerView.wake_member_rejections`][osrlib.crawl.views.PlayerView.wake_member_rejections] says, for each pair
+    of members, whether the session would refuse the pair now, from the same check the command makes.
+
+    Modes:
+        `town`, `exploring`, `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - a battle is underway, or the session has ended.
+        - `session.command.unknown_member` - `character_id` or `target_id` matches no party member.
+        - `session.command.member_incapacitated` - the member who acts can't act.
+        - `party.member.dead` - the member in `target_id` is dead.
+        - `exploration.wake.target_petrified` - the member in `target_id` has been turned to stone.
+        - `exploration.wake.not_asleep` - the member in `target_id` isn't asleep, or is the member who acts.
+        - `exploration.wake.not_enchanted` - a sleep on the member in `target_id` doesn't come from the *sleep*
+          spell.
+
+    Events:
+        A [`SleeperWokenEvent`][osrlib.crawl.events.SleeperWokenEvent], then an
+        [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] and a
+        [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] for each sleep that ends. In an
+        encounter, the encounter round's events follow. During a pursuit, a
+        [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import WakeMember
+
+        command = WakeMember(character_id="character-0001", target_id="character-0003")
+        print(command.command_type)
+        # wake_member
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
+
+    command_type: Literal["wake_member"] = "wake_member"
+    character_id: str
+    """The member who wakes the sleeper, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. This member acts,
+    so they have to be alive and able to act. During an encounter, the waking is this member's action for the
+    round."""
+    target_id: str
+    """The sleeping member, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. Every sleep on them has to come
+    from the *sleep* spell."""
 
 
 class LightSource(Command):
@@ -3294,6 +3364,11 @@ class BattleDeclaration(_Model):
       session checks it as [`GiveItems`][osrlib.crawl.commands.GiveItems] is checked, and the
       two members have to reach each other once the round's moves are made. The session refuses
       the `GiveItems` command in a battle.
+    - `wake` uses `targets`. The member shakes awake the member named as the one id in `targets`, whom a *sleep*
+      spell put to sleep. It's the waker's action for the round, and it resolves in the party's magic phase with
+      the round's item uses. The session checks it as [`WakeMember`][osrlib.crawl.commands.WakeMember] is
+      checked, and the two members have to reach each other once the round's moves are made, as for a
+      `give_item`. The session refuses the `WakeMember` command in a battle.
     - `turn_undead` uses nothing else. It reaches every living monster in the groups that
       haven't fled when it resolves. Turning resolves with the spells in the round. A hit
       can't disrupt it, because it's a class ability, not a spell.
@@ -3309,7 +3384,7 @@ class BattleDeclaration(_Model):
       in `declarers` needs a declaration.
 
     Only `attack` and `move` take a `move`. The session refuses a `cast` that sets one with
-    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `hide`,
+    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `wake`, `hide`,
     or `hold` that sets one with `battle.declaration.move_not_combinable`.
 
     `gaze_defense` goes with any action. It guards the member against a petrifying gaze, like
@@ -3326,11 +3401,12 @@ class BattleDeclaration(_Model):
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. It has to be one of the ids in
     [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], and each of those
     members needs a separate declaration in the same round."""
-    action: Literal["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold"]
+    action: Literal["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold", "wake"]
     """What this member does. `attack` strikes or shoots at a group, after a `close` when the
     declaration sets one, `cast` casts a spell, `turn_undead` presents a holy symbol, `move` moves
     the member toward the monsters or away from them, `use_item` uses a magic item or throws an
-    item, `give_item` hands an item to another member, `hide` has a thief try to hide in shadows,
+    item, `give_item` hands an item to another member, `wake` shakes awake a member a *sleep* spell put
+    to sleep, `hide` has a thief try to hide in shadows,
     and `hold` does nothing. This field determines which other fields apply, and `hide` and `hold`
     need none of them.
 
@@ -3591,11 +3667,16 @@ class BattleDeclaration(_Model):
       `session.command.unknown_member`, a member who can't act with
       `session.command.member_incapacitated`, and a member out of reach with
       `battle.declaration.member_out_of_reach`.
+    - For a `wake`, it's the id of the sleeping member. The session refuses an id that isn't a party member's with
+      `session.command.unknown_member`, and a sleeper with the refusals of
+      [`WakeMember`][osrlib.crawl.commands.WakeMember]: `party.member.dead`, `exploration.wake.target_petrified`,
+      `exploration.wake.not_asleep`, and `exploration.wake.not_enchanted`. Then it refuses a sleeper out of reach
+      with `battle.declaration.member_out_of_reach`.
 
     `battle.declaration.member_out_of_reach` and `battle.declaration.target_count` have the
     declaring member's id as their `character` param. The first has the named member's id as
-    `target`, and so do a `give_item`'s `session.command.unknown_member` and
-    `session.command.member_incapacitated`."""
+    `target`, and so do a `give_item`'s or a `wake`'s `session.command.unknown_member`, a `give_item`'s
+    `session.command.member_incapacitated`, and a `wake`'s refusals of the sleeper."""
     move: Literal["close", "fighting_withdrawal", "retreat"] | None = None
     """Which movement this member makes this round, with a `move` action or, for `close` only, with an
     `attack`.
@@ -6580,6 +6661,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ResolveArea,
     GrantValuable,
     SetGroupMorale,
+    WakeMember,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

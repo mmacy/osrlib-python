@@ -171,6 +171,7 @@ __all__ = [
     "RestedEvent",
     "SearchCompletedEvent",
     "SearchFind",
+    "SleeperWokenEvent",
     "SpellDeclaredEvent",
     "StanceChangedEvent",
     "SurpriseRolledEvent",
@@ -1106,6 +1107,35 @@ class ItemsTakenEvent(Event):
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
     sentence, as in "Sam takes the Prior's chain of office from Wren", and use `item_names` for the pieces that
     aren't keys."""
+
+
+class SleeperWokenEvent(Event):
+    """A creature that a *sleep* spell put to sleep was shaken awake.
+
+    Emitted by [`WakeMember`][osrlib.crawl.commands.WakeMember], by a battle declaration with `action="wake"`, and
+    by a policy's [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind `"wake"`. The OSE SRD's Sleep page
+    says "Enchanted creatures can be forcefully awakened (e.g. by slapping)." The events that end each sleep follow
+    it. The sleeper can act from then on.
+
+    A party member's waking has player visibility. A monster's or an NPC adventurer's waking of one of its own group
+    has referee visibility, because the player view doesn't show a creature's conditions. The players see the
+    creature stop being helpless in
+    [`EncounterMemberView.helpless`][osrlib.crawl.views.EncounterMemberView.helpless] while they can see its group.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"magic.sleep.woken"})
+    """The only message code this event uses."""
+
+    event_type: Literal["sleeper_woken"] = "sleeper_woken"
+    """The event type, `sleeper_woken`, which identifies this class in serialized form."""
+    code: str = "magic.sleep.woken"
+    """The message code, always `magic.sleep.woken`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a party member's waking, and referee visibility for a monster's or an NPC's."""
+    waker_id: str
+    """The member, monster, or NPC who woke the sleeper."""
+    sleeper_id: str
+    """The creature who woke up, of the waker's own side."""
 
 
 class LightEvent(Event):
@@ -3915,6 +3945,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     MonsterDisintegratedEvent,
     GroupMoraleSetEvent,
     JointSpellEvent,
+    SleeperWokenEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

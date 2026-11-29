@@ -381,7 +381,9 @@ def command_strategy(*, include_pending: bool = False):
             declaration = st.builds(
                 BattleDeclaration,
                 character_id=st.sampled_from(CHARACTER_IDS),
-                action=st.sampled_from(["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hold"]),
+                action=st.sampled_from(
+                    ["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hold", "wake"]
+                ),
                 target_group_id=st.sampled_from([None, "group-0001", "group-9999"]),
                 weapon_id=st.sampled_from([None, "sword", "crossbow"]),
                 spell_id=st.sampled_from([None, "sleep", "fire_ball"]),
@@ -398,7 +400,9 @@ def command_strategy(*, include_pending: bool = False):
             if field_name == "command_type":
                 continue
             annotation = str(field.annotation)
-            if field_name in ("character_id", "recipient_id", "from_id"):
+            if field_name in ("character_id", "recipient_id", "from_id") or (
+                field_name == "target_id" and command_class.__name__ == "WakeMember"
+            ):
                 fields[field_name] = st.sampled_from(CHARACTER_IDS)
             elif field_name in ("item_id",):
                 fields[field_name] = st.sampled_from(ITEM_IDS)
@@ -704,6 +708,7 @@ PLAYER_VIEW_KEYS = {
     "rank_width",
     "hour",
     "daytime",
+    "wake_member_rejections",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 

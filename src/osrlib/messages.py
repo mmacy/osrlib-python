@@ -638,6 +638,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.actor_id} can't hand {_item_name(event, event.item_id)} to {event.target_id or 'another member'},"
         " and keeps it."
     ),
+    "battle.wake.fizzled": lambda event: f"{event.actor_id} can't shake {event.target_id or 'the sleeper'} awake.",
     "magic.turning.fizzled": lambda event: f"{event.actor_id}'s attempt to turn undead fizzles.",
     "battle.melee.fizzled": lambda event: (
         f"{event.actor_id} "
@@ -767,6 +768,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} gives " + _goods(event) + f" to {event.recipient_id}."
     ),
     "exploration.item.taken": lambda event: f"{event.character_id} takes " + _goods(event) + f" from {event.from_id}.",
+    "magic.sleep.woken": lambda event: f"{event.waker_id} shakes {event.sleeper_id} awake.",
     "exploration.light.lit": lambda event: (
         f"{event.character_id} lights a {_light_source(event.source)}"
         + (f" after {_tries(event.tries)}" if event.tries is not None and event.tries > 1 else "")

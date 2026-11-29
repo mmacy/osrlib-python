@@ -12,7 +12,7 @@ Each round is one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRoun
 one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each living party member who
 can act. A declaration's
 [`action`][osrlib.crawl.commands.BattleDeclaration.action] is `attack`, `cast`, `turn_undead`,
-`move`, `use_item`, `give_item`, `hide`, or `hold`.
+`move`, `use_item`, `give_item`, `wake`, `hide`, or `hold`.
 
 The battle reference uses these terms:
 
@@ -414,6 +414,7 @@ from osrlib.core.events import (
     Event,
     SavingThrowRolledEvent,
     SpellDisruptedEvent,
+    Visibility,
 )
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
@@ -464,7 +465,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _light, _party_location, _party_members, _spells
+from osrlib.crawl import _light, _party_location, _party_members, _spells, _waking
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -722,7 +723,7 @@ class MonsterAction(_Model):
     """The id of the monster or NPC that acts. It has to be one of the `monster_ids` of the group the
     policy is choosing for. The session skips an action with any other id, a party member's included,
     and an action by a monster or NPC that's dead, can't act, is confused, or is turned."""
-    kind: str  # close | breath | melee | shoot | curse | hold | npc_shoot | npc_cast | npc_drink
+    kind: str  # close | breath | melee | shoot | curse | hold | wake | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
     - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
@@ -777,14 +778,23 @@ class MonsterAction(_Model):
       attack, one at a target that isn't a living, visible party member, and one with too few monsters to join it,
       and then nobody's action is spent.
     - `"hold"` does nothing.
+    - `"wake"` shakes awake the creature `target_id` names, a member of the acting monster's own group whom a *sleep*
+      spell put to sleep. The OSE SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by
+      slapping)." A group stands together on the range track, so every member of it is beside the others. It's the
+      acting monster's or NPC's action for the round, and any of them can wake a sleeper, not only the front rank.
+      The session skips a `"wake"` whose target isn't a member of the group, or whose target the session would refuse
+      to [`WakeMember`][osrlib.crawl.commands.WakeMember] for the same reasons: dead, turned to stone, not asleep, or
+      asleep from a source other than the spell, such as an effect of your own. The waking takes no draw.
+      [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] gives this action to an NPC with nothing else to do,
+      and the default monster policy, [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy], never does.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
       drink the potion `item_id`. The session skips a shot by an NPC who wields no missile weapon.
 
     The session skips an action of any other kind."""
     target_id: str | None = None
-    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with
-    one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, `"wake"`, and an `"npc_cast"` of a
+    spell with one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
@@ -862,6 +872,11 @@ class ActionPolicy(Protocol):
     The built-in policies pass over a thief whose hide in shadows roll passed while they can pick
     another member. To do the same, read
     [`BattleState.hiding`][osrlib.crawl.battle.BattleState.hiding].
+
+    A policy can have a monster or an NPC shake awake a member of its group whom a *sleep* spell put to sleep, with an
+    action of the kind `"wake"`. [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] does that for an NPC with
+    nothing else to do. [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] never does, as its own reference says,
+    so a game whose monsters wake each other registers a policy of its own.
 
     To keep the default tactics and change one thing, wrap a
     [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] or a
@@ -1031,6 +1046,11 @@ class ScriptedPolicy:
     others of the set get no action, because the curse spends theirs, and the monsters left over take a `hold`. So
     ten sprites curse twice a round, four sprites hold, and sprites never close. The policy draws once for each
     curse's target.
+
+    The policy never wakes a monster that a *sleep* spell put to sleep. The OSE SRD's Sleep page lets creatures be
+    shaken awake, but the monster data doesn't say which monsters have the wit to do it, so the choice is left to a
+    policy of your own, which can give a monster a [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind
+    `"wake"`. [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] does wake its sleepers.
 
     Among the targets left, the monster prefers members who can still fight:
 
@@ -1262,6 +1282,14 @@ class NpcPartyPolicy:
        invisible members. Like a monster, it passes over a member turned to stone while a target
        that isn't stone is in reach. Unlike a ghoul or a thoul, it doesn't pass over a paralysed
        member.
+    6. An NPC within reach of the player party that would take no action under the fifth rule, because it has no
+       member to attack or stands behind the NPC group's front rank, where the session skips its melee, shakes awake
+       a member of the NPC group whom a *sleep* spell put to sleep, with a
+       [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind `"wake"`. Each NPC wakes the first sleeper in
+       the group's order that no other NPC wakes this round, and an NPC with no sleeper left to wake acts under the
+       fifth rule. The OSE
+       SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by slapping)." An NPC never gives up
+       a heal, a potion, a cast, a shot, or an attack to wake a sleeper, and the choice takes no draw.
 
     Like a monster, an NPC who picks one member to cast at, shoot at, or attack passes over a thief
     whose hide in shadows roll passed, as
@@ -1377,6 +1405,8 @@ class NpcPartyPolicy:
         catalog = session.effective_spells
         cures = {npc.id: _npc_cure_action(session, group, npc, living, catalog) for npc in living}
         cure_available = any(action is not None for action in cures.values())
+        # The band's members whom a *sleep* spell put to sleep, in group order, for the members with nothing else to do.
+        sleepers = [npc for npc in living if _waking._sleeper_rejection(session, npc) is None]
         for npc in living:
             if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
                 continue
@@ -1435,6 +1465,11 @@ class NpcPartyPolicy:
             else:
                 reachable = _reachable_targets(session, npc, pool)
                 targets = _passing_over_statues(_passing_over_hidden(session, reachable))
+                if sleepers and (not targets or not _in_front_rank(session, npc, group)):
+                    # An NPC with no one to strike, or behind the band's front rank, whose melee the session would
+                    # skip, wakes a sleeper of the band instead.
+                    actions.append(MonsterAction(monster_id=npc.id, kind="wake", target_id=sleepers.pop(0).id))
+                    continue
                 if not targets:
                     actions.append(MonsterAction(monster_id=npc.id, kind="hold"))
                     continue
@@ -2978,6 +3013,7 @@ class BattleCandidate(_Model):
     - A potion given to another member, or a touch with an item such as a staff of healing, is a
       `use_item` with `item_id`, at member ids in `targets`.
     - Handing over an item is a `give_item` with `item_id`, at member ids in `targets`.
+    - Shaking a sleeping member awake is a `wake`, at member ids in `targets`.
 
     Name `weapon_id` in every `attack` candidate. When you leave it out, the session picks the
     weapon at the member's projected distance to each group, so an accepted answer doesn't say
@@ -3959,8 +3995,8 @@ def _combination_rejection(declaration: BattleDeclaration) -> Rejection | None:
 
     A `move` action takes any move, and an `attack` takes a `close`. A `cast` that sets any move gets
     `battle.declaration.cast_cannot_move`, because the OSE SRD says "The spell caster cannot move and cast a
-    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `hide`, or a `hold` that sets any
-    move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get `battle.declaration.move_not_combinable`.
+    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `wake`, a `hide`, or a `hold` that sets
+    any move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get `battle.declaration.move_not_combinable`.
     Both have the member's id as `character`. The call takes no draw.
     """
     if declaration.move is None or declaration.action == "move":
@@ -4472,6 +4508,8 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
         return validate_attack(member, defender, instance.template, context, ruleset=session.ruleset)
     if declaration.action == "give_item":
         return _hand_over(session, declaration, member, placement or _placement(session))[1]
+    if declaration.action == "wake":
+        return _wake_declaration(session, declaration, member, placement or _placement(session))[1]
     if declaration.action == "turn_undead":
         rejections = validate_turn_undead(member, member.definition)
         if rejections:
@@ -5128,6 +5166,56 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
     if out_of_reach is not None:
         return None, [out_of_reach]
     return recipient, []
+
+
+def _wake_declaration(session, declaration: BattleDeclaration, waker, placement: _Placement):
+    """Return the member a declared `wake` shakes awake, with every reason it can't, as a `(sleeper, rejections)` pair.
+
+    A `wake` names the sleeper as the one id in `targets`. It gets `battle.declaration.target_count` when `targets`
+    doesn't have exactly one id (see `_sole_target`), `session.command.unknown_member` when the id isn't a party
+    member's, the sleeper's refusals of [`WakeMember`][osrlib.crawl.commands.WakeMember] (see `_sleeper_rejection`),
+    and then `battle.declaration.member_out_of_reach` when the two members stand farther than 5' apart in `placement`
+    (see `_reach_rejection`). The refusals of the sleeper have the waker's id as `character` and the sleeper's id as
+    `target`. The sleeper is None when there are rejections. The call reads state and takes no draw.
+    """
+    sleeper_id, rejections = _sole_target(declaration, waker.id, required=True)
+    if sleeper_id is None:
+        return None, rejections
+    try:
+        sleeper = session.member(sleeper_id)
+        refused = _waking._sleeper_rejection(session, sleeper)
+    except ValueError:
+        sleeper, refused = None, Rejection(code="session.command.unknown_member", params={})
+    if refused is not None or sleeper is None:
+        refused = refused or Rejection(code="session.command.unknown_member", params={})
+        return None, [
+            refused.model_copy(update={"params": {**refused.params, "character": waker.id, "target": sleeper_id}})
+        ]
+    out_of_reach = _reach_rejection(placement, waker.id, sleeper.id)
+    if out_of_reach is not None:
+        return None, [out_of_reach]
+    return sleeper, []
+
+
+def _resolve_wake(session, waker, declaration: BattleDeclaration) -> list[Event]:
+    """Resolve a `wake` declaration in the magic phase, with the party's item uses.
+
+    The declaration is judged again first, where the members stand now. When the sleeper has woken or died since, or
+    the two members now stand out of reach of each other, the wake fizzles with a `DeclarationFizzledEvent` at
+    `battle.wake.fizzled`, with the sleeper in `target_id` and the first rejection code of the re-check in `reason`.
+    Otherwise the sleeper wakes as [`WakeMember`][osrlib.crawl.commands.WakeMember] wakes them. It takes no draw.
+    """
+    sleeper, rejections = _wake_declaration(session, declaration, waker, _placement(session))
+    if sleeper is None:
+        return [
+            DeclarationFizzledEvent(
+                code="battle.wake.fizzled",
+                actor_id=waker.id,
+                target_id=declaration.targets[0],
+                reason=rejections[0].code,
+            )
+        ]
+    return _waking._wake(session, waker, sleeper)
 
 
 def _fizzled_item_names(session, actor_id: str, item_id: str | None) -> _GoodsNameFields:
@@ -7101,13 +7189,18 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item"):
+        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
             continue
         if incapacitated(member) or has_condition(member, Condition.CONFUSED):
             continue
         if declaration.action == "give_item":
             _stop_hiding(session, member.id)
             events.extend(_resolve_hand_over(session, member, declaration))
+            acted.add(member.id)
+            continue
+        if declaration.action == "wake":
+            _stop_hiding(session, member.id)
+            events.extend(_resolve_wake(session, member, declaration))
             acted.add(member.id)
             continue
         if declaration.action == "use_item":
@@ -7446,6 +7539,7 @@ def _ready(
     - `monster_id` is one of the group's `monster_ids`, and that monster or NPC can act. It isn't incapacitated,
       confused, turned, or afraid. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
+    - A `wake` has a `target_id` that's a member of the group whom `_sleeper_rejection` passes.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`), whose state
       allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack. A breath with
@@ -7486,6 +7580,13 @@ def _ready(
     monster = isinstance(actor, MonsterInstance)
     if action.kind == "hold":
         return _Ready(actor)
+    if action.kind == "wake":
+        if action.target_id is None or action.target_id not in group.monster_ids:
+            return None
+        sleeper = session.combatant(action.target_id)
+        if sleeper is None or _waking._sleeper_rejection(session, sleeper) is not None:
+            return None
+        return _Ready(actor, sleeper)
     if action.kind == "close":
         return None if moved or cannot_move(actor) else _Ready(actor)
     if action.kind == "breath":
@@ -7810,6 +7911,8 @@ def _monster_block(
                 events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
                 _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind == "wake":
+                events.extend(_waking._wake(session, actor, ready.target, visibility=Visibility.REFEREE))
             elif action.kind == "npc_drink":
                 from osrlib.crawl import _magic_items
 

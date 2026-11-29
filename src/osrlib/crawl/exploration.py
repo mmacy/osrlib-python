@@ -156,6 +156,7 @@ from osrlib.crawl._town import (
     _handle_sell_treasure,
 )
 from osrlib.crawl._treasure import _assign_carried, _field_npc_party, _generate_carried_treasure
+from osrlib.crawl._waking import _handle_wake_member
 from osrlib.crawl.commands import (
     CastSpell,
     CloseDoor,
@@ -190,6 +191,7 @@ from osrlib.crawl.commands import (
     UnequipItem,
     UseItem,
     UseStairs,
+    WakeMember,
     WedgeDoor,
 )
 from osrlib.crawl.events import FatigueEvent, ProvisionsEvent, RestedEvent, WanderingCheckEvent
@@ -986,6 +988,7 @@ _HANDLERS = {
     PurchaseHealing: _handle_purchase_healing,
     ExchangeCoins: _handle_exchange_coins,
     TakeItems: _handle_take_items,
+    WakeMember: _handle_wake_member,
 }
 """The command classes this module handles, each mapped to the function that handles it.
 

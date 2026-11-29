@@ -1042,8 +1042,8 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     """Spend the round a party command took in an encounter: a pursuit round in a pursuit, an encounter round otherwise.
 
     [`Wait`][osrlib.crawl.commands.Wait], [`DropItems`][osrlib.crawl.commands.DropItems],
-    [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems], and
-    [`UseItem`][osrlib.crawl.commands.UseItem] each take one
+    [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
+    [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
     is left to spend, and the call returns no events. Before the round, the call splits off the members that the
