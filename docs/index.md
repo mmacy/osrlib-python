@@ -1,6 +1,6 @@
 # osrlib
 
-osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. The rules come from the [Old-School Essentials System Reference Document](https://oldschoolessentials.necroticgnome.com/srd/), an Open Game Content restatement of the B/X rules.
+osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. The rules come from the [Old-School Essentials System Reference Document](https://web.archive.org/web/20260611045813/https://oldschoolessentials.necroticgnome.com/srd/index.php/%E2%A7%BCOpen_Game_License%E2%A7%BD), an Open Game Content restatement of the B/X rules.
 
 osrlib runs in memory with no UI or I/O: you pass typed commands in, it resolves the rules and updates game state, and your application handles rendering, player input, storage, and networking. Sessions are deterministic, so executing the same commands from the same starting state and master seed under the same engine version produces the same game state and events every time. You can bundle custom monsters, items, and spells with an adventure, gate doors and stairs behind conditions, define triggers and quests on the adventure, and register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending.
 

@@ -270,7 +270,7 @@ class TestMagicItemCatalogCensus:
     def test_truncated_helm_override(self):
         helm = load_magic_items().get("helm_of_telepathy")
         assert helm.overrides_applied == ("manual.4",)
-        assert any(line.endswith("not compelled to respond.") for line in helm.manual)
+        assert any(line.endswith("though the creature may choose not to reply.") for line in helm.manual)
 
     def test_scroll_structures(self):
         catalog = load_magic_items()

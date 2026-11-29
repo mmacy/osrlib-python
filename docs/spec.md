@@ -1,6 +1,6 @@
 # osrlib specification
 
-A Python library implementing the Old-School Essentials (OSE) SRD rules, a restatement of the 1981 B/X (Basic/Expert) D&D rules, for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. Games built on osrlib are primarily text-based, but the library itself is presentation-agnostic.
+A Python library implementing the 1981 B/X (Basic/Expert) rules, as restated in the Old-School Essentials System Reference Document (SRD), for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. Games built on osrlib are primarily text-based, but the library itself is presentation-agnostic.
 
 ## Vision
 
@@ -27,9 +27,9 @@ Target consumers, all first-class:
 
 **Layered.** `osrlib.core` (kernel) has no dependency on `osrlib.crawl` (framework). Games may use either layer.
 
-**Faithful with documented adaptations.** Mechanics follow OSE rules-as-written. Where the tabletop game assumes a human referee or doesn't map to a CRPG, the library provides a default adaptation behind a `Ruleset` configuration flag, and every deviation is documented in `docs/adaptations.md`.
+**Faithful with documented adaptations.** Mechanics follow the SRD rules-as-written. Where the tabletop game assumes a human referee or doesn't map to a CRPG, the library provides a default adaptation behind a `Ruleset` configuration flag, and every deviation is documented in `docs/adaptations.md`.
 
-## OSE flavor strategy
+## Class and race strategy
 
 Classic Fantasy first: the seven B/X classes (Cleric, Dwarf, Elf, Fighter, Halfling, Magic-User, Thief), where race-as-class is the model. The data model is designed Advanced-ready from day one:
 
@@ -373,7 +373,7 @@ Flags are read at resolution time, so a `Ruleset` is fixed for the life of a ses
 The OSE SRD is Open Game Content under the Open Game License 1.0a (Necrotic Gnome). The repository must:
 
 - Ship the OGL 1.0a text and a correct Section 15 copyright notice alongside the generated data
-- Keep library code under its own license (MIT proposed) with the OGL applying to the SRD-derived data
+- Keep library code under its own license (MIT) with the OGL applying to the SRD-derived data
 - Avoid implying endorsement; "Old-School Essentials" is a Necrotic Gnome trademark, so compatibility statements must follow their license terms
 
 ## Roadmap

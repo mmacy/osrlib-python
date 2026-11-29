@@ -1,6 +1,6 @@
 # osrlib
 
-osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. The rules come from the [Old-School Essentials System Reference Document](https://oldschoolessentials.necroticgnome.com/srd/) (SRD), an Open Game Content restatement of the B/X rules.
+osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. The rules come from the [Old-School Essentials System Reference Document](https://web.archive.org/web/20260611045813/https://oldschoolessentials.necroticgnome.com/srd/index.php/%E2%A7%BCOpen_Game_License%E2%A7%BD) (SRD), an Open Game Content restatement of the B/X rules.
 
 osrlib has no UI, networking, or save-file I/O: you pass typed commands into an in-memory session, osrlib resolves the rules and updates game state, and your application handles rendering, player input, persistence, and transport. Every random roll draws from a named stream derived from a master seed, so running the same commands from the same starting state and seed under the same engine version produces the same game state and events every time.
 
@@ -167,6 +167,15 @@ CI runs this command and fails if `src/osrlib/data/` has uncommitted changes. Pu
 
 ## Licensing
 
-Library code is licensed under the [MIT license](https://github.com/mmacy/osrlib-python/blob/main/LICENSE). SRD-derived content (the scraped SRD markdown in `srd/` and the compiled game data in `src/osrlib/data/`) is Open Game Content under the [Open Game License 1.0a](https://github.com/mmacy/osrlib-python/blob/main/LICENSE-OGL.md), which includes the complete Section 15 copyright notice. Built wheels include a copy of `LICENSE-OGL.md` with the osrlib Section 15 entry inside `osrlib/data/`.
+osrlib's Open Game Content comes from the Old-School Essentials System Reference Document (SRD), which Necrotic Gnome published under the Open Game License 1.0a before 2026. The `srd/` directory is a copy of the SRD as Necrotic Gnome published it under that license. The SRD's former address now serves a 2026 rules reference, which isn't Open Game Content, and osrlib includes none of it. [`LICENSE-OGL.md`](https://github.com/mmacy/osrlib-python/blob/main/LICENSE-OGL.md) contains the license with its complete Section 15 copyright notice, and the wheel includes an identical copy in `osrlib/data/`.
+
+As section 8 of the Open Game License requires, these portions of osrlib are Open Game Content:
+
+- The SRD files in the repository's `srd/` directory.
+- The game data files (`*.json`) in the `osrlib/data/` package directory, which osrlib compiles from `srd/`.
+- Passages quoted from the SRD, wherever they appear in osrlib. Quoted passages appear in docstrings, documentation pages, compiler overrides and string constants, tests and saved test fixtures, and the changelog.
+- The documentation site's reference pages that list content ids, which osrlib generates from the game data files.
+
+Everything else in osrlib isn't Open Game Content. That includes the library code, the tools, and the prose that osrlib's contributors wrote, all licensed under the MIT license. The MIT license text is in the `LICENSE` file at the root of the repository and in the wheel's `.dist-info/licenses/` directory.
 
 osrlib is an independent project and is not affiliated with or endorsed by Necrotic Gnome. "Old-School Essentials" is a trademark of Necrotic Gnome, used here only to identify the source document. osrlib makes no claim of compatibility.

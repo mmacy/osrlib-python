@@ -241,7 +241,8 @@ CHANGELOG_READERS = " ".join(next(rule for rule in RULES if rule["paths"] == ["C
                 "run_test": "false",
                 "run_docs": "false",
                 "run_srd_data": "false",
-                "tests": "tests/test_docs_example_output.py tests/test_docs_examples.py tests/test_docs_gates.py",
+                "tests": "tests/test_docs_example_output.py tests/test_docs_examples.py tests/test_docs_gates.py"
+                " tests/test_licensing.py",
             },
         ),
         (
@@ -251,7 +252,7 @@ CHANGELOG_READERS = " ".join(next(rule for rule in RULES if rule["paths"] == ["C
                 "run_docs": "true",
                 "run_srd_data": "false",
                 "tests": "tests/test_ci_scope.py tests/test_docs_example_output.py tests/test_docs_examples.py"
-                " tests/test_docs_gates.py tests/test_docs_site.py tests/test_stream_names.py",
+                " tests/test_docs_gates.py tests/test_docs_site.py tests/test_licensing.py tests/test_stream_names.py",
             },
         ),
         (

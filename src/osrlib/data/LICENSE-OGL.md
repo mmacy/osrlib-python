@@ -1,8 +1,25 @@
 # Open Game License
 
-The JSON data files in this directory are machine-readable game content compiled from the [Old-School Essentials System Reference Document](https://oldschoolessentials.necroticgnome.com/srd/) and are Open Game Content under the Open Game License 1.0a, reproduced below with its complete Section 15 copyright notice as published by Necrotic Gnome, plus the osrlib entry for this compilation.
+osrlib distributes Open Game Content under the Open Game License 1.0a, whose text follows this preamble. Identical copies of this file are at the root of the osrlib repository, in the `osrlib/data/` package directory (`src/osrlib/data/` in the repository), and in the `licenses/` directory of the wheel's `.dist-info` metadata.
 
-The osrlib library code is separately licensed under the MIT license and is not Open Game Content.
+## Source of the Open Game Content
+
+osrlib's Open Game Content comes from the Old-School Essentials System Reference Document (SRD), which Necrotic Gnome published under the Open Game License 1.0a before 2026. The repository's `srd/` directory is a copy of the SRD as Necrotic Gnome published it under that license. The built package doesn't include `srd/`. The SRD's license page as it stood then is preserved in the [Internet Archive](https://web.archive.org/web/20260611045813/https://oldschoolessentials.necroticgnome.com/srd/index.php/%E2%A7%BCOpen_Game_License%E2%A7%BD). The license text in this file, from "DESIGNATION OF PRODUCT IDENTITY" through the SRD's last Section 15 entry, reproduces that page word for word. The final Section 15 entry, for osrlib's compilation of the data, is osrlib's.
+
+The SRD's former address, `https://oldschoolessentials.necroticgnome.com/srd/`, now serves a 2026 rules reference. That rules reference isn't Open Game Content, and osrlib includes none of it.
+
+## Identification of Open Game Content
+
+As section 8 of the Open Game License requires, these portions of osrlib are Open Game Content:
+
+- The SRD files in the repository's `srd/` directory.
+- The game data files (`*.json`) in the `osrlib/data/` package directory, which osrlib compiles from `srd/`.
+- Passages quoted from the SRD, wherever they appear in osrlib. Quoted passages appear in docstrings, documentation pages, compiler overrides and string constants, tests and saved test fixtures, and the changelog.
+- The documentation site's reference pages that list content ids, which osrlib generates from the game data files.
+
+Everything else in osrlib isn't Open Game Content. That includes the library code, the tools, and the prose that osrlib's contributors wrote, all licensed under the MIT license. The MIT license text is in the `LICENSE` file at the root of the repository and in the wheel's `.dist-info/licenses/` directory.
+
+## License text
 
 DESIGNATION OF PRODUCT IDENTITY
 

@@ -1,6 +1,6 @@
 # Adaptations and interpretations
 
-osrlib follows OSE rules-as-written (RAW). Every place where that isn't enough, and every house rule osrlib offers, is recorded here, as one of three kinds of entry:
+osrlib follows the B/X rules as the SRD writes them (rules-as-written, or RAW). Every place where that isn't enough, and every house rule osrlib offers, is recorded here, as one of three kinds of entry:
 
 - **Interpretations**, where the SRD text is ambiguous or silent, and osrlib commits to one reading.
 - **Documented adaptations**, where the tabletop game assumes a human referee, and osrlib provides a default behind a `Ruleset` flag.
