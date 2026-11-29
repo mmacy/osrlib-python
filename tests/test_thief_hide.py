@@ -704,7 +704,7 @@ def _digest(game: GameSession) -> str:
     them out: `DeathEvent.poison` when it's false, `LocationEnteredEvent.display_name` (#314), and the item events'
     `item_names` and `item_names_plural` and `EquipmentDestroyedEvent`'s `saved_item_names` and
     `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437), and
-    `MonsterDefeatedEvent.family_id` (#441).
+    `MonsterDefeatedEvent.family_id` and `group_id` (#441).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     for event in events:
@@ -716,6 +716,7 @@ def _digest(game: GameSession) -> str:
             del event["display_name"]
         if event["event_type"] == "monster_defeated":
             del event["family_id"]
+            del event["group_id"]
         for key in ("item_names", "item_names_plural", "saved_item_names", "saved_item_names_plural"):
             event.pop(key, None)
     record = {"events": events, "streams": _streams(game)}

@@ -83,17 +83,18 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Annotated, ClassVar, Literal, Union, overload
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
     Event,
+    LevelDrainedEvent,
     UndeadTurnedEvent,
     Visibility,
     _classes_by_type,
     _parse_record,
 )
-from osrlib.core.frozen import FrozenMap
+from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
 
@@ -159,6 +160,7 @@ __all__ = [
     "QuestCompletedEvent",
     "RestedEvent",
     "SearchCompletedEvent",
+    "SearchFind",
     "SpellDeclaredEvent",
     "StanceChangedEvent",
     "SurpriseRolledEvent",
@@ -468,6 +470,35 @@ class DetectionRolledEvent(Event):
     in it look the same."""
 
 
+class SearchFind(_Model):
+    """One thing a search found, as the players may learn it.
+
+    You get these from [`SearchCompletedEvent.finds`][osrlib.crawl.events.SearchCompletedEvent.finds]. Each find
+    matches the entry of [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] at
+    the same position, with the authored id that the entry ends in replaced by an opaque handle.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    """What was found: `"secret_door"`, `"room_trap"`, or `"construction"`."""
+    direction: str | None = None
+    """The side of the searched cell the find is on, as a [`Direction`][osrlib.crawl.dungeon.Direction] value: the
+    secret door's side for a secret door, and the door's side for a room trap found through a door. `None` for a
+    room trap in the searched area and for a construction trick."""
+    area_handle: str | None = None
+    """The `area:` handle of a room trap's area, the value of
+    [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] on the matching `exploration.trap.found`
+    event, and of [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] once the party has entered
+    the area. `None` for every other kind."""
+    feature_id: str | None = None
+    """The `feature:` handle of a construction trick, the
+    [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the trick, and the
+    same value as the matching entry of
+    [`SearchCompletedEvent.feature_ids`][osrlib.crawl.events.SearchCompletedEvent.feature_ids]. `None` for every
+    other kind."""
+
+
 class SearchCompletedEvent(Event):
     """A search of the party's cell finished, with whatever it turned up.
 
@@ -508,25 +539,12 @@ class SearchCompletedEvent(Event):
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
     trick from the view built after this command, so you can tell which listed feature the search
     revealed without reading the authored id in `found`."""
-    found_handles: tuple[str, ...] = ()
-    """What turned up, as `found` lists it, in the same order and with the same kinds, but with each
-    authored id replaced by an opaque handle. Read this field rather than `found` in a client that shows
-    the search to players.
-
-    The entries take four forms, and splitting one on `":"` gives a fixed number of parts for each:
-
-    - `"secret_door:<direction>"`, the same as in `found`.
-    - `"room_trap:<area handle>"` for a room trap in the searched area.
-    - `"room_trap:<area handle>:<direction>"` for a room trap found through the door on that side.
-    - `"construction:<feature handle>"` for a construction trick.
-
-    An area handle is `"area:"` followed by hex digits, the
-    [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the player view
-    lists the area once the party has entered it. A feature handle is `"feature:"` followed by hex
-    digits, the same value as the matching entry of `feature_ids`. Neither contains another colon, so a
-    room trap's entry has a direction exactly when it has four parts. In `found`, an area id that
-    contains a colon makes the two room-trap forms look alike. An event recorded by osrlib 2.14.1 or
-    earlier has this field empty."""
+    finds: tuple[SearchFind, ...] = ()
+    """What turned up, as `found` lists it, one [`SearchFind`][osrlib.crawl.events.SearchFind] for each entry in
+    the same order, with each authored id replaced by an opaque handle. Read this field rather than `found` in a
+    client that shows the search to players: a find's `kind` says what was found, `direction` says which door, and
+    `area_handle` or `feature_id` says which area or feature. An event recorded by osrlib 2.14.1 or earlier has
+    this field empty."""
 
 
 class TrapEvent(Event):
@@ -1795,17 +1813,22 @@ class MonsterDefeatedEvent(Event):
     """What it's worth: the monster catalog's printed award, or the level-based award for an NPC
     adventurer.
 
-    The award follows from the template's Hit Dice, so it reveals as much about the creature as `template_id`.
-    The player's copy of the event has it `0`. The party's share reaches the players later, in an
+    The player's copy of the event has it `0`, so the players don't learn each creature's award. The
+    party's share reaches them later, in an
     [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] or the
     [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] of each survivor, as a total for every
     monster defeated."""
     family_id: str | None = None
     """What the players saw it as: the
-    [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id] of its template, the value that
-    [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] showed for its
-    group. `None` for an NPC adventurer, which has no family, and on an event recorded by osrlib 2.14.1
-    or earlier."""
+    [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] that the player
+    view showed for its group. `None` when the view showed none, as for a group of NPC adventurers or a
+    group whose members come from more than one family, and on an event recorded by osrlib 2.14.1 or
+    earlier."""
+    group_id: str | None = None
+    """The id of the encounter group it was in when the encounter ended, as
+    [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gave it. Read the group's
+    `label` from the last player view that listed the group to name the creature as the players saw
+    it. `None` on an event recorded by osrlib 2.14.1 or earlier."""
 
 
 class BattleEndedEvent(Event):
@@ -3011,6 +3034,7 @@ _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
     SearchCompletedEvent: {"found": ()},
     MonsterDefeatedEvent: {"template_id": "", "xp": 0},
     UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
+    LevelDrainedEvent: {"spawn_consequence": None},
 }
 """The fields that `player_copy` blanks in a player event, and the value each one gets, by event class.
 
@@ -3035,7 +3059,10 @@ def _blank(data: dict, path: str, value: object) -> None:
     if not rest:
         data[name] = value
         return
-    for entry in data[name]:
+    entries = data[name]
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError(f"withheld field path {path!r} reaches into {type(entries).__name__}, not a tuple of models")
+    for entry in entries:
         _blank(entry, rest, value)
 
 
@@ -3062,17 +3089,19 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
 
     - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
       and `feature_id` for a treasure trap.
-    - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `found_handles`
-      and `feature_ids`.
+    - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `finds`.
     - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
-      `xp` is `0`. Read `family_id`.
+      `xp` is `0`. Read `family_id` and `group_id`.
     - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is
-      empty and `column` and `threshold` are `None`. Read `family_id` and `outcome`.
+      empty and `column` and `threshold` are `None`. Read `family_id`, `group_ids`, and `outcome`.
+    - [`LevelDrainedEvent.spawn_consequence`][osrlib.core.events.LevelDrainedEvent.spawn_consequence] is `None`,
+      because the undead creature's rules text can name what it is.
 
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
-    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event with
-    nothing to blank comes back as it is, the same object, since events never change. So does a player event of a
+    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event of a
+    class with no withheld fields comes back as it is, the same object, since events never change. An event of a
+    class above comes back as a new object, even when its fields are blank already. A player event of a
     class your own program defined, because its fields are your program's, unless the class subclasses one of the
     classes above, whose fields the copy blanks as it does theirs.
 

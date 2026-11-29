@@ -15,6 +15,7 @@
         {
           "column": "4",
           "family_id": "wraith",
+          "group_ids": [],
           "outcome": "fail",
           "template_id": "wraith",
           "threshold": null
@@ -38,6 +39,7 @@
         {
           "column": "1",
           "family_id": "skeleton",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "skeleton",
           "threshold": null
@@ -45,6 +47,7 @@
         {
           "column": "2",
           "family_id": "zombie",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "zombie",
           "threshold": 7
@@ -134,6 +137,7 @@
         {
           "column": "1",
           "family_id": "skeleton",
+          "group_ids": [],
           "outcome": "destroy",
           "template_id": "skeleton",
           "threshold": null
@@ -141,6 +145,7 @@
         {
           "column": "2",
           "family_id": "zombie",
+          "group_ids": [],
           "outcome": "destroy",
           "template_id": "zombie",
           "threshold": null
@@ -207,6 +212,7 @@
         {
           "column": "6",
           "family_id": "spectre",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "spectre",
           "threshold": null
@@ -245,6 +251,7 @@
         {
           "column": "6",
           "family_id": "spectre",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "spectre",
           "threshold": null
@@ -299,6 +306,7 @@
         {
           "column": "6",
           "family_id": "spectre",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "spectre",
           "threshold": null
@@ -336,6 +344,7 @@
         {
           "column": "6",
           "family_id": "spectre",
+          "group_ids": [],
           "outcome": "turn",
           "template_id": "spectre",
           "threshold": null

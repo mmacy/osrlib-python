@@ -310,20 +310,14 @@ def _trap(event: Any) -> str:
 
 
 def _finds(event: Any) -> list[str]:
-    """What a search found, from `found`, or from `found_handles` with each handle left out when `found` is blank.
+    """What a search found, from `found`, or from the kind and direction of each of `finds` when `found` is blank.
 
-    A player's copy of the event has `found` empty. Its `found_handles` entries still have their kind and any door's
-    direction, which is what the line prints: `room_trap:north` for a trap behind the north door.
+    A player's copy of the event has `found` empty, and the line prints each find's kind and any direction:
+    `room_trap:north` for a trap behind the north door, and `construction` for a construction trick.
     """
     if event.found:
         return list(event.found)
-    finds = []
-    for entry in event.found_handles:
-        kind, *rest = entry.split(":")
-        if rest and rest[0] in ("area", "feature"):
-            rest = rest[2:]
-        finds.append(":".join([kind, *rest]))
-    return finds
+    return [find.kind + (f":{find.direction}" if find.direction else "") for find in event.finds]
 
 
 def _turning(event: UndeadTurnedEvent, outcome: str) -> str:

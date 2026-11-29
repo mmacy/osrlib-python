@@ -10,14 +10,17 @@ authored in it. The last test checks that every text field of every player event
 allowlist with a reason, so a new field can't leak unnoticed.
 """
 
+import collections.abc
+import enum
 import json
+import types
 import typing
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
 
 from crawl_fixtures import build_party
-from osrlib.core.events import TurningTypeOutcome, UndeadTurnedEvent, Visibility
+from osrlib.core.events import LevelDrainedEvent, TurningTypeOutcome, UndeadTurnedEvent, Visibility
 from osrlib.core.items import Coins
 from osrlib.core.monsters import MonsterTemplate
 from osrlib.crawl import events as crawl_events
@@ -55,6 +58,7 @@ from osrlib.crawl.events import (
     AnyEvent,
     MonsterDefeatedEvent,
     SearchCompletedEvent,
+    SearchFind,
     TrapEvent,
     parse_any_event,
     player_copy,
@@ -135,11 +139,13 @@ def vault_adventure(area_id: str = "vault") -> Adventure:
     return adventure_of(level)
 
 
-def disguised(base_id: str, template_id: str, family_id: str) -> MonsterTemplate:
-    """A copy of a catalog template under another id that the players see as `family_id`."""
+def disguised(base_id: str, template_id: str, family_id: str, display: str | None = None) -> MonsterTemplate:
+    """A copy of a catalog template under another id that the players see as `family_id`, named `display`."""
     base = load_monsters().get(base_id)
     data = base.model_dump()
     data.update(id=template_id, family_id=family_id)
+    if display is not None:
+        data.update(display_name=display, display_name_plural=display + "s")
     return MonsterTemplate.model_validate(data)
 
 
@@ -180,7 +186,7 @@ def test_a_room_trap_found_through_a_door_names_the_room_only_by_its_handle():
         assert completed.found == (f"room_trap:{WYRM}:east",)
         assert areas(session) == {}, "precondition: the party hasn't entered the hall"
         assert trap.area_handle is not None and trap.area_handle.startswith("area:")
-        assert completed.found_handles == (f"room_trap:{trap.area_handle}:east",)
+        assert completed.finds == (SearchFind(kind="room_trap", direction="east", area_handle=trap.area_handle),)
         for event in (trap, completed):
             assert WYRM not in player_text(event)
         assert format_message(player_copy(trap)) == f"{trap.character_id} finds a trap beyond the east door."
@@ -222,14 +228,14 @@ def test_a_room_trap_found_inside_its_area_has_no_door_and_the_area_s_handle():
         (trap,), completed = found
         assert trap.direction is None
         assert areas(session) == {trap.area_handle: "vault"}
-        assert completed.found_handles == (f"room_trap:{trap.area_handle}",)
+        assert completed.finds == (SearchFind(kind="room_trap", area_handle=trap.area_handle),)
         assert "vault" not in player_text(completed)
         return
     raise AssertionError("no seed let the party find the trap")
 
 
 def test_an_area_id_that_ends_in_a_direction_is_not_read_as_a_door():
-    """#513: in `found`, `room_trap:hall:north` could be either form. `found_handles` has three parts, so no door."""
+    """#513: in `found`, `room_trap:hall:north` could be either form. The structured find has no direction."""
     for seed in SEEDS:
         session = lit_session(vault_adventure("hall:north"), seed)
         found = search_until(session, "room_traps")
@@ -237,8 +243,8 @@ def test_an_area_id_that_ends_in_a_direction_is_not_read_as_a_door():
             continue
         (trap,), completed = found
         assert completed.found == ("room_trap:hall:north",)
-        (entry,) = completed.found_handles
-        assert entry.split(":") == ["room_trap", "area", trap.area_handle.removeprefix("area:")]
+        (find,) = completed.finds
+        assert (find.kind, find.direction, find.area_handle) == ("room_trap", None, trap.area_handle)
         assert format_message(player_copy(completed)).endswith("finds: room_trap.")
         return
     raise AssertionError("no seed let the party find the trap")
@@ -270,7 +276,7 @@ def test_a_construction_trick_names_the_feature_only_by_its_handle():
         _, completed = found
         (handle,) = completed.feature_ids
         assert completed.found == ("construction:hidden_lever_wall",)
-        assert completed.found_handles == (f"construction:{handle}",)
+        assert completed.finds == (SearchFind(kind="construction", feature_id=handle),)
         assert "hidden_lever_wall" not in player_text(completed)
         assert format_message(player_copy(completed)).endswith("finds: construction.")
         return
@@ -301,6 +307,7 @@ def test_a_slain_disguised_monster_is_named_by_the_family_the_players_saw():
         raise AssertionError("the party never slew the goblin")
     (event,) = defeated
     assert (event.template_id, event.family_id, event.visibility) == ("shapechanger", "goblin", Visibility.PLAYER)
+    assert event.group_id == group.id
     copy = player_copy(event)
     assert (copy.template_id, copy.xp, copy.family_id) == ("", 0, "goblin")
     assert "shapechanger" not in player_text(event)
@@ -323,11 +330,142 @@ def test_a_turning_outcome_is_named_by_the_family_the_players_see():
     (event,) = [event for event in result.events if isinstance(event, UndeadTurnedEvent)]
     (kind,) = event.types
     assert (kind.template_id, kind.family_id) == ("hollow_knight", "skeleton")
+    assert kind.group_ids == tuple(group.id for group in session.encounter.groups)
     assert kind.column is not None
     (copied,) = player_copy(event).types
     assert (copied.template_id, copied.column, copied.threshold) == ("", None, None)
     assert (copied.family_id, copied.outcome) == ("skeleton", kind.outcome)
     assert "hollow_knight" not in player_text(event)
+
+
+def test_a_member_slain_by_a_disguised_undead_s_drain_isn_t_told_what_it_was():
+    """A wight the players see as a skeleton drains a member to death, and the copy doesn't name the wight."""
+    hollow = disguised("wight", "hollow_lord", "skeleton", display="skeleton")
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), wandering=WanderingSpec(chance_in_six=0))
+    for seed in range(1, 40):
+        session = GameSession.new(build_party(), adventure_of(level, (hollow,)), seed=seed)
+        assert session.execute(EnterDungeon(dungeon_id="crypt")).accepted
+        assert session.execute(SpawnMonsters(template_id="hollow_lord", count_fixed=1, distance_feet=0)).accepted
+        if session.mode is SessionMode.ENCOUNTER:
+            assert session.execute(EngageBattle()).accepted
+        for _ in range(10):
+            if session.mode is not SessionMode.BATTLE:
+                break
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+            slain = [event for event in result.events if event.code == "combat.drain.slain"]
+            if slain and slain[0].spawn_consequence:
+                (event,) = slain[:1]
+                assert "wight" in event.spawn_consequence, "precondition: the stored event contains the wight's name"
+                assert player_copy(event).spawn_consequence is None
+                assert "wight" not in player_text(event)
+                return
+    raise AssertionError("no seed let the wight drain a member to death")
+
+
+def test_a_path_that_reaches_into_a_mapping_is_refused():
+    with pytest.raises(TypeError, match="reaches into dict"):
+        crawl_events._blank({"names": {"a": "b"}}, "names.a", "")
+
+
+# The family the copy names is the family the view shows.
+
+
+def group_scenarios():
+    """Named groups of templates for one encounter, each `(label, [(template id, count), ...])`."""
+    return {
+        "a disguised goblin among goblins": [("goblin", [("shapechanger", 1), ("goblin", 2)])],
+        "a disguised undead among skeletons": [("skeleton", [("hollow_knight", 1), ("skeleton", 2)])],
+        "a group of two families under one label": [("dead things", [("skeleton", 2), ("zombie", 1)])],
+        "a disguised undead in a group of its own": [
+            ("skeleton", [("hollow_knight", 2)]),
+            ("skeleton", [("skeleton", 2)]),
+        ],
+    }
+
+
+def families_shown(session: GameSession, known: dict[str, str | None]) -> None:
+    view = session.view(Visibility.PLAYER)
+    if view.encounter is not None:
+        known.update({group.id: group.family_id for group in view.encounter.groups})
+
+
+def fight_a_round(session: GameSession, *, turn: bool):
+    """Resolve one round in which every member who can attacks the first group standing, and the cleric turns undead.
+
+    A declaration the session refuses becomes a hold, so the round always resolves.
+    """
+    from osrlib.core.effects import Condition, has_condition
+
+    targets = [
+        group
+        for group in session.encounter.groups
+        if not group.fled
+        and any(not has_condition(session.combatant(monster_id), Condition.DEAD) for monster_id in group.monster_ids)
+    ]
+    declarations = {}
+    for member in session.party.living_members():
+        if member.id == CLERIC and turn:
+            declarations[member.id] = BattleDeclaration(character_id=member.id, action="turn_undead")
+        elif targets:
+            declarations[member.id] = BattleDeclaration(
+                character_id=member.id, action="attack", target_group_id=targets[0].id
+            )
+    for _ in range(4):
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=tuple(declarations.values()))))
+        if result.accepted:
+            return result
+        refused = {rejection.params.get("character") for rejection in result.rejections}
+        if not refused & set(declarations):
+            break
+        for character_id in refused & set(declarations):
+            del declarations[character_id]
+    raise AssertionError(result.rejections)
+
+
+@pytest.mark.parametrize("scenario", list(group_scenarios()))
+def test_every_copy_names_the_family_the_view_showed_for_the_group(scenario):
+    """Over battles with disguised and relabelled creatures, each copy's family is the view's, or `None`.
+
+    The test also checks that no event is looser than its class: an instance may be referee where its class is
+    player, as the `DoorEvent` of a referee's `SetDoorState` is, and never player where its class is referee. The leak
+    test below relies on that.
+    """
+    from osrlib.crawl.encounter import start_encounter
+
+    templates = (disguised("goblin", "shapechanger", "goblin"), disguised("zombie", "hollow_knight", "skeleton"))
+    level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), wandering=WanderingSpec(chance_in_six=0))
+    seen = {"defeats": 0, "turnings": 0}
+    for seed in range(1, 5):
+        session = GameSession.new(build_party(), adventure_of(level, templates), seed=seed)
+        assert session.execute(EnterDungeon(dungeon_id="crypt")).accepted
+        groups = [
+            (label, [monster for template_id, count in members for monster in session.spawn(template_id, count)])
+            for label, members in group_scenarios()[scenario]
+        ]
+        start_encounter(session, groups=groups, kind="spawned", distance_feet=0, party_aware=True)
+        known: dict[str, str | None] = {}
+        families_shown(session, known)
+        if session.mode is SessionMode.ENCOUNTER:
+            assert session.execute(EngageBattle()).accepted
+        for round_number in range(12):
+            if session.mode is not SessionMode.BATTLE:
+                break
+            families_shown(session, known)
+            result = fight_a_round(session, turn=round_number % 3 == 0)
+            for event in result.events:
+                default = type(event).model_fields["visibility"].default
+                assert not (default is Visibility.REFEREE and event.visibility is Visibility.PLAYER), event
+                copy = player_copy(event)
+                if isinstance(copy, MonsterDefeatedEvent):
+                    seen["defeats"] += 1
+                    assert copy.family_id == known[copy.group_id], (scenario, copy)
+                if isinstance(copy, UndeadTurnedEvent):
+                    for outcome in copy.types:
+                        seen["turnings"] += 1
+                        shown = {known[group_id] for group_id in outcome.group_ids}
+                        assert outcome.group_ids, outcome
+                        assert outcome.family_id == (shown.pop() if len(shown) == 1 else None), (scenario, outcome)
+    assert seen["defeats"] and seen["turnings"], seen
 
 
 # The contract.
@@ -365,7 +503,7 @@ def full_events():
             kind="construction",
             found=("construction:cursed_idol",),
             feature_ids=("feature:00",),
-            found_handles=("construction:feature:00",),
+            finds=(SearchFind(kind="construction", feature_id="feature:00"),),
         ),
         MonsterDefeatedEvent(
             monster_id="monster-0001", template_id="doppelganger", outcome="slain", xp=125, family_id="goblin"
@@ -380,6 +518,14 @@ def full_events():
                 TurningTypeOutcome(template_id="shapechanger", outcome="unaffected", family_id="goblin"),
             ),
             affected_ids=("monster-0001",),
+        ),
+        LevelDrainedEvent(
+            code="combat.drain.slain",
+            target_id="character-0001",
+            levels_lost=1,
+            new_level=0,
+            hp_lost=4,
+            spawn_consequence="A person drained of all levels becomes a lich_crypt wight in 1d4 days.",
         ),
     ]
 
@@ -422,7 +568,7 @@ def test_an_event_recorded_by_osrlib_2_14_1_validates_and_copies():
         {"event_type": "monster_defeated", "monster_id": "monster-0001", "template_id": "goblin", "outcome": "slain"}
         | {"xp": 5}
     )
-    assert (trap.area_handle, search.found_handles, defeated.family_id) == (None, (), None)
+    assert (trap.area_handle, search.finds, defeated.family_id, defeated.group_id) == (None, (), None, None)
     assert format_message(player_copy(trap)) == "The party finds a trap."
     assert format_message(player_copy(search)) == "character-0001 searches (room_traps) and finds something."
     assert format_message(player_copy(defeated)) == "monster-0001 is slain."
@@ -565,6 +711,8 @@ _allow(
     "DoorEvent.direction",
     "ListenedEvent.direction",
     "SearchCompletedEvent.kind",
+    "SearchCompletedEvent.finds.kind",
+    "SearchCompletedEvent.finds.direction",
     "TrapEvent.direction",
     "ItemAcquiredEvent.origin",
     "LightEvent.source",
@@ -578,9 +726,12 @@ _allow(
     "GameOverEvent.reason",
 )
 _allow(
-    "an opaque handle or a family id, which the player view shows",
+    "an opaque handle, a group id, or a family id, which the player view shows",
     "SearchCompletedEvent.feature_ids",
-    "SearchCompletedEvent.found_handles",
+    "SearchCompletedEvent.finds.area_handle",
+    "SearchCompletedEvent.finds.feature_id",
+    "UndeadTurnedEvent.types.group_ids",
+    "MonsterDefeatedEvent.group_id",
     "TrapEvent.feature_id",
     "TrapEvent.area_handle",
     "UndeadTurnedEvent.types.family_id",
@@ -644,9 +795,8 @@ _allow(
     "CharacterLeveledUpEvent.title",
 )
 _allow(
-    "what the players see happen: the attack the attacker makes, or what the rules say befalls a slain member",
+    "what the players see happen: the attack the attacker makes",
     "AttackRolledEvent.attack_name",
-    "LevelDrainedEvent.spawn_consequence",
 )
 _allow(
     "the identity the event reveals to the players at that moment, as identifying the item or springing its curse does",
@@ -694,13 +844,43 @@ BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""
 
 
+_PLAIN = (int, float, bool, type(None))
+"""Types whose values contain no text: numbers, flags, and `None`."""
+
+_CONTAINERS = (typing.Union, types.UnionType, tuple, list, dict, collections.abc.Mapping)
+"""Generic types whose arguments `_inner` reads: unions, tuples, lists, and mappings."""
+
+
 def _inner(annotation) -> list:
-    """The `str` and model types an annotation contains, at any depth of unions, tuples, and mappings."""
+    """The `str` and model types an annotation contains, at any depth of unions, tuples, and mappings.
+
+    A number, a flag, an enum, and a `Literal` hold no authored text, so they contribute nothing. Any annotation the
+    function can't classify, such as `object`, `Any`, or a bare `tuple` or `dict`, raises `TypeError`, so a new field
+    of such a type has to be classified here before the test passes.
+    """
     if annotation is str:
         return [str]
+    if annotation in _PLAIN:
+        return []
+    if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+        return []
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
         return [annotation]
-    return [inner for arg in typing.get_args(annotation) for inner in _inner(arg)]
+    origin = typing.get_origin(annotation)
+    if origin is typing.Annotated:
+        return _inner(typing.get_args(annotation)[0])
+    if origin is typing.Literal:
+        return []
+    arguments = [argument for argument in typing.get_args(annotation) if argument is not Ellipsis]
+    if origin in _CONTAINERS and arguments:
+        return [inner for argument in arguments for inner in _inner(argument)]
+    raise TypeError(f"the leak test can't classify the annotation {annotation!r}")
+
+
+@pytest.mark.parametrize("annotation", [object, typing.Any, tuple, dict, list])
+def test_an_annotation_the_leak_test_cannot_classify_fails_it(annotation):
+    with pytest.raises(TypeError):
+        _inner(annotation)
 
 
 def _text_fields(model: type[BaseModel], prefix: str = "") -> list[str]:
@@ -716,6 +896,12 @@ def _text_fields(model: type[BaseModel], prefix: str = "") -> list[str]:
 
 
 def test_every_text_field_of_a_player_event_is_withheld_or_allowed_with_a_reason():
+    """Each text field of a class whose default visibility is player is withheld or allowed, and no field is both.
+
+    The test reads each class's default visibility. An instance can be stricter than its class, as the referee-only
+    `DoorEvent` of a `SetDoorState` is, and that's harmless. The test relies on no instance being looser, which the
+    play-throughs of `test_every_copy_names_the_family_the_view_showed_for_the_group` check on every event.
+    """
     unaccounted = []
     seen = set()
     for event_class in ALL_EVENT_CLASSES:
