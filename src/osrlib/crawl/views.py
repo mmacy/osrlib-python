@@ -829,8 +829,9 @@ class EdgeView(_Model):
     cell belongs to the room. A side between two cells of the trapped area shows nothing either, because it's
     inside the room.
 
-    When an edge has more than one known trap, `"removed"` wins over `"sprung"`, and `"sprung"` wins over
-    `"found"`. The field never names or describes the area. It's `None` on an edge with no trap the party knows
+    When an edge has more than one known trap, it shows the one that can still hurt: `"sprung"` wins over
+    `"found"`, and `"found"` wins over `"removed"`. A trap that resets shows `"sprung"` and can roll again, and a
+    found or removed trap can't. The field never names or describes the area. It's `None` on an edge with no trap the party knows
     of, on a wall, and on an undiscovered secret door, which the view shows as a wall. A `PlayerView` that osrlib
     2.16.0 or earlier built validates unchanged."""
     listen_rejections: dict[str, tuple[Rejection, ...]] = {}
@@ -3437,7 +3438,9 @@ def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", 
 
 
 _TrapState = Literal["found", "sprung", "removed"]
-_TRAP_STATE_RANK: dict[str, int] = {"found": 1, "sprung": 2, "removed": 3}
+_TRAP_STATE_RANK: dict[str, int] = {"removed": 1, "found": 2, "sprung": 3}
+"""Which known state an edge shows when it has more than one known trap, highest first. A sprung trap ranks first,
+because it's the only known state in which a trap can still roll, when it resets. Found ranks over removed."""
 
 
 def _door_trap_states(

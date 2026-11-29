@@ -23,7 +23,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from crawl_fixtures import build_party
+from crawl_fixtures import build_double_trap_adventure, build_party
 from osrlib.core.events import Visibility
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
@@ -724,3 +724,65 @@ def test_the_arming_refund_never_shows_how_far_a_door_trap_room_reaches():
         relight(session)
     first, second = sessions
     assert first.view(Visibility.PLAYER) == second.view(Visibility.PLAYER)
+
+
+# Two known traps on one edge.
+
+
+def test_an_edge_with_two_known_traps_shows_the_one_that_can_still_hurt():
+    """A disarmed door trap doesn't hide the resetting trap the party saw spring behind the same door.
+
+    The guard room at (1,0) has a trap on its door to the east. Beyond the door, the room at (2,0) has a trap that
+    springs on entry and resets. The party finds the door trap, walks through the door, and sees the room's trap
+    spring. Then the referee disarms the door trap.
+    """
+    adventure = _room_level(
+        area_cells=((2, 0),),
+        open_sides=[((0, 0), Direction.EAST)],
+        doors=[((1, 0), Direction.EAST, DoorSpec())],
+        width=3,
+        height=1,
+        trap=_trap(chance_in_six=6, resets=True),
+    )
+    level = adventure.dungeons[0].levels[0]
+    blade = AreaSpec(id="guard", name="Guard room", cells=((1, 0),), trap=_trap("open", chance_in_six=1))
+    level = level.model_copy(update={"areas": (*level.areas, blade)})
+    adventure = adventure.model_copy(
+        update={"dungeons": (adventure.dungeons[0].model_copy(update={"levels": (level,)}),)}
+    )
+    door = edge_key((1, 0), Direction.EAST)
+    for seed in range(80):
+        session = _room_start(adventure, seed, (1, 0))
+        search_all(session)
+        if "hall:1:guard" in state(session).found_traps:
+            break
+    else:
+        raise AssertionError("no seed finds the guard room's door trap")
+    assert session.execute(OpenDoor(direction=Direction.EAST)).accepted
+    assert sprang(session.execute(MoveParty(direction=Direction.EAST)))
+    assert session.execute(MoveParty(direction=Direction.WEST)).accepted
+    assert edge_trap_state(session, door) == "sprung"
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="guard", state="disarmed")).events
+    # The door's own trap is removed, but the trap beyond it resets and still rolls, so the door shows it.
+    assert edge_trap_state(session, door) == "sprung"
+    assert sprang(session.execute(MoveParty(direction=Direction.EAST)))
+
+
+def test_a_door_between_a_found_trap_and_a_removed_one_shows_the_found_one():
+    """2.16.0 showed `"removed"` here. A found trap outranks a removed one."""
+    trap = _trap("open", chance_in_six=1)
+    for seed in range(80):
+        session = GameSession.new(build_party(), build_double_trap_adventure(trap, trap), seed=seed)
+        for item_id in ("torch", "tinder_box"):
+            assert session.execute(GrantItem(character_id="character-0001", item_id=item_id, quantity=20)).accepted
+        assert session.execute(EnterDungeon(dungeon_id="double")).accepted
+        search_all(session)
+        if {"double:1:inner", "double:1:outer"} <= set(state(session).found_traps):
+            break
+    else:
+        raise AssertionError("no seed finds both blades")
+    door = edge_key((0, 0), Direction.EAST)
+    assert edge_trap_state(session, door) == "found"
+    disarm = SetTrapState(dungeon_id="double", level_number=1, area_id="inner", state="disarmed")
+    assert session.execute(disarm).events
+    assert edge_trap_state(session, door) == "found"
