@@ -13,7 +13,13 @@ from pydantic import ValidationError
 from crawl_fixtures import build_adventure
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
-from osrlib.core.character import CHARACTER_CREATION_STREAM, Character, create_character
+from osrlib.core.character import (
+    CHARACTER_CREATION_STREAM,
+    Character,
+    create_character,
+    party_from_document,
+    party_to_document,
+)
 from osrlib.core.classes import ClassDefinition, ProgressionRow
 from osrlib.core.items import ArmourTemplate, MagicItemTemplate
 from osrlib.core.monsters import AcAlternate, MonsterTemplate
@@ -21,6 +27,7 @@ from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import AttackMatrixRow
 from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.commands import GrantItem
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_combat_tables, load_equipment, load_magic_items, load_monsters
@@ -158,3 +165,67 @@ def test_a_save_whose_custom_class_has_a_row_that_disagrees_is_refused_when_it_l
     rows[0]["attack_bonus"] = 1
     with pytest.raises(ContentValidationError, match="attack_bonus"):
         load_game(save)
+
+
+def test_a_class_row_with_thac0_20_takes_an_attack_bonus_of_minus_1():
+    """The SRD prints `THAC0 20 [-1]` for a normal human, so a row of a class that attacks as one loads."""
+    document = load_classes().get("fighter").progression[0].model_dump()
+    row = ProgressionRow.model_validate({**document, "thac0": 20, "attack_bonus": -1})
+    assert (row.thac0, row.attack_bonus) == (20, -1)
+    with pytest.raises(ValidationError, match="thac0 20 and attack_bonus 0"):
+        ProgressionRow.model_validate({**document, "thac0": 20, "attack_bonus": 0})
+
+
+@pytest.mark.parametrize("thac0", range(2, 21))
+def test_every_thac0_has_an_attack_bonus_each_model_accepts(thac0):
+    goblin = load_monsters().get("goblin").model_dump()
+    assert MonsterTemplate.model_validate({**goblin, "thac0": thac0, "attack_bonus": 19 - thac0}).thac0 == thac0
+    row = load_classes().get("fighter").progression[0].model_dump()
+    assert ProgressionRow.model_validate({**row, "thac0": thac0, "attack_bonus": 19 - thac0}).thac0 == thac0
+    matrix_row = load_combat_tables().attack_matrix.rows[0].model_dump()
+    cells = {ac: min(20, max(2, thac0 - ac)) for ac in range(-3, 10)}
+    matrix = AttackMatrixRow.model_validate({**matrix_row, "thac0": thac0, "attack_bonus": 19 - thac0, "by_ac": cells})
+    assert matrix.attack_bonus == 19 - thac0
+
+
+@pytest.mark.parametrize("ac", range(-6, 10))
+def test_every_armour_class_has_an_ascending_partner_each_model_accepts(ac):
+    assert AcAlternate(ac=ac, ac_ascending=19 - ac).ac == ac
+    goblin = load_monsters().get("goblin").model_dump()
+    assert MonsterTemplate.model_validate({**goblin, "ac": ac, "ac_ascending": 19 - ac}).ac == ac
+    chainmail = load_equipment().get("chainmail").model_dump()
+    assert ArmourTemplate.model_validate({**chainmail, "ac": ac, "ac_ascending": 19 - ac}).ac == ac
+    cursed = load_magic_items().get("cursed_armour_ac_9").model_dump()
+    assert MagicItemTemplate.model_validate({**cursed, "ac_set": ac, "ac_set_ascending": 19 - ac}).ac_set == ac
+
+
+def test_a_save_and_a_party_document_whose_member_carries_armour_that_disagrees_are_refused():
+    """An item instance contains its whole template, so the armour's pair is checked wherever the member goes."""
+    bog_mail = load_equipment().get("chainmail").model_copy(update={"id": "bog_mail", "name": "Bog mail"})
+    adventure = build_adventure().model_copy(update={"items": (bog_mail,)})
+    rng = RngStreams(master_seed=1).get(CHARACTER_CREATION_STREAM)
+    hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=rng)
+    session = GameSession.new(Party(members=[hero.character]), adventure, seed=1)
+    assert session.execute(GrantItem(character_id=session.party.members[0].id, item_id="bog_mail")).accepted
+    save = json.loads(json.dumps(save_game(session)))
+    party = json.loads(json.dumps(party_to_document(session.party.members)))
+    load_game(json.loads(json.dumps(save)))
+    party_from_document(json.loads(json.dumps(party)))
+
+    def break_armour(node) -> int:
+        broken = 0
+        if isinstance(node, dict):
+            if node.get("id") == "bog_mail" and "ac" in node:
+                node["ac"] = 4
+                broken += 1
+            broken += sum(break_armour(value) for value in node.values())
+        elif isinstance(node, list):
+            broken += sum(break_armour(value) for value in node)
+        return broken
+
+    assert break_armour(save) == 2  # the adventure's bundle and the member's copy
+    assert break_armour(party) == 1
+    with pytest.raises(ContentValidationError, match="bog_mail"):
+        load_game(save)
+    with pytest.raises(ContentValidationError, match="bog_mail"):
+        party_from_document(party)

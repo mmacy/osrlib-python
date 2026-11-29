@@ -237,10 +237,11 @@ class ProgressionRow(_Model):
     thac0: int = Field(ge=2, le=20)
     """The d20 roll needed to hit armour class 0, for descending armour class."""
 
-    attack_bonus: int = Field(ge=0)
+    attack_bonus: int = Field(ge=-1)
     """The bonus added to an attack roll, for ascending armour class. It describes the same attack as `thac0`.
 
-    It is 19 minus `thac0`, and a row whose two values disagree raises `pydantic.ValidationError` when it is built.
+    It is 19 minus `thac0`, from -1 for a THAC0 of 20, as the SRD prints `THAC0 20 [-1]` for a normal human, to
+    17 for a THAC0 of 2. A row whose two values disagree raises `pydantic.ValidationError` when it is built.
     """
 
     saves: SavingThrows
