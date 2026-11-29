@@ -63,6 +63,7 @@ def sample_event(event_class, code):
         "EquipmentDestroyedEvent": dict(target_id="pc-1", item_names=("Sword", "Rope")),
         "LevelDrainedEvent": dict(target_id="pc-1", levels_lost=1, new_level=3, hp_lost=6, xp_after=6000),
         "MonsterRevivedEvent": dict(target_id="monster-0001"),
+        "MirrorImageDestroyedEvent": dict(target_id="monster-0001", attacker_id="pc-1"),
         "HitPointsReportedEvent": dict(target_id="monster-0001", current_hp=12, max_hp=30),
         "TargetsSelectedEvent": dict(mode="hd_budget", target_ids=("monster-0001",)),
         "SpellsMemorizedEvent": dict(

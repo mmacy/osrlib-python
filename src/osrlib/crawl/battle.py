@@ -4990,7 +4990,11 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     )
     if session.ledger.active_on(target.id, "mirror_image"):
         # The strike destroys an image with no roll, and the charge is still spent below.
-        events.extend(pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock))
+        events.extend(
+            pop_mirror_image(
+                session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+            )
+        )
         rolled = None
     else:
         rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
@@ -6036,7 +6040,9 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
     done.
     """
     if session.ledger.active_on(target.id, "mirror_image"):
-        return pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+        return pop_mirror_image(
+            session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+        )
     combat_facet = getattr(weapon, "combat", None)
     result = resolve_attack(
         member,
@@ -6245,7 +6251,9 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
     target = pool[0]
     if session.ledger.active_on(target.id, "mirror_image"):
         # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
-        events = pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+        events = pop_mirror_image(
+            session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
+        )
         events.extend(_break_invisibility(session, member))
         return events
     context = AttackContext(
@@ -7193,7 +7201,11 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None)
     events: list[Event] = []
     if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
-        events.extend(pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock))
+        events.extend(
+            pop_mirror_image(
+                session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=npc.id
+            )
+        )
         return events
     context = AttackContext(
         distance_feet=distance,
@@ -7810,7 +7822,13 @@ def _resolve_routine(
             if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
                 # Each incoming attack pops an image instead of resolving (RAW).
                 events.extend(
-                    pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+                    pop_mirror_image(
+                        session.ledger,
+                        target.id,
+                        registry=session.registry(),
+                        clock=session.clock,
+                        attacker_id=monster.id,
+                    )
                 )
                 continue
             context = AttackContext(

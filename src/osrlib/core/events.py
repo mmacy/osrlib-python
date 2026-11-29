@@ -95,6 +95,7 @@ __all__ = [
     "KernelEvent",
     "LevelDrainedEvent",
     "MagicDispelledEvent",
+    "MirrorImageDestroyedEvent",
     "MonsterRevivedEvent",
     "MoraleCheckedEvent",
     "PreparedSpell",
@@ -1038,6 +1039,39 @@ class MonsterRevivedEvent(Event):
     """The entity id of the monster that came back."""
 
 
+class MirrorImageDestroyedEvent(Event):
+    """An attack struck one of a creature's mirror images, and the image vanished.
+
+    [`pop_mirror_image`][osrlib.core.spells.pop_mirror_image] reports this for each attack on a creature under
+    *mirror image*, in place of the attack's roll, and the referee's
+    [`EffectTickedEvent`][osrlib.core.events.EffectTickedEvent] follows it. The OSE SRD's Mirror Image page says
+    "Attacks on the caster: Destroy one of the mirror images (even if the attack misses)", so the attack does nothing
+    else. The page says the images "look and behave exactly as the caster" and doesn't say that anyone can count them,
+    so the event doesn't say how many images remain.
+
+    In a battle, every attack that meets an image reports it: a member's weapon blow, shot, thrown flask, staff's
+    strike, or touch spell, a confused combatant's blow, and a monster's or an NPC adventurer's attack on a member.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"effects.mirror_image.destroyed"})
+    """The only code this event uses."""
+
+    event_type: Literal["mirror_image_destroyed"] = "mirror_image_destroyed"
+    """The fixed string that identifies this event class in a serialized event."""
+
+    code: str = "effects.mirror_image.destroyed"
+    """Fixed at `effects.mirror_image.destroyed`."""
+
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the attackers see the image they struck vanish."""
+
+    target_id: str
+    """The entity id of the creature whose image the attack destroyed."""
+
+    attacker_id: str | None = None
+    """The entity id of the attacker, or `None` when the caller of `pop_mirror_image` named none."""
+
+
 class HitPointsReportedEvent(Event):
     """A creature's hit points after something changed them.
 
@@ -1630,6 +1664,7 @@ KERNEL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SpellBookUpdatedEvent,
     UndeadTurnedEvent,
     MagicDispelledEvent,
+    MirrorImageDestroyedEvent,
 )
 """Every event class of the core rules, as a tuple, in the order this module defines them.
 
@@ -1677,7 +1712,8 @@ KernelEvent = Annotated[
     | SpellForgottenEvent
     | SpellBookUpdatedEvent
     | UndeadTurnedEvent
-    | MagicDispelledEvent,
+    | MagicDispelledEvent
+    | MirrorImageDestroyedEvent,
     Field(discriminator="event_type"),
 ]
 """The union of every event class of the core rules, told apart by `event_type`.
