@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-11-29
+
 ### Added
 
 - [`MemberView.mode_missile_counts`][osrlib.crawl.views.MemberView.mode_missile_counts] and [`MemberView.reversed_mode_missile_counts`][osrlib.crawl.views.MemberView.reversed_mode_missile_counts] give how many missiles the member's cast of each usage of a spell shoots, keyed by spell id and then by usage key, for every usage whose [`SpellModeView.one_target_per_missile`][osrlib.crawl.views.SpellModeView.one_target_per_missile] is true (#445). A spell that an adventure bundles can have a second missile usage on different terms, and in 2.14.1 the view gave only [`MemberView.missile_counts`][osrlib.crawl.views.MemberView.missile_counts], the first usage's count, so a client that built a cast of the second usage from it sent the wrong number of targets and was refused with `magic.cast.target_count`. `missile_counts` and `reversed_missile_counts` still give the first usage's count. A `MemberView` that 2.14.1 built validates with the new maps empty.
@@ -919,7 +921,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...HEAD
+[2.15.0]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...v2.15.0
 [2.14.1]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...v2.14.1
 [2.14.0]: https://github.com/mmacy/osrlib-python/compare/v2.13.0...v2.14.0
 [2.13.0]: https://github.com/mmacy/osrlib-python/compare/v2.12.0...v2.13.0
