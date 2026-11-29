@@ -206,7 +206,7 @@ from osrlib.crawl.encounter import (
     _group_kind,
     _turn_undead_rejections,
 )
-from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES
+from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES, _carries_water
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
@@ -1663,11 +1663,11 @@ class QuestView(_Model):
 
 
 class SuppliesView(_Model):
-    """How long the party's light and food will last, counted from what the living members carry.
+    """How long the party's light and food will last, and who has no water, counted from what the living members carry.
 
     You get this from [`PlayerView.supplies`][osrlib.crawl.views.PlayerView.supplies]. osrlib computes each number
-    by the rules the session applies, so you can show "light left" and "food left" without knowing the burn time of
-    a torch or how the party eats. Every time is in rounds, as
+    by the rules the session applies, so you can show "light left", "food left", and who goes without water,
+    without knowing the burn time of a torch or how the party eats and drinks. Every time is in rounds, as
     [`MemberEffectView.remaining_rounds`][osrlib.crawl.views.MemberEffectView.remaining_rounds] is, and a turn is
     [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN] rounds.
 
@@ -1676,7 +1676,8 @@ class SuppliesView(_Model):
     [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says the session would
     accept. Items in a dropped pile don't count either. In town the summary reports the same numbers as in a dungeon,
     and you decide from [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When
-    every member is dead, every count is 0, every flag is false, and `food_short_first_ids` is empty.
+    every member is dead, every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are
+    empty.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1755,6 +1756,26 @@ class SuppliesView(_Model):
     food_short_first_ids: tuple[str, ...]
     """The ids of the living members who carry the fewest rations, the count that sets `food_days`, in marching
     order. They go short first. It's empty when every member is dead."""
+    waterskins: int = 0
+    """The waterskins the living members carry. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with
+    this 0."""
+    water_short_ids: tuple[str, ...] = ()
+    """The ids of the living members who carry no waterskin, in marching order. They go short of water at the next
+    daily check, and at every one after it until they carry a waterskin.
+
+    The session waters every living member at the start of each new day, as it feeds them, and a member who carries a
+    waterskin is watered every day. The waterskin is never used up, because osrlib doesn't track water by the pint,
+    so water has no quantity and no time left. That's why the water fields stop at this list and the count of
+    waterskins: there's no water counterpart of `food_days` or `food_days_shared`, and this list isn't a countdown.
+    It's empty when every living member carries a waterskin, where `food_short_first_ids` always names someone, and
+    it's empty when every member is dead.
+
+    In town nobody goes short, because a member with no waterskin is watered anyway, but the list still names the
+    members without one, as `food_days` still counts a member's own rations in town. The daily check counts
+    each member's days without water in
+    [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] under `water_days`, which shows a member
+    only after they have gone short. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with this
+    empty."""
 
 
 class SpellModeView(_Model):
@@ -2323,7 +2344,7 @@ class PlayerView(_Model):
     """The current encounter or battle's public state, or `None` when the party is not in
     one."""
     supplies: SuppliesView | None = None
-    """How long the party's light and food will last, as a
+    """How long the party's light and food will last, and who has no water, as a
     [`SuppliesView`][osrlib.crawl.views.SuppliesView]. The session always fills it in.
 
     A `PlayerView` that osrlib 2.10.0 built, such as a stored feed entry, has no `supplies`, and it validates with
@@ -2921,7 +2942,9 @@ def _town_healing_mode_names(session) -> dict[str, dict[str, str]]:
     return names
 
 
-_TRACKED_SUPPLIES = frozenset({"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron"})
+_TRACKED_SUPPLIES = frozenset(
+    {"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron", "waterskin"}
+)
 
 
 def _supplies_view(session) -> SuppliesView:
@@ -2984,6 +3007,8 @@ def _supplies_view(session) -> SuppliesView:
         food_days=food_days,
         food_days_shared=rations // len(living) if living else 0,
         food_short_first_ids=tuple(member_id for member_id, count in member_rations if count == food_days),
+        waterskins=totals["waterskin"],
+        water_short_ids=tuple(member.id for member in living if not _carries_water(member)),
     )
 
 

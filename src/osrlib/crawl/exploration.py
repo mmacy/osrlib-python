@@ -586,7 +586,7 @@ def consume_provisions(session) -> list[Event]:
         else:
             state.food_days += 1
             events.append(ProvisionsEvent(code="exploration.provisions.short", character_id=member.id, kind="food"))
-        if _find_item(member, "waterskin") is not None or in_town:
+        if _carries_water(member) or in_town:
             state.water_days = 0
             events.append(ProvisionsEvent(code="exploration.provisions.consumed", character_id=member.id, kind="water"))
         else:
@@ -595,6 +595,15 @@ def consume_provisions(session) -> list[Event]:
         if session.ruleset.deprivation_penalties:
             events.extend(_sync_deprivation(session, member, state))
     return events
+
+
+def _carries_water(member) -> bool:
+    """Whether the member carries a waterskin, which waters them every day: the check `consume_provisions` makes.
+
+    The player view's `SuppliesView.water_short_ids` lists the living members for whom this is false, so the view and
+    the daily check can't disagree.
+    """
+    return _find_item(member, "waterskin") is not None
 
 
 def _new_deprivation():

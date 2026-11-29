@@ -851,6 +851,7 @@ Food and water:
 
 - At each day boundary, each member eats a standard ration before an iron ration. RAW is silent on the order, and fresh food spoils first.
 - A carried waterskin covers the day, because the engine doesn't track water by the pint.
+- Because a waterskin is never used up, water has no quantity and no time left. The player view's `SuppliesView.water_short_ids` names the living members who carry no waterskin, the members who go short at the next daily check, from the same check the daily step makes. It has no counterpart of `food_days`. Locked by `test_supplies_view.py::TestWater`.
 - In town, members still eat their carried rations, but nobody goes short.
 
 Locked by `test_exploration.py::TestRestAndFatigue` and `TestProvisions`, and by `test_rest_credit.py`.
