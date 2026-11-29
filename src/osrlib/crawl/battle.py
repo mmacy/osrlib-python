@@ -602,8 +602,9 @@ class BattleState(_Model):
     attack_rounds: dict[str, int] = {}
     """The number of rounds in which each group attacked, keyed by group id. A group with no entry hasn't attacked.
 
-    A round counts when a melee attack, a breath, or an NPC adventurer's shot of the group comes up in the group's
-    turn, the monsters' free round after a surprise included. The giant shrew's initiative reads it: "Always win
+    A round counts when a melee attack, a monster's shot, a breath, or an NPC adventurer's shot of the group comes up
+    in the group's turn, the monsters' free round after a surprise included. A shot isn't a melee attack, so it
+    doesn't count for `fought_in_melee`. The giant shrew's initiative reads it: "Always win
     initiative in the round of their first attack. +1 to initiative in the round of their second attack." A save
     from osrlib 2.17.0 or earlier loads with it empty."""
     fired_last_round: list[str] = []
@@ -7077,7 +7078,7 @@ def _monster_block(
             if ready is None:
                 continue
             actor = ready.actor
-            attacked = attacked or action.kind in ("melee", "breath", "npc_shoot")
+            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
             if action.kind == "close":
                 moved = True
                 arrival = _closing_distance(session, group, _encounter_rate(actor, session))

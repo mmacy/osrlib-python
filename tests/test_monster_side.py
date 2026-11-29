@@ -573,3 +573,21 @@ class TestAWolfPack:
     def test_the_pack_counts_every_group_on_the_side(self):
         # Two lines of two wolves are one pack of four.
         assert self._first_score(0, 1, groups=[("normal_wolf", 2), ("normal_wolf", 2)]) == 8
+
+
+class TestAShotCountsAsAnAttack:
+    def test_a_giant_that_only_throws_boulders_has_attacked_but_not_in_melee(self):
+        session = _battle([("stone_giant", 1)], distance=120)
+        (giants,) = session.encounter.groups
+
+        events = _round(session)
+
+        shots = [
+            event
+            for event in events
+            if event.code.startswith("combat.attack.") and event.attacker_id in giants.monster_ids and event.missile
+        ]
+        assert shots, "precondition: the giant throws a boulder"
+        assert session.battle.attack_rounds == {giants.id: 1}
+        # A shot isn't a melee attack, so it doesn't engage a group for an "in melee" morale score.
+        assert session.battle.fought_in_melee == []
