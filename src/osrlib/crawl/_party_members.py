@@ -33,18 +33,26 @@ def _weakened_rejection(member) -> Rejection | None:
     return None
 
 
-def _movement_pct(session, member) -> int:
-    """The percentage of their rate that a member's effects let them move at: 100, or less under a slowing effect.
+_WEAKENED_PCT = 50
+"""The share of their rate, in percent, that a `weakened` member moves at: the OSE SRD's Raise Dead page says the
+subject will "move at half the normal rate"."""
 
-    An effect slows its bearer with a `movement_multiplier_pct` param, such as the weakness that *raise dead* leaves,
-    whose 50 is the OSE SRD's "move at half the normal rate". The smallest such param on the member counts, because
-    two slowing effects don't slow the member twice. The call reads the ledger and takes no draw.
+
+def _movement_pct(session, member) -> int:
+    """The percentage of their rate that a member's state lets them move at: 100, or less while something slows them.
+
+    The `weakened` condition halves it, whatever set it: *raise dead*, or a referee's `SetMemberCondition`. An effect
+    can also slow its bearer with a `movement_multiplier_pct` param, as *raise dead*'s weakness has 50. The smallest
+    of these counts, because two slowing effects don't slow the member twice. The call reads the member and the
+    ledger and takes no draw.
     """
     percentages = [
         value
         for effect in session.ledger.active_on(member.id)
         if (value := _optional_whole_number_param(effect.definition.params, "movement_multiplier_pct")) is not None
     ]
+    if has_condition(member, Condition.WEAKENED):
+        percentages.append(_WEAKENED_PCT)
     return min(percentages, default=100)
 
 

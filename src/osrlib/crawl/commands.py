@@ -1443,7 +1443,9 @@ class DropItems(Command):
     and dropped rations tempt unintelligent ones, which can end the pursuit.
 
     A dropped lantern that was burning goes out, and its oil is lost, as with
-    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource]. An
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource]. The member chooses, so each
+    `"lantern"` drops an unlit spare first, and a member with two burning lanterns who drops one
+    keeps the older light. An
     [`ItemsDroppedEvent`][osrlib.crawl.events.ItemsDroppedEvent] reports the drop, and a
     [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.extinguished` follows it
     for each light put out.
@@ -1497,8 +1499,12 @@ class GiveItems(Command):
     Use it to spread the load across the party, or to put an item in the hands of the
     member who can use it. `character_id` is the giver, and `recipient_id` is the member
     who takes the goods. A magic item that was equipped releases its effects and arrives
-    unequipped in the recipient's pack. A burning lantern arrives burning, with the time its oil
-    has left, because its light goes with it. Both members must be alive and able to act.
+    unequipped in the recipient's pack. The giver chooses, so they keep their light while they
+    can: each `"lantern"` gives an unlit spare first, and a member with two burning lanterns who
+    gives one keeps the older light. Each `"torch"` gives an unlit torch from the pack first, and the
+    torch burning in the giver's hand only when no unlit one is left. A burning torch or lantern
+    arrives burning, with the time it has left, and `ItemsGivenEvent.lit_item_ids` lists it. Both
+    members must be alive and able to act.
 
     It's legal in town, while exploring, and during an encounter. In town and while
     exploring, it takes no game time. During an encounter, it uses up the encounter round,
@@ -1570,9 +1576,10 @@ class TakeItems(Command):
     [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
     equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
     effects first, and everything arrives unequipped in the taker's pack. A burning lantern
-    arrives burning, with its light. A `"torch"` in `item_ids` takes a torch burning in the
-    helpless member's hand before an unlit one from their pack, because the hand holds it: its light
-    moves to the taker with the time it has left. The helpless member stays
+    arrives burning, with its light. The taker reaches for what burns: a `"torch"` in `item_ids`
+    takes a torch burning in the helpless member's hand before an unlit one from their pack, and a
+    `"lantern"` takes a burning lantern before an unlit one. Each light moves to the taker with the
+    time it has left. The helpless member stays
     in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
     hand the goods back once they can act.
 
@@ -1643,7 +1650,8 @@ class TakeItems(Command):
     for a mundane item, and a per-instance id for a magic item, a gem, or a piece of jewellery. The
     session refuses a per-instance id named twice with `exploration.item.not_carried`. Each `"torch"`
     takes one of the member's burning torches while they have one, and an unlit torch after that, so a
-    burning torch counts as a torch they carry. `ItemsTakenEvent.lit_item_ids` lists what arrived burning."""
+    burning torch counts as a torch they carry. Each `"lantern"` takes a burning lantern while they have
+    one, and an unlit lantern after that. `ItemsTakenEvent.lit_item_ids` lists what arrived burning."""
     coins: Coins = Coins()
     """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
     purse to the taker's."""
@@ -4590,7 +4598,9 @@ class SetMemberCondition(Command):
       standing but statues has fallen, and the session ends in `game_over`.
     - `blind`: the member can't attack, and a gaze doesn't affect them.
     - `silenced` and `feebleminded`: the member can't cast.
-    - `weakened`: the member can't attack or cast, and no healing restores their hit points.
+    - `weakened`: as *raise dead* leaves a character. The member can't attack, cast, turn undead, or
+      use a thief skill, listens and searches at the chance any class has, moves at half rate, and no
+      healing restores their hit points.
     - `entangled`: the member can't move, and can still attack and cast.
     - `invisible`: in a battle, the monsters can't pick the member as a target. The effect has the kind of the
       *invisibility* spell, `invisibility`, so it ends when the member attacks or casts, as the spell's does.

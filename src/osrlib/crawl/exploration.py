@@ -301,16 +301,16 @@ def exploration_rate(session) -> int:
     [`DropItems`][osrlib.crawl.commands.DropItems] or [`GiveItems`][osrlib.crawl.commands.GiveItems].
     In the second case the session is already in `game_over`.
 
-    For one character's movement rate rather than the party's, call
-    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], which this function
-    calls for each member.
+    Each member's rate is their rate for their load, from
+    [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], slowed in one order:
+    halved while the member is `weakened`, as *raise dead* leaves them, then halved again under the
+    `deprivation_penalties` ruleset flag for a member two or more days into the worse of their food
+    and water tracks. A slowed member slows the whole party. *Haste* doesn't double this rate. The
+    player view's `MemberView.movement_rate_feet` gives each member's slowed rate.
 
     You don't spend the rate yourself. The session counts each step against it on an odometer and
     advances the clock a turn when the odometer fills. The rate changes as the party's load does,
     so read it again after anything that changes what the party carries.
-
-    Under the `deprivation_penalties` ruleset flag, a member two or more days into the worse of
-    their food and water tracks moves at half rate, which slows the whole party.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.

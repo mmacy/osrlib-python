@@ -2,16 +2,19 @@
 
 The OSE SRD's Raise Dead page says the subject "cannot attack, cast spells, or use other class abilities" until two
 weeks of bed rest. Attacks, casting, and turning undead were refused before. A weakened thief is now refused a lock
-pick, a treasure trap inspection or removal, and a hide in shadows, in the command and in the view's rejection maps,
-and listens at doors at the 1-in-6 chance anyone has, because hear noise is the thief's skill and listening isn't.
+pick, a treasure trap inspection or removal, and a hide in shadows, in the command and in the view's rejection maps.
+Every weakened member listens and searches at the chance any class has, because each better chance is a class ability
+on the class's page, and anyone can still listen or search.
 """
 
 import json
 
+import pytest
+
 import positions_fixtures as pf
 from attempt_fixtures import EAST_DOOR, vault_session
 from osrlib.core.classes import detection_chance
-from osrlib.core.effects import Condition
+from osrlib.core.effects import Condition, grant_condition
 from osrlib.core.events import Visibility
 from osrlib.core.validation import Rejection
 from osrlib.crawl.commands import (
@@ -87,3 +90,30 @@ def test_a_weakened_thief_cant_hide_in_a_battle():
     assert nim not in game.view(Visibility.PLAYER).encounter.can_hide
     result = pf.round_(game, pf.declare(nim, "hide"))
     assert Rejection(code="session.command.member_weakened", params={"character": nim}) in result.rejections
+
+
+@pytest.mark.parametrize(
+    ("class_id", "kind", "whole"),
+    [
+        ("dwarf", "listening", 2),
+        ("elf", "secret_doors", 2),
+        ("dwarf", "room_traps", 2),
+        ("dwarf", "construction", 2),
+        ("halfling", "listening", 2),
+        ("fighter", "construction", 0),
+    ],
+)
+def test_a_weakened_demihuman_searches_at_the_chance_any_class_has(class_id, kind, whole):
+    """The demihumans' chances are on their class pages, used by choice in a listen or a search."""
+    member = pf.character("Cass", class_id)
+    assert detection_chance(member, member.definition, kind) == whole
+    grant_condition(member, Condition.WEAKENED, None)
+    assert detection_chance(member, member.definition, kind) == (0 if kind == "construction" else 1)
+
+
+def test_a_referees_weakened_halves_movement_as_the_spell_does():
+    game = pf.session(1, roster=(pf.WREN,))
+    wren = pf.named(game, "Wren")
+    assert next(m for m in game.view(Visibility.PLAYER).party if m.id == wren).movement_rate_feet == 120
+    assert game.execute(SetMemberCondition(character_id=wren, condition=Condition.WEAKENED)).accepted
+    assert next(m for m in game.view(Visibility.PLAYER).party if m.id == wren).movement_rate_feet == 60
