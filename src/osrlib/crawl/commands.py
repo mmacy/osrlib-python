@@ -48,6 +48,8 @@ Most referee commands are legal in every mode. These are the exceptions:
   restart play.
 - [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is legal only in `encounter` and
   `battle`, because it closes the open encounter.
+- [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] is legal only in `encounter` and
+  `battle`, because it rules on a group of the open encounter.
 - [`AddMember`][osrlib.crawl.commands.AddMember] and
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember] are legal only in `town` and `exploring`.
 
@@ -125,6 +127,7 @@ The commands, grouped by what the party is doing:
   [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters],
   [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty],
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter],
+  [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
   [`RecordNote`][osrlib.crawl.commands.RecordNote],
   [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry],
   [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired], and the quest commands
@@ -273,6 +276,7 @@ __all__ = [
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
+    "SetGroupMorale",
     "SetHiddenState",
     "SetMemberCondition",
     "SetPartyColumns",
@@ -471,6 +475,7 @@ class Command(_Model):
     [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty],
     [`PlaceParty`][osrlib.crawl.commands.PlaceParty],
     [`EndEncounter`][osrlib.crawl.commands.EndEncounter],
+    [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
     [`AddMember`][osrlib.crawl.commands.AddMember], and
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. Each command's `Modes:` section lists
     its modes."""
@@ -6378,6 +6383,65 @@ class ResolveArea(Command):
     document writes it."""
 
 
+class SetGroupMorale(Command):
+    """Referee: set the morale score a monster group checks against, or clear your ruling.
+
+    Use it for a morale question only you can judge: whether wolves still count as a large pack, whether a
+    spawned or wandering band has its leader with it, or whether the losing side's courage holds. The OSE SRD's
+    Morale page says "In combat, the referee decides whether monsters or NPCs surrender or run away", and the
+    monster pages give scores that hold only in a situation, such as a kobold's "6 (8 with chieftain)". An author
+    states the situation of a keyed encounter's monsters with
+    [`KeyedMonster.leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] and
+    [`KeyedEncounter.in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair]. A group that a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] adds, a wandering group, and a band of NPC adventurers
+    have no such fields, so this command is how you rule on them.
+
+    The command sets the group's
+    [`EncounterGroup.morale_ruling`][osrlib.crawl.encounter.EncounterGroup.morale_ruling]. While it holds, every
+    morale check the group makes uses this score, instead of its template's score and whichever alternate the
+    battle would apply. A spell's morale modifier still applies, as the SRD's adjustments do, except at a score of
+    2 or 12. A score of 12 means the group never checks, and a score of 2 means it won't fight: in a battle it runs
+    at once, as a group of morale 2 runs when the battle starts, and in an encounter it runs when the battle starts.
+    The ruling doesn't undo a check already made. A group that has held two checks fights on, because the SRD says
+    "If a monster makes two successful morale checks in an encounter, it will fight until killed", and a group
+    already running keeps running. A group that splits off this one in a battle, such as its afraid members, keeps
+    the ruling. Set `score` to `None` to clear it, so the group checks at its own score again. The ruling ends with
+    the encounter. The command rolls nothing and spends no time.
+
+    Modes:
+        `encounter`, `battle`
+
+    Rejections:
+        - `session.command.wrong_mode` or `encounter.none_active` - no encounter is open.
+        - `encounter.group.unknown` - `group_id` names no group of the open encounter, or one that has fled.
+
+    Events:
+        A [`GroupMoraleSetEvent`][osrlib.crawl.events.GroupMoraleSetEvent] at referee visibility. In a battle, a
+        ruling of 2 on a group that hasn't fled is followed by its
+        [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent] and
+        [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A ruling that ends the battle, because no
+        group is left to fight, is followed by the events of the battle's end.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import SetGroupMorale
+
+        command = SetGroupMorale(group_id="group-0002", score=8)
+        print(command.command_type, command.score)
+        # set_group_morale 8
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE})
+
+    command_type: Literal["set_group_morale"] = "set_group_morale"
+    group_id: str = Field(min_length=1)
+    """The [`EncounterGroup.id`][osrlib.crawl.encounter.EncounterGroup.id] of a group of the open encounter."""
+    score: int | None = Field(ge=2, le=12)
+    """The morale score the group checks against from now on, from 2 to 12, or `None` to clear your ruling. It has
+    no default, so a command that clears a ruling says so."""
+
+
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     MoveParty,
     TurnParty,
@@ -6451,6 +6515,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     IncrementFlag,
     ResolveArea,
     GrantValuable,
+    SetGroupMorale,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -6529,6 +6594,10 @@ The other referee commands are left out for these reasons:
   the same thing twice.
 - [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem] refers to a magic item by its instance
   id, which the session assigns during play, so no document can contain one.
+- [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] refers to an encounter group by its id, which the
+  session assigns when the encounter opens, so no document can contain one. An author states a keyed group's
+  situation with [`KeyedMonster.leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] and
+  [`KeyedEncounter.in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair] instead.
 - An adventure document can't use the result of [`RollDice`][osrlib.crawl.commands.RollDice],
   so an authored roll would only use up draws from the adjudication stream.
 - [`AddMember`][osrlib.crawl.commands.AddMember] takes a whole character, and an adventure

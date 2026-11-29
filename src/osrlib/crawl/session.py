@@ -189,6 +189,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetGroupMorale,
     SetHiddenState,
     SetMemberCondition,
     SetTrapState,
@@ -217,6 +218,7 @@ from osrlib.crawl.events import (
     DoorEvent,
     FlagSetEvent,
     GameOverEvent,
+    GroupMoraleSetEvent,
     ItemAcquiredEvent,
     ItemsGivenEvent,
     ItemsRemovedEvent,
@@ -3937,6 +3939,29 @@ def _handle_end_encounter(session: GameSession, command: EndEncounter) -> tuple[
     return [], events
 
 
+def _handle_set_group_morale(session: GameSession, command: SetGroupMorale) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import battle as battle_module
+
+    state = session.encounter
+    if state is None:
+        # Play never reaches this, as for `EndEncounter`.
+        return [Rejection(code="encounter.none_active")], []
+    group = next((candidate for candidate in state.groups if candidate.id == command.group_id), None)
+    if group is None or group.fled:
+        return [Rejection(code="encounter.group.unknown", params={"group": command.group_id})], []
+    group.morale_ruling = command.score
+    events: list[Event] = [GroupMoraleSetEvent(group_id=group.id, score=command.score)]
+    if session.battle is not None:
+        # A group that won't fight runs at once, as one that enters the battle with morale 2 does.
+        fled = battle_module._flee_if_unwilling(session, group)
+        if fled:
+            events.extend(fled)
+            end = battle_module._check_ends(session, party_retreating=False)
+            if end is not None:
+                events.extend(end)
+    return [], events
+
+
 _REFEREE_CONDITION_PARAM = "referee"
 """The param that marks a `SetMemberCondition` effect, so `ClearMemberCondition` releases only the referee's effects.
 
@@ -4128,6 +4153,7 @@ _REFEREE_HANDLERS = {
     SetMemberCondition: _handle_set_member_condition,
     ClearMemberCondition: _handle_clear_member_condition,
     GrantValuable: _handle_grant_valuable,
+    SetGroupMorale: _handle_set_group_morale,
 }
 
 

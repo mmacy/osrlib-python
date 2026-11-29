@@ -1,0 +1,1618 @@
+{
+ "engine_version": "2.17.0",
+ "kind": "save",
+ "payload": {
+  "adventure": {
+   "description": "",
+   "dungeons": [
+    {
+     "id": "crypt",
+     "levels": [
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           2,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": {
+          "alignment": null,
+          "aware": true,
+          "carried_treasure": true,
+          "distance_feet": 10,
+          "hoard": true,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 4,
+            "hit_points": null,
+            "template_id": "kobold"
+           },
+           {
+            "count_dice": null,
+            "count_fixed": 1,
+            "hit_points": [
+             9
+            ],
+            "template_id": "kobold"
+           }
+          ],
+          "party_aware": true,
+          "requires": null,
+          "stance": "attacks",
+          "stance_fixed": false
+         },
+         "features": [],
+         "id": "den",
+         "name": "Den",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        }
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "features": [],
+       "guidance": "",
+       "height": 1,
+       "light": "dark",
+       "number": 1,
+       "transitions": [],
+       "wandering": {
+        "chance_in_six": 1,
+        "enabled": true,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 3
+      }
+     ],
+     "name": "Crypt"
+    }
+   ],
+   "hooks": [],
+   "items": [],
+   "monsters": [],
+   "name": "A",
+   "party": null,
+   "quests": [],
+   "spells": [],
+   "town": {
+    "description": "",
+    "healing_prices": {},
+    "name": "Startingdale",
+    "services": [],
+    "travel_turns": {
+     "crypt": 1
+    }
+   },
+   "triggers": []
+  },
+  "allocator": {
+   "counters": {
+    "cache": 1,
+    "character": 4,
+    "group": 2,
+    "monster": 5
+   }
+  },
+  "battle": {
+   "advance_feet": {},
+   "arrived_round": {},
+   "attack_rounds": {},
+   "concentration": {},
+   "fired_last_round": [],
+   "fought_in_melee": [],
+   "hiding": {},
+   "melee_engagements": {},
+   "monsters_hold_rounds": 0,
+   "morale": {
+    "passed": {}
+   },
+   "morale_acted": {},
+   "round": 0,
+   "started_round": 60
+  },
+  "clock_rounds": 60,
+  "command_log": [
+   {
+    "command_type": "enter_dungeon",
+    "dungeon_id": "crypt",
+    "source": null
+   },
+   {
+    "command_type": "move_party",
+    "direction": "east",
+    "source": null
+   },
+   {
+    "command_type": "move_party",
+    "direction": "east",
+    "source": null
+   }
+  ],
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "dungeon_state": {
+   "doors": {},
+   "emptied_caches": [],
+   "entry_checked_area": "crypt:1:den",
+   "entry_found_away": null,
+   "explored": {
+    "crypt:1": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      2,
+      0
+     ]
+    ]
+   },
+   "found_caches": [],
+   "found_transitions": [],
+   "found_traps": [],
+   "found_tricks": [],
+   "generated_caches": {
+    "cache-0001": {
+     "cell_ref": "cell:crypt:1:2,0",
+     "coins": {
+      "cp": 0,
+      "ep": 0,
+      "gp": 0,
+      "pp": 0,
+      "sp": 2000
+     },
+     "lair_area_ref": "crypt:1:den",
+     "magic_items": [],
+     "origin": "lair",
+     "treasure_types": [
+      "J",
+      "J"
+     ],
+     "valuables": []
+    }
+   },
+   "generated_lair_hoards": [
+    "crypt:1:den"
+   ],
+   "generated_treasure_areas": [],
+   "inspect_attempts": {},
+   "keyed_groups": {
+    "crypt:1:den": [
+     {
+      "ended_round": null,
+      "group_treasure": null,
+      "member_treasure": {},
+      "monster_ids": [
+       "monster-0001",
+       "monster-0002",
+       "monster-0003",
+       "monster-0004"
+      ]
+     },
+     {
+      "ended_round": null,
+      "group_treasure": null,
+      "member_treasure": {},
+      "monster_ids": [
+       "monster-0005"
+      ]
+     }
+    ]
+   },
+   "listen_attempts": {},
+   "location": {
+    "dungeon_id": "crypt",
+    "facing": "east",
+    "kind": "dungeon",
+    "level_number": 1,
+    "position": [
+     2,
+     0
+    ]
+   },
+   "lock_failures": {},
+   "piles": {},
+   "removal_attempts": {},
+   "removed_traps": [],
+   "reset_traps": [],
+   "resolved_encounters": [],
+   "search_attempts": {},
+   "seen": {},
+   "sprung_traps": [],
+   "trap_doors": {},
+   "unnoticed_traps": []
+  },
+  "encounter": {
+   "area_ref": "crypt:1:den",
+   "entered_from": [
+    1,
+    0
+   ],
+   "evading": false,
+   "groups": [
+    {
+     "distance_feet": 10,
+     "fled": false,
+     "fleeing": false,
+     "group_treasure": null,
+     "id": "group-0001",
+     "label": "kobold",
+     "label_plural": "kobolds",
+     "member_treasure": {
+      "monster-0001": {
+       "coins": {
+        "cp": 19,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+       },
+       "magic_items": [],
+       "valuables": []
+      },
+      "monster-0002": {
+       "coins": {
+        "cp": 15,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+       },
+       "magic_items": [],
+       "valuables": []
+      },
+      "monster-0003": {
+       "coins": {
+        "cp": 16,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+       },
+       "magic_items": [],
+       "valuables": []
+      },
+      "monster-0004": {
+       "coins": {
+        "cp": 11,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+       },
+       "magic_items": [],
+       "valuables": []
+      }
+     },
+     "monster_ids": [
+      "monster-0001",
+      "monster-0002",
+      "monster-0003",
+      "monster-0004"
+     ]
+    },
+    {
+     "distance_feet": 10,
+     "fled": false,
+     "fleeing": false,
+     "group_treasure": null,
+     "id": "group-0002",
+     "label": "kobold",
+     "label_plural": "kobolds",
+     "member_treasure": {
+      "monster-0005": {
+       "coins": {
+        "cp": 18,
+        "ep": 0,
+        "gp": 0,
+        "pp": 0,
+        "sp": 0
+       },
+       "magic_items": [],
+       "valuables": []
+      }
+     },
+     "monster_ids": [
+      "monster-0005"
+     ]
+    }
+   ],
+   "hostile_deadline": null,
+   "kind": "keyed",
+   "monsters_skip_rounds": 0,
+   "monsters_surprised": false,
+   "party_surprised": false,
+   "pursuit": null,
+   "round": 0,
+   "stance": "attacks",
+   "stance_fixed": false,
+   "started_round": 60
+  },
+  "event_log": [
+   {
+    "code": "exploration.location.entered",
+    "display_name": "Crypt",
+    "dungeon_id": null,
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "crypt",
+    "location_kind": "dungeon",
+    "narrative": null,
+    "transition_ref": null,
+    "via": "entrance",
+    "visibility": "player"
+   },
+   {
+    "code": "exploration.party.moved",
+    "event_type": "party_moved",
+    "facing": "east",
+    "narrative": null,
+    "visibility": "player",
+    "x": 1,
+    "y": 0
+   },
+   {
+    "code": "exploration.party.moved",
+    "event_type": "party_moved",
+    "facing": "east",
+    "narrative": null,
+    "visibility": "player",
+    "x": 2,
+    "y": 0
+   },
+   {
+    "code": "exploration.location.entered",
+    "display_name": "",
+    "dungeon_id": "crypt",
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "den",
+    "location_kind": "area",
+    "narrative": null,
+    "transition_ref": null,
+    "via": null,
+    "visibility": "player"
+   },
+   {
+    "cache_ref": "cache-0001",
+    "code": "treasure.hoard.generated",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 2000
+    },
+    "coins_gp_value": 200,
+    "event_type": "hoard_generated",
+    "magic_item_ids": [],
+    "treasure_types": [
+     "J",
+     "J"
+    ],
+    "valuable_ids": [],
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.surprise.rolled",
+    "event_type": "surprise_rolled",
+    "roll": null,
+    "side": "monsters",
+    "surprised": false,
+    "threshold": 2,
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.surprise.rolled",
+    "event_type": "surprise_rolled",
+    "roll": null,
+    "side": "party",
+    "surprised": false,
+    "threshold": 3,
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.started",
+    "count": 5,
+    "distance_feet": 10,
+    "event_type": "encounter_started",
+    "group_counts": [
+     4,
+     1
+    ],
+    "group_labels": [
+     "kobold",
+     "kobold"
+    ],
+    "group_labels_plural": [
+     "kobolds",
+     "kobolds"
+    ],
+    "monster_name": "kobold",
+    "monster_name_plural": "kobolds",
+    "monsters_surprised": false,
+    "party_surprised": false,
+    "visibility": "player"
+   },
+   {
+    "code": "encounter.stance.changed",
+    "event_type": "stance_changed",
+    "stance": "attacks",
+    "visibility": "player"
+   },
+   {
+    "advance_feet": {
+     "character-0001": 0,
+     "character-0002": 0,
+     "character-0003": 0,
+     "character-0004": 0
+    },
+    "code": "battle.started",
+    "event_type": "battle_started",
+    "group_distance_feet": {
+     "group-0001": 10,
+     "group-0002": 10
+    },
+    "group_member_ids": {
+     "group-0001": [
+      "monster-0001",
+      "monster-0002",
+      "monster-0003",
+      "monster-0004"
+     ],
+     "group-0002": [
+      "monster-0005"
+     ]
+    },
+    "visibility": "player"
+   },
+   {
+    "code": "battle.ranks.changed",
+    "event_type": "party_ranks_changed",
+    "front_rank": [
+     "character-0001",
+     "character-0002"
+    ],
+    "group_front_ranks": {
+     "group-0001": [],
+     "group-0002": []
+    },
+    "ranks": [
+     [
+      "character-0001",
+      "character-0002"
+     ],
+     [
+      "character-0003",
+      "character-0004"
+     ]
+    ],
+    "visibility": "player"
+   }
+  ],
+  "exploration": {
+   "alerted_areas": [],
+   "heard_areas": [],
+   "last_prepared_sleep": {},
+   "noise_since_check": false,
+   "odometer_thirds": 60,
+   "provisions_day": 0,
+   "sleep_count": 0,
+   "turns_since_rest": 0,
+   "wandering_counter": 0
+  },
+  "fired_triggers": [],
+  "flags": {},
+  "journal": [],
+  "ledger": {
+   "effects": []
+  },
+  "listener_state": {},
+  "master_seed": 5,
+  "mode": "battle",
+  "monsters": [
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 4,
+    "drained_hd": 0,
+    "id": "monster-0001",
+    "last_damaged_round": null,
+    "max_hp": 4,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Ambush",
+       "params": {},
+       "prose": "Set up surprise attacks.",
+       "tag": "ambush"
+      },
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": true,
+       "name": "Hate gnomes",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_gnomes"
+      },
+      {
+       "manual": true,
+       "name": "Chieftain and bodyguards",
+       "params": {},
+       "prose": "A 2HD (9hp) chieftain and 1d6 1+1HD (6hp) bodyguards live in the kobold lair.",
+       "tag": "chieftain_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type J when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 7,
+     "ac_alternates": [],
+     "ac_ascending": 12,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": -1,
+         "count": 1,
+         "damage": "1d4",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "kobold",
+     "display_name_plural": "kobolds",
+     "family_id": "kobold",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 2,
+      "count": 1,
+      "die": 4,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "kobold",
+     "intelligent": null,
+     "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+     "morale": 6,
+     "morale_alternates": [
+      {
+       "condition": "with chieftain",
+       "score": 8
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Kobold",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "4d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Kobold.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "P"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "J"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 15
+      },
+      {
+       "role": "chieftain",
+       "xp": 20
+      }
+     ]
+    }
+   },
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 1,
+    "drained_hd": 0,
+    "id": "monster-0002",
+    "last_damaged_round": null,
+    "max_hp": 1,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Ambush",
+       "params": {},
+       "prose": "Set up surprise attacks.",
+       "tag": "ambush"
+      },
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": true,
+       "name": "Hate gnomes",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_gnomes"
+      },
+      {
+       "manual": true,
+       "name": "Chieftain and bodyguards",
+       "params": {},
+       "prose": "A 2HD (9hp) chieftain and 1d6 1+1HD (6hp) bodyguards live in the kobold lair.",
+       "tag": "chieftain_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type J when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 7,
+     "ac_alternates": [],
+     "ac_ascending": 12,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": -1,
+         "count": 1,
+         "damage": "1d4",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "kobold",
+     "display_name_plural": "kobolds",
+     "family_id": "kobold",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 2,
+      "count": 1,
+      "die": 4,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "kobold",
+     "intelligent": null,
+     "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+     "morale": 6,
+     "morale_alternates": [
+      {
+       "condition": "with chieftain",
+       "score": 8
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Kobold",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "4d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Kobold.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "P"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "J"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 15
+      },
+      {
+       "role": "chieftain",
+       "xp": 20
+      }
+     ]
+    }
+   },
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 3,
+    "drained_hd": 0,
+    "id": "monster-0003",
+    "last_damaged_round": null,
+    "max_hp": 3,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Ambush",
+       "params": {},
+       "prose": "Set up surprise attacks.",
+       "tag": "ambush"
+      },
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": true,
+       "name": "Hate gnomes",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_gnomes"
+      },
+      {
+       "manual": true,
+       "name": "Chieftain and bodyguards",
+       "params": {},
+       "prose": "A 2HD (9hp) chieftain and 1d6 1+1HD (6hp) bodyguards live in the kobold lair.",
+       "tag": "chieftain_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type J when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 7,
+     "ac_alternates": [],
+     "ac_ascending": 12,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": -1,
+         "count": 1,
+         "damage": "1d4",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "kobold",
+     "display_name_plural": "kobolds",
+     "family_id": "kobold",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 2,
+      "count": 1,
+      "die": 4,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "kobold",
+     "intelligent": null,
+     "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+     "morale": 6,
+     "morale_alternates": [
+      {
+       "condition": "with chieftain",
+       "score": 8
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Kobold",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "4d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Kobold.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "P"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "J"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 15
+      },
+      {
+       "role": "chieftain",
+       "xp": 20
+      }
+     ]
+    }
+   },
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 3,
+    "drained_hd": 0,
+    "id": "monster-0004",
+    "last_damaged_round": null,
+    "max_hp": 3,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Ambush",
+       "params": {},
+       "prose": "Set up surprise attacks.",
+       "tag": "ambush"
+      },
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": true,
+       "name": "Hate gnomes",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_gnomes"
+      },
+      {
+       "manual": true,
+       "name": "Chieftain and bodyguards",
+       "params": {},
+       "prose": "A 2HD (9hp) chieftain and 1d6 1+1HD (6hp) bodyguards live in the kobold lair.",
+       "tag": "chieftain_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type J when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 7,
+     "ac_alternates": [],
+     "ac_ascending": 12,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": -1,
+         "count": 1,
+         "damage": "1d4",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "kobold",
+     "display_name_plural": "kobolds",
+     "family_id": "kobold",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 2,
+      "count": 1,
+      "die": 4,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "kobold",
+     "intelligent": null,
+     "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+     "morale": 6,
+     "morale_alternates": [
+      {
+       "condition": "with chieftain",
+       "score": 8
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Kobold",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "4d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Kobold.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "P"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "J"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 15
+      },
+      {
+       "role": "chieftain",
+       "xp": 20
+      }
+     ]
+    }
+   },
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 9,
+    "drained_hd": 0,
+    "id": "monster-0005",
+    "last_damaged_round": null,
+    "max_hp": 9,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Ambush",
+       "params": {},
+       "prose": "Set up surprise attacks.",
+       "tag": "ambush"
+      },
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": true,
+       "name": "Hate gnomes",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_gnomes"
+      },
+      {
+       "manual": true,
+       "name": "Chieftain and bodyguards",
+       "params": {},
+       "prose": "A 2HD (9hp) chieftain and 1d6 1+1HD (6hp) bodyguards live in the kobold lair.",
+       "tag": "chieftain_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type J when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 7,
+     "ac_alternates": [],
+     "ac_ascending": 12,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": -1,
+         "count": 1,
+         "damage": "1d4",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "kobold",
+     "display_name_plural": "kobolds",
+     "family_id": "kobold",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 2,
+      "count": 1,
+      "die": 4,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "kobold",
+     "intelligent": null,
+     "intro": "Small, wicked, hairless, canine humanoids with scaly, rust-coloured skin. Dwell underground.",
+     "morale": 6,
+     "morale_alternates": [
+      {
+       "condition": "with chieftain",
+       "score": 8
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Kobold",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "4d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Kobold.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "P"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "J"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 15
+      },
+      {
+       "role": "chieftain",
+       "xp": 20
+      }
+     ]
+    }
+   }
+  ],
+  "npcs": [],
+  "party": {
+   "columns": null,
+   "members": [
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "fighter",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0001",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Brakk",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "thief",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0002",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Sable",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "cleric",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0003",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Wynn",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 13
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "magic_user",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0004",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Elara",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [
+      "sleep"
+     ],
+     "stat_modifiers": [],
+     "xp": 0
+    }
+   ]
+  },
+  "quests": {},
+  "rng_streams": {
+   "effects": {
+    "inc": 83995303103106262482337783037166368733,
+    "state": 170194833506817835568259385413023180433
+   },
+   "encounter": {
+    "inc": 57943169611451452228835391287084372337,
+    "state": 172764904339602528208410216383489716142
+   },
+   "monster_spawn": {
+    "inc": 103278327086388763394310268375056240821,
+    "state": 96792718389470773108674031834467230779
+   },
+   "treasure": {
+    "inc": 53476702257389784988669638314557571929,
+    "state": 104032577459177599798660695495303402745
+   }
+  },
+  "ruleset": {
+   "ability_score_method": "3d6",
+   "aoe_friendly_fire": true,
+   "back_stab_needs_both_skills": true,
+   "deprivation_penalties": false,
+   "encumbrance": "basic",
+   "failed_trap_removal_springs": true,
+   "formation_width_limit": true,
+   "hd5_counts_as_magical": false,
+   "hp_reroll_at_first_level": false,
+   "individual_initiative": false,
+   "magic_item_death_save": true,
+   "max_hp_at_first_level": false,
+   "thac0_arithmetic": false,
+   "variable_weapon_damage": true,
+   "weapon_reload": false,
+   "xp_award_timing": "on_return"
+  },
+  "treasure_snapshot_cp": 0
+ },
+ "schema_version": 4
+}

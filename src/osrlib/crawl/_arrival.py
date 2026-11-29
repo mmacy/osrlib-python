@@ -691,7 +691,8 @@ def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
         # turns the roll off, and then the line draws nothing for it.
         carried.append(_generate_carried_treasure(session, instances) if encounter.carried_treasure else ({}, None))
     session.dungeon_state.keyed_groups[area_ref] = [
-        KeyedGroupState(monster_ids=[instance.id for instance in instances]) for _, _, instances in groups
+        KeyedGroupState(monster_ids=[instance.id for instance in instances], line=line)
+        for line, (_, _, instances) in enumerate(groups)
     ]
     # A keyed encounter whose `hoard` is False gets no cache, as for a monster room the
     # stocking roll gave no treasure. The session rolls a lair's hoard once, so a party
@@ -757,7 +758,7 @@ def _keyed_survivors(session, area_ref: str):
                 record.group_treasure,
             )
         )
-        kept.append(KeyedGroupState(monster_ids=[monster.id for monster in instances]))
+        kept.append(KeyedGroupState(monster_ids=[monster.id for monster in instances], line=record.line))
     session.dungeon_state.keyed_groups[area_ref] = kept
     return healing, groups, carried
 

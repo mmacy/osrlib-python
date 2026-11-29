@@ -953,6 +953,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"Referee: {event.monster_id}'s {event.attack_name} hit {event.target_id} with {event.effect}, "
         "which the session leaves to you."
     ),
+    "battle.morale.ruled": lambda event: (
+        f"Referee: group {event.group_id} now checks morale at {event.score}."
+        if event.score is not None
+        else f"Referee: group {event.group_id} checks morale at its own score again."
+    ),
 }
 
 

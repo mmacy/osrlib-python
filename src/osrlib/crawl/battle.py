@@ -2008,6 +2008,9 @@ the same score, and no group can have a different one.
 
 
 def _group_morale_score(session, group) -> int | None:
+    """The group's usual morale score: the referee's ruling while one holds, else the template's or the NPCs'."""
+    if group.morale_ruling is not None:
+        return group.morale_ruling
     combatant = session.combatant(group.monster_ids[0])
     if getattr(combatant, "definition", None) is not None:
         return NPC_PARTY_MORALE
@@ -7945,8 +7948,10 @@ def _inherit_morale(session, source, group) -> None:
     """Give a group that splits off `source` the morale record of `source`: the triggers checked and the checks held.
 
     Its members made those checks as part of `source`, so they don't check again for the same trigger, and two
-    checks held before the split still count toward the SRD's "Two successes".
+    checks held before the split still count toward the SRD's "Two successes". It keeps the referee's ruling on
+    `source` too (see `EncounterGroup.morale_ruling`).
     """
+    group.morale_ruling = source.morale_ruling
     state = session.battle
     if state is None:
         return
@@ -7990,6 +7995,100 @@ def _pack_holds(session, template_id: str) -> bool:
     return len(pack) >= 4 and standing * 2 >= len(pack)
 
 
+_LEADER_CONDITIONS = frozenset({"with leader", "with king", "with chieftain", "in sight of leader or chieftain"})
+"""The morale alternate conditions that hold while the group's keyed leader stands (see `_led`).
+
+The OSE SRD's orc, dwarf, and elf have "with leader", the goblin and the hobgoblin "with king", the kobold "with
+chieftain", and the gnome "in sight of leader or chieftain". osrlib reads the gnome's "in sight of" as the leader's
+presence in the encounter, because the range track has no line of sight between monsters.
+"""
+
+
+def _keyed_line(session, group) -> tuple[Any, int] | None:
+    """The keyed encounter and the line index that `group`'s monsters came from, or `None` for a group of no line.
+
+    A group of a keyed area's encounter finds its line in the area's record, `DungeonState.keyed_groups`, by its
+    first monster. A group that a spawn added, a wandering group, and a record from an older save have no line.
+    """
+    from osrlib.crawl._feature_handles import _area_at_ref
+
+    area_ref = session.encounter.area_ref
+    if area_ref is None:
+        return None
+    record = session.dungeon_state.keyed_groups.get(area_ref)
+    if not record:
+        return None
+    first = group.monster_ids[0]
+    kept = next((kept for kept in record if first in kept.monster_ids), None)
+    parsed = _area_at_ref(session, area_ref)
+    if kept is None or kept.line is None or parsed is None or parsed[2].encounter is None:
+        return None
+    return parsed[2].encounter, kept.line
+
+
+def _led(session, group) -> bool:
+    """Whether a group's keyed leader still stands, for a morale alternate in `_LEADER_CONDITIONS`.
+
+    The group's line has to name a `KeyedMonster.leader_line`. The leader stands while a monster of that line, by
+    the area's record, is in a group of the encounter that neither flees nor has fled, and isn't dead. The call draws
+    nothing.
+    """
+    keyed = _keyed_line(session, group)
+    if keyed is None:
+        return False
+    encounter, line = keyed
+    leader_line = encounter.monsters[line].leader_line
+    if leader_line is None:
+        return False
+    record = session.dungeon_state.keyed_groups[session.encounter.area_ref]
+    leaders = {monster_id for kept in record if kept.line == leader_line for monster_id in kept.monster_ids}
+    return any(
+        monster_id in leaders and not has_condition(session.combatant(monster_id), Condition.DEAD)
+        for other in session.encounter.groups
+        if not other.fled and not other.fleeing
+        for monster_id in other.monster_ids
+    )
+
+
+def _in_lair(session, group) -> bool:
+    """Whether a group is met in its lair, for a morale alternate whose condition is `"in lair"`.
+
+    That holds for a group of a keyed area's own monsters when the area's encounter sets `KeyedEncounter.in_lair`. A
+    group that a spawn added has no line in the area's record, so it isn't. The call draws nothing.
+    """
+    keyed = _keyed_line(session, group)
+    return keyed is not None and keyed[0].in_lair
+
+
+def _morale_score_now(session, group, fire_damaged) -> int:
+    """The score a group checks morale against now: a referee's ruling, an alternate whose condition holds, or its own.
+
+    A ruling (`EncounterGroup.morale_ruling`) overrides the template's score and every alternate. Otherwise the
+    alternates of the template of the group's first monster are read in their order, and the last one whose
+    condition holds wins. The conditions the battle decides are fear of fire (the group has taken fire damage this
+    round), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the leader conditions in
+    `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any other condition doesn't
+    apply. The call draws nothing.
+    """
+    score = _group_morale_score(session, group)
+    assert score is not None, "_group_morale checks the group has a score"
+    if group.morale_ruling is not None:
+        return score
+    first = session.combatant(group.monster_ids[0])
+    for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
+        if "fire" in alternate.condition and group.id in fire_damaged:
+            score = alternate.score
+        elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
+            score = alternate.score
+        elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
+            score = alternate.score
+        elif alternate.condition in _LEADER_CONDITIONS and _led(session, group):
+            score = alternate.score
+        elif alternate.condition == "in lair" and _in_lair(session, group):
+            score = alternate.score
+    return score
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
 
@@ -7997,11 +8096,9 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     group checks once for each trigger with its own morale score and modifier. A group with no member awake, or one
     that's running, checks later, as below.
 
-    A conditional alternate resolves from the round's context. Fear of fire, for
-    example, applies when the round's damage included fire, `"in melee"` applies while
-    the group is engaged in melee (see `_engaged_in_melee`), and `"in larger packs"` applies
-    while the pack is large enough (see `_pack_holds`). The spell morale
-    modifier applies under the usual morale-modifier rule.
+    The score comes from `_morale_score_now`: a referee's ruling, or an alternate whose condition holds, such as
+    fear of fire, `"in melee"`, `"in larger packs"`, a leader's presence, or the lair, or else the template's. The
+    spell morale modifier applies under the usual morale-modifier rule.
 
     A group that's already running makes no check, whether it failed morale or its
     living members are all turned or afraid. Its triggers stay pending. If the fear
@@ -8025,15 +8122,8 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         if trigger in acted:
             continue
         acted.append(trigger)
-        effective = score
+        effective = _morale_score_now(session, group, fire_damaged)
         first = session.combatant(group.monster_ids[0])
-        for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
-            if "fire" in alternate.condition and group.id in fire_damaged:
-                effective = alternate.score
-            elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
-                effective = alternate.score
-            elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
-                effective = alternate.score
         modifier = morale_modifier(first)
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))
         if result is None:

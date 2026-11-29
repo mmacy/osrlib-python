@@ -283,6 +283,13 @@ class EncounterGroup(_Model):
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
     [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]."""
+    morale_ruling: int | None = Field(default=None, ge=2, le=12)
+    """The morale score a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] set for the group, from
+    2 to 12, or `None`, the default, when no ruling holds. While it's set, the group checks morale at this score
+    instead of its template's, whatever the template's alternates say, and a ruling of 2 sends the group out of the
+    battle as a group of morale 2 runs. A group that splits off this one in a battle keeps the ruling. The ruling
+    lasts until the referee clears it or the encounter ends, because the next encounter makes new groups. The
+    players never see it: they see the group stand or run."""
     member_treasure: dict[str, TreasureBundle] = {}
     """The treasure each member carries, keyed by monster id. The session rolls it when it spawns the
     monster, from the treasure types for individuals (P through T). When the encounter closes, a slain
@@ -1919,7 +1926,8 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
         if all_defeated and area_ref not in dungeon_state.resolved_encounters:
             dungeon_state.resolved_encounters.append(area_ref)
         return
-    ours = {monster_id for kept in record for monster_id in kept.monster_ids}
+    # A group keeps the line its monsters came from. Groups only split, never merge, so its monsters share one line.
+    ours = {monster_id: kept.line for kept in record for monster_id in kept.monster_ids}
     kept_groups = []
     for group in state.groups:
         survivors = [monster_id for monster_id in group.monster_ids if monster_id in ours and monster_id in standing]
@@ -1935,6 +1943,7 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
                 },
                 group_treasure=group.group_treasure,
                 ended_round=session.clock.rounds,
+                line=ours[survivors[0]],
             )
         )
     if kept_groups:

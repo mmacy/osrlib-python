@@ -639,13 +639,17 @@ class MoraleAlternate(_Model):
 
     The functions in `osrlib.core` never apply these, because deciding whether the situation holds
     is the referee's call. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package
-    applies three kinds, from state the battle holds. It uses an alternate whose `condition` mentions fire
-    once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
+    applies them from state the battle holds and facts the adventure states. It uses an alternate whose `condition`
+    mentions fire once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
     ant's, once one of the group's monsters has made a melee attack in the battle, once a party member
     has made a melee attack on one of them, or while the group stands within 5' of a living member. It
     uses one whose `condition` is `"in larger packs"`, the wolf's, while the monster side's members with
-    the template numbered 4 or more at the start and at least half of them are neither dead nor fled.
-    It applies no other alternate. Frozen.
+    the template numbered 4 or more at the start and at least half of them are neither dead nor fled. It uses
+    `"with leader"`, `"with king"`, `"with chieftain"`, and `"in sight of leader or chieftain"` for a keyed group
+    whose line names a [`leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] while that leader stands,
+    and `"in lair"` for a keyed encounter's own monsters when it sets
+    [`in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair]. An alternate with any other condition doesn't apply,
+    and a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] overrides them all. Frozen.
     """
 
     model_config = ConfigDict(frozen=True)

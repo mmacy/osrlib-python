@@ -132,6 +132,13 @@ def _dungeon_state_reference_problems(session) -> list[str]:
         parsed_area = _area_at_ref(session, ref)
         if parsed_area is None or parsed_area[2].encounter is None:
             problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
+            continue
+        lines = len(parsed_area[2].encounter.monsters)
+        for group in state.keyed_groups[ref]:
+            if group.line is not None and group.line >= lines:
+                problems.append(
+                    f"keyed_groups entry {ref!r} has line {group.line}, and the area's encounter has {lines}"
+                )
     trapped = _trap_refs(session)
     for ref in state.trap_beliefs:
         if ref not in trapped:

@@ -123,6 +123,7 @@ __all__ = [
     "FatigueEvent",
     "FlagSetEvent",
     "GameOverEvent",
+    "GroupMoraleSetEvent",
     "GroupMovedEvent",
     "HealingPurchasedEvent",
     "HiddenStateSetEvent",
@@ -3752,6 +3753,29 @@ class MonsterDisintegratedEvent(Event):
     """What destroyed it: `"sunlight"`."""
 
 
+class GroupMoraleSetEvent(Event):
+    """A referee set the morale score a monster group checks against, or cleared the ruling.
+
+    Emitted by the referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale]. It has referee visibility,
+    because a morale score is the referee's to know, and the players see only whether the group stands or runs.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.morale.ruled"})
+    """The only message code this event uses."""
+
+    event_type: Literal["group_morale_set"] = "group_morale_set"
+    """The event type, `group_morale_set`, which identifies this class in serialized form."""
+    code: str = "battle.morale.ruled"
+    """The message code, always `battle.morale.ruled`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event records a referee's ruling on a hidden score."""
+    group_id: str
+    """The [`EncounterGroup.id`][osrlib.crawl.encounter.EncounterGroup.id] of the group ruled on."""
+    score: int | None
+    """The morale score the group checks against from now on, or `None` when the ruling was cleared, so the group
+    checks at its own score again."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3831,6 +3855,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     AreaResolvedEvent,
     ParleyUnansweredEvent,
     MonsterDisintegratedEvent,
+    GroupMoraleSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

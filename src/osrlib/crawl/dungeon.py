@@ -1449,6 +1449,7 @@ class KeyedMonster(_Model):
         count_dice: How many, rolled when they spawn.
         count_fixed: How many, as a fixed number.
         hit_points: Each monster's hit points, as the adventure lists them.
+        leader_line: The line of the same encounter that leads this one, for a morale score that holds with a leader.
 
     Raises:
         ContentValidationError: If `count_dice` is not a valid dice expression.
@@ -1492,6 +1493,24 @@ class KeyedMonster(_Model):
     common goblins, and the session takes the printed number. Each value is the monster's maximum hit
     points too. The session draws nothing for a line's hit points. The players never see this field:
     they see the monsters' wounds as the other views show them."""
+
+    leader_line: int | None = Field(default=None, ge=0, le=99)
+    """The index in the encounter's [`monsters`][osrlib.crawl.dungeon.KeyedEncounter.monsters] of the line that
+    leads this one, or `None`, the default, for a line with no leader. Some monsters have a higher morale score
+    with their leader: the OSE SRD gives an orc "6 (8 with leader)", a goblin "7 (9 with king)", a kobold
+    "6 (8 with chieftain)", and a gnome "8 (10 in sight of leader or chieftain)". Key the leader as a line of its
+    own, such as one orc with `hit_points=(8,)` for the page's "Groups are led by an orc with 8 hit points", and
+    point the followers' line at it, so `KeyedEncounter(monsters=(orcs, leader))` gives `orcs` a `leader_line`
+    of `1`. The leader is whatever monster that line keys.
+
+    In a battle, a group from this line checks morale at the template's alternate score for a leader, king, or
+    chieftain while a monster of the leader's line is alive and its group neither flees nor has fled, and at its
+    usual score once the leader has fallen or fled. The link holds on every visit, because the session keeps the
+    line each recorded group came from in
+    [`KeyedGroupState.line`][osrlib.crawl.dungeon.KeyedGroupState.line]. A template with no such alternate,
+    such as a skeleton's, checks at its usual score whatever this says. The encounter refuses a line that leads
+    itself, a leader that isn't one of its lines, and a chain of leaders that comes back to a line it started from,
+    when the document loads. The players never see this field: they see the monsters stand or run."""
 
     @field_validator("count_dice")
     @classmethod
@@ -1548,11 +1567,14 @@ class KeyedEncounter(_Model):
         party_aware: Whether the party already knows the monsters are there.
         stance_fixed: Whether `stance` holds for the whole encounter, whatever the party says.
         distance_feet: A fixed distance at which the encounter opens, instead of a roll.
+        in_lair: Whether the monsters are met in their lair.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
             its `count_fixed` or at the highest total its `count_dice` can roll, if `requires` is a
-            `has_item` condition with `consumes=True`, or if `stance_fixed` is set with no `stance`.
+            `has_item` condition with `consumes=True`, if `stance_fixed` is set with no `stance`, or if a
+            line's `leader_line` names the line itself or no line of the encounter, or leads round to the line
+            it started from.
 
     Examples:
         ```python
@@ -1650,6 +1672,15 @@ class KeyedEncounter(_Model):
     distance and doesn't cap it. It's from 0 to 120, the longest distance the SRD's 2d6 × 10 feet can
     roll. The players see the distance, as they see any encounter's."""
 
+    in_lair: bool = False
+    """Whether the party meets the monsters in their lair, such as rocs in their nest. With the default, `False`, the
+    monsters are somewhere else: a guard post, a passage, or a room they only pass through. A battle reads it for a
+    morale score that holds in the lair, such as a roc's "10 (12 in lair)": with it `True`, the encounter's own
+    monsters check at that score. A group that a referee's [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters]
+    adds to the encounter isn't the area's, so it checks at its usual score. It's a separate fact from `hoard`,
+    because a lair can have no hoard and a room can hold treasure that isn't a lair's. The players never see this
+    field: they see the monsters stand or run."""
+
     @field_validator("requires")
     @classmethod
     def _requires_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
@@ -1661,6 +1692,28 @@ class KeyedEncounter(_Model):
     def _fixed_stance_needs_a_stance(self) -> KeyedEncounter:
         if self.stance_fixed and self.stance is None:
             raise ValueError("stance_fixed needs a stance to keep")
+        return self
+
+    @model_validator(mode="after")
+    def _leaders_are_other_lines(self) -> KeyedEncounter:
+        lines = len(self.monsters)
+        for index, line in enumerate(self.monsters):
+            if line.leader_line is None:
+                continue
+            if line.leader_line == index:
+                raise ValueError(f"monster line {index} names itself as its leader_line")
+            if line.leader_line >= lines:
+                raise ValueError(
+                    f"monster line {index} has leader_line {line.leader_line}, and the encounter has {lines} lines"
+                )
+        for start in range(lines):
+            seen = {start}
+            current = self.monsters[start].leader_line
+            while current is not None:
+                if current in seen:
+                    raise ValueError(f"the leader_line links from monster line {start} lead round in a loop")
+                seen.add(current)
+                current = self.monsters[current].leader_line
         return self
 
     @model_validator(mode="after")
@@ -2437,6 +2490,7 @@ class KeyedGroupState(_Model):
         member_treasure: The treasure each of them carries, by monster id.
         group_treasure: The treasure the group shares, or `None`.
         ended_round: The round the area's encounter last ended, or `None`.
+        line: The keyed encounter line the group's monsters came from, or `None`.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -2460,6 +2514,13 @@ class KeyedGroupState(_Model):
     encounter is open and before it first ends. When the encounter opens again, each wounded
     survivor recovers 1d3 hit points for each full day since this round, as natural healing, up to
     its maximum."""
+    line: int | None = Field(default=None, ge=0, le=99)
+    """The index in the area's [`KeyedEncounter.monsters`][osrlib.crawl.dungeon.KeyedEncounter.monsters] of the
+    line the group's monsters came from. The session sets it when the monsters spawn, one group for each line, and a
+    group that splits off in a battle keeps its line when the session records it. A battle reads it for a line's
+    [`leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line]. `None` for a record that a save from osrlib
+    2.18.0 or earlier holds. That save's adventure has no `leader_line`, because the save keeps the adventure it
+    started with. Loading a save refuses a line that isn't one of the area's."""
 
 
 def _pile_goods(
