@@ -1475,6 +1475,9 @@ class GameSession:
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())
+        from osrlib.crawl._magic_items import _carry_sword_flames
+
+        events.extend(_carry_sword_flames(self))
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())

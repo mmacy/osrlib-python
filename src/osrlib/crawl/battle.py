@@ -4347,11 +4347,13 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
 
     The blow doesn't identify a magic weapon, because it makes no attack roll. An unidentified magic weapon deals the
     damage of the mundane weapon underneath, so the damage event's keys and amount say nothing about the enchantment.
-    The mundane weapon's damage source has no element, and neither does a magic weapon's in this code, which reads no
-    element from a magic weapon (#556). The blow applies no on-hit effect, such as the energy-drain sword's, and
+    The mundane weapon's damage source has no element. An identified flaming sword whose flame burns deals fire, as
+    `_flame_context` describes, and a sword whose command has lit it is always identified, because the command
+    identifies it. The blow applies no on-hit effect, such as the energy-drain sword's, and
     engages nobody for *protection from evil*. The call draws the damage roll from the combat stream.
     """
     attack = attack_facet(weapon) if isinstance(weapon, MagicItemInstance) and not weapon.identified else weapon
+    context = _flame_context(session, attack, context)
     item_id = _struck_item_id(weapon)
     # A weapon is never a valuable, so the event takes only the item names.
     names = _fizzled_item_names(session, member.id, item_id)
@@ -4933,6 +4935,9 @@ def _validate_magic_item_declaration(
         if effect_spec is not None and effect_spec.kind == "healing":
             return _healing_touch(session, declaration, member, instance, placement)[1]
         return []
+    if template.effect is not None and template.effect.kind == "light":
+        # The command of the Sword +1, Light or the Sword +1, Flaming lights the sword or puts it out.
+        return []
     return [Rejection(code="battle.declaration.item_unusable", params={"item": instance.instance_id})]
 
 
@@ -5188,6 +5193,8 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
                 events.extend(_magic_items._device_area_events(session, member, instance, template, group))
         _magic_items._spend_device_charge(instance, template)
         return events
+    if template.effect is not None and template.effect.kind == "light":
+        return _magic_items._toggle_sword_light(session, member, instance, template)[1]
     return events
 
 
@@ -6516,6 +6523,7 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
             session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
         )
     combat_facet = getattr(weapon, "combat", None)
+    context = _flame_context(session, weapon, context)
     result = resolve_attack(
         member,
         target,
@@ -6554,6 +6562,22 @@ def _blow_source(session, member, weapon, context: AttackContext) -> DamageSourc
     if isinstance(weapon, GearTemplate) and weapon.id == "torch" and not _burning_torch(session, member):
         return damage_source_for(member, weapon.combat, context)
     return damage_source_for(member, weapon, context)
+
+
+def _flame_context(session, weapon, context: AttackContext) -> AttackContext:
+    """`context` with `lit` set when `weapon` is a magic weapon whose commanded flame burns, such as the flaming sword.
+
+    The flaming sword's page says "Bursts into flames, on command. When flaming: ... Inflicts fire damage ... Grants
+    an attack bonus", so while its light burns, `damage_source_for` gives its damage the fire element and the attack
+    roll takes its `while_lit` versus clauses. The light sword's effect has no element and no such clauses, so its
+    light changes nothing in its blows. The call reads state and takes no draw.
+    """
+    if isinstance(weapon, MagicItemInstance):
+        from osrlib.crawl import _magic_items
+
+        if _magic_items._sword_burns(session, weapon):
+            return context.model_copy(update={"lit": True})
+    return context
 
 
 def _burning_torch(session, member) -> bool:
@@ -7053,9 +7077,9 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             events.extend(_resolve_magic_item_use(session, member, declaration, state))
             # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
             events.extend(_split_off_shaken(session))
-            if category is not MagicItemCategory.POTION:
+            if category not in (MagicItemCategory.POTION, MagicItemCategory.SWORD):
                 # Unleashing a device or scroll is an attack for invisibility's
-                # purposes (see the adaptations register). Drinking is not.
+                # purposes (see the adaptations register). Drinking is not, and nor is a sword's command.
                 events.extend(_break_invisibility(session, member))
             acted.add(member.id)
             continue

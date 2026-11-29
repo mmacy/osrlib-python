@@ -720,15 +720,70 @@ def _use_device(session, member, instance: MagicItemInstance, template, command)
     return [], events
 
 
+def _sword_flames(session, instance_id: str) -> list:
+    """The light effects that the command of the sword `instance_id` lit, on whoever they're on.
+
+    A light in a save from before the session recorded the sword's id in the effect's `instance_id` param belongs to
+    the swords that the member it's on carries.
+    """
+    flames = []
+    for effect in session.ledger.effects:
+        if effect.definition.kind != "light" or effect.definition.params.get("source") != "sword":
+            continue
+        named = effect.definition.params.get("instance_id")
+        if named is None:
+            bearer = next((m for m in session.party.members if m.id == effect.target_ref), None)
+            if bearer is not None and bearer.inventory.magic_item(instance_id) is not None:
+                flames.append(effect)
+        elif named == instance_id:
+            flames.append(effect)
+    return flames
+
+
+def _carry_sword_flames(session) -> list[Event]:
+    """Keep each commanded sword's light on the member who carries the sword, and return the events.
+
+    The session calls this after every accepted command, so every way a sword changes hands passes through it: a
+    give, a take, a battle's `give_item`, a member's departure with `give_to`, a drop, a sale, and a referee's
+    removal. A light whose sword another member now carries moves to that member, keeping its effect id. The moving
+    sword is in the event that reports the hand-over, and the player view shows the light on its new carrier, so the
+    move adds no event. A light whose sword no member carries goes out, with a player-visible `LightEvent` at
+    `exploration.light.extinguished` on the member it was on, because the session has no light that burns on a cell
+    and lights the party. A light from a save that names no sword stays where it is. The call takes no draw.
+    """
+    events: list[Event] = []
+    for effect in list(session.ledger.effects):
+        if effect.definition.kind != "light" or effect.definition.params.get("source") != "sword":
+            continue
+        instance_id = effect.definition.params.get("instance_id")
+        if not isinstance(instance_id, str):
+            continue
+        holder = next((m for m in session.party.members if m.inventory.magic_item(instance_id) is not None), None)
+        if holder is None:
+            bearer = effect.target_ref
+            events.extend(session.ledger.release(effect.effect_id, session.registry()))
+            events.append(LightEvent(code="exploration.light.extinguished", character_id=bearer, source="sword"))
+        elif holder.id != effect.target_ref:
+            effect.target_ref = holder.id
+    return events
+
+
+def _sword_burns(session, instance: MagicItemInstance) -> bool:
+    """Whether the flame or light that a sword's command lights burns now."""
+    return bool(_sword_flames(session, instance.instance_id))
+
+
 def _toggle_sword_light(session, member, instance: MagicItemInstance, template) -> tuple[list[Rejection], list]:
-    """The Sword +1, Light command toggle, through the light-effect machinery."""
+    """The command toggle of a sword whose effect is a `light`: the Sword +1, Light, and the Sword +1, Flaming.
+
+    The command lights the sword, or puts it out when it burns, through the light-effect machinery. The light is an
+    effect on the bearer whose `instance_id` param names the sword, so `_carry_sword_flames` keeps it with the sword.
+    The SRD gives the light no duration ("The sword blazes until commanded to cease"), so the effect has none. The
+    command identifies the sword, as any first use of an item does.
+    """
     events: list[Event] = []
     events.extend(_identify_item_events(session, member, instance))
-    active = [
-        effect
-        for effect in session.ledger.active_on(member.id, "light")
-        if effect.definition.params.get("source") == "sword"
-    ]
+    active = [effect for effect in _sword_flames(session, instance.instance_id) if effect.target_ref == member.id]
     if active:
         for effect in active:
             events.extend(session.ledger.release(effect.effect_id, session.registry()))
@@ -738,6 +793,7 @@ def _toggle_sword_light(session, member, instance: MagicItemInstance, template) 
         kind="light",
         params={
             "source": "sword",
+            "instance_id": instance.instance_id,
             "light_radius_feet": int(template.effect.params.get("light_radius_feet", 30)),
             "brightness": "flame",
         },

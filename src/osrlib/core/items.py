@@ -984,6 +984,16 @@ class VersusBonus(_Model):
     [the monster id index](https://mmacy.github.io/osrlib-python/reference/content-ids/monsters/)). At least one of
     `categories` and `template_ids` is non-empty.
     """
+    attack_only: bool = False
+    """True when the clause replaces only the attack bonus, and the damage roll keeps the item's `damage_bonus`. The
+    flaming sword's clauses are, because its page says "Grants an attack bonus". False on every other built-in
+    clause.
+    """
+    while_lit: bool = False
+    """True when the clause applies only while the weapon's flame burns, which
+    [`AttackContext.lit`][osrlib.core.combat.AttackContext.lit] states. The flaming sword's clauses are, because its
+    page lists them under "When flaming". False on every other built-in clause.
+    """
 
     @model_validator(mode="after")
     def _targets_must_resolve(self) -> VersusBonus:
@@ -1062,7 +1072,9 @@ class MagicItemEffect(_Model):
     heal_dice: str | None = None
     """The hit points it restores, as a dice expression."""
     element: str | None = None
-    """The damage element, for example `"fire"`, for the target's immunity checks."""
+    """The damage element, for example `"fire"`, for the target's immunity checks. On a `light` weapon, such as the
+    flaming sword, it's the element of the weapon's damage while its flame burns, as
+    [`damage_source_for`][osrlib.core.combat.damage_source_for] describes."""
     save_category: str | None = None
     """Which saving throw column the target rolls against."""
     save_on: Literal["negates", "half"] | None = None

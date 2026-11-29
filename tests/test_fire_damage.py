@@ -6,12 +6,22 @@ radius", and its weapon table lists the torch as a 1d4 melee weapon. The yellow 
 does 1d4 damage" against a creature that only fire harms.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 import positions_fixtures
+import test_fallen_targets as fallen
 from osrlib.core.events import AttackRolledEvent, DamageAbsorbedEvent, DamageDealtEvent
+from osrlib.core.items import MagicItemInstance
+from osrlib.crawl.battle import preview_battle_round
+from osrlib.crawl.commands import DropItems, GiveItems, SessionMode, UnequipItem, UseItem
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.session import GameSession
-from positions_fixtures import HILD, battle, hold_monsters, named, play, strike
+from osrlib.crawl.views import build_player_view
+from osrlib.persistence import load_game
+from positions_fixtures import HILD, OSRIC, battle, declare, hold_monsters, named, plan, play, refused, strike
 
 
 def _torch_fight(monkeypatch, template_id: str, *, light: bool) -> GameSession:
@@ -85,3 +95,277 @@ class TestABurningTorch:
         assert not _dealt(events)
         (absorbed,) = [event for event in events if isinstance(event, DamageAbsorbedEvent)]
         assert "fire" in absorbed.keys
+
+
+FLAMING = "sword_plus_1_flaming"
+LIGHT_SWORD = "sword_plus_1_light"
+
+
+def _armed(monkeypatch, sword: str = FLAMING) -> None:
+    monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], (sword,))
+
+
+def _sword(game: GameSession, name: str = HILD[0]):
+    member = game.member(named(game, name))
+    return next(item for item in member.inventory.wielded if isinstance(item, MagicItemInstance))
+
+
+def _flames(game: GameSession) -> list:
+    return [
+        effect
+        for effect in game.ledger.effects
+        if effect.definition.kind == "light" and effect.definition.params.get("source") == "sword"
+    ]
+
+
+def _sword_fight(monkeypatch, template_id: str = "troll", *, sword: str = FLAMING) -> GameSession:
+    _armed(monkeypatch, sword)
+    game = battle(roster=(HILD,), template_id=template_id, count=1, distance=5)
+    hold_monsters(game)
+    return game
+
+
+def _command(game: GameSession, name: str = HILD[0]) -> list:
+    return play(game, declare(named(game, name), "use_item", item_id=_sword(game, name).instance_id))
+
+
+class TestTheSwordCommandOutsideABattle:
+    @pytest.mark.parametrize("sword", [FLAMING, LIGHT_SWORD])
+    def test_the_command_lights_the_sword_for_a_round_and_a_second_puts_it_out(self, monkeypatch, sword):
+        _armed(monkeypatch, sword)
+        game = positions_fixtures.session(3, (HILD,))
+        hild = named(game, HILD[0])
+        instance = _sword(game)
+        assert game.party_light() == (False, True), "precondition: the party has no light"
+        before = game.clock.rounds
+
+        lit = game.execute(UseItem(character_id=hild, item_id=instance.instance_id))
+
+        assert lit.accepted
+        codes = [event.code for event in lit.events]
+        assert "items.item.identified" in codes and "exploration.light.lit" in codes
+        assert game.clock.rounds == before + 1
+        assert game.party_light()[0]
+        (flame,) = _flames(game)
+        assert flame.expires_round is None, "it blazes until commanded to cease"
+        assert flame.definition.params["instance_id"] == instance.instance_id
+        supplies = build_player_view(game).supplies
+        assert supplies is not None and supplies.light_permanent and supplies.light_burning_rounds == 0
+
+        out = game.execute(UseItem(character_id=hild, item_id=instance.instance_id))
+
+        assert "exploration.light.extinguished" in [event.code for event in out.events]
+        assert not _flames(game)
+        assert not game.party_light()[0]
+
+    @pytest.mark.parametrize("sword", [FLAMING, LIGHT_SWORD])
+    def test_in_an_encounter_the_command_passes_the_round(self, monkeypatch, sword):
+        _armed(monkeypatch, sword)
+        game = battle(roster=(HILD,), template_id="goblin", count=1, distance=60, engage=False)
+        assert game.mode is SessionMode.ENCOUNTER, "precondition: an encounter"
+        before = game.clock.rounds
+
+        result = game.execute(UseItem(character_id=named(game, HILD[0]), item_id=_sword(game).instance_id))
+
+        assert result.accepted
+        assert game.clock.rounds == before + 1
+        assert len(_flames(game)) == 1
+
+    def test_the_light_moves_with_a_given_sword_and_goes_out_when_it_is_dropped(self, monkeypatch):
+        _armed(monkeypatch)
+        game = positions_fixtures.session(3, (HILD, OSRIC))
+        hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+        instance = _sword(game)
+        assert game.execute(UseItem(character_id=hild, item_id=instance.instance_id)).accepted
+        assert game.execute(UnequipItem(character_id=hild, item_id=instance.instance_id)).accepted
+
+        given = game.execute(GiveItems(character_id=hild, recipient_id=osric, item_ids=(instance.instance_id,)))
+
+        assert given.accepted
+        (flame,) = _flames(game)
+        assert flame.target_ref == osric
+        assert game.party_light()[0]
+
+        dropped = game.execute(DropItems(character_id=osric, item_ids=(instance.instance_id,)))
+
+        assert dropped.accepted
+        assert "exploration.light.extinguished" in [event.code for event in dropped.events]
+        assert not _flames(game)
+        assert not game.party_light()[0]
+
+
+class TestTheFlamingSwordInABattle:
+    def test_unlit_it_is_a_plain_sword_plus_1(self, monkeypatch):
+        game = _sword_fight(monkeypatch)
+
+        events = _first_hit(game)
+
+        (rolled,) = [event for event in events if isinstance(event, AttackRolledEvent)]
+        assert rolled.modifier == 1
+        (hit,) = _dealt(events)
+        assert hit.keys == ("magic",)
+        assert not hit.non_regenerable
+
+    def test_commanded_in_a_round_it_burns_from_the_next_round(self, monkeypatch):
+        game = _sword_fight(monkeypatch)
+
+        events = _command(game)
+
+        codes = [event.code for event in events]
+        assert "exploration.light.lit" in codes
+        assert not [event for event in events if isinstance(event, AttackRolledEvent)], "the command is the action"
+        hits = _first_hit(game)
+        (rolled,) = [event for event in hits if isinstance(event, AttackRolledEvent)]
+        assert rolled.modifier == 2, "+2 vs trolls, an attack bonus"
+        (hit,) = _dealt(hits)
+        assert hit.keys == ("magic", "fire")
+        assert hit.non_regenerable
+        assert game.combatant(hit.target_id).nonregen_damage == hit.amount
+
+    def test_the_damage_bonus_stays_plus_1(self, monkeypatch):
+        game = _sword_fight(monkeypatch)
+        _command(game)
+
+        (hit,) = _dealt(_first_hit(game))
+        (dealt,) = [event for event in game.event_log if isinstance(event, DamageDealtEvent)]
+
+        assert dealt.amount == hit.amount
+        assert sum(dealt.rolls) + 1 == hit.amount or game.combatant(hit.target_id).current_hp == 0
+
+    def test_a_second_command_puts_it_out(self, monkeypatch):
+        game = _sword_fight(monkeypatch)
+        _command(game)
+
+        events = _command(game)
+
+        assert "exploration.light.extinguished" in [event.code for event in events]
+        (hit,) = _dealt(_first_hit(game))
+        assert hit.keys == ("magic",)
+
+    def test_it_is_plus_3_to_hit_undead(self, monkeypatch):
+        game = _sword_fight(monkeypatch, "zombie")
+        _command(game)
+
+        (rolled,) = [event for event in _first_hit(game) if isinstance(event, AttackRolledEvent)]
+
+        assert rolled.modifier == 3
+
+    @pytest.mark.parametrize(("template_id", "harmed"), [("flame_salamander", False), ("red_dragon", True)])
+    def test_magic_fire_against_fire_immunity(self, monkeypatch, template_id, harmed):
+        """The salamander is immune to all fire. The red dragon only to nonmagical fire, so the sword harms it."""
+        game = _sword_fight(monkeypatch, template_id)
+        _command(game)
+
+        events = _first_hit(game)
+
+        assert bool(_dealt(events)) is harmed
+
+    def test_the_command_is_a_candidate_and_the_preview_accepts_it(self, monkeypatch):
+        game = _sword_fight(monkeypatch)
+        declaration = declare(named(game, HILD[0]), "use_item", item_id=_sword(game).instance_id)
+
+        preview = preview_battle_round(game, plan(game, declaration))
+
+        assert not any(preview.rejections.values())
+
+    def test_a_member_who_does_not_carry_the_sword_is_refused_at_no_cost(self, monkeypatch):
+        _armed(monkeypatch)
+        game = battle(roster=(HILD, OSRIC), template_id="troll", count=1, distance=5)
+        hold_monsters(game)
+
+        rejections = refused(game, declare(named(game, OSRIC[0]), "use_item", item_id=_sword(game).instance_id))
+
+        assert rejections
+        assert not _flames(game)
+
+    def test_it_burns_a_fallen_regenerator(self, monkeypatch):
+        """The regenerating bog hulk of `test_fallen_targets.py` has morale 12, so the fire doesn't rout its group."""
+        _armed(monkeypatch)
+        game = fallen.fight(roster=(HILD, OSRIC))
+        _command(game)
+        body = fallen.fell(game)
+
+        events = play(game, fallen.at_body(game, HILD[0], "attack", body))
+
+        (burn,) = fallen.damage_to(events, body)
+        assert "fire" in burn.keys and burn.non_regenerable
+        assert "combat.death.permanent" in [event.code for event in events]
+
+
+class TestASwordLitInABattle:
+    def test_its_light_lets_the_party_see_a_group_in_the_dark(self, monkeypatch):
+        """Hild, a human fighter, has no infravision, so she sees a group 20' away only by a light."""
+        _armed(monkeypatch)
+        game = battle(roster=(HILD,), template_id="goblin", count=1, distance=20)
+        hold_monsters(game)
+        hild = named(game, HILD[0])
+        (before,) = build_player_view(game).encounter.groups
+        assert before.seen_by == (), "precondition: the group stands in the dark"
+
+        _command(game)
+
+        (after,) = build_player_view(game).encounter.groups
+        assert after.seen_by == (hild,)
+        assert game.party_light()[0]
+
+    def test_a_hasted_member_burns_only_from_the_next_round(self, monkeypatch):
+        """The command is the member's whole action, so *haste* gives no blow in the round it is spoken."""
+        game = _sword_fight(monkeypatch)
+        hild = named(game, HILD[0])
+        positions_fixtures.attach(game, positions_fixtures.HASTE, hild)
+
+        events = _command(game)
+
+        assert not [event for event in events if isinstance(event, AttackRolledEvent)]
+        assert _flames(game)
+
+
+class TestAnUnidentifiedFlamingSword:
+    def _record(self, monkeypatch, sword: str) -> list:
+        """Hild strikes a fallen hulk with an unidentified `sword`, and the record of what the players see."""
+        _armed(monkeypatch, sword)
+        game = fallen.fight(roster=(HILD, OSRIC))
+        assert not _sword(game).identified, "precondition: the sword is unidentified"
+        body = fallen.fell(game)
+        record: list = [build_player_view(game).model_dump(mode="json")]
+        for _ in range(3):
+            events = play(game, fallen.at_body(game, HILD[0], "attack", body))
+            record.append([copy.model_dump(mode="json") for e in events if (copy := player_copy(e)) is not None])
+            record.append(build_player_view(game).model_dump(mode="json"))
+        return record
+
+    def test_until_it_is_commanded_it_shows_as_any_sword_plus_1(self, monkeypatch):
+        """Its blows at a body identify nothing, and deal what a sword +1's do, with no fire."""
+        assert self._record(monkeypatch, FLAMING) == self._record(monkeypatch, "sword_plus_1")
+
+
+SAVE_2_18_0 = Path(__file__).parent / "saves" / "sword_light_2.18.0.json"
+"""Hild with a lit sword +1, light and Osric with an unlit flaming sword, exploring, saved by the osrlib 2.18.0 source.
+
+Its light effect has no `instance_id` param, because 2.18.0 didn't record one."""
+
+
+class TestASaveFrom2_18_0:
+    def _game(self) -> GameSession:
+        return load_game(json.loads(SAVE_2_18_0.read_text(encoding="utf-8")))
+
+    def test_the_light_sword_still_burns_and_its_command_puts_it_out(self):
+        game = self._game()
+        hild = named(game, HILD[0])
+        (flame,) = _flames(game)
+        assert "instance_id" not in flame.definition.params, "precondition: the light names no sword"
+        assert game.party_light()[0]
+
+        out = game.execute(UseItem(character_id=hild, item_id=_sword(game).instance_id))
+
+        assert "exploration.light.extinguished" in [event.code for event in out.events]
+        assert not _flames(game)
+
+    def test_the_old_light_does_not_light_the_flaming_sword(self):
+        game = self._game()
+        osric = named(game, OSRIC[0])
+
+        lit = game.execute(UseItem(character_id=osric, item_id=_sword(game, OSRIC[0]).instance_id))
+
+        assert "exploration.light.lit" in [event.code for event in lit.events]
+        assert len(_flames(game)) == 2

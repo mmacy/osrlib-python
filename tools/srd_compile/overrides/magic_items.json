@@ -21,5 +21,20 @@
       "display_name": "set of elven cloak and boots",
       "display_name_plural": "sets of elven cloak and boots"
     }
+  },
+  {
+    "id": "sword_plus_1_flaming",
+    "reason": "The Sword +1, Flaming section of Swords.md prints its powers as prose under 'Bursts into flames, on command. When flaming:'. 'Inflicts fire damage: Which may have special effects on certain creatures.' gives the sword's damage the fire element while it burns. 'Grants an attack bonus: Against certain types of creature:' makes each '+N vs' clause under it an attack bonus only, which applies only while the sword is flaming.",
+    "set": {
+      "effect.element": "fire",
+      "versus.0.attack_only": true,
+      "versus.0.while_lit": true,
+      "versus.1.attack_only": true,
+      "versus.1.while_lit": true,
+      "versus.2.attack_only": true,
+      "versus.2.while_lit": true,
+      "versus.3.attack_only": true,
+      "versus.3.while_lit": true
+    }
   }
 ]

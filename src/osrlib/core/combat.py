@@ -457,7 +457,11 @@ class AttackContext(_Model):
     """
 
     lit: bool = False
-    """Whether a thrown oil flask is alight. Unlit oil deals no damage and no fire."""
+    """Whether the attack burns. For a thrown oil flask, it's whether the flask is alight, and unlit oil deals no
+    damage and no fire. For a magic weapon whose effect is a `light` with an
+    [`element`][osrlib.core.items.MagicItemEffect.element], such as the flaming sword, it's whether the weapon's
+    flame burns: the damage then has that element, and the versus clauses marked
+    [`while_lit`][osrlib.core.items.VersusBonus.while_lit] apply. A session sets it from the flame its command lit."""
 
     fixed_damage_option: int = 0
     """Which of a monster attack's `fixed_damage_options` to use, counting from 0.
@@ -982,18 +986,20 @@ def _magic_base(attack: MagicItemInstance) -> WeaponTemplate | None:
     return base if isinstance(base, WeaponTemplate) else None
 
 
-def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool) -> int:
+def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool, lit: bool = False) -> int:
     """Return an enchanted arm's attack or damage bonus against a defender.
 
     The template's `attack_bonus` applies to the attack roll, and its `damage_bonus` to the
     damage roll. A versus clause matches when the defender's template has one of its
-    category tags or template ids. A matching clause's `bonus` replaces both. A character
-    has no template, so it never matches a clause.
+    category tags or template ids. A matching clause's `bonus` replaces both, or only the
+    attack bonus when the clause is `attack_only`. A `while_lit` clause counts only when `lit`
+    is true. A character has no template, so it never matches a clause.
 
     Args:
         attack: The attack. Anything but an enchanted item adds 0.
         defender: The defender, or `None` when there isn't one.
         damage: True for the damage roll's bonus, False for the attack roll's.
+        lit: Whether the weapon's flame burns, from the attack's context.
     """
     if not isinstance(attack, MagicItemInstance):
         return 0
@@ -1002,6 +1008,8 @@ def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool) -
     defender_template = getattr(defender, "template", None)
     if defender_template is not None:
         for clause in template.versus:
+            if (clause.while_lit and not lit) or (clause.attack_only and damage):
+                continue
             if (
                 set(clause.categories) & set(defender_template.categories)
                 or defender_template.id in clause.template_ids
@@ -1207,6 +1215,8 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
     - Holy water has `holy`.
     - A torch, and an oil flask with `lit` set in the context, deal fire. Fire counts
       against a troll's regeneration.
+    - A magic weapon with `lit` set in the context deals the element of its `light` effect,
+      so a burning flaming sword deals fire. Without `lit` it deals no element.
     - A weapon, but not an unarmed strike, has `magic` while its wielder is under the
       *striking* spell.
     - A monster attack has no keys, and its `kind` is `monster`.
@@ -1266,6 +1276,10 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
         # forms included.
         keys.append("magic")
         magical = True
+        effect = magic_item_template(attack).effect
+        if context.lit and effect is not None and effect.kind == "light" and effect.element is not None:
+            # A flaming weapon's damage while its flame burns, as the flaming sword's "Inflicts fire damage".
+            element = effect.element
         if _is_missile_use(attack, context):
             missile = True
     else:
@@ -1567,7 +1581,7 @@ def attack_roll(
     if context.defender_retreating:
         modifier += 2
     # An enchanted arm's bonus (versus-clauses swapping in their alternate).
-    modifier += _magic_weapon_bonus(attack, defender, damage=False)
+    modifier += _magic_weapon_bonus(attack, defender, damage=False, lit=context.lit)
     # Spell stat modifiers: the attacker's bonuses (*bless* and *blight*) and
     # the defender's ward penalty on attackers of another alignment (*protection
     # from evil*), each under the cumulative rule. Then the defender's
@@ -1883,7 +1897,7 @@ def damage_roll(
     if not missile and not isinstance(attack, MonsterAttack):
         amount += melee_modifier_for(attacker)
     # An enchanted arm's damage bonus (the versus alternate against a match).
-    amount += _magic_weapon_bonus(attack, defender, damage=True)
+    amount += _magic_weapon_bonus(attack, defender, damage=True, lit=context.lit)
     # Spell stat modifiers join the sum before the doublings: *bless*'s flat bonus
     # on any attack, *striking*'s extra die on weapon attacks only, never on an
     # unarmed strike or a monster's natural attack.

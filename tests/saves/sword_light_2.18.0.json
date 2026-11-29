@@ -1,0 +1,579 @@
+{
+  "engine_version": "2.17.0",
+  "kind": "save",
+  "payload": {
+    "adventure": {
+      "description": "",
+      "dungeons": [
+        {
+          "id": "crypt",
+          "levels": [
+            {
+              "areas": [],
+              "edges": {
+                "1,0:west": {
+                  "door": null,
+                  "kind": "open"
+                }
+              },
+              "entrance": [
+                0,
+                0
+              ],
+              "features": [],
+              "guidance": "",
+              "height": 1,
+              "light": "dark",
+              "number": 1,
+              "transitions": [],
+              "wandering": {
+                "chance_in_six": 1,
+                "enabled": true,
+                "interval_turns": 2,
+                "table": null
+              },
+              "width": 2
+            }
+          ],
+          "name": "Crypt"
+        }
+      ],
+      "hooks": [],
+      "items": [],
+      "monsters": [],
+      "name": "A",
+      "party": null,
+      "quests": [],
+      "spells": [],
+      "town": {
+        "description": "",
+        "healing_prices": {},
+        "name": "Startingdale",
+        "services": [],
+        "travel_turns": {
+          "crypt": 1
+        }
+      },
+      "triggers": []
+    },
+    "allocator": {
+      "counters": {
+        "character": 2,
+        "effect": 1,
+        "magic-item": 2
+      }
+    },
+    "battle": null,
+    "clock_rounds": 61,
+    "command_log": [
+      {
+        "character_id": "character-0001",
+        "command_type": "grant_item",
+        "item_id": "plate_mail",
+        "quantity": 1,
+        "source": null,
+        "spell_ids": []
+      },
+      {
+        "character_id": "character-0001",
+        "command_type": "equip_item",
+        "item_id": "plate_mail",
+        "source": null
+      },
+      {
+        "character_id": "character-0001",
+        "command_type": "grant_item",
+        "item_id": "sword_plus_1_light",
+        "quantity": 1,
+        "source": null,
+        "spell_ids": []
+      },
+      {
+        "character_id": "character-0001",
+        "command_type": "equip_item",
+        "item_id": "magic-item-0001",
+        "source": null
+      },
+      {
+        "character_id": "character-0002",
+        "command_type": "grant_item",
+        "item_id": "plate_mail",
+        "quantity": 1,
+        "source": null,
+        "spell_ids": []
+      },
+      {
+        "character_id": "character-0002",
+        "command_type": "equip_item",
+        "item_id": "plate_mail",
+        "source": null
+      },
+      {
+        "character_id": "character-0002",
+        "command_type": "grant_item",
+        "item_id": "sword_plus_1_flaming",
+        "quantity": 1,
+        "source": null,
+        "spell_ids": []
+      },
+      {
+        "character_id": "character-0002",
+        "command_type": "equip_item",
+        "item_id": "magic-item-0002",
+        "source": null
+      },
+      {
+        "command_type": "enter_dungeon",
+        "dungeon_id": "crypt",
+        "source": null
+      },
+      {
+        "character_id": "character-0001",
+        "command_type": "use_item",
+        "item_id": "magic-item-0001",
+        "mode": null,
+        "source": null,
+        "spell_id": null,
+        "target_id": null,
+        "targets": []
+      }
+    ],
+    "death_records": {},
+    "defeated_monsters": [],
+    "deprivation": {},
+    "dungeon_state": {
+      "doors": {},
+      "emptied_caches": [],
+      "entry_checked_area": null,
+      "entry_found_away": null,
+      "explored": {
+        "crypt:1": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "found_caches": [],
+      "found_transitions": [],
+      "found_traps": [],
+      "found_tricks": [],
+      "generated_caches": {},
+      "generated_lair_hoards": [],
+      "generated_treasure_areas": [],
+      "inspect_attempts": {},
+      "keyed_groups": {},
+      "listen_attempts": {},
+      "location": {
+        "dungeon_id": "crypt",
+        "facing": "north",
+        "kind": "dungeon",
+        "level_number": 1,
+        "position": [
+          0,
+          0
+        ]
+      },
+      "lock_failures": {},
+      "piles": {},
+      "removal_attempts": {},
+      "removed_traps": [],
+      "reset_traps": [],
+      "resolved_encounters": [],
+      "search_attempts": {},
+      "seen": {
+        "crypt:1": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "sprung_traps": [],
+      "trap_doors": {},
+      "unnoticed_traps": []
+    },
+    "encounter": null,
+    "event_log": [
+      {
+        "character_id": "character-0001",
+        "code": "exploration.item.acquired",
+        "coins": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "coins_gp_value": 0,
+        "event_type": "item_acquired",
+        "item_ids": [
+          "plate_mail"
+        ],
+        "item_names": {
+          "plate_mail": "suit of plate mail"
+        },
+        "item_names_plural": {
+          "plate_mail": "suits of plate mail"
+        },
+        "origin": "grant",
+        "valuable_names": {},
+        "valuable_phrases": {},
+        "visibility": "player"
+      },
+      {
+        "character_id": "character-0001",
+        "code": "exploration.item.acquired",
+        "coins": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "coins_gp_value": 0,
+        "event_type": "item_acquired",
+        "item_ids": [
+          "magic-item-0001"
+        ],
+        "item_names": {
+          "magic-item-0001": "sword with a faint aura"
+        },
+        "item_names_plural": {
+          "magic-item-0001": "swords with a faint aura"
+        },
+        "origin": "grant",
+        "valuable_names": {},
+        "valuable_phrases": {},
+        "visibility": "player"
+      },
+      {
+        "character_id": "character-0002",
+        "code": "exploration.item.acquired",
+        "coins": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "coins_gp_value": 0,
+        "event_type": "item_acquired",
+        "item_ids": [
+          "plate_mail"
+        ],
+        "item_names": {
+          "plate_mail": "suit of plate mail"
+        },
+        "item_names_plural": {
+          "plate_mail": "suits of plate mail"
+        },
+        "origin": "grant",
+        "valuable_names": {},
+        "valuable_phrases": {},
+        "visibility": "player"
+      },
+      {
+        "character_id": "character-0002",
+        "code": "exploration.item.acquired",
+        "coins": {
+          "cp": 0,
+          "ep": 0,
+          "gp": 0,
+          "pp": 0,
+          "sp": 0
+        },
+        "coins_gp_value": 0,
+        "event_type": "item_acquired",
+        "item_ids": [
+          "magic-item-0002"
+        ],
+        "item_names": {
+          "magic-item-0002": "sword with a faint aura"
+        },
+        "item_names_plural": {
+          "magic-item-0002": "swords with a faint aura"
+        },
+        "origin": "grant",
+        "valuable_names": {},
+        "valuable_phrases": {},
+        "visibility": "player"
+      },
+      {
+        "code": "exploration.location.entered",
+        "display_name": "Crypt",
+        "dungeon_id": null,
+        "event_type": "location_entered",
+        "level_number": 1,
+        "location_id": "crypt",
+        "location_kind": "dungeon",
+        "narrative": null,
+        "transition_ref": null,
+        "via": "entrance",
+        "visibility": "player"
+      },
+      {
+        "code": "items.item.identified",
+        "display_name": "sword +1, light",
+        "display_name_plural": "swords +1, light",
+        "event_type": "item_identified",
+        "instance_id": "magic-item-0001",
+        "template_id": "sword_plus_1_light",
+        "visibility": "player"
+      },
+      {
+        "code": "effects.effect.attached",
+        "effect_id": "effect-0001",
+        "event_type": "effect_attached",
+        "expires_round": null,
+        "kind": "light",
+        "target_ref": "character-0001",
+        "visibility": "referee"
+      },
+      {
+        "character_id": "character-0001",
+        "code": "exploration.light.lit",
+        "event_type": "light",
+        "rounds": null,
+        "source": "sword",
+        "stopped_by": null,
+        "tries": null,
+        "visibility": "player"
+      }
+    ],
+    "exploration": {
+      "alerted_areas": [],
+      "heard_areas": [],
+      "last_prepared_sleep": {},
+      "noise_since_check": false,
+      "odometer_thirds": 0,
+      "provisions_day": 0,
+      "sleep_count": 0,
+      "turns_since_rest": 0,
+      "wandering_counter": 0
+    },
+    "fired_triggers": [],
+    "flags": {},
+    "journal": [],
+    "ledger": {
+      "effects": [
+        {
+          "attached_round": 60,
+          "caster_level": null,
+          "definition": {
+            "condition": null,
+            "dispellable": false,
+            "duration_amount": null,
+            "duration_dice": null,
+            "duration_unit": null,
+            "expiry": null,
+            "kind": "light",
+            "modifiers": [],
+            "params": {
+              "brightness": "flame",
+              "light_radius_feet": 30,
+              "source": "sword"
+            },
+            "permanent": false,
+            "stacking": "stack",
+            "tick": null,
+            "tick_interval_rounds": 1
+          },
+          "effect_id": "effect-0001",
+          "expires_round": null,
+          "state": {},
+          "target_ref": "character-0001"
+        }
+      ]
+    },
+    "listener_state": {},
+    "master_seed": 3,
+    "mode": "exploring",
+    "monsters": [],
+    "npcs": [],
+    "party": {
+      "columns": null,
+      "members": [
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [],
+          "current_hp": 400,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0001",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [
+              {
+                "base_item_id": "sword",
+                "charges_remaining": null,
+                "cursed_revealed": false,
+                "identified": true,
+                "instance_id": "magic-item-0001",
+                "instance_type": "magic_item",
+                "quantity": 1,
+                "sentience": null,
+                "state": {},
+                "template_id": "sword_plus_1_light"
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 3,
+                "ac_ascending": 16,
+                "ac_bonus": null,
+                "category": "heavy",
+                "cost_gp": 60,
+                "display_name": "suit of plate mail",
+                "display_name_plural": "suits of plate mail",
+                "id": "plate_mail",
+                "item_type": "armour",
+                "name": "Plate mail",
+                "overrides_applied": [],
+                "weight_coins": 500
+              }
+            }
+          },
+          "level": 3,
+          "max_hp": 400,
+          "memorized_spells": [],
+          "name": "Hild",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 4000
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [],
+          "current_hp": 400,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0002",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [
+              {
+                "base_item_id": "sword",
+                "charges_remaining": null,
+                "cursed_revealed": false,
+                "identified": false,
+                "instance_id": "magic-item-0002",
+                "instance_type": "magic_item",
+                "quantity": 1,
+                "sentience": null,
+                "state": {},
+                "template_id": "sword_plus_1_flaming"
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 3,
+                "ac_ascending": 16,
+                "ac_bonus": null,
+                "category": "heavy",
+                "cost_gp": 60,
+                "display_name": "suit of plate mail",
+                "display_name_plural": "suits of plate mail",
+                "id": "plate_mail",
+                "item_type": "armour",
+                "name": "Plate mail",
+                "overrides_applied": [],
+                "weight_coins": 500
+              }
+            }
+          },
+          "level": 3,
+          "max_hp": 400,
+          "memorized_spells": [],
+          "name": "Osric",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 4000
+        }
+      ]
+    },
+    "quests": {},
+    "rng_streams": {
+      "effects": {
+        "inc": 196147710229597655513458976217172179173,
+        "state": 248976358720910864848364700491886267593
+      },
+      "treasure": {
+        "inc": 125211731428123811050224107320452013159,
+        "state": 198785671638969439793924172558272380633
+      }
+    },
+    "ruleset": {
+      "ability_score_method": "3d6",
+      "aoe_friendly_fire": true,
+      "back_stab_needs_both_skills": true,
+      "deprivation_penalties": false,
+      "encumbrance": "basic",
+      "failed_trap_removal_springs": true,
+      "formation_width_limit": true,
+      "hd5_counts_as_magical": false,
+      "hp_reroll_at_first_level": false,
+      "individual_initiative": false,
+      "magic_item_death_save": true,
+      "max_hp_at_first_level": false,
+      "thac0_arithmetic": false,
+      "variable_weapon_damage": true,
+      "weapon_reload": false,
+      "xp_award_timing": "on_return"
+    },
+    "treasure_snapshot_cp": 0
+  },
+  "schema_version": 4
+}

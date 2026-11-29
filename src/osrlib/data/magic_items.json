@@ -1133,6 +1133,7 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 3,
           "categories": [],
           "label": "orcs, goblins, and kobolds",
@@ -1140,7 +1141,8 @@
             "orc",
             "goblin",
             "kobold"
-          ]
+          ],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5448,7 +5450,25 @@
       "damage_bonus": 1,
       "display_name": "sword +1, flaming",
       "display_name_plural": "swords +1, flaming",
-      "effect": null,
+      "effect": {
+        "condition": null,
+        "damage_dice": null,
+        "dimensions": {},
+        "duration_amount": null,
+        "duration_dice": null,
+        "duration_unit": null,
+        "element": "fire",
+        "heal_dice": null,
+        "kind": "light",
+        "modifiers": [],
+        "params": {
+          "light_radius_feet": 30
+        },
+        "range_feet": null,
+        "save_category": null,
+        "save_on": null,
+        "shape": null
+      },
       "hoard_recipe": [],
       "id": "sword_plus_1_flaming",
       "manual": [
@@ -5467,7 +5487,17 @@
         "Duration: The sword blazes until commanded to cease."
       ],
       "name": "Sword +1, Flaming",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "effect.element",
+        "versus.0.attack_only",
+        "versus.0.while_lit",
+        "versus.1.attack_only",
+        "versus.1.while_lit",
+        "versus.2.attack_only",
+        "versus.2.while_lit",
+        "versus.3.attack_only",
+        "versus.3.while_lit"
+      ],
       "params": {},
       "quantity_dice": null,
       "usable_by": {
@@ -5475,7 +5505,52 @@
         "class_ids": [],
         "kind": "all"
       },
-      "versus": [],
+      "versus": [
+        {
+          "attack_only": true,
+          "bonus": 2,
+          "categories": [],
+          "label": "trolls (or other creatures that cannot regenerate fire damage)",
+          "template_ids": [
+            "troll"
+          ],
+          "while_lit": true
+        },
+        {
+          "attack_only": true,
+          "bonus": 2,
+          "categories": [],
+          "label": "pegasi, hippogriffs, and rocs (or other bird-like creatures)",
+          "template_ids": [
+            "giant_roc",
+            "hippogriff",
+            "large_roc",
+            "pegasus",
+            "small_roc"
+          ],
+          "while_lit": true
+        },
+        {
+          "attack_only": true,
+          "bonus": 3,
+          "categories": [],
+          "label": "treants (or other plant-based creatures)",
+          "template_ids": [
+            "treant"
+          ],
+          "while_lit": true
+        },
+        {
+          "attack_only": true,
+          "bonus": 3,
+          "categories": [
+            "undead"
+          ],
+          "label": "undead",
+          "template_ids": [],
+          "while_lit": true
+        }
+      ],
       "weight_coins": 0
     },
     {
@@ -5601,6 +5676,7 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 2,
           "categories": [],
           "label": "Lycanthropes",
@@ -5611,7 +5687,8 @@
             "wererat",
             "weretiger",
             "werewolf"
-          ]
+          ],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5649,6 +5726,7 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 2,
           "categories": [],
           "label": "Spell Users",
@@ -5662,7 +5740,8 @@
             "red_dragon",
             "sea_dragon",
             "white_dragon"
-          ]
+          ],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5700,6 +5779,7 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 3,
           "categories": [],
           "label": "Dragons",
@@ -5712,7 +5792,8 @@
             "red_dragon",
             "sea_dragon",
             "white_dragon"
-          ]
+          ],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5750,12 +5831,14 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 3,
           "categories": [
             "enchanted"
           ],
           "label": "Enchanted Creatures",
-          "template_ids": []
+          "template_ids": [],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5793,6 +5876,7 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 3,
           "categories": [],
           "label": "Regenerating Creatures",
@@ -5802,7 +5886,8 @@
             "vampire_7",
             "vampire_8",
             "vampire_9"
-          ]
+          ],
+          "while_lit": false
         }
       ],
       "weight_coins": 0
@@ -5840,12 +5925,14 @@
       },
       "versus": [
         {
+          "attack_only": false,
           "bonus": 3,
           "categories": [
             "undead"
           ],
           "label": "Undead",
-          "template_ids": []
+          "template_ids": [],
+          "while_lit": false
         }
       ],
       "weight_coins": 0

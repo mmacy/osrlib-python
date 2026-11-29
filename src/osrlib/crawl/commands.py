@@ -2233,7 +2233,10 @@ class UseItem(Command):
     It's legal while exploring and during an encounter. In battle, use an item with a
     `use_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] instead. Name the
     member in `character_id` and the item in `item_id`. Using an item identifies it and reveals
-    any curse. A magic sword that can light up when its wielder says so turns its light on or off.
+    any curse. A magic sword that can light up when its wielder says so, the sword +1, light or
+    the sword +1, flaming, turns its light on or off. A flaming sword whose flame burns deals fire
+    damage. The light has no duration, stays with the sword when it changes hands, and goes out
+    when no member carries the sword.
 
     A device is a wand, a staff, or a rod. `target_id` is the id of whoever the item is used on:
     the party member who drinks a potion, a creature for a staff of healing's touch, or an
@@ -3688,8 +3691,11 @@ class BattleDeclaration(_Model):
     they are, and the two keep their places in the marching order."""
     item_id: str | None = None
     """Which item a `use_item` declaration uses: a magic item's per-instance id for a potion, a
-    scroll, a wand, a staff, or a rod, or a mundane item's catalog id for a splash weapon thrown
-    at a group, like a flask of oil or a vial of holy water. The session refuses any other
+    scroll, a wand, a staff, a rod, or a sword that lights on command, or a mundane item's catalog
+    id for a splash weapon thrown at a group, like a flask of oil or a vial of holy water. A
+    declaration that names the sword +1, light or the sword +1, flaming gives the sword's command:
+    it lights the sword, or puts it out when it burns, in the magic phase, and it's the member's
+    action for the round. A flaming sword that burns deals fire from the next round on. The session refuses any other
     mundane item, like a torch or a rope, an item the member doesn't carry, or a magic item that
     can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
     the group, so a declaration with no `target_group_id` and an item the member can't throw
