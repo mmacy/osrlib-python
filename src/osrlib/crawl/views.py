@@ -166,13 +166,14 @@ from osrlib.crawl._feature_handles import (
 )
 from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
+from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl.adventure import Adventure
-from osrlib.crawl.battle import BattleState
+from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     BattleDeclaration,
     Command,
@@ -1292,9 +1293,11 @@ class EncounterGroupView(_Model):
 
     These are the members in the party's front rank toward this group who stand within 5' of it. The
     ranks toward a group are the living members sorted by their distance to it, nearest first, and cut
-    into rows of [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
-    A row never mixes distances. Arrival order, then marching order, decides who is in the front row,
-    so the member who got there in an earlier round stands in front of one who arrives later. This
+    into rows of [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width], which is
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] unless the party chose
+    fewer [`columns`][osrlib.crawl.party.Party.columns]. A row never mixes distances. Arrival order, then
+    marching order, decides who is in the front row, so the member who got there in an earlier round
+    stands in front of one who arrives later. This
     tuple then lists that row's members in marching order. It's always the same value as
     [`group_front_rank`][osrlib.crawl.battle.group_front_rank] for this group. During a round, each
     movement event, such as [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent], includes this
@@ -1303,7 +1306,7 @@ class EncounterGroupView(_Model):
     The session refuses a melee attack on this group by any other member with
     `battle.declaration.not_in_front_rank`, or with `combat.attack.out_of_reach` when the member is
     farther than 5' away, unless the same declaration's `move="close"` brings them into it. When this
-    tuple has fewer members than `formation_width`, a member who can reach the group this round can
+    tuple has fewer members than `rank_width`, a member who can reach the group this round can
     still take a place in it. [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]
     answers that for a plan you're building.
 
@@ -1407,7 +1410,8 @@ class EncounterView(_Model):
     The nearest group is the group that hasn't fled and has a living member, and that stands closest
     to any living member. When two are equally near, it's the one that comes first in `groups`. The
     ranks toward a group are the living members sorted by their distance to it and cut into rows of
-    `formation_width`, and this is the first row, however far away it stands. It's always the first
+    the party's rank width ([`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]), and this
+    is the first row, however far away it stands. It's always the first
     entry of `ranks`, or empty when `ranks` is. With the ruleset's `formation_width_limit` flag off,
     the row holds every living member at the nearest distance. Outside a battle, every member stands
     on the party line, so it's the party's first rank in marching order.
@@ -1482,7 +1486,9 @@ class EncounterView(_Model):
     order. The first row is `front_rank`, and the two come from the same code, so they always agree.
 
     The nearest group is the one `front_rank` measures toward. The rows are the living members sorted
-    by their distance to that group, and cut into rows of at most `formation_width`. A row never mixes
+    by their distance to that group, and cut into rows of at most
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width]: `formation_width`, or the party's
+    [`Party.columns`][osrlib.crawl.party.Party.columns] when that's smaller. A row never mixes
     distances, so a member who closed in alone, or fell back alone, has a row of their own even when it
     isn't full. Among members at the same distance, the member who got there in an earlier round
     stands in the earlier row, and marching order settles a tie. Every member stands on the line
@@ -1527,16 +1533,22 @@ class EncounterView(_Model):
     The width is the side of the largest square of open cells that includes the party's cell, times
     10', divided by 5' for each combatant
     ([`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]). The square holds only
-    cells of the space the party stands in, so a door or the edge of a room bounds it. A one-cell
+    cells of the space the party stands in, so a wall, a door, or the edge of a room where it meets a corridor
+    bounds it. An open edge between two areas bounds nothing, so a cell keyed apart inside a room leaves the room as
+    wide as before. A one-cell
     corridor gives 2, and so does a crossroads of one-cell corridors. A room gives twice its shorter
     side in cells: a 4 by 4 room gives 8, and a 2 by 8 room gives 4. The width comes from the party's
     cell, so it's set in an encounter before a battle starts, and it stays the same for the whole
-    fight. The ranks toward each group are rows this wide, so
+    fight. The ranks toward each group are rows no wider than this, so
     a group's [`front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] never holds more members
-    than this. Compare the two to show how many places are left in a group's front rank.
+    than this. A party that chose its [`Party.columns`][osrlib.crawl.party.Party.columns] stands in
+    narrower rows, as [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] states. Compare
+    a group's front rank with `rank_width` to show how many places are left in it.
 
     The width limits the monsters too. Each group's front rank of monsters is its first living
-    monsters, as many as this, and only they make melee attacks on the party."""
+    monsters, as many as this, and only they make melee attacks on the party. The party's `columns`
+    doesn't change it, so a party standing two abreast in a room six wide can be attacked by six
+    monsters at once."""
     party_free_round: bool = False
     """True in the round the party gets free after it surprised the monsters, while the monsters can't
     act. False in every other round, and outside a battle.
@@ -2050,6 +2062,40 @@ class PlayerView(_Model):
     the party has none."""
     party: tuple[MemberView, ...]
     """The party's character sheets, in marching order, the dead included."""
+    party_columns: int | None = None
+    """How many members the party chose to stand side by side at most, or `None` when it stands as many abreast as
+    the space allows. It's [`Party.columns`][osrlib.crawl.party.Party.columns], which
+    [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] sets. The players chose it, so it reveals nothing. A
+    `PlayerView` that osrlib 2.16.0 built has no `party_columns`, and it validates with `None`."""
+    party_columns_rejections: dict[str, tuple[Rejection, ...]] = {}
+    """Why the session would refuse a [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] now, for each value
+    it can take, keyed by the value: `"none"` for `columns=None`, then `"1"`, `"2"`, and so on up to the number of
+    members in the party, the dead included, or to `party_columns` when that's larger, as after a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember]. So the setting in force always has a key.
+
+    Read it to offer a choice of formation with the choices the session would refuse disabled. Each value is a tuple
+    of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `SetPartyColumns`
+    with that value gets, from the check the command runs. An empty tuple means that the session accepts it. In town
+    and while exploring, every entry is empty. In any other mode, every entry holds `session.command.wrong_mode`,
+    because the session refuses the command once an encounter has begun: a battle's ranks come from the setting when
+    the battle starts, and a member changes places in a battle only by the moves a round declares. A number that
+    isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built has no
+    `party_columns_rejections`, and it validates with the map empty."""
+    rank_width: int | None = None
+    """How many members stand side by side in each rank of the party, or `None` when nothing the players know
+    limits a rank.
+
+    In an encounter or a battle, it's the smaller of `party_columns` and the space's width,
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], so it's the space's width
+    when `party_columns` is unset. With the ruleset's `formation_width_limit` flag off, the space has no limit, so
+    it's `party_columns`. The ranks toward each group
+    ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this wide.
+
+    Outside an encounter, in town and while exploring, it's `party_columns`, so `None` when that's unset. The
+    session measures the space from cells the party may not have seen yet, so the view shows the space's width only
+    where `EncounterView.formation_width` already shows it. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with
+    it to draw the marching order: with `None`, every living member stands in one rank, capped by `party_columns`.
+    A `PlayerView` that osrlib 2.16.0 built has no `rank_width`, and it validates with `None`."""
     location: PartyLocation
     """Where the party is: the town, or a dungeon cell with its facing."""
     clock_rounds: int
@@ -2789,6 +2835,10 @@ def build_player_view(session) -> PlayerView:
         town_healing_mode_names=_town_healing_mode_names(session),
         town_healing_funds_gp=_temple_funds_gp(session),
         party=members,
+        party_columns=session.party.columns,
+        party_columns_rejections=_party_columns_offers(session),
+        # Outside an encounter the space's width would describe cells the party may not have seen.
+        rank_width=_rank_width(session) if session.encounter is not None else session.party.columns,
         location=session.dungeon_state.location,
         clock_rounds=session.clock.rounds,
         mode=session.mode.value,
@@ -2836,6 +2886,14 @@ def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
             if taker is not source
         }
         for source in members
+    }
+
+
+def _party_columns_offers(session) -> dict[str, tuple[Rejection, ...]]:
+    """The view's `party_columns_rejections`, from the check `SetPartyColumns` runs."""
+    values: list[int | None] = [None, *range(1, _most_columns(session) + 1)]
+    return {
+        "none" if value is None else str(value): tuple(_party_columns_rejections(session, value)) for value in values
     }
 
 

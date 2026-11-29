@@ -259,6 +259,7 @@ __all__ = [
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
+    "SetPartyColumns",
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
@@ -640,6 +641,99 @@ class ReorderParty(Command):
     [`PlayerView.party`][osrlib.crawl.views.PlayerView.party]. Marching order determines who a
     door trap springs on, who reaches into a cache, and who stands in the front rank when a
     fight starts. The session refuses any other list with `exploration.party.bad_order`."""
+
+
+class SetPartyColumns(Command):
+    """Choose how many members the party stands side by side, at most, or let the space decide.
+
+    The SRD leaves the party's formation to the players: "players may decide to move in a two-column
+    formation, with well-armoured characters in front, weaker characters in the middle, and a rear guard. The
+    group may define different standard marching orders for common situations (e.g. standard exploration,
+    combat, ...)". Without this command, the party stands as many abreast as the space allows, so in an open
+    room every member of a small party is in the front rank. Send `columns=2` and the party keeps two abreast
+    wherever the space is wider, so its back ranks stay out of melee until a member in front falls or moves.
+    Send `columns=None` to stand as wide as the space allows again.
+
+    The setting is [`Party.columns`][osrlib.crawl.party.Party.columns]. It lasts across battles, until you send
+    this command again, and it's saved with the party. Each rank of the party holds the smaller of `columns` and
+    the space's width, [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width]. The
+    monsters' front rank and an area's footprint keep the space's width, so the monsters that can reach a narrow
+    line are as many as before, and each member in front faces more of them.
+
+    Send it in town or while exploring, as you do [`ReorderParty`][osrlib.crawl.commands.ReorderParty]. The
+    session refuses it once an encounter has begun, because the battle's opening ranks come from the setting
+    when the battle starts, and a member changes places in a battle only by the moves a round declares. Read
+    [`PlayerView.party_columns_rejections`][osrlib.crawl.views.PlayerView.party_columns_rejections] to offer only
+    the values the session accepts now. The command takes no game time and rolls nothing.
+
+    Modes:
+        `town`, `exploring`
+
+    Rejections:
+        - `session.command.wrong_mode` - an encounter or battle is underway, or the session has ended.
+        - `exploration.party.bad_columns` - `columns` is less than 1, or more than the members in the party, the
+          dead included, and more than the setting in force. The `columns` param is the number sent, and
+          `max_columns` is the largest number the session accepts.
+
+    Events:
+        A [`PartyColumnsSetEvent`][osrlib.crawl.events.PartyColumnsSetEvent] with the new setting.
+        [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and in an encounter
+        [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width it gives where the
+        party stands.
+
+    Examples:
+        ```python
+        from osrlib.core.abilities import AbilityScore
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import Character
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import SetPartyColumns
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        members = [
+            Character(
+                name=name,
+                class_id="fighter",
+                race="human",
+                level=1,
+                xp=0,
+                scores={ability: 12 for ability in AbilityScore},
+                alignment=Alignment.LAWFUL,
+                max_hp=8,
+                current_hp=8,
+            )
+            for name in ("Hild", "Osric", "Brand")
+        ]
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=members), adventure, seed=7)
+
+        result = session.execute(SetPartyColumns(columns=2))
+        print(result.accepted, session.party.columns)
+        # True 2
+        print([[member.name for member in rank] for rank in session.party.ranks(6)])
+        # [['Hild', 'Osric'], ['Brand']]
+
+        too_wide = session.execute(SetPartyColumns(columns=4))
+        print(too_wide.rejections[0].code, too_wide.rejections[0].params)
+        # exploration.party.bad_columns {'columns': 4, 'max_columns': 3}
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
+
+    command_type: Literal["set_party_columns"] = "set_party_columns"
+    columns: int | None = None
+    """How many members stand side by side at most, from 1 to the number of members in the party, or `None` to
+    stand as many abreast as the space allows, which is how a party stands until it sends this command. The bound
+    counts the dead, because a dead member keeps a place in the party until a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes them out, and can be raised. So a setting sent while
+    every member lived can be sent again after a death. The setting in force is always accepted, even after a
+    `RemoveMember` leaves fewer members than it. A rank never holds more members than are living. The session
+    refuses any other number with `exploration.party.bad_columns`."""
 
 
 class OpenDoor(Command):
@@ -5308,6 +5402,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetCarryingTreasure,
     SetTrapState,
     TakeItems,
+    SetPartyColumns,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

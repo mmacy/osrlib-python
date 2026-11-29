@@ -106,6 +106,7 @@ def sample_event(event_class, code):
         "MemberAddedEvent": dict(character_id="character-0005", name="Ylva", class_id="fighter", level=1),
         "MemberRemovedEvent": dict(character_id="character-0002", name="Sable", given_to="character-0001"),
         "TrapStateSetEvent": dict(trap_ref="delve:1:pit_room", kind="room", state="disarmed", previous_state="armed"),
+        "PartyColumnsSetEvent": dict(columns=2),
         "LightEvent": dict(character_id="pc-1", source="torch"),
         "RestedEvent": dict(kind="night"),
         "FatigueEvent": dict(),

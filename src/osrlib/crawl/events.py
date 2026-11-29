@@ -154,6 +154,7 @@ __all__ = [
     "NpcPartySpawnedEvent",
     "ObjectiveCompletedEvent",
     "ObjectiveRevealedEvent",
+    "PartyColumnsSetEvent",
     "PartyLineMovedEvent",
     "PartyMovedEvent",
     "PartyRanksChangedEvent",
@@ -251,6 +252,31 @@ class PartyReorderedEvent(Event):
     order: tuple[str, ...]
     """Every member's id in the new marching order, front first, the same list the command
     gave."""
+
+
+class PartyColumnsSetEvent(Event):
+    """The party chose how many members it stands side by side, at most.
+
+    Emitted by [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns]. The setting is
+    [`Party.columns`][osrlib.crawl.party.Party.columns]. Nobody moves when it changes, because the command is sent
+    outside an encounter, where the ranks are only the marching order cut into rows.
+    [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows the setting after it, and
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width of each rank once an
+    encounter opens.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.party.columns_set"})
+    """The only message code this event uses."""
+
+    event_type: Literal["party_columns_set"] = "party_columns_set"
+    """The event type, `party_columns_set`, which identifies this class in serialized form."""
+    code: str = "exploration.party.columns_set"
+    """The message code, always `exploration.party.columns_set`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the players chose the formation."""
+    columns: int | None
+    """The new setting: how many members stand side by side at most, or `None` for as many as the space allows. It's
+    the number the command gave."""
 
 
 class LocationEnteredEvent(Event):
@@ -3372,6 +3398,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CarryingTreasureSetEvent,
     TrapStateSetEvent,
     ItemsTakenEvent,
+    PartyColumnsSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

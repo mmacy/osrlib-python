@@ -166,6 +166,7 @@ def sample_command(command_class):
         "SetCarryingTreasure": dict(character_id="character-0002", carrying=True),
         "SetTrapState": dict(dungeon_id="delve", level_number=1, area_id="pit_room", state="disarmed"),
         "TakeItems": dict(character_id="pc-2", from_id="pc-1", item_ids=("tinder_box",), coins={"gp": 3}),
+        "SetPartyColumns": dict(columns=2),
     }
     return command_class(**samples[command_class.__name__])
 
