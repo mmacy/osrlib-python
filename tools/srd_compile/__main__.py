@@ -106,6 +106,7 @@ def main() -> None:
     spells_data = spells.compile_spells(srd_dir, monsters_data["monsters"])
     apply_overrides(spells_data["spells"], load_overrides("spells.json"))
     spells.check_manual_targets(spells_data["spells"])
+    spells.check_area_scopes(spells_data["spells"])
     monsters.label_routines([monster for spell in spells_data["spells"] for monster in spell["conjured_monsters"]])
     _write(out_dir, "spells.json", SpellCatalog.model_validate(spells_data), spells.source_pages(srd_dir))
 

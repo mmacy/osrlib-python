@@ -3896,8 +3896,8 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
 
     The blow doesn't identify a magic weapon, because it makes no attack roll. An unidentified magic weapon deals the
     damage of the mundane weapon underneath, so the damage event's keys and amount say nothing about the enchantment.
-    No magic weapon in the catalog deals fire or acid, so that changes nothing lasting either. The blow applies no
-    on-hit effect, such as the energy-drain sword's, and engages nobody for *protection from evil*. The call draws the
+    The mundane weapon's damage source has no element, and neither does a magic weapon's in this code, which reads no
+    element from a magic weapon (#556). The blow applies no on-hit effect, such as the energy-drain sword's, and engages nobody for *protection from evil*. The call draws the
     damage roll from the combat stream.
     """
     attack = attack_facet(weapon) if isinstance(weapon, MagicItemInstance) and not weapon.identified else weapon
@@ -4083,7 +4083,7 @@ def _cast_targets(
         )
     ):
         if targeting.mode is TargetingMode.AREA and declaration.target_group_id is None:
-            return _party_area_targets(session, declaration, targeting, placement)
+            return _party_area_targets(session, declaration, mode, placement)
         group = _group_by_id(session, declaration.target_group_id)
         if group is None or group.fled:
             unknown = Rejection(code="battle.declaration.unknown_group", params={"character": declaration.character_id})
@@ -4130,16 +4130,23 @@ def _cast_targets(
     return targets, distance, []
 
 
-def _party_area_targets(session, declaration: BattleDeclaration, targeting, placement: _Placement):
+def _party_area_targets(session, declaration: BattleDeclaration, mode, placement: _Placement):
     """Resolve an area cast that names no group: an area centred on a party member, as `_cast_targets` returns it.
 
     The centre is the one member named in `targets`, or the caster when `targets` is empty, and the area covers
     what `_party_area` gives. The distance the spell's range is checked against is the caster's distance to the
-    centre. More than one id gets `magic.cast.target_count`, with the mode's key as `mode`, 1 as `expected`, and the
-    number of ids as `supplied`. An id that isn't
-    a party member gets `magic.cast.unknown_target`, after the checks of `_party_members._named_spell_target`, so an
-    invisible member other than the caster gets `battle.declaration.invisible_target`. The call reads state and takes
-    no draw.
+    centre. These refusals come in this order:
+
+    - More than one id gets `magic.cast.target_count`, with the mode's key as `mode`, 1 as `expected`, and the
+      number of ids as `supplied`.
+    - An id that isn't a party member gets `magic.cast.unknown_target`, after the checks of
+      `_party_members._named_spell_target`, so an invisible member other than the caster gets
+      `battle.declaration.invisible_target`.
+    - A usage whose area is the caster's own, one with the `includes_caster` param such as *protection from evil
+      10' radius*, whose range is "10’ around the caster", is always centred on the caster. Another member's id gets
+      `battle.declaration.area_around_caster`, with that id as `target`.
+
+    The call reads state and takes no draw.
     """
     caster_id = declaration.character_id
     if len(declaration.targets) > 1:
@@ -4152,9 +4159,21 @@ def _party_area_targets(session, declaration: BattleDeclaration, targeting, plac
     entity, group, refused = _party_members._named_spell_target(session, centre_id, in_battle=True, caster_id=caster_id)
     if refused is None and (group is not None or isinstance(entity, str) or centre_id not in placement.order):
         refused = Rejection(code="magic.cast.unknown_target", params={"target": centre_id})
+    params = mode.effect.params if mode.effect is not None else {}
+    if refused is None and centre_id != caster_id and _flag_param(params, "includes_caster"):
+        refused = Rejection(code="battle.declaration.area_around_caster", params={"target": centre_id})
     if refused is not None:
         return [], None, [refused]
-    targets = _party_area(session, centre_id, targeting.shape, targeting.dimensions, placement)
+    targeting = mode.targeting
+    targets = _party_area(
+        session,
+        centre_id,
+        targeting.shape,
+        targeting.dimensions,
+        placement,
+        scope=str(params.get("area_scope", "all")),
+        excludes_in_melee=_flag_param(params, "excludes_in_melee"),
+    )
     return targets, placement.between(caster_id, centre_id), []
 
 
@@ -4241,17 +4260,38 @@ def _row_depths(rows: Sequence[Sequence[str]], group, placement: _Placement) -> 
     return depths
 
 
-def _party_area(session, centre_id: str, shape: str | None, dimensions: Mapping[str, Any], placement: _Placement):
+def _party_area(
+    session,
+    centre_id: str,
+    shape: str | None,
+    dimensions: Mapping[str, Any],
+    placement: _Placement,
+    *,
+    scope: str = "all",
+    excludes_in_melee: bool = False,
+):
     """The creatures an area centred on a party member covers: members by their rows, then monsters in melee.
 
     The rows are the party's ranks toward the nearest group, the rows `EncounterView.ranks` shows, at the depths
     `_row_depths` gives them. The area reaches half its extent from the centre's row each way: a sphere's radius, or
     half of a square's side or a line's length (see `_area_extent_feet`). It covers every living member of each row
     whose depth is within that reach of the centre's row, so a 10' radius centred on a member covers their row and
-    the rows 10' in front and behind. Under the ruleset's `aoe_friendly_fire` it also catches the living members of
-    each group's front rank whose party front rank toward that group has a covered member, when the monsters, 5'
-    beyond that member, are within the reach too. That's the mirror of the friendly fire an area aimed at a group
-    deals to the members fighting it. The call reads state and takes no draw.
+    the rows 10' in front and behind. An area aimed at a group covers `ceil(span / 10)` rows from the front instead
+    (see `_area_rows`), so a 10' radius covers two rows there and reaches three rows here.
+
+    `scope` is the usage's `area_scope`, which says which creatures the spell's page names:
+
+    - `"all"`, as *resist cold*'s "All creatures within range": the covered members, and under the ruleset's
+      `aoe_friendly_fire` the living members of each group's front rank whose party front rank toward that group has
+      a covered member, when the monsters, 5' beyond that member, are within the reach too. That's the mirror of
+      the friendly fire an area aimed at a group deals to the members fighting it. A usage with no `area_scope`, such
+      as one an adventure bundles, has this scope.
+    - `"allies"`, as *protection from evil 10' radius*'s "the caster and all allies within 10’": the covered members
+      only. With `excludes_in_melee`, as *bless*'s "Allies ... who are not yet in melee", a member in the front rank
+      of a group within 5' is left out.
+    - `"enemies"`, as *blight*'s "enemies within a 20’ square area": only the monsters that `"all"` would catch.
+
+    The call reads state and takes no draw.
 
     Returns:
         The covered members in marching order, then the caught monsters in the encounter's group order and each
@@ -4264,8 +4304,20 @@ def _party_area(session, centre_id: str, shape: str | None, dimensions: Mapping[
     reach = _area_extent_feet(shape, dimensions) // 2
     centre = depth_of[centre_id]
     covered = {member_id for member_id, depth in depth_of.items() if abs(depth - centre) <= reach}
-    creatures: list = [session.member(member_id) for member_id in placement.order if member_id in covered]
-    if not session.ruleset.aoe_friendly_fire:
+    in_melee = {
+        member_id
+        for group in session.encounter.groups
+        if not group.fled and _living_monsters(session, group)
+        for member_id in _reachable_front_rank(group, placement)
+    }
+    creatures: list = []
+    if scope != "enemies":
+        creatures = [
+            session.member(member_id)
+            for member_id in placement.order
+            if member_id in covered and not (excludes_in_melee and member_id in in_melee)
+        ]
+    if scope == "allies" or not session.ruleset.aoe_friendly_fire:
         return creatures
     for group in session.encounter.groups:
         if group.fled:

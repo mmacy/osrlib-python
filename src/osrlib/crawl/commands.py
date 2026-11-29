@@ -3112,22 +3112,38 @@ class BattleDeclaration(_Model):
     A `cast` or a scroll read of a spell whose area covers creatures, such as *protection from evil
     10' radius*, *bless*, or *fire ball*, can leave this field unset to centre the area on the party.
     The centre is the one member named in `targets`, or the caster when `targets` is empty, and the
-    spell's range is checked against the caster's distance to that member. The area covers each
-    living member whose rank, among the rows that
-    [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within half the
-    area's extent of the centre's rank: a sphere's radius, or half a square's side. The rows count
-    as 10' apart, as a cell is deep, and a row that stands farther back starts at its own distance.
-    So a 10' radius centred on a member in the second row of a 10' corridor covers the first three
-    rows, and one centred on the third row covers the second and third. Under the ruleset's
-    [`aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire], the area also catches the
-    monsters of a group's front rank that fight a covered member, when they stand within its reach,
-    5' beyond that member. The session refuses more than one id in `targets` with
-    `magic.cast.target_count`, and an id that isn't a living party member with
-    `magic.cast.unknown_target`. A spell works the same on either side, so a *fire ball* centred on
-    the party burns the members it covers. To learn which centres the session accepts, judge the
-    cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
-    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`, at
-    the member ids, and with one whose `target_field` is `"target_group_id"`, at the group ids.
+    spell's range is checked against the caster's distance to that member. A spell whose area is
+    the caster's own, such as *protection from evil 10' radius*, whose range is "10’ around the
+    caster", is always centred on the caster, and the session refuses another member's id with
+    `battle.declaration.area_around_caster`. The area reaches each living member whose rank, among
+    the rows that [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within
+    half the area's extent of the centre's rank: a sphere's radius, or half a square's side. The
+    rows count as 10' apart, as a cell is deep, and a row that stands farther back starts at its
+    own distance. So a 10' radius centred on a member in the second row of a 10' corridor reaches
+    the first three rows, and one centred on the third row reaches the second and third. An area
+    aimed at a group covers `ceil(span / 10)` rows from the front instead, so the same radius covers
+    two rows there.
+
+    Which creatures in its reach the area covers comes from the spell's page, as the usage's
+    `area_scope` param states it:
+
+    - `"allies"`, such as *protection from evil 10' radius*'s "the caster and all allies within
+      10’": the members it reaches. *Bless* says "Allies ... who are not yet in melee", so it
+      leaves out a member in the front rank of a group within 5'.
+    - `"all"`, such as *resist cold*'s "All creatures within range" or *fire ball*'s "Creatures
+      caught in the fire ball": the members it reaches and, under the ruleset's
+      [`aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire], the monsters of a
+      group's front rank that fight a member it reaches, when they stand within its reach, 5'
+      beyond that member. So a *fire ball* centred on the party burns the members it covers.
+    - `"enemies"`, such as *blight*'s "enemies within a 20’ square area": only those monsters.
+
+    An area aimed at a group takes the group as it always has, whatever its `area_scope`. The
+    session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
+    isn't a living party member with `magic.cast.unknown_target`. To learn which centres the session
+    accepts, judge the cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]
+    with a [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is
+    `"targets"`, at the member ids, and with one whose `target_field` is `"target_group_id"`, at the
+    group ids.
 
     Some spell modes affect a total number of Hit Dice, like *sleep*'s. Their targeting mode is
     `hd_budget`. A `cast` in such a mode can set either this field or `targets`. With this field,

@@ -189,17 +189,50 @@ class TestSpotChecks:
             (6, "round"),
         }
 
-    def test_override_provenance_records_only_manual_targets(self):
-        """The only spell overrides are the `manual_target` of each manual mode (#423), and each is recorded."""
+    def test_override_provenance_records_manual_targets_and_area_scopes(self):
+        """The spell overrides are each manual mode's `manual_target` (#423) and each area mode's `area_scope` (#434).
+
+        *Bless* has no other params on either form, so its overrides set the params whole.
+        """
+        whole = {"bless": ("modes.0.effect.params", "reversed_form.modes.0.effect.params")}
         for spell in load_spells().spells:
-            expected = [f"modes.{index}.manual_target" for index, mode in enumerate(spell.modes) if mode.manual]
+            forms = [("modes", spell.modes)]
             if spell.reversed_form is not None:
-                expected += [
-                    f"reversed_form.modes.{index}.manual_target"
-                    for index, mode in enumerate(spell.reversed_form.modes)
-                    if mode.manual
-                ]
+                forms.append(("reversed_form.modes", spell.reversed_form.modes))
+            expected = list(whole.get(spell.id, ()))
+            for path, modes in forms:
+                for index, mode in enumerate(modes):
+                    if mode.manual:
+                        expected.append(f"{path}.{index}.manual_target")
+                    elif mode.targeting is not None and mode.targeting.mode.value == "area":
+                        if f"{path}.{index}.effect.params" not in expected:
+                            expected.append(f"{path}.{index}.effect.params.area_scope")
             assert spell.overrides_applied == tuple(sorted(expected)), spell.id
+
+    def test_every_area_mode_has_its_page_s_scope(self):
+        """Each area usage covers the creatures its page names: allies, enemies, or every creature in the area."""
+        scopes = {}
+        for spell in load_spells().spells:
+            for reversed_form in (False, True):
+                if reversed_form and spell.reversed_form is None:
+                    continue
+                modes = spell.reversed_form.modes if reversed_form else spell.modes
+                for mode in modes:
+                    if mode.targeting is not None and mode.targeting.mode.value == "area":
+                        scopes[(spell.id, reversed_form)] = mode.effect.params["area_scope"]
+        assert scopes == {
+            ("bless", False): "allies",
+            ("bless", True): "enemies",
+            ("dispel_magic", False): "all",
+            ("fire_ball", False): "all",
+            ("invisibility_10_radius", False): "all",
+            ("lightning_bolt", False): "all",
+            ("protection_from_evil_10_radius_c", False): "allies",
+            ("protection_from_evil_10_radius_mu", False): "allies",
+            ("resist_cold", False): "all",
+            ("web", False): "all",
+        }
+        assert load_spells().get("bless").mode("battle").effect.params["excludes_in_melee"] is True
 
 
 class TestModelGuards:

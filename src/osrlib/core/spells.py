@@ -658,7 +658,8 @@ class SpellEffect(_Model):
         catalog = load_spells()
         fire_ball = catalog.get("fire_ball").mode("damage").effect
         assert fire_ball.kind == "damage"
-        assert fire_ball.params == {"dice_per_level": "1d6", "element": "fire"}  # 1d6 per caster level
+        assert fire_ball.params["dice_per_level"] == "1d6"  # 1d6 per caster level
+        assert fire_ball.params["element"] == "fire"
 
         blind = catalog.get("light_mu").mode("blind").effect
         assert (blind.kind, blind.condition) == ("condition", Condition.BLIND)
@@ -715,8 +716,11 @@ class SpellEffect(_Model):
     [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:
 
     - Every kind: `excludes_undead`, `undead_only`, `person_gate`, `arcane_caster_only`, `hd_bonus_required`,
-      `excludes_hd_4_plus`, and `includes_caster` are flags. With `hd_bonus_required`, `hd_count` is a whole
-      number.
+      `excludes_hd_4_plus`, `includes_caster`, and `excludes_in_melee` are flags. With `hd_bonus_required`,
+      `hd_count` is a whole number. `area_scope` is `"allies"`, `"enemies"`, or `"all"`: which creatures an `area`
+      mode's page says it covers. A battle reads it, and `excludes_in_melee`, when a member centres the area on the
+      party (see [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id]).
+      Every built-in `area` mode has an `area_scope`.
     - `damage`: `destructive` and `touch_attack` are flags. With `missiles_base` or `touch_attack`, `dice` is
       required and can't roll below 0, because each roll is dealt as damage. Otherwise `dice_per_level` is a dice
       expression, or `dice` is required when there's no `dice_per_level`.
@@ -3557,6 +3561,8 @@ def _effect_params(params: Mapping[str, Any]) -> dict[str, Any]:
         "escape_unit",
         "augmented_strength_rounds",
         "giant_strength_rounds",
+        "area_scope",
+        "excludes_in_melee",
     }
     return {key: value for key, value in params.items() if key not in consumed}
 
@@ -3671,6 +3677,9 @@ def _check_eligibility_params(params: Mapping[str, Any]) -> None:
     if _flag_param(params, "hd_bonus_required"):
         _whole_number_param(params, "hd_count", 4)
     _flag_param(params, "includes_caster")
+    _flag_param(params, "excludes_in_melee")
+    if "area_scope" in params and params["area_scope"] not in ("allies", "enemies", "all"):
+        raise ValueError(f"area_scope has to be 'allies', 'enemies', or 'all', got {params['area_scope']!r}")
 
 
 def _check_damage_params(spell_id: str, effect: SpellEffect) -> None:

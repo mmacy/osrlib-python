@@ -97,33 +97,93 @@ class TestAWardCentredOnTheCaster:
         assert named(game, TAM[0]) in warded(game)
 
 
-class TestAWardCentredOnAnotherMember:
-    def test_it_is_centred_on_the_member_named_in_targets(self):
-        """Centred on Nim in the second row, the ward reaches the first and third rows."""
+class TestTheCentre:
+    def test_an_area_is_centred_on_the_member_named_in_targets(self):
+        """*Invisibility 10' radius* centred on Nim in the second row reaches the first and third rows."""
+        game = battle(spells={WREN[0]: ("invisibility_10_radius",)}, levels=LEVELS)
+        hold_monsters(game)
+        cast = declare(
+            named(game, WREN[0]),
+            "cast",
+            spell_id="invisibility_10_radius",
+            spell_mode="invisibility",
+            targets=(named(game, NIM[0]),),
+        )
+
+        play(game, cast)
+
+        assert warded(game, "invisibility") == ids(game, *WALK)
+
+    def test_a_ward_around_the_caster_is_refused_on_another_member(self):
+        """The ward's page gives its range as "10’ around the caster", so its centre is always the caster."""
+        game = ward_battle()
+        nim = named(game, NIM[0])
+
+        assert refused(game, ward(game, nim)) == [
+            ("battle.declaration.area_around_caster", {"target": nim, "character": named(game, TAM[0])})
+        ]
+
+    def test_a_ward_that_names_its_caster_is_centred_on_the_caster(self):
         game = ward_battle()
 
-        play(game, ward(game, named(game, NIM[0])))
+        play(game, ward(game, named(game, TAM[0])))
 
-        assert warded(game) == ids(game, *WALK)
+        assert warded(game) == ids(game, NIM, AELIN, WREN, TAM)
 
     def test_a_centre_beyond_the_spells_range_is_refused(self):
-        """The ward's range is 10' around the caster. Hild's close takes her 20' from Tam."""
-        game = ward_battle(distance=60)
+        """*Bless* reaches 60'. Hild closes 20' a round, so her fourth close takes her 80' from Tam."""
+        game = ward_battle(distance=120)
         hild = named(game, HILD[0])
+        for _ in range(3):
+            play(game, close(game, hild))
+        bless = declare(named(game, TAM[0]), "cast", spell_id="bless", spell_mode="battle", targets=(hild,))
 
-        rejections = refused(game, close(game, hild), ward(game, hild))
+        assert [code for code, _ in refused(game, close(game, hild), bless)] == ["magic.cast.out_of_range"]
 
-        assert [code for code, _ in rejections] == ["magic.cast.out_of_range"]
+
+FRONT = (TAM, HILD, OSRIC, NIM, AELIN, WREN)
+"""Tam leads, so the cleric stands in the front row with Hild, in melee when the goblins are 5' away."""
 
 
 class TestMonstersInMelee:
-    def test_a_ward_centred_on_the_front_row_catches_the_goblins_it_fights(self):
-        """Under `aoe_friendly_fire` the area also takes the monsters 5' beyond a covered member of the front row."""
-        game = ward_battle(distance=5)
+    """An area covers the monsters in melee with a covered member only when its page names every creature in it."""
 
-        play(game, ward(game, named(game, HILD[0])))
+    def test_resist_cold_from_the_front_row_catches_the_goblins_it_fights(self):
+        """*Resist cold*'s page says "All creatures within range", so it takes the monsters 5' beyond the front row."""
+        game = ward_battle(roster=FRONT, distance=5)
 
-        assert warded(game) == ids(game, HILD, OSRIC, NIM, AELIN, TAM) | set(game.encounter.groups[0].monster_ids)
+        play(game, declare(named(game, TAM[0]), "cast", spell_id="resist_cold", spell_mode="resist"))
+
+        assert set(_goblins(game)) <= warded(game, "resist_cold")
+
+    def test_a_ward_from_the_front_row_wards_no_goblin(self):
+        """The ward's page says "the caster and all allies within 10’", so it covers members only."""
+        game = ward_battle(roster=FRONT, distance=5)
+
+        play(game, ward(game))
+
+        assert warded(game) == ids(game, TAM, HILD, OSRIC, NIM)
+
+    def test_bless_leaves_out_the_members_in_melee_and_the_goblins(self):
+        """*Bless*'s page says "Allies within a 20’ square area who are not yet in melee"."""
+        game = ward_battle(roster=FRONT, distance=5)
+        bless = declare(
+            named(game, TAM[0]), "cast", spell_id="bless", spell_mode="battle", targets=(named(game, NIM[0]),)
+        )
+
+        play(game, bless)
+
+        assert warded(game, "bless") == ids(game, OSRIC, NIM, AELIN, WREN)
+
+    def test_blight_centred_on_the_party_takes_only_the_goblins_in_melee(self):
+        """*Blight*'s page says "enemies within a 20’ square area", so it covers no member."""
+        game = ward_battle(roster=FRONT, distance=5)
+        blight = declare(named(game, TAM[0]), "cast", spell_id="bless", spell_mode="battle", reversed=True)
+
+        events = play(game, blight)
+
+        cast = next(event for event in events if event.code == "magic.cast.cast")
+        assert set(cast.target_ids) == set(_goblins(game))
 
     def test_a_ward_centred_two_rows_back_leaves_the_goblins_out(self):
         """The goblins stand 25' from Tam's row, past the ward's 10'."""
@@ -131,14 +191,14 @@ class TestMonstersInMelee:
 
         play(game, ward(game))
 
-        assert not warded(game) & set(game.encounter.groups[0].monster_ids)
+        assert not warded(game) & set(_goblins(game))
 
     def test_with_friendly_fire_off_no_monster_is_caught(self):
-        game = ward_battle(distance=5, ruleset=Ruleset(aoe_friendly_fire=False))
+        game = ward_battle(roster=FRONT, distance=5, ruleset=Ruleset(aoe_friendly_fire=False))
 
-        play(game, ward(game, named(game, HILD[0])))
+        play(game, declare(named(game, TAM[0]), "cast", spell_id="resist_cold", spell_mode="resist"))
 
-        assert not warded(game) & set(game.encounter.groups[0].monster_ids)
+        assert not warded(game, "resist_cold") & set(_goblins(game))
 
 
 class TestOtherAreas:
@@ -187,7 +247,7 @@ class TestOtherAreas:
             game, declare(named(game, TAM[0]), "cast", spell_id=WARD, spell_mode="ward", target_group_id=group_id(game))
         )
 
-        assert set(game.encounter.groups[0].monster_ids) <= warded(game)
+        assert set(_goblins(game)) <= warded(game)
 
 
 def _goblins(game: GameSession) -> list[str]:
@@ -234,7 +294,7 @@ class TestACandidateJudgementOffersTheParty:
 
         members, groups = preview.candidates
         assert members.rejections[tam] == ()
-        assert [rejection.code for rejection in members.rejections[hild]] == ["magic.cast.out_of_range"]
+        assert [rejection.code for rejection in members.rejections[hild]] == ["battle.declaration.area_around_caster"]
         assert [rejection.code for rejection in members.rejections[_goblins(game)[0]]] == ["magic.cast.unknown_target"]
         # The goblins stand 60' away, past the ward's 10'.
         assert [rejection.code for rejection in groups.rejections[group_id(game)]] == ["magic.cast.out_of_range"]

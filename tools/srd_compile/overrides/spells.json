@@ -451,5 +451,80 @@
     "set": {
       "modes.0.manual_target": "object_or_place"
     }
+  },
+  {
+    "id": "bless",
+    "reason": "area_scope: Range: 60’. The page says: 'Battle: Allies within a 20’ square area who are not yet in melee gain a +1 bonus to attack and damage rolls'. The area helps allies only, and excludes_in_melee leaves out allies who are in melee. The page gives the battle usage no other params, so the override sets them whole.",
+    "set": {
+      "modes.0.effect.params": {
+        "area_scope": "allies",
+        "excludes_in_melee": true
+      }
+    }
+  },
+  {
+    "id": "bless",
+    "reason": "area_scope: Range: 60’. The page says: 'Incurs a -1 penalty to morale checks, attack rolls, and damage rolls of enemies within a 20’ square area.' The area harms enemies only. The page gives the battle usage no other params, so the override sets them whole.",
+    "set": {
+      "reversed_form.modes.0.effect.params": {
+        "area_scope": "enemies"
+      }
+    }
+  },
+  {
+    "id": "dispel_magic",
+    "reason": "area_scope: Range: 120’. The page says: 'Dispel magic ends spell effects within a 20’ cube area.' Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
+  },
+  {
+    "id": "fire_ball",
+    "reason": "area_scope: Range: 240’. The page says: 'Creatures caught in the fire ball suffer 1d6 damage per level of the caster'. Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
+  },
+  {
+    "id": "invisibility_10_radius",
+    "reason": "area_scope: Range: 120’. The page says: 'A selected creature and all creatures within 10’ of it become invisible'. Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
+  },
+  {
+    "id": "lightning_bolt",
+    "reason": "area_scope: Range: 180’. The page says: 'Creatures caught in the lightning bolt suffer 1d6 damage per level of the caster'. Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
+  },
+  {
+    "id": "protection_from_evil_10_radius_c",
+    "reason": "area_scope: Range: 10’ around the caster. The page says: 'This spell wards the caster and all allies within 10’ from attacks by creatures of another alignment'. The area helps the caster's allies only.",
+    "set": {
+      "modes.0.effect.params.area_scope": "allies"
+    }
+  },
+  {
+    "id": "protection_from_evil_10_radius_mu",
+    "reason": "area_scope: Range: 10’ around the caster. The page says: 'This spell wards the caster and all allies within 10’ from attacks by creatures of another alignment'. The area helps the caster's allies only.",
+    "set": {
+      "modes.0.effect.params.area_scope": "allies"
+    }
+  },
+  {
+    "id": "resist_cold",
+    "reason": "area_scope: Range: 30’. The page says: 'All creatures within range are protected from cold'. Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
+  },
+  {
+    "id": "web",
+    "reason": "area_scope: Range: 10’. The page says: 'Creatures caught within a web become entangled among the gluey fibres.' Every creature in the area is covered.",
+    "set": {
+      "modes.0.effect.params.area_scope": "all"
+    }
   }
 ]
