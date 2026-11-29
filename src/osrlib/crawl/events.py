@@ -174,6 +174,7 @@ __all__ = [
     "TimeAdvancedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
+    "AreaResolvedEvent",
     "TreasureSoldEvent",
     "TriggerFiredEvent",
     "WanderingCheckEvent",
@@ -3407,6 +3408,34 @@ class CarryingTreasureSetEvent(Event):
     """The judgment now: true when the member is carrying a significant amount of treasure."""
 
 
+class AreaResolvedEvent(Event):
+    """A referee resolved a keyed area.
+
+    Emitted by the referee's [`ResolveArea`][osrlib.crawl.commands.ResolveArea] when the area wasn't
+    resolved. It has referee visibility, because the players didn't see the monsters go. The player view
+    shows the change only once the party is in the area: no encounter opens, and the area's caches are no
+    longer guarded.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.area.resolved"})
+    """The only message code this event uses."""
+
+    event_type: Literal["area_resolved"] = "area_resolved"
+    """The event type, `area_resolved`, which identifies this class in serialized form."""
+    code: str = "session.area.resolved"
+    """The message code, always `session.area.resolved`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event records a referee's ruling."""
+    area_ref: str
+    """Which area this is, as `"<dungeon id>:<level number>:<area id>"`, the reference that
+    [`DungeonState.resolved_encounters`][osrlib.crawl.dungeon.DungeonState.resolved_encounters] lists."""
+    forgotten_monster_ids: tuple[str, ...] = ()
+    """The ids of the monsters the area had recorded, in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups], which the area no
+    longer has. They stay in `session.monsters`. It's empty for an area whose monsters the party never
+    met."""
+
+
 class TrapStateSetEvent(Event):
     """A referee set a trap's state.
 
@@ -3587,6 +3616,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyColumnsSetEvent,
     HitEffectDueEvent,
     HiddenStateSetEvent,
+    AreaResolvedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

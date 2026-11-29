@@ -259,6 +259,7 @@ __all__ = [
     "RemoveItem",
     "RemoveMember",
     "RemoveTreasureTrap",
+    "ResolveArea",
     "ReorderParty",
     "ResolveBattleRound",
     "Rest",
@@ -5169,8 +5170,8 @@ class EndEncounter(Command):
     the encounter opens with them again the next time the party walks in, until every one of them
     is slain or driven off. The party stays where it is. To clear the area, set `resolve_area` to
     `True`, which marks the area resolved and forgets its monsters. The command is legal only while
-    an encounter is open, so you can't use it to resolve an area after its encounter has
-    closed.
+    an encounter is open. To resolve an area at any other time, send
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea].
 
     Set `outcome` to `"parley"` when the two sides came to terms, or `"departed"` when one side
     left the other. It has no default.
@@ -5999,6 +6000,63 @@ class CompleteQuest(Command):
     interpreter never sets it, because it issues the rewards as commands of their own."""
 
 
+class ResolveArea(Command):
+    """Referee: clear a keyed area of its monsters, whether or not the party has met them.
+
+    Use it when something elsewhere in the adventure sends the monsters away: the party bargained with
+    their master, the monsters left to hunt, or you rule that they gave up their treasure. Name the area
+    by its level and id. It doesn't have to be near the party, and the party doesn't have to have entered
+    it. The command marks the area resolved, as an [`EndEncounter`][osrlib.crawl.commands.EndEncounter]
+    with `resolve_area=True` does, and forgets the monsters the area had recorded in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups]. From then on no
+    monsters spawn when the party enters the area, and its treasure caches and its lair hoard, if the
+    session has rolled it, are no longer guarded. The session doesn't roll a hoard for monsters it never
+    spawned. The recorded monsters stay in `session.monsters`, as slain monsters do, and nothing else
+    refers to them. The command rolls nothing and spends no time. It's legal in every mode, `game_over`
+    and `victory` included.
+
+    Resolving an area that is already resolved is accepted, changes nothing, and emits no event, so a
+    repeatable trigger can send it.
+
+    An adventure document can contain this command as an authored consequence, so a trigger can clear a
+    room before the party reaches it, such as when a flag records that the party freed the prisoners.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or `level_number`
+          matches no level in it.
+        - `session.command.unknown_area` - `area_id` matches no area on that level.
+        - `session.area.no_encounter` - the area has no keyed encounter to resolve.
+        - `session.area.encounter_open` - the encounter open now came from this area. Close it with
+          `EndEncounter`, whose `resolve_area` resolves the area as it closes.
+
+    Events:
+        An [`AreaResolvedEvent`][osrlib.crawl.events.AreaResolvedEvent] at referee visibility when
+        the area wasn't resolved, and otherwise none.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import ResolveArea
+
+        command = ResolveArea(dungeon_id="crypt", level_number=1, area_id="guardroom")
+        print(command.command_type, command.area_id)
+        # resolve_area guardroom
+        ```
+    """
+
+    command_type: Literal["resolve_area"] = "resolve_area"
+    dungeon_id: str
+    """Which dungeon the area is in, by [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec]. It doesn't
+    have to be the dungeon the party is in."""
+    level_number: int = Field(ge=1)
+    """Which level of that dungeon, counting from 1."""
+    area_id: str
+    """The [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec] of the area to resolve, as the adventure
+    document writes it."""
+
+
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     MoveParty,
     TurnParty,
@@ -6070,6 +6128,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ClearMemberCondition,
     SetHiddenState,
     IncrementFlag,
+    ResolveArea,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -6121,6 +6180,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetTrapState,
     SetHiddenState,
     IncrementFlag,
+    ResolveArea,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -6179,7 +6239,8 @@ ConsequenceCommand = Annotated[
     | RemoveCoins
     | SetTrapState
     | SetHiddenState
-    | IncrementFlag,
+    | IncrementFlag
+    | ResolveArea,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

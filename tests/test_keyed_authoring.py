@@ -82,3 +82,301 @@ class TestCarriedTreasure:
         assert "encounter.loot.dropped" not in [event.code for event in result.events]
         assert DEN_REF in game.dungeon_state.resolved_encounters
         assert not game.view(Visibility.PLAYER).piles
+
+
+# ---------------------------------------------------------------------- #483: a conditional encounter
+
+
+def flag_is(value: str = "home"):
+    from osrlib.crawl.gates import FlagEqualsCondition
+
+    return FlagEqualsCondition(key="den.home", value=value)
+
+
+def set_flag(game: GameSession, value: str = "home") -> None:
+    from osrlib.crawl.commands import SetFlag
+
+    assert game.execute(SetFlag(key="den.home", value=value)).accepted
+
+
+def chest_handle(game: GameSession) -> str:
+    level = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+    return next(feature.id for feature in level.features if feature.kind == "treasure_cache")
+
+
+def all_streams(game: GameSession) -> dict:
+    return {key: state.model_dump(mode="json") for key, state in game.streams.export_states().items()}
+
+
+class TestRequires:
+    def test_when_the_condition_fails_nobody_is_home(self):
+        game = new_game(goblins(requires=flag_is()))
+        walk_to(game, 5)
+        before = all_streams(game)
+        result = enter_den(game)
+        assert game.encounter is None
+        assert "encounter.started" not in [event.code for event in result.events]
+        assert DEN_REF not in game.dungeon_state.keyed_groups
+        assert DEN_REF not in game.dungeon_state.resolved_encounters
+        assert game.dungeon_state.entry_checked_area == DEN_REF
+        assert all_streams(game) == before
+        assert not game.monsters
+
+    def test_with_nobody_home_the_chest_isnt_guarded(self):
+        game = new_game(goblins(requires=flag_is()))
+        enter_den(game)
+        walk_to(game, 7)
+        assert game.view(Visibility.PLAYER).features_here == (chest_handle(game),)
+
+    def test_the_monsters_are_met_when_it_holds_on_a_later_entry(self):
+        game = new_game(goblins(requires=flag_is()))
+        enter_den(game)
+        set_flag(game)
+        assert game.encounter is None, "the condition is read when the party enters"
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        result = game.execute(MoveParty(direction=EAST))
+        assert "encounter.started" in [event.code for event in result.events]
+        assert len(game.encounter.groups[0].monster_ids) == 6
+
+    def test_survivors_are_away_while_it_fails_and_back_when_it_holds(self):
+        game = new_game(goblins(requires=flag_is()))
+        set_flag(game)
+        enter_den(game)
+        first = list(game.encounter.groups[0].monster_ids)
+        assert game.execute(EndEncounter(outcome="departed")).accepted
+        set_flag(game, "away")
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is None
+        assert DEN_REF not in game.dungeon_state.resolved_encounters
+        walk_to(game, 7)
+        assert game.view(Visibility.PLAYER).features_here == (chest_handle(game),)
+        set_flag(game)
+        walk_to(game, 5)
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter.groups[0].monster_ids == first
+
+    def test_an_item_condition(self):
+        from osrlib.crawl.commands import GrantItem
+        from osrlib.crawl.gates import HasItemCondition
+
+        game = new_game(goblins(requires=HasItemCondition(item_id="holy_water")))
+        enter_den(game)
+        assert game.encounter is None
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.execute(GrantItem(character_id="character-0001", item_id="holy_water")).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is not None
+
+    def test_an_effect_condition(self):
+        from osrlib.crawl.commands import GrantItem, LightSource
+        from osrlib.crawl.gates import EffectActiveCondition
+
+        game = new_game(goblins(requires=EffectActiveCondition(kind="light")))
+        enter_den(game)
+        assert game.encounter is None
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        for item_id in ("torch", "tinder_box"):
+            assert game.execute(GrantItem(character_id="character-0001", item_id=item_id)).accepted
+        lit = game.execute(LightSource(character_id="character-0001", item_id="torch", until_lit=True))
+        assert "exploration.light.lit" in [event.code for event in lit.events]
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is not None
+
+    def test_a_condition_that_consumes_is_refused(self):
+        import pytest
+        from pydantic import ValidationError
+
+        from osrlib.crawl.gates import HasItemCondition
+
+        with pytest.raises(ValidationError, match="consumes"):
+            goblins(requires=HasItemCondition(item_id="holy_water", consumes=True))
+
+    def test_an_unknown_item_is_refused_when_the_session_starts(self):
+        import pytest
+
+        from osrlib.crawl.gates import HasItemCondition
+        from osrlib.errors import ContentValidationError
+
+        adventure = build_den_adventure(goblins(requires=HasItemCondition(item_id="no_such_thing")))
+        with pytest.raises(ContentValidationError, match="no_such_thing"):
+            GameSession.new(build_party(), adventure, seed=7)
+
+
+# ---------------------------------------------------------------------- #483: listed hit points
+
+
+class TestListedHitPoints:
+    def test_each_monster_gets_its_listed_hit_points_and_nothing_is_drawn(self):
+        from osrlib.core.monsters import MONSTER_SPAWN_STREAM
+
+        line = KeyedMonster(template_id="goblin", count_fixed=4, hit_points=(3, 5, 5, 7))
+        game = new_game(KeyedEncounter(monsters=(line,), stance=ReactionResult.INDIFFERENT, aware=True))
+        walk_to(game, 5)
+        before = stream_state(game, MONSTER_SPAWN_STREAM)
+        enter_den(game)
+        monsters = [game.combatant(monster_id) for monster_id in game.encounter.groups[0].monster_ids]
+        assert [(monster.current_hp, monster.max_hp) for monster in monsters] == [(3, 3), (5, 5), (5, 5), (7, 7)]
+        assert stream_state(game, MONSTER_SPAWN_STREAM) == before
+        assert len(game.encounter.groups) == 1
+
+    def test_a_value_above_what_the_hit_dice_roll_is_taken_as_printed(self):
+        line = KeyedMonster(template_id="goblin", count_fixed=1, hit_points=(15,))
+        game = new_game(KeyedEncounter(monsters=(line,), stance=ReactionResult.INDIFFERENT, aware=True))
+        enter_den(game)
+        assert game.combatant(game.encounter.groups[0].monster_ids[0]).max_hp == 15
+
+    def test_the_line_is_refused_when_it_cant_be_played(self):
+        import pytest
+        from pydantic import ValidationError
+
+        for fields in (
+            dict(count_fixed=3, hit_points=(3, 5)),
+            dict(count_dice="1d4", hit_points=(3,)),
+            dict(count_fixed=1, hit_points=(0,)),
+            dict(count_fixed=1, hit_points=(1000,)),
+        ):
+            with pytest.raises(ValidationError):
+                KeyedMonster(template_id="goblin", **fields)
+
+    def test_the_session_spawn_refuses_a_wrong_number_of_values_at_no_cost(self):
+        import pytest
+
+        game = new_game()
+        before = all_streams(game)
+        with pytest.raises(ValueError, match="hit_points"):
+            game.spawn("goblin", 2, hit_points=(3,))
+        assert all_streams(game) == before and not game.monsters
+
+
+# ---------------------------------------------------------------------- #483: ResolveArea
+
+
+def resolve(game: GameSession, area_id: str = "den", *, dungeon_id: str = "den"):
+    from osrlib.crawl.commands import ResolveArea
+
+    return game.execute(ResolveArea(dungeon_id=dungeon_id, level_number=1, area_id=area_id))
+
+
+def save_text(game: GameSession) -> str:
+    import json
+
+    from osrlib.persistence import save_game
+
+    document = save_game(game)
+    payload = document["payload"]
+    payload.pop("command_log"), payload.pop("event_log")
+    return json.dumps(document, sort_keys=True)
+
+
+class TestResolveArea:
+    def test_an_unmet_area_is_resolved_and_nothing_spawns(self):
+        from osrlib.crawl.events import AreaResolvedEvent
+
+        game = new_game()
+        result = resolve(game)
+        assert result.accepted
+        assert list(result.events) == [AreaResolvedEvent(area_ref=DEN_REF)]
+        assert result.events[0].visibility is Visibility.REFEREE
+        assert game.dungeon_state.resolved_encounters == [DEN_REF]
+        enter_den(game)
+        assert game.encounter is None and not game.monsters
+        walk_to(game, 7)
+        assert game.view(Visibility.PLAYER).features_here == (chest_handle(game),)
+
+    def test_a_met_area_forgets_its_monsters_which_stay_in_the_session(self):
+        game = new_game()
+        enter_den(game)
+        ids = list(game.encounter.groups[0].monster_ids)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        result = resolve(game)
+        assert result.events[0].forgotten_monster_ids == tuple(ids)
+        assert DEN_REF not in game.dungeon_state.keyed_groups
+        assert set(ids) <= set(game.monsters)
+        walk_to(game, 7)
+        assert chest_handle(game) in game.view(Visibility.PLAYER).features_here
+
+    def test_resolving_again_is_accepted_and_changes_nothing(self):
+        game = new_game()
+        assert resolve(game).accepted
+        before = save_text(game)
+        result = resolve(game)
+        assert result.accepted and result.events == ()
+        assert save_text(game) == before
+
+    def test_it_is_refused_while_the_areas_encounter_is_open(self):
+        game = new_game()
+        enter_den(game)
+        before = save_text(game)
+        result = resolve(game)
+        assert [rejection.code for rejection in result.rejections] == ["session.area.encounter_open"]
+        assert save_text(game) == before
+
+    def test_an_open_encounter_from_elsewhere_doesnt_stop_it(self):
+        from osrlib.crawl.commands import SpawnMonsters
+
+        game = new_game()
+        walk_to(game, 3)
+        assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=30)).accepted
+        assert resolve(game).accepted
+
+    def test_unknown_places_and_an_area_with_no_encounter_are_refused(self):
+        game = new_game(goblins())
+        before = save_text(game)
+        assert resolve(game, dungeon_id="nowhere").rejections[0].code == "session.command.unknown_location"
+        assert resolve(game, "nowhere").rejections[0].code == "session.command.unknown_area"
+        assert save_text(game) == before
+
+    def test_an_area_with_no_encounter_is_refused(self):
+        adventure = build_den_adventure(goblins())
+        level = adventure.dungeons[0].levels[0]
+        den = level.areas[0].model_copy(update={"encounter": None})
+        level = level.model_copy(update={"areas": (den,)})
+        dungeon = adventure.dungeons[0].model_copy(update={"levels": (level, *adventure.dungeons[0].levels[1:])})
+        game = GameSession.new(build_party(), adventure.model_copy(update={"dungeons": (dungeon,)}), seed=7)
+        result = resolve(game)
+        assert [rejection.code for rejection in result.rejections] == ["session.area.no_encounter"]
+
+    def test_it_is_legal_in_every_mode(self):
+        from osrlib.crawl.commands import ResolveArea, SessionMode
+
+        assert ResolveArea.allowed_modes == frozenset(SessionMode)
+
+    def test_a_trigger_resolves_the_room_before_the_party_reaches_it(self):
+        from osrlib.crawl.commands import ResolveArea, SetFlag
+        from osrlib.crawl.interpreter import Interpreter
+        from osrlib.crawl.triggers import FlagSetPattern, TriggerSpec
+
+        trigger = TriggerSpec(
+            id="freed",
+            when=FlagSetPattern(key="den.freed", value=True),
+            consequences=(ResolveArea(dungeon_id="den", level_number=1, area_id="den"),),
+        )
+        game = GameSession.new(build_party(), build_den_adventure(goblins(), triggers=(trigger,)), seed=7)
+        game.register_listener(Interpreter(game))
+        assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+        assert game.execute(SetFlag(key="den.freed", value=True)).accepted
+        assert DEN_REF in game.dungeon_state.resolved_encounters
+        enter_den(game)
+        assert game.encounter is None
+
+    def test_an_authored_consequence_must_name_an_area_with_an_encounter(self):
+        import pytest
+
+        from osrlib.crawl.commands import ResolveArea
+        from osrlib.crawl.triggers import FlagSetPattern, TriggerSpec
+        from osrlib.errors import ContentValidationError
+
+        for area_id in ("nowhere",):
+            trigger = TriggerSpec(
+                id="freed",
+                when=FlagSetPattern(key="den.freed", value=True),
+                consequences=(ResolveArea(dungeon_id="den", level_number=1, area_id=area_id),),
+            )
+            with pytest.raises(ContentValidationError, match=area_id):
+                GameSession.new(build_party(), build_den_adventure(goblins(), triggers=(trigger,)), seed=7)
+
+    def test_the_players_see_no_event(self):
+        game = new_game()
+        result = resolve(game)
+        assert result.events and all(event.visibility is Visibility.REFEREE for event in result.events)

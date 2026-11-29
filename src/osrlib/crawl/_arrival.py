@@ -494,7 +494,7 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     state.entry_checked_area = area_ref
     if area is None or area.encounter is None or area_ref is None:
         return []
-    if area_ref in state.resolved_encounters:
+    if area_ref in state.resolved_encounters or not _monsters_home(session, area):
         return []
     events: list[Event] = []
     if area_ref in state.keyed_groups:
@@ -509,6 +509,22 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     events.extend(_open_keyed(session, area, area_ref, groups, entered_from))
     _assign_carried(session, carried)
     return events
+
+
+def _monsters_home(session, area: AreaSpec) -> bool:
+    """Return whether a keyed area's monsters are home: its encounter has no `requires`, or the condition holds now.
+
+    The arrival check and the guard on the area's caches both ask this, so a room the monsters are away from opens
+    no encounter and guards nothing. It draws nothing.
+    """
+    from osrlib.crawl.gates import condition_holds
+
+    encounter = area.encounter
+    if encounter is None or encounter.requires is None:
+        return True
+    return condition_holds(
+        encounter.requires, members=session.party.members, flags=session.flags, ledger=session.ledger
+    )
 
 
 def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
@@ -534,7 +550,7 @@ def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
             count = max(1, roll(keyed.count_dice, session.streams.get(WANDERING_STREAM)).total)
         template = session.effective_monsters.get(keyed.template_id)
         templates.append(template)
-        instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment)
+        instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment, hit_points=keyed.hit_points)
         groups.append((*encounter_module._group_labels(instances), instances))
         # Carried treasure is generated at spawn, one keyed line at a time in the order
         # the author listed them, and the lair hoard after that. Keep this order: it

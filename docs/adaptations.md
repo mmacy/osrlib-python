@@ -1201,6 +1201,17 @@ osrlib doesn't model the space a flier needs, or the flight limits that two mons
 
 Locked by `test_pursuit_rates.py`, whose test of the descriptors fails when the compiled data gains a descriptor that this table doesn't read.
 
+### What an adventure author fixes about a keyed encounter
+
+The SRD's Encounters page leaves a planned encounter to the referee who planned it: "Sometimes, circumstances make it obvious how a monster will react. Otherwise, the referee may roll on the table below". A `KeyedEncounter` records what the author has decided in advance, and the session rolls only what the author left open:
+
+- `requires` is a condition that has to hold for the monsters to be home, read each time the party enters the area. When it fails, nothing spawns, no encounter opens, nothing is rolled, and the area's caches aren't guarded, while the lair hoard stays out of reach until the area is resolved. The area isn't resolved by a failed condition, so the party meets the monsters, or the survivors of an earlier visit, when it holds on a later entry. The guard reads the condition as it stands, so a flag that changes while the party is inside the area guards or frees the caches at once, though the encounter opens only on the next entry.
+- `ResolveArea` clears an area at any time, whether or not the party has met its monsters, as `EndEncounter` with `resolve_area=True` clears it at the end of an encounter. The session rolls no hoard for monsters it never spawned. The monsters the area had recorded stay in `session.monsters`, as slain ones do.
+- `KeyedMonster.hit_points` gives each monster the hit points the adventure lists, and nothing is drawn for them. The SRD rolls a monster's hit points from its Hit Dice and is silent on an adventure that states them, so osrlib takes the printed number, even one above what the Hit Dice could roll, such as a chieftain's among common goblins. A value is from 1 to 999.
+- `carried_treasure=False` rolls no individual or group treasure for the monsters, for an adventure that lists the room's treasure. `hoard` governs only the lair hoard.
+
+Locked by `test_keyed_authoring.py`.
+
 ### Evasion and pursuit
 
 When the party evades, the engine compares the two sides' speeds, and a pursuit runs round by round until it ends.

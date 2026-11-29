@@ -688,6 +688,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "session.hidden.state_set": lambda event: (
         f"The referee sets the hidden {event.kind} ({event.ref}) {'found' if event.found else 'hidden again'}."
     ),
+    "session.area.resolved": lambda event: f"The referee resolves area {event.area_ref}; its monsters are gone.",
     "session.monsters.spawned": _monsters_spawned,
     "session.xp.awarded": _xp_awarded,
     "session.level.gained": lambda event: (

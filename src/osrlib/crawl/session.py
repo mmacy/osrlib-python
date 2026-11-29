@@ -179,6 +179,7 @@ from osrlib.crawl.commands import (
     RemoveCoins,
     RemoveItem,
     RemoveMember,
+    ResolveArea,
     RevealObjective,
     RollDice,
     SessionMode,
@@ -195,6 +196,7 @@ from osrlib.crawl.dungeon import DoorState, DungeonState, EdgeKind, _level_key_p
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
+    AreaResolvedEvent,
     BattleEndedEvent,
     CarryingTreasureSetEvent,
     CharacterLeveledUpEvent,
@@ -1787,7 +1789,14 @@ class GameSession:
         """
         return self.party.member(character_id)
 
-    def spawn(self, template_id: str, count: int, *, alignment: Alignment | None = None) -> list[MonsterInstance]:
+    def spawn(
+        self,
+        template_id: str,
+        count: int,
+        *,
+        alignment: Alignment | None = None,
+        hit_points: Sequence[int] | None = None,
+    ) -> list[MonsterInstance]:
         """Spawn monsters into the session and return them.
 
         Each instance gets hit points rolled from the seeded spawn stream and an id from the session
@@ -1814,13 +1823,17 @@ class GameSession:
             count: How many to spawn. `0` spawns none.
             alignment: An alignment to give them instead of the template's, for keyed content
                 whose author wants, say, lawful goblins.
+            hit_points: Each monster's hit points, in spawn order, instead of a roll, for keyed content
+                that lists them. It has one value for each monster, and nothing is drawn for them. `None`,
+                the default, rolls them.
 
         Returns:
             The new instances, in spawn order.
 
         Raises:
-            ValueError: If the catalog has no such template id, or if `count` is negative. Either
-                way the method makes no draw and spawns nothing.
+            ValueError: If the catalog has no such template id, if `count` is negative, or if
+                `hit_points` doesn't have `count` values of at least 1. Either way the method makes
+                no draw and spawns nothing.
 
         Examples:
             ```python
@@ -1861,13 +1874,16 @@ class GameSession:
         template = self.effective_monsters.get(template_id)
         if count < 0:
             raise ValueError(f"cannot spawn a negative number of monsters, got count={count}")
+        if hit_points is not None and (len(hit_points) != count or any(value < 1 for value in hit_points)):
+            raise ValueError(f"hit_points needs {count} values of at least 1, got {tuple(hit_points)}")
         spawned = []
-        for _ in range(count):
+        for index in range(count):
             instance = spawn_monster(
                 template,
                 id=self.allocator.allocate("monster"),
                 stream=self.streams.get(MONSTER_SPAWN_STREAM),
                 alignment=alignment,
+                hit_points=None if hit_points is None else hit_points[index],
             )
             self.monsters[instance.id] = instance
             spawned.append(instance)
@@ -3556,6 +3572,27 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
     return [], [TrapStateSetEvent(trap_ref=ref, kind=trap.kind, state=command.state, previous_state=previous)]
 
 
+def _handle_resolve_area(session: GameSession, command: ResolveArea) -> tuple[list[Rejection], list[Event]]:
+    try:
+        level = session.adventure.dungeon(command.dungeon_id).level(command.level_number)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
+    area = next((candidate for candidate in level.areas if candidate.id == command.area_id), None)
+    if area is None:
+        return [Rejection(code="session.command.unknown_area", params={"area": command.area_id})], []
+    if area.encounter is None:
+        return [Rejection(code="session.area.no_encounter", params={"area": command.area_id})], []
+    ref = f"{command.dungeon_id}:{command.level_number}:{area.id}"
+    if session.encounter is not None and session.encounter.area_ref == ref:
+        return [Rejection(code="session.area.encounter_open", params={"area": command.area_id})], []
+    state = session.dungeon_state
+    if ref in state.resolved_encounters:
+        return [], []
+    forgotten = tuple(monster_id for group in state.keyed_groups.pop(ref, []) for monster_id in group.monster_ids)
+    state.resolved_encounters.append(ref)
+    return [], [AreaResolvedEvent(area_ref=ref, forgotten_monster_ids=forgotten)]
+
+
 def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import _arrival
 
@@ -3792,6 +3829,7 @@ _REFEREE_HANDLERS = {
     SetTrapState: _handle_set_trap_state,
     SetHiddenState: _hidden._handle_set_hidden_state,
     IncrementFlag: _handle_increment_flag,
+    ResolveArea: _handle_resolve_area,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

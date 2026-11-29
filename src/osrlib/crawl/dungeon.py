@@ -87,7 +87,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, ReactionResult, _spawn_count_dice
-from osrlib.crawl.gates import GateSpec
+from osrlib.crawl.gates import ConditionSpec, GateSpec
 
 __all__ = [
     "AreaSpec",
@@ -1402,6 +1402,10 @@ class FeatureSpec(_Model):
         return self
 
 
+_MAX_STATED_HIT_POINTS = 999
+"""The most hit points a keyed monster's stated `hit_points` can give it."""
+
+
 class KeyedMonster(_Model):
     """One line of a keyed encounter: which monster, and how many.
 
@@ -1414,11 +1418,14 @@ class KeyedMonster(_Model):
         template_id: Which monster.
         count_dice: How many, rolled when they spawn.
         count_fixed: How many, as a fixed number.
+        hit_points: Each monster's hit points, as the adventure lists them.
 
     Raises:
         ContentValidationError: If `count_dice` is not a valid dice expression.
         ValueError: If both `count_dice` and `count_fixed` are given, or neither, if `count_fixed`
-            is outside 1 to 100, or if `count_dice` can roll more than 100.
+            is outside 1 to 100, if `count_dice` can roll more than 100, or if `hit_points` is set
+            beside `count_dice`, has a length other than `count_fixed`, or has a value outside 1 to
+            999.
 
     Examples:
         ```python
@@ -1447,6 +1454,15 @@ class KeyedMonster(_Model):
     printed adventure usually gives a fixed number, and so does
     [`stock_area`][osrlib.crawl.stocking.stock_area] when it rolls a room for you."""
 
+    hit_points: tuple[Annotated[int, Field(ge=1, le=_MAX_STATED_HIT_POINTS)], ...] | None = None
+    """Each monster's hit points, one value for each monster in spawn order, like `(3, 5, 5, 7)` for
+    "4 goblins: 3, 5, 5, 7 hp", or `None`, the default, to roll them from the template's Hit Dice. Set
+    `count_fixed` to the number of values. A value is from 1 to 999. It can be more than the Hit Dice
+    could roll, because a printed adventure sometimes gives a monster more, such as a chieftain among
+    common goblins, and the session takes the printed number. Each value is the monster's maximum hit
+    points too. The session draws nothing for a line's hit points. The players never see this field:
+    they see the monsters' wounds as the other views show them."""
+
     @field_validator("count_dice")
     @classmethod
     def _dice_must_parse(cls, value: str | None) -> str | None:
@@ -1456,6 +1472,13 @@ class KeyedMonster(_Model):
     def _dice_or_fixed(self) -> KeyedMonster:
         if (self.count_dice is None) == (self.count_fixed is None):
             raise ValueError("exactly one of count_dice or count_fixed is required")
+        if self.hit_points is not None:
+            if self.count_fixed is None:
+                raise ValueError("hit_points needs count_fixed, because the number of monsters has to be known")
+            if len(self.hit_points) != self.count_fixed:
+                raise ValueError(
+                    f"hit_points has {len(self.hit_points)} values for count_fixed={self.count_fixed} monsters"
+                )
         return self
 
 
@@ -1490,10 +1513,12 @@ class KeyedEncounter(_Model):
         stance: A fixed reaction, instead of a reaction roll.
         hoard: Whether the monsters have their lair treasure.
         carried_treasure: Whether the monsters carry the treasure their treasure types give individuals and groups.
+        requires: A condition that has to hold for the monsters to be home when the party enters.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
-            its `count_fixed` or at the highest total its `count_dice` can roll.
+            its `count_fixed` or at the highest total its `count_dice` can roll, or if `requires` is a
+            `has_item` condition with `consumes=True`.
 
     Examples:
         ```python
@@ -1544,6 +1569,27 @@ class KeyedEncounter(_Model):
     monsters drop it. Set it `False` when you list the room's treasure yourself, such as in a
     `treasure_cache` feature, so the bodies carry nothing and the spawn draws nothing for it on the
     treasure stream. The players never see this field. They see only what the slain drop."""
+
+    requires: ConditionSpec | None = None
+    """A condition that has to hold for the monsters to be in the area, or `None`, the default, for
+    monsters that are always there. The session reads it each time the party enters the area, with
+    [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition. When it
+    holds, the monsters are home: the first time they spawn, and after that the survivors come back. When
+    it doesn't, nobody is home: nothing spawns, no encounter opens, no dice are rolled, and the area's
+    treasure caches aren't guarded, though the lair hoard stays out of reach until the area is resolved.
+    A condition that fails doesn't resolve the area, so the party meets the monsters if it holds on a
+    later entry. Use it for monsters that leave once the party has done a deed elsewhere, or that are
+    there only while a flag says so. To send the monsters away for good, resolve the area with a
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea] from a trigger. A `has_item` condition can't
+    consume its item, because nothing is attempted, so `consumes=True` fails validation. The players
+    never see this field: they see the monsters, or an empty room."""
+
+    @field_validator("requires")
+    @classmethod
+    def _requires_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
+        if getattr(value, "consumes", False):
+            raise ValueError("a keyed encounter's requires condition can't set consumes, because nothing is attempted")
+        return value
 
     @model_validator(mode="after")
     def _monsters_within_limit(self) -> KeyedEncounter:

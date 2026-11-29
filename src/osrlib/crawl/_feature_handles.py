@@ -223,10 +223,14 @@ def _guarded_here(session) -> bool:
     author wrote, the area's rolled treasure, and the lair hoard, which `_lair_cache_available` also keeps hidden.
     The player view's `features_here` leaves them out. The map still shows the caches the party can see.
     """
+    from osrlib.crawl._arrival import _monsters_home
+
     area = _level(session).area_at(_position(session))
     if area is None or area.encounter is None:
         return False
-    return _area_ref(session, area.id) not in session.dungeon_state.resolved_encounters
+    return _area_ref(session, area.id) not in session.dungeon_state.resolved_encounters and _monsters_home(
+        session, area
+    )
 
 
 def _current_feature_candidates(session) -> list[_ResolvedFeature]:

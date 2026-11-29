@@ -1884,7 +1884,12 @@ class MonsterInstance(_Model):
 
 
 def spawn_monster(
-    template: MonsterTemplate, *, id: str, stream: RngStream, alignment: Alignment | None = None
+    template: MonsterTemplate,
+    *,
+    id: str,
+    stream: RngStream,
+    alignment: Alignment | None = None,
+    hit_points: int | None = None,
 ) -> MonsterInstance:
     """Put one creature into play: roll its hit points and give it an entity id.
 
@@ -1921,13 +1926,16 @@ def spawn_monster(
             It takes one draw per Hit Die, and none for a creature with fixed hit points.
         alignment: The alignment to give this creature. It must be one of the template's
             `alignment.options`. `None` uses the template's usual or only alignment.
+        hit_points: The creature's hit points, instead of a roll, for a creature whose hit points an
+            adventure states. Nothing is drawn. `None`, the default, rolls them or takes the template's
+            fixed number. The value can be more than the Hit Dice could roll, as a printed adventure's can.
 
     Returns:
         The creature, at full hit points, with no conditions and no wounds.
 
     Raises:
-        ValueError: If `alignment` is not one of the template's options. Nothing is rolled before
-            the error. Pass one of `template.alignment.options`, or `None`.
+        ValueError: If `alignment` is not one of the template's options, or `hit_points` is less than 1.
+            Nothing is rolled before the error. Pass one of `template.alignment.options`, or `None`.
 
     Examples:
         ```python
@@ -1950,11 +1958,15 @@ def spawn_monster(
     """
     if alignment is not None and alignment not in template.alignment.options:
         raise ValueError(f"{template.id} alignment options are {template.alignment.options}, got {alignment}")
+    if hit_points is not None and hit_points < 1:
+        raise ValueError(f"a creature has at least 1 hit point, got hit_points={hit_points}")
     resolved = alignment or template.alignment.usual
     if resolved is None and len(template.alignment.options) == 1:
         resolved = template.alignment.options[0]
     dice = template.hit_dice
-    if dice.fixed_hp is not None:
+    if hit_points is not None:
+        hp = hit_points
+    elif dice.fixed_hp is not None:
         hp = dice.fixed_hp
     else:
         rolls = [stream.randbelow(dice.die) + 1 for _ in range(dice.count)]
