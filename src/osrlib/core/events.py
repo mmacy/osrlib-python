@@ -1353,6 +1353,19 @@ class DeclarationFizzledEvent(Event):
     `{"magic-item-0003": "wands"}`, from
     [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of your
     own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_id` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. Only a `battle.give.fizzled` event can
+    have a piece, one that a member still carries. Show the name in place of the kind in a list. It's empty on an event
+    that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren can't hand over the Prior's chain of office", and leave `item_names` to the pieces that aren't
+    keys."""
 
 
 class SpellForgottenEvent(Event):

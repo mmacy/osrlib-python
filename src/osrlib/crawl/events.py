@@ -708,6 +708,19 @@ class ItemAcquiredEvent(Event):
     `{"torch": "torches", "magic-item-0003": "potions"}`, from
     [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of your
     own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carries the pieces once the
+    event has happened, so the view built after the command names them too. Show the name in place of the kind in a
+    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier
+    wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren takes the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
 
 
 class ItemConsumedEvent(Event):
@@ -799,6 +812,18 @@ class ItemsDroppedEvent(Event):
     """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the pieces, so the
+    view built before the command named them. Show the name in place of the kind in a list. It's empty on an event that
+    lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren drops the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
 
 
 class ItemsLeftBehindEvent(Event):
@@ -840,6 +865,19 @@ class ItemsLeftBehindEvent(Event):
     """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
+    cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
+    on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "The party leaves the Prior's chain of office behind", and leave `item_names` to the pieces that
+    aren't keys."""
 
 
 class ItemsGivenEvent(Event):
@@ -884,6 +922,19 @@ class ItemsGivenEvent(Event):
     """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. Both members are in the party, so the
+    views built before and after the command name the pieces too. Show the name in place of the kind in a list. It's
+    empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren gives the Prior's chain of office to Sam", and leave `item_names` to the pieces that aren't
+    keys."""
 
 
 class LightEvent(Event):
@@ -1365,6 +1416,19 @@ class LootDroppedEvent(Event):
     """What to call two or more of each item in `item_names`, with the same keys, such as `{"sword": "swords"}`,
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The pieces lie in the pile on the party's
+    cell, so the view built after the command names them too. Show the name in place of the kind in a list. It's empty
+    on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "The fallen leave the Prior's chain of office behind", and leave `item_names` to the pieces that
+    aren't keys."""
 
 
 class EncounterEndedEvent(Event):
@@ -2370,6 +2434,19 @@ class TreasureSoldEvent(Event):
     `{"valuable-0007": "gems"}`, from
     [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of your
     own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `instance_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the pieces, so the
+    view built before the command named them, and no view built after it does. Show the name in place of the kind in a
+    list. It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier
+    wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren sells the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
 
 
 class HealingPurchasedEvent(Event):
@@ -2929,6 +3006,19 @@ class ItemsRemovedEvent(Event):
     """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
     from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
     your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. The member carried the piece, so the view
+    built before the command named it, and no view built after it does. Show the name in place of the kind in a list.
+    It's empty on an event that lists no such piece, and on an event from a log that osrlib 2.15.0 or earlier wrote."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Wren no longer has the Prior's chain of office", and leave `item_names` to the pieces that aren't
+    keys."""
 
 
 class MemberAddedEvent(Event):

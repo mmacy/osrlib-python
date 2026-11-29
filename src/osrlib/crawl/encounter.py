@@ -153,7 +153,7 @@ from osrlib.core.combat import cannot_move, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent
 from osrlib.core.frozen import _Model
-from osrlib.core.items import Coins, _item_name_fields
+from osrlib.core.items import Coins, _goods_name_fields, _item_name_fields
 from osrlib.core.monsters import MonsterInstance, _regular_plural
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
@@ -1578,7 +1578,7 @@ def _drop_loot(session, state: EncounterState) -> list[Event]:
             item_ids=item_ids,
             coins_gp_value=loot.coins.value_gp,
             coins=loot.coins,
-            **_item_name_fields(_pile_goods(session.effective_equipment, loot)),
+            **_goods_name_fields(_pile_goods(session.effective_equipment, loot)),
         )
     ]
 

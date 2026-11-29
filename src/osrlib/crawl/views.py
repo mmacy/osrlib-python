@@ -134,6 +134,7 @@ from osrlib.core.items import (
     _movement_bands,
     _player_item_names,
     _scroll_spells,
+    _valuable_own_names,
     _with_article,
     magic_item_template,
     tracked_weight_coins,
@@ -151,7 +152,6 @@ from osrlib.core.spells import (
     caster_profile,
     minimum_caster_level,
 )
-from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES
 from osrlib.core.validation import Rejection
 from osrlib.crawl._doors import _door_reading, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
@@ -2196,9 +2196,10 @@ class PlayerView(_Model):
 
     It names no item whose id the view doesn't show. The player-visible item events, like
     [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent], list items by the same ids, and
-    each has its own `item_names` and `item_names_plural` for the ids it lists. An event's names come
-    from the same function as these, so an event names an id as a view built when the event happened
-    would. Read the event's names for an item the command used up, sold, or left behind on a trail,
+    each has its own `item_names` and `item_names_plural` for the ids it lists, and an event that can list
+    a gem or a piece of jewellery has `valuable_names` and `valuable_phrases` as well. An event's names
+    come from the same functions as these, so an event names an id as a view built when the event
+    happened would. Read the event's names for an item the command used up, sold, or left behind on a trail,
     because the view you build after the command doesn't name it."""
     item_names_plural: dict[str, str] = {}
     """What to call two or more of each item in `item_names`, with the same keys, like
@@ -2230,7 +2231,13 @@ class PlayerView(_Model):
     the inventory's `valuables` give the piece, without any spaces around it, and the string at the
     same place in the pile's [`items`][osrlib.crawl.views.PileView.items]. A piece in a pile the party
     doesn't know, or in a cache the party hasn't emptied, isn't a key, as it isn't one in `item_names`.
-    Every key here is also a key in `item_names`."""
+    Every key here is also a key in `item_names`.
+
+    The player-visible item events that can list a piece, such as
+    [`TreasureSoldEvent`][osrlib.crawl.events.TreasureSoldEvent], have their own `valuable_names` and
+    `valuable_phrases` for the pieces they list, from the same function as this map and `valuable_phrases`. Read them
+    for a piece the command sold, a referee removed, or a member dropped while fleeing, because the view you build after
+    the command doesn't name it."""
     valuable_phrases: dict[str, str] = {}
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed
     by the same instance id, like `{"valuable-0007": "the abbot's seal ring", "valuable-0008": "a silver altar
@@ -3088,26 +3095,6 @@ def _pile_view(pile: DropPile) -> PileView:
     )
 
 
-_ARTICLES = frozenset({"the", "a", "an"})
-"""The first words that make a valuable's name a phrase already, in lowercase."""
-
-
-def _valuable_phrase(valuable: ValuableInstance) -> str:
-    """Return what to call a piece with a name of its own in the middle of a sentence.
-
-    The view uses the piece's `phrase`, trimmed, unless it's empty or only whitespace. Otherwise a name whose first
-    word is "the", "a", or "an" keeps its words with that first word in lowercase, and any other name gets its first
-    character in lowercase and the indefinite article in front. The name is trimmed first.
-    """
-    if phrase := valuable.phrase.strip():
-        return phrase
-    name = valuable.name.strip()
-    first = name.split(maxsplit=1)[0]
-    if first.lower() in _ARTICLES:
-        return first.lower() + name[len(first) :]
-    return _with_article(name[0].lower() + name[1:])
-
-
 def _item_names(
     session, piles: Iterable[DropPile]
 ) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
@@ -3130,12 +3117,9 @@ def _item_names(
 
     def add_valuable(valuable: ValuableInstance) -> None:
         add(valuable.instance_id, *_player_item_names(valuable))
-        # A piece has a name of its own unless its trimmed name is empty or the one treasure generation gives its
-        # kind.
-        name = valuable.name.strip()
-        if name and name != _ROLLED_VALUABLE_NAMES[valuable.kind]:
-            valuable_names[valuable.instance_id] = name
-            valuable_phrases[valuable.instance_id] = _valuable_phrase(valuable)
+        own = _valuable_own_names(valuable)
+        if own is not None:
+            valuable_names[valuable.instance_id], valuable_phrases[valuable.instance_id] = own
 
     def add_magic_item(instance: MagicItemInstance, *, carried: bool) -> None:
         names_of_item = _player_item_names(instance)

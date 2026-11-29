@@ -215,6 +215,8 @@
         "votive_idol": "Votive idols of jade"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -314,6 +316,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -394,6 +398,8 @@
         "torch": "torches"
       },
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     }
   ],

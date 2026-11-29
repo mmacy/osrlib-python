@@ -176,6 +176,8 @@
         "toll_token": "Ferryman's tokens"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -200,6 +202,8 @@
         "brass_key": "Brass keys"
       },
       "recipient_id": "character-0004",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -297,6 +301,8 @@
         "silver_seal": "Silver seals"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {

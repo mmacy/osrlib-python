@@ -11,7 +11,7 @@ from osrlib.core.character import Character
 from osrlib.core.combat import _healing_blocked
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition
 from osrlib.core.events import Event
-from osrlib.core.items import COIN_VALUES_CP, Coins, _fewest_coins, _item_name_fields
+from osrlib.core.items import COIN_VALUES_CP, Coins, _fewest_coins, _goods_name_fields, _item_name_fields
 from osrlib.core.spells import (
     MAGIC_STREAM,
     CastContext,
@@ -101,7 +101,7 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
                 character_id=member.id,
                 instance_ids=tuple(valuable.instance_id for valuable in valuables),
                 gp_value=total,
-                **_item_name_fields(valuables),
+                **_goods_name_fields(valuables),
             )
         )
     return [], events

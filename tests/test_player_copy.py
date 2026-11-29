@@ -821,6 +821,26 @@ _allow(
     "CharacterLeveledUpEvent.title",
 )
 _allow(
+    "a valuable's own name, only for a piece the view before or after the event names: one a member carries, or one in"
+    " the pile on the party's cell; a piece in an unopened cache is in no item event (issue #419)",
+    "ItemAcquiredEvent.valuable_names",
+    "ItemAcquiredEvent.valuable_phrases",
+    "ItemsDroppedEvent.valuable_names",
+    "ItemsDroppedEvent.valuable_phrases",
+    "ItemsLeftBehindEvent.valuable_names",
+    "ItemsLeftBehindEvent.valuable_phrases",
+    "ItemsGivenEvent.valuable_names",
+    "ItemsGivenEvent.valuable_phrases",
+    "LootDroppedEvent.valuable_names",
+    "LootDroppedEvent.valuable_phrases",
+    "TreasureSoldEvent.valuable_names",
+    "TreasureSoldEvent.valuable_phrases",
+    "ItemsRemovedEvent.valuable_names",
+    "ItemsRemovedEvent.valuable_phrases",
+    "DeclarationFizzledEvent.valuable_names",
+    "DeclarationFizzledEvent.valuable_phrases",
+)
+_allow(
     "what the players see happen: the attack the attacker makes",
     "AttackRolledEvent.attack_name",
 )

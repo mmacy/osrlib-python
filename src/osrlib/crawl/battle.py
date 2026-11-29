@@ -404,8 +404,9 @@ from osrlib.core.items import (
     WeaponTemplate,
     _drains_remaining,
     _enchanted_weapon,
+    _goods_name_fields,
+    _GoodsNameFields,
     _item_name_fields,
-    _ItemNameFields,
     _scroll_spells,
     magic_item_template,
 )
@@ -4246,17 +4247,18 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
     return recipient, []
 
 
-def _fizzled_item_names(session, actor_id: str, item_id: str | None) -> _ItemNameFields:
-    """Return a fizzled declaration's `item_names` and `item_names_plural`, for the item in its `item_id`.
+def _fizzled_item_names(session, actor_id: str, item_id: str | None) -> _GoodsNameFields:
+    """Return a fizzled declaration's `item_names`, `item_names_plural`, `valuable_names`, and `valuable_phrases`.
 
-    The item is named where it is now: with the member who declared, or with the member who has it now, since
-    something earlier in the round can move it. An item that has left the party has no name.
+    They name the item in the declaration's `item_id`, where it is now: with the member who declared, or with the
+    member who has it now, since something earlier in the round can move it. An item that has left the party has no
+    name.
     """
     if item_id is None:
-        return _item_name_fields([])
+        return _goods_name_fields([])
     members = sorted(session.party.members, key=lambda member: member.id != actor_id)
     held = next((item for member in members if (item := _party_members._held_item(member, item_id)) is not None), None)
-    return _item_name_fields([held] if held is not None else [])
+    return _goods_name_fields([held] if held is not None else [])
 
 
 def _member_fizzle(session, code: str, actor, declaration: BattleDeclaration, rejections: list[Rejection]) -> Event:
