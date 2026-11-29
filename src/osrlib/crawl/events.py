@@ -498,6 +498,25 @@ class SearchCompletedEvent(Event):
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
     trick from the view built after this command, so you can tell which listed feature the search
     revealed without reading the authored id in `found`."""
+    found_handles: tuple[str, ...] = ()
+    """What turned up, as `found` lists it, in the same order and with the same kinds, but with each
+    authored id replaced by an opaque handle. Read this field rather than `found` in a client that shows
+    the search to players.
+
+    The entries take four forms, and splitting one on `":"` gives a fixed number of parts for each:
+
+    - `"secret_door:<direction>"`, the same as in `found`.
+    - `"room_trap:<area handle>"` for a room trap in the searched area.
+    - `"room_trap:<area handle>:<direction>"` for a room trap found through the door on that side.
+    - `"construction:<feature handle>"` for a construction trick.
+
+    An area handle is `"area:"` followed by hex digits, the
+    [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the player view
+    lists the area once the party has entered it. A feature handle is `"feature:"` followed by hex
+    digits, the same value as the matching entry of `feature_ids`. Neither contains another colon, so a
+    room trap's entry has a direction exactly when it has four parts. In `found`, an area id that
+    contains a colon makes the two room-trap forms look alike. An event recorded by osrlib 2.14.1 or
+    earlier has this field empty."""
 
 
 class TrapEvent(Event):
@@ -562,7 +581,12 @@ class TrapEvent(Event):
     trap_ref: str
     """Which trap this is, as `"<dungeon id>:<level number>:<area or feature id>"`. The session
     stores the same reference in its lists of found, sprung, and removed traps, so a trap that has
-    sprung or been removed stays that way."""
+    sprung or been removed stays that way.
+
+    The last part is an authored id, which can name an area the party hasn't entered or a cache that
+    the player view lists only under its handle. The player's copy of the event that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `area_handle`
+    for a room trap and `feature_id` for a treasure trap instead."""
     character_id: str | None = None
     """The member the event is about. For `exploration.trap.sprung` and `exploration.trap.safe`,
     it's the member who set the trap off: the one who forced the door, reached into the cache, or
@@ -574,10 +598,15 @@ class TrapEvent(Event):
     tried. For a room trap found with [`Search`][osrlib.crawl.commands.Search], it's the member
     who searched."""
     direction: str | None = None
-    """The direction of the door a room trap was found through, from the searched cell, as a
-    [`Direction`][osrlib.crawl.dungeon.Direction] value. Set for that find alone: it is `None` on a
-    room trap found inside the searched area, on a treasure trap found on a cache, and on every code but
-    `exploration.trap.found`."""
+    """The direction of the door that ties a room trap to this event, from the party's cell, as a
+    [`Direction`][osrlib.crawl.dungeon.Direction] value.
+
+    It's set on `exploration.trap.found` for a room trap found through a door, and on
+    `exploration.trap.sprung` for a room trap that sprang when a member opened or forced a door with
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. It is
+    `None` on a room trap found inside the searched area, on one that sprang when the party entered its
+    area, and on every treasure trap. osrlib 2.14.1 and earlier left it `None` on a trap sprung at a
+    door."""
     feature_id: str | None = None
     """The `feature:` handle of the treasure cache whose trap this is, the
     [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] under which the player view lists the
@@ -585,6 +614,14 @@ class TrapEvent(Event):
     `trap_ref`. It's set on every code for a treasure trap, and `None` for a room trap. The cache's
     commands act only on a cache where the party stands, which the player view lists, so the handle
     here is always one the view already shows."""
+    area_handle: str | None = None
+    """The `area:` handle of the area whose room trap this is, and `None` for a treasure trap.
+
+    It's the [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the
+    player view lists the area once the party has entered it. A trap found or sprung through a door
+    names an area the party may not have entered yet, so the view may not list the handle until the
+    party walks in. Until then, `direction` says which door the trap is behind. An event recorded by
+    osrlib 2.14.1 or earlier has this field `None`."""
 
 
 class ItemAcquiredEvent(Event):
@@ -1736,12 +1773,29 @@ class MonsterDefeatedEvent(Event):
     monster_id: str
     """The session id of the creature that was defeated."""
     template_id: str
-    """What it was: a monster catalog id, or `"npc:<class id>"` for a defeated NPC adventurer."""
+    """What it was: a monster catalog id, or `"npc:<class id>"` for a defeated NPC adventurer.
+
+    The template can be one the players never saw, like a doppelganger they saw as a goblin, or a
+    veteran whose level they couldn't tell. The player's copy of the event that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `family_id`
+    instead."""
     outcome: str
     """How it was defeated: `"slain"`, or `"routed"` when it ran away or was turned."""
     xp: int
     """What it's worth: the monster catalog's printed award, or the level-based award for an NPC
-    adventurer."""
+    adventurer.
+
+    The award follows from the template's Hit Dice, so it can tell the players what `template_id` does.
+    The player's copy of the event has it `0`. The party's share reaches the players later, in an
+    [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] or the
+    [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] of each survivor, as a total for every
+    monster defeated."""
+    family_id: str | None = None
+    """What the players saw it as: the
+    [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id] of its template, the value that
+    [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id] showed for its
+    group. `None` for an NPC adventurer, which has no family, and on an event recorded by osrlib 2.14.1
+    or earlier."""
 
 
 class BattleEndedEvent(Event):

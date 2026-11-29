@@ -154,6 +154,7 @@ from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES
 from osrlib.core.validation import Rejection
 from osrlib.crawl._doors import _door_reading, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
+    _area_handle,
     _authored_feature_id,
     _cache_available,
     _current_cache_handles,
@@ -906,6 +907,14 @@ class EnteredAreaView(_Model):
     """The area's authored description."""
     cells: tuple[Position, ...] = ()
     """Only the area cells the party has walked, in authored order."""
+    handle: str = ""
+    """The area's opaque `area:` handle, the value that
+    [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] and the room-trap entries of
+    [`SearchCompletedEvent.found_handles`][osrlib.crawl.events.SearchCompletedEvent.found_handles] carry
+    for a trap in this area. Match an event's handle against it to find the area the event is about. An
+    event can carry the handle of an area the party hasn't entered, and the view lists that area, with
+    its handle, from the first view built after the party walks in. A `PlayerView` that osrlib 2.14.1 or
+    earlier built validates with this field empty."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The room trap's state as the party knows it, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
@@ -1929,13 +1938,16 @@ class PlayerView(_Model):
     [`cell_ref`][osrlib.crawl.dungeon.cell_ref] returns. A pile in a cell the party has
     not walked is left out."""
     emptied_caches: tuple[str, ...]
-    """The authored treasure caches the party has emptied, as `"{dungeon}:{level}:{id}"` feature
-    references, in the order the party emptied them.
+    """The authored treasure caches the party has emptied with
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], as `"{dungeon}:{level}:{id}"` feature
+    references, in the order the party emptied them. A cache the session rolled is never listed,
+    because the session removes it when the party takes it.
 
-    To draw an emptied cache, read
-    [`MapFeatureView.emptied`][osrlib.crawl.views.MapFeatureView.emptied] instead, which marks the
-    cache in `features` under its handle. Command targets come from
-    [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id]."""
+    The last part of each entry is the cache's authored id, which the rest of the player view hides
+    behind the cache's `feature:` handle. To read the same fact by handle, read
+    [`MapFeatureView.emptied`][osrlib.crawl.views.MapFeatureView.emptied], which marks the cache in
+    `features` under its [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id], the value that
+    command targets take."""
     effects: tuple[MemberEffectView, ...]
     """The active effects on party members, in ledger order."""
     spell_names: dict[str, str] = {}
@@ -3299,6 +3311,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     name=area.name,
                     description=area.description,
                     cells=walked_cells,
+                    handle=_area_handle(session, dungeon_id, level_number, area.id),
                     trap_state=_trap_state(session, f"{dungeon_id}:{level_number}:{area.id}", area.trap is not None),
                 )
             )

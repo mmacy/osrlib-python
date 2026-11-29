@@ -1887,6 +1887,7 @@
       "visibility": "referee"
     },
     {
+      "area_handle": "area:c2825b1e2561441caf09a66e5116a27fcb4ce476816a87f8b53529f7bc59b748",
       "character_id": "character-0001",
       "code": "exploration.trap.sprung",
       "direction": null,
@@ -2460,6 +2461,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0001",
       "outcome": "slain",
       "template_id": "goblin",
@@ -2469,6 +2471,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0002",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2478,6 +2481,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0003",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2487,6 +2491,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0004",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2496,6 +2501,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0005",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2505,6 +2511,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "goblin",
       "monster_id": "monster-0006",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2648,6 +2655,9 @@
       "event_type": "search_completed",
       "feature_ids": [],
       "found": [
+        "secret_door:east"
+      ],
+      "found_handles": [
         "secret_door:east"
       ],
       "kind": "secret_doors",
@@ -3346,6 +3356,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0007",
       "outcome": "slain",
       "template_id": "trader",
@@ -3355,6 +3366,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0008",
       "outcome": "slain",
       "template_id": "trader",
@@ -3364,6 +3376,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0009",
       "outcome": "slain",
       "template_id": "trader",
@@ -3373,6 +3386,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0010",
       "outcome": "slain",
       "template_id": "trader",
@@ -3382,6 +3396,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0011",
       "outcome": "slain",
       "template_id": "trader",
@@ -3391,6 +3406,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0012",
       "outcome": "slain",
       "template_id": "trader",
@@ -3400,6 +3416,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0013",
       "outcome": "slain",
       "template_id": "trader",
@@ -3409,6 +3426,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "trader",
       "monster_id": "monster-0014",
       "outcome": "slain",
       "template_id": "trader",
@@ -3774,6 +3792,7 @@
       "types": [
         {
           "column": "1",
+          "family_id": "skeleton",
           "outcome": "turn",
           "template_id": "skeleton",
           "threshold": null
@@ -4279,6 +4298,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "skeleton",
       "monster_id": "monster-0015",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -4288,6 +4308,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "skeleton",
       "monster_id": "monster-0016",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -4297,6 +4318,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "skeleton",
       "monster_id": "monster-0017",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -4306,6 +4328,7 @@
     {
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
+      "family_id": "skeleton",
       "monster_id": "monster-0018",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -5711,7 +5734,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.13.0",
+    "engine_version": "2.14.1",
     "kind": "party",
     "payload": {
       "characters": [

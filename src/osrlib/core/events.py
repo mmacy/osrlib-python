@@ -1404,11 +1404,15 @@ class TurningTypeOutcome(_Model):
     model_config = ConfigDict(frozen=True)
 
     template_id: str
-    """The monster template's content id, like `"skeleton"`."""
+    """The monster template's content id, like `"skeleton"`.
+
+    The template can be one the players never saw, like a form of a creature whose Hit Dice they can't tell. The
+    player's copy of the event that [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty.
+    Read `family_id` instead."""
 
     column: str | None = None
     """The turning table column this kind is read in, which depends on its Hit Dice. `None` when the kind is too
-    strong to have a column, or isn't undead."""
+    strong to have a column, or isn't undead. The player's copy of the event has it `None`."""
 
     outcome: str
     """The result for this kind, as one of four strings.
@@ -1419,7 +1423,14 @@ class TurningTypeOutcome(_Model):
 
     threshold: int | None = None
     """The 2d6 total the cleric needed for this kind. `None` when the table has an automatic result instead of
-    a number."""
+    a number. The threshold at the cleric's level names the column, so the player's copy of the event has it
+    `None`."""
+
+    family_id: str | None = None
+    """What the players see this kind as: the [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id] of its
+    template, the value that [`EncounterGroupView.family_id`][osrlib.crawl.views.EncounterGroupView.family_id]
+    shows for its group. Word a line about this kind from it, together with `outcome`. `None` on an event recorded
+    by osrlib 2.14.1 or earlier."""
 
 
 class UndeadTurnedEvent(Event):

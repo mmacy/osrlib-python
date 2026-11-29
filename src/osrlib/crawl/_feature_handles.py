@@ -1,4 +1,4 @@
-"""Opaque player feature handles and current-location feature resolution."""
+"""Opaque player feature and area handles, and current-location feature resolution."""
 
 import hmac
 from dataclasses import dataclass
@@ -13,6 +13,8 @@ _AUTHORED_DOMAIN = b"osrlib:player-feature-handle:authored:v1\0"
 _GENERATED_DOMAIN = b"osrlib:player-feature-handle:generated:v1\0"
 _SEED_KEY_DOMAIN = b"osrlib:player-feature-handle-key:v1\0"
 _HANDLE_PREFIX = "feature:"
+_AREA_DOMAIN = b"osrlib:player-area-handle:v1\0"
+_AREA_HANDLE_PREFIX = "area:"
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,18 @@ def _generated_feature_id(session, dungeon_id: str, level_number: int, cache_id:
     identity = _encode_identity(dungeon_id, level_number, cache_id)
     digest = hmac.digest(_player_handle_key(session), _GENERATED_DOMAIN + identity, sha256)
     return _HANDLE_PREFIX + digest.hex()
+
+
+def _area_handle(session, dungeon_id: str, level_number: int, area_id: str) -> str:
+    """Return the opaque `area:` handle of one authored area, which names it without its authored id.
+
+    The handle is derived like a `feature:` handle, from the session's handle key and the area's structured identity,
+    so it is the same in every view and event of a session and of a replay from the same seed. The player view shows
+    it on [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] once the party has entered the area.
+    """
+    identity = _encode_identity(dungeon_id, level_number, area_id)
+    digest = hmac.digest(_player_handle_key(session), _AREA_DOMAIN + identity, sha256)
+    return _AREA_HANDLE_PREFIX + digest.hex()
 
 
 def _parse_cell_location(session, ref: str) -> tuple[str, int, Position] | None:

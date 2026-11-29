@@ -69,6 +69,7 @@
       "visibility": "referee"
     },
     {
+      "area_handle": "area:51846cda4a6c41b070fdfc04ae10969a5a53de2714a387220fbf279dc17355b6",
       "character_id": "character-0001",
       "code": "exploration.trap.sprung",
       "direction": null,

@@ -1670,9 +1670,11 @@ def end_encounter(session, outcome: str) -> list[Event]:
                 from osrlib.core.npc import npc_defeat_xp
 
                 template_id = f"npc:{combatant.class_id}"
+                family_id = None
                 xp = npc_defeat_xp(combatant.level)
             else:
                 template_id = combatant.template.id
+                family_id = combatant.template.family_id
                 xp = combatant.template.xp
             record = DefeatedMonsterRecord(
                 monster_id=combatant.id,
@@ -1687,6 +1689,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                     template_id=template_id,
                     outcome=monster_outcome,
                     xp=xp,
+                    family_id=family_id,
                 )
             )
     events.extend(_drop_loot(session, state))

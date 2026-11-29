@@ -4528,11 +4528,13 @@ def turn_undead(
         if template is None or template.id in verdicts:
             continue
         if "undead" not in template.categories:
-            outcome = TurningTypeOutcome(template_id=template.id, outcome="unaffected")
+            outcome = TurningTypeOutcome(template_id=template.id, outcome="unaffected", family_id=template.family_id)
         else:
             column = turning_column(template.hit_dice)
             if column is None:
-                outcome = TurningTypeOutcome(template_id=template.id, column=None, outcome="fail")
+                outcome = TurningTypeOutcome(
+                    template_id=template.id, column=None, outcome="fail", family_id=template.family_id
+                )
             else:
                 cell = turning.result(cleric.level, column)
                 if cell.outcome == "number":
@@ -4542,9 +4544,12 @@ def turn_undead(
                         column=column,
                         outcome="turn" if succeeded else "fail",
                         threshold=cell.threshold,
+                        family_id=template.family_id,
                     )
                 else:
-                    outcome = TurningTypeOutcome(template_id=template.id, column=column, outcome=cell.outcome)
+                    outcome = TurningTypeOutcome(
+                        template_id=template.id, column=column, outcome=cell.outcome, family_id=template.family_id
+                    )
         verdicts[template.id] = outcome
         outcomes.append(outcome)
 
