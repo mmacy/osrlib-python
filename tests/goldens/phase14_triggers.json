@@ -70,11 +70,15 @@
       "trigger_id": "guard-ambush"
     },
     {
+      "aware": false,
       "command_type": "spawn_monsters",
       "count_dice": null,
       "count_fixed": 1,
       "distance_feet": 30,
+      "party_aware": false,
       "source": "trigger:guard-ambush",
+      "stance": null,
+      "stance_fixed": false,
       "template_id": "goblin"
     },
     {
@@ -223,7 +227,7 @@
     {
       "code": "encounter.started",
       "count": 2,
-      "distance_feet": 40,
+      "distance_feet": 10,
       "event_type": "encounter_started",
       "group_counts": [
         2
@@ -404,7 +408,7 @@
     "Treasure generated at cache-0001 (C): 2000 cp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 3, surprised on 1-3. Surprised.",
-    "Encounter: 2 goblins at 40'; the party is surprised.",
+    "Encounter: 2 goblins at 10'; the party is surprised.",
     "Reaction roll: 7+0 = 7 (uncertain).",
     "The monsters' bearing: uncertain.",
     "Reaction roll: 7+0 = 7 (uncertain).",

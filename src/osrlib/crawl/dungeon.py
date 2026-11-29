@@ -1516,6 +1516,7 @@ class KeyedEncounter(_Model):
         requires: A condition that has to hold for the monsters to be home when the party enters.
         party_aware: Whether the party already knows the monsters are there.
         stance_fixed: Whether `stance` holds for the whole encounter, whatever the party says.
+        distance_feet: A fixed distance at which the encounter opens, instead of a roll.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
@@ -1601,6 +1602,14 @@ class KeyedEncounter(_Model):
     Set it for mindless guardians, or for monsters that can't be talked round. The stance holds on every
     visit, because each meeting takes it from this encounter. The players learn it only by parleying: no
     rejection and no view field shows it beforehand."""
+
+    distance_feet: int | None = Field(default=None, ge=0, le=120)
+    """How far away the monsters are when the encounter opens, in feet, or `None`, the default, to roll
+    it. A rolled distance is 2d6 × 10 feet, capped at the area's extent from the party's cell: the farthest
+    cell of the area, at least 10 feet. Set it when the key says where the monsters stand, such as a
+    guard at the door (`10`) or a shaman at the far end of a hall. Then the session rolls nothing for the
+    distance and doesn't cap it. It's from 0 to 120, the longest distance the SRD's 2d6 × 10 feet can
+    roll. The players see the distance, as they see any encounter's."""
 
     @field_validator("requires")
     @classmethod

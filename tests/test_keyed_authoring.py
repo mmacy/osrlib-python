@@ -567,3 +567,80 @@ class TestAlwaysAttacks:
         document = load_monsters().get("zombie").model_dump(mode="json")
         document.pop("always_attacks")
         assert MonsterTemplate.model_validate(document).always_attacks is False
+
+
+# ---------------------------------------------------------------------- #495: the distance
+
+
+def opened_distance(game: GameSession) -> int:
+    return game.encounter.groups[0].distance_feet
+
+
+class TestKeyedDistance:
+    def test_a_rolled_distance_is_capped_by_the_room_not_the_corridor(self):
+        distances = set()
+        for seed in range(1, 40):
+            game = new_game(goblins(), seed=seed)
+            enter_den(game)
+            distances.add(opened_distance(game))
+        assert max(distances) == 20, distances
+
+    def test_a_party_that_came_up_the_stairs_into_the_middle_meets_them_within_a_cell(self):
+        from osrlib.crawl.commands import UseStairs
+
+        for seed in range(1, 12):
+            game = new_game(goblins(), seed=seed)
+            walk_to(game, 1)
+            assert game.execute(UseStairs()).accepted
+            assert game.execute(UseStairs()).accepted
+            assert game.encounter is not None and opened_distance(game) == 10
+
+    def test_an_area_that_bends_round_a_corner_reaches_its_far_end(self):
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, Edge, EdgeKind, LevelSpec, edge_key
+
+        open_edges = [((0, 0), EAST), ((1, 0), Direction.SOUTH), ((1, 1), Direction.SOUTH), ((1, 2), EAST)]
+        open_edges.append(((2, 2), EAST))
+        hall = AreaSpec(id="hall", cells=((1, 0), (1, 1), (1, 2), (2, 2), (3, 2)), encounter=goblins())
+        level = LevelSpec(
+            number=1,
+            width=4,
+            height=3,
+            entrance=(0, 0),
+            edges={edge_key(cell, side): Edge(kind=EdgeKind.OPEN) for cell, side in open_edges},
+            areas=(hall,),
+        )
+        adventure = Adventure(
+            name="Bend",
+            town=TownSpec(name="Town", travel_turns={"bend": 1}),
+            dungeons=(DungeonSpec(id="bend", name="Bend", levels=(level,)),),
+        )
+        distances = set()
+        for seed in range(1, 40):
+            game = GameSession.new(build_party(), adventure, seed=seed)
+            assert game.execute(EnterDungeon(dungeon_id="bend")).accepted
+            assert game.execute(MoveParty(direction=EAST)).accepted
+            distances.add(opened_distance(game))
+        assert max(distances) == 20, distances
+
+    def test_an_author_can_fix_the_distance_and_nothing_is_rolled_for_it(self):
+        from osrlib.crawl.session import ENCOUNTER_STREAM
+
+        rolled = new_game(goblins())
+        fixed = new_game(goblins(distance_feet=60))
+        for game in (rolled, fixed):
+            enter_den(game)
+        assert opened_distance(fixed) == 60
+        draws = {
+            name: game.streams.get(ENCOUNTER_STREAM).export_state().model_dump(mode="json")
+            for name, game in (("rolled", rolled), ("fixed", fixed))
+        }
+        assert draws["rolled"] != draws["fixed"]
+
+    def test_the_fixed_distance_is_bounded(self):
+        import pytest
+        from pydantic import ValidationError
+
+        for value in (-10, 130):
+            with pytest.raises(ValidationError):
+                goblins(distance_feet=value)

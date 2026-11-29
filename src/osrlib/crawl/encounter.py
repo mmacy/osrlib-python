@@ -727,11 +727,13 @@ def _open_encounter(
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
     stance_fixed: bool = False,
+    distance_cap_feet: int | None = None,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
     The session opens every encounter it starts through this function, with the labels that
-    `_group_labels` gives the groups it makes.
+    `_group_labels` gives the groups it makes. A rolled distance is capped at `distance_cap_feet` when the
+    caller gives one, as a keyed encounter gives its area's extent, and otherwise at the party's sight line.
     """
     from osrlib.crawl import _light
     from osrlib.crawl import battle as battle_module
@@ -788,7 +790,7 @@ def _open_encounter(
         # twenty-foot room can't start at eighty. The cap applies to the result
         # and draws nothing from the stream, so the draw sequence is the same
         # with or without the cap.
-        ceiling = _light._sight_line_feet(session)
+        ceiling = distance_cap_feet if distance_cap_feet is not None else _light._sight_line_feet(session)
         if ceiling is not None:
             distance_feet = min(distance_feet, ceiling)
 
