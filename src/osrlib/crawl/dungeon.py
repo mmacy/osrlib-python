@@ -1595,7 +1595,11 @@ class KeyedEncounter(_Model):
     monsters that are always there. The session reads it each time the party enters the area, with
     [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition, and the answer
     holds until the party leaves the area, so a condition that changes while the party stands there
-    changes nothing it can see. A listen at the door of a room the party isn't in reads it as it stands. When it
+    changes nothing it can see. The read comes before the area's entry triggers fire, so a flag that a
+    trigger on the area's own entry sets counts from the next entry. A party that a referee's
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] puts in the area, or that an evasion moves back into it,
+    hasn't entered it by a step: the monsters it has met there count as home until its first step inside
+    reads the condition. A listen at the door of a room the party isn't in reads it as it stands. When it
     holds, the monsters are home: the first time they spawn, and after that the survivors come back. When
     it doesn't, nobody is home: nothing spawns, no encounter opens, no dice are rolled, and the area's
     treasure caches aren't guarded, though the lair hoard stays out of reach until the area is resolved.
@@ -2661,8 +2665,9 @@ class DungeonState(_Model):
 
     Whether the monsters are home is decided when the party enters the area and holds for the party's stay
     there, so a flag or an item that changes while the party stands in the room neither brings the monsters
-    home nor sends away the ones the party can see. The session sets this field when the entry check finds
-    nobody home, and clears it whenever `entry_checked_area` changes. While it names the area the party is
+    home nor sends away the ones the party can see. Every change of `entry_checked_area` decides this field
+    in one place: the session sets it when the party enters an area whose condition doesn't hold, the move
+    back after an evasion included, and clears it otherwise. While it names the area the party is
     in, no encounter opens and the area's caches aren't guarded. A save from osrlib 2.17.0 or earlier has
     `None`, and it can't stand in a conditional room, because `requires` is newer than that release."""
     listen_attempts: dict[str, list[str]] = {}

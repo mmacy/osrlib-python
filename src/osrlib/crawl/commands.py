@@ -4790,7 +4790,9 @@ class RemoveMember(Command):
     the items in all its clauses, even an objective that is already complete. A gate and a door's
     key always protect their item, because the party can come back to the door. An item named only
     in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
-    nothing, because without it the party finds the monsters home or away and is never shut out.
+    nothing, because it decides only whether the room's monsters are home. A quest that needs those
+    monsters can still become unfinishable when the member who carries the item leaves, so name the
+    item in the quest's own clauses if the quest depends on it.
 
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
@@ -6052,10 +6054,12 @@ class ResolveArea(Command):
     them. The command rolls nothing and spends no time. It's legal in every mode, `game_over` and
     `victory` included.
 
-    A trigger on the area's own entry can't send it for that area, because the encounter opens in the
-    same command, and the consequence is refused with `session.area.encounter_open`. For monsters that
-    are there only while something holds, use
-    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] instead.
+    A trigger on the area's own entry that sends it for that area is refused with
+    `session.area.encounter_open` when the party finds the monsters home, because their encounter
+    opened in the same command. When the area's
+    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] finds them away, no
+    encounter opens, and the trigger resolves the area. For monsters that are there only while
+    something holds, use `requires`.
 
     Resolving an area that is already resolved is accepted, changes nothing, and emits no event, so a
     repeatable trigger can send it.
