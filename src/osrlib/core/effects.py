@@ -2077,9 +2077,15 @@ def regeneration_definition(params: Mapping[str, Any]) -> EffectDefinition:
     Args:
         params: The ability's params. The tick reads these keys. `per_round` is how many hit points come back
             each round. `delay_rounds` is how many rounds must pass after the monster last took damage before it
-            heals again. `revive` is a dice expression for how many rounds the monster lies dead before it gets
-            back up. `while_alive` is True for a monster that heals only while it lives. The function copies
-            other keys to the definition's `params`, and the tick doesn't read them.
+            heals again. `revive` is a dice expression for the round, counted from the round the monster died, in
+            which it fights again, as the OSE SRD's troll will "fight again in 2d6 rounds". The monster gets back
+            up with 1 hit point at the end of the round before, when
+            [`advance`][osrlib.core.effects.EffectsLedger.advance] ticks the effect, so a roll of 1 has it up at
+            the end of the round it died in. `while_alive` is True for a monster that heals only while it lives.
+            [`deal_damage`][osrlib.core.combat.deal_damage] reads `blocked_by`, the elements whose damage the
+            monster can't regenerate, `fire` and `acid` for a troll. A monster with `revive` stops getting back up
+            once that damage adds up to its maximum hit points. The function copies other keys to the
+            definition's `params`, and the tick doesn't read them.
 
     Returns:
         An [`EffectDefinition`][osrlib.core.effects.EffectDefinition] of kind `"regeneration"` with the

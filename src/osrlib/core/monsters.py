@@ -802,7 +802,9 @@ class MonsterAbility(_Model):
     - `regeneration`: the params build an effect through
       [`regeneration_definition`][osrlib.core.effects.regeneration_definition], so `per_round` and
       `delay_rounds` are whole numbers of at least 0, `revive` is a dice expression, and `while_alive` is a flag.
-      `blocked_by` is a list of elements or one element as a string.
+      `blocked_by` is a list of elements or one element as a string. A `revive` roll of N has a dead monster fight
+      again in the Nth round after the round it died in. It gets back up with 1 hit point at the end of the round
+      before, so a roll of 1 has it up at the end of the round it died in.
     - `surprise`: `meets_gaze` is a flag, unless the ability is `manual`, which a battle never reads.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that

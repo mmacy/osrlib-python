@@ -386,7 +386,7 @@ Only the effects engine writes creature conditions, except `dead`, which the ker
 The ledgers in this heading are two damage totals, not the effects ledger: a troll keeps fire and acid damage apart from its other damage, in a separate total on the instance, `nonregen_damage`. Regeneration never heals that total.
 
 - A troll is permanently dead only when its fire and acid total alone reaches its maximum hit points.
-- Otherwise, a troll that dies at 0 hp revives 2d6 rounds later, counted from the round of the killing damage, and rises with 1 hp. The 2d6 is rolled on the effects stream.
+- Otherwise, a troll that dies at 0 hp revives 2d6 rounds later, counted from the round of the killing damage, and rises with 1 hp. The 2d6 is rolled on the effects stream. The SRD says it will "fight again in 2d6 rounds", so a roll of N has it fight again in the Nth round after the round it died in. It gets up at the end of the round before, when the round's effects tick, so a roll of 1 has it up at the end of the round it died in. Locked by `test_revive_timing.py`.
 
 Locked by `test_effects.py::TestRegeneration` and the troll battle golden.
 
