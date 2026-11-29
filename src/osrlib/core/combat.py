@@ -772,8 +772,8 @@ class InitiativeResult(_Model):
 
     A key is a side under side initiative, and a participant under individual initiative.
     The entries are in the order the keys first appear in the list you passed. Each
-    entry's `rolls` has every die rolled for it, so a tie that was re-rolled shows each
-    roll.
+    entry's `rolls` has every die rolled for it, so a tie that was re-rolled, or settled by
+    a roll-off, shows each roll.
     """
 
     order: tuple[str, ...]
@@ -2649,19 +2649,26 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
 
     The function re-rolls every tie. The tabletop rules let the referee re-roll a tie or resolve
     the tied actions at the same time, and osrlib re-rolls because acting at the same time
-    would need a different combat model. Every side or participant in a tie rolls again,
-    in the order you passed them, until no two totals are the same. A slow participant
-    acts after every participant that isn't slow. Among themselves, slow participants act
-    in initiative order. Participants with the same rank act in the order you passed them.
+    would need a different combat model. Under side initiative, tied sides roll again, in the
+    order you passed them, until the totals differ, and the new roll is the side's total.
+    Under individual initiative, a tie is settled by a roll-off among the tied: participants
+    with the same total each roll 1d6 again, with no modifier, and that roll orders only
+    them, within the place their total gives them. Any who tie again roll again among
+    themselves, until no two are tied. Each participant keeps the total of its first roll,
+    so two entries can have the same total, and `order` says which acts first. The roll-off
+    ends for any number of participants, though a d6 gives at most six different totals for
+    one modifier. A slow participant acts after every participant that isn't slow. Among
+    themselves, slow participants act in initiative order.
 
     Args:
-        participants: One for each combatant, each with a different `key`. Combatants with
-            the same rank act in this order.
+        participants: One for each combatant, each with a different `key`. The order matters
+            for the draws, which go in this order, and it orders participants of the same
+            side under side initiative.
         ruleset: The ruleset in play. Its `individual_initiative` flag picks the mode.
         stream: The stream the d6s come from, usually
             [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. One draw for each side,
             or for each participant under individual initiative, and one more for each
-            re-roll of a tie.
+            re-roll of a tie or roll in a roll-off.
 
     Returns:
         Every roll, re-rolls included, and the acting order of every participant.
@@ -2705,26 +2712,46 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         modifiers = dict.fromkeys(keys, 0)
     rolls: dict[str, list[int]] = {key: [stream.randbelow(6) + 1] for key in keys}
     totals = {key: rolls[key][-1] + modifiers[key] for key in keys}
-    while True:
-        tied = [key for key in keys if sum(1 for other in keys if totals[other] == totals[key]) > 1]
-        if not tied:
-            break
-        for key in tied:
-            rolls[key].append(stream.randbelow(6) + 1)
-            totals[key] = rolls[key][-1] + modifiers[key]
+    if individual:
+        _roll_off(keys, totals, rolls, stream)
+    else:
+        while True:
+            tied = [key for key in keys if sum(1 for other in keys if totals[other] == totals[key]) > 1]
+            if not tied:
+                break
+            for key in tied:
+                rolls[key].append(stream.randbelow(6) + 1)
+                totals[key] = rolls[key][-1] + modifiers[key]
     entries = tuple(
         InitiativeRoll(key=key, rolls=tuple(rolls[key]), modifier=modifiers[key], total=totals[key]) for key in keys
     )
-    rank = {key: totals[key] for key in keys}
+    # A participant's rank is its total, then its roll-off rolls, highest first. Under side initiative a side has no
+    # roll-off rolls, because its tie re-rolls change its total.
+    rank = {key: (-totals[key], *(-roll for roll in rolls[key][1:])) if individual else (-totals[key],) for key in keys}
     indexed = list(enumerate(participants))
     if individual:
-        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, -rank[pair[1].key], pair[0]))
+        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, rank[pair[1].key], pair[0]))
     else:
-        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, -rank[pair[1].side], pair[0]))
+        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, rank[pair[1].side], pair[0]))
     order = tuple(pair[1].key for pair in ordering)
     mode = "individual" if individual else "side"
     event = InitiativeRolledEvent(mode=mode, entries=entries, order=order)
     return InitiativeResult(mode=mode, entries=entries, order=order, events=(event,))
+
+
+def _roll_off(keys: list[str], totals: dict[str, int], rolls: dict[str, list[int]], stream: RngStream) -> None:
+    """Settle individual initiative ties with a roll-off among the tied, appending each roll-off roll to `rolls`.
+
+    Participants with the same total each roll 1d6 again, with no modifier. The roll orders only them, within the
+    place their total gives them, and those who tie again roll again among themselves until no two are tied. Each
+    pass draws once for every participant still tied, in the order of `keys`. The totals don't change.
+    """
+    pending = [key for key in keys if sum(1 for other in keys if totals[other] == totals[key]) > 1]
+    while pending:
+        for key in pending:
+            rolls[key].append(stream.randbelow(6) + 1)
+        standing = {key: (totals[key], tuple(rolls[key][1:])) for key in pending}
+        pending = [key for key in pending if sum(1 for other in pending if standing[other] == standing[key]) > 1]
 
 
 def check_morale(subject: str, score: int, *, modifier: int = 0, stream: RngStream) -> MoraleResult:
