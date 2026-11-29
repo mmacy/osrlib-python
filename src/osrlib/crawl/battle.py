@@ -3897,8 +3897,8 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
     The blow doesn't identify a magic weapon, because it makes no attack roll. An unidentified magic weapon deals the
     damage of the mundane weapon underneath, so the damage event's keys and amount say nothing about the enchantment.
     The mundane weapon's damage source has no element, and neither does a magic weapon's in this code, which reads no
-    element from a magic weapon (#556). The blow applies no on-hit effect, such as the energy-drain sword's, and engages nobody for *protection from evil*. The call draws the
-    damage roll from the combat stream.
+    element from a magic weapon (#556). The blow applies no on-hit effect, such as the energy-drain sword's, and
+    engages nobody for *protection from evil*. The call draws the damage roll from the combat stream.
     """
     attack = attack_facet(weapon) if isinstance(weapon, MagicItemInstance) and not weapon.identified else weapon
     item_id = _struck_item_id(weapon)
