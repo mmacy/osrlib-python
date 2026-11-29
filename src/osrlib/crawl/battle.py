@@ -1084,8 +1084,8 @@ class NpcPartyPolicy:
        below half their hit points: the one with the lowest ratio of current to maximum hit points.
        Of two with the same ratio, it heals the one that comes first in the group's order. A caster
        who can't cast it, for example because they're silenced, takes the next action that applies.
-    2. An NPC below half their hit points, in a group with no healing spell left, drinks a healing
-       potion they carry. This is the only item these tactics use.
+    2. An NPC below half their hit points, in a group where no caster casts a healing spell this
+       round under the first rule, drinks a healing potion they carry. This is the only item these tactics use.
     3. A caster with a memorized spell that deals damage, like *magic missile*, casts it at the
        player party. Spells the referee resolves by hand don't count. The caster picks the
        highest-level spell, with ties broken by spell id. An area spell catches the player party's
@@ -1221,23 +1221,15 @@ class NpcPartyPolicy:
         pool = _seen(session, _reachable_front_rank(group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
         catalog = session.effective_spells
-        cure_available = any(_npc_cure_spell(member, catalog) is not None for member in living)
+        cures = {npc.id: _npc_cure_action(session, group, npc, living, catalog) for npc in living}
+        cure_available = any(action is not None for action in cures.values())
         for npc in living:
             if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
                 continue
-            cure = _npc_cure_spell(npc, catalog)
-            wounded = [member for member in living if member.current_hp * 2 < member.max_hp]
-            if cure is not None and wounded:
-                # `min` keeps the first of equal members, so a tie goes to the one first in the group's order.
-                target = min(wounded, key=lambda member: member.current_hp / member.max_hp)
-                spell, mode = cure
-                if not _npc_cast_rejections(session, npc, group, spell, spell.mode(mode), target):
-                    actions.append(
-                        MonsterAction(
-                            monster_id=npc.id, kind="npc_cast", target_id=target.id, spell_id=spell.id, spell_mode=mode
-                        )
-                    )
-                    continue
+            cure = cures[npc.id]
+            if cure is not None:
+                actions.append(cure)
+                continue
             if npc.current_hp * 2 < npc.max_hp and not cure_available:
                 potion = _npc_healing_potion(npc)
                 if potion is not None:
@@ -1309,6 +1301,28 @@ def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | No
         return catalog.get(spell_id)
     except ValueError:
         return None
+
+
+def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | None:
+    """Return the cure an NPC adventurer casts this round, or None when it casts none.
+
+    The NPC casts its first healing spell at the group's most wounded member below half their hit points, when it
+    can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
+    asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
+    sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
+    """
+    if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
+        return None
+    cure = _npc_cure_spell(npc, catalog)
+    wounded = [member for member in living if member.current_hp * 2 < member.max_hp]
+    if cure is None or not wounded:
+        return None
+    # `min` keeps the first of equal members, so a tie goes to the one first in the group's order.
+    target = min(wounded, key=lambda member: member.current_hp / member.max_hp)
+    spell, mode = cure
+    if _npc_cast_rejections(session, npc, group, spell, spell.mode(mode), target):
+        return None
+    return MonsterAction(monster_id=npc.id, kind="npc_cast", target_id=target.id, spell_id=spell.id, spell_mode=mode)
 
 
 def _npc_cure_spell(npc, catalog):

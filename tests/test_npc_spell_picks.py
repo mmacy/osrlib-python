@@ -150,3 +150,52 @@ def test_every_cast_the_default_policy_declares_resolves(kind, distance):
         if played == 4:
             return
     raise AssertionError(f"precondition: only {played} seeds opened a battle")
+
+
+def _cleric_and_wounded():
+    """A basic NPC party with a cleric who has a cure memorized, and another NPC below half HP with a potion."""
+    from osrlib.core.items import MagicItemInstance
+
+    for seed in pf.SEEDS:
+        game = _npc_battle(seed, "basic", 60)
+        if game is None:
+            continue
+        npcs = [game.combatant(npc_id) for npc_id in game.encounter.groups[0].monster_ids]
+        clerics = [n for n in npcs if any(copy.spell_id.startswith("cure_") for copy in n.memorized_spells)]
+        others = [n for n in npcs if n.class_id != "cleric" and n.max_hp >= 4]
+        if len(clerics) == 1 and others:
+            wounded = others[0]
+            wounded.current_hp = 1
+            wounded.inventory.items.append(
+                MagicItemInstance(instance_id="magic-item-9001", template_id="potion_of_healing")
+            )
+            return game, clerics[0], wounded
+    raise AssertionError("precondition: no seed fielded a cleric with a cure and another member")
+
+
+@pytest.mark.parametrize("condition", ["silenced", "confused"])
+def test_a_wounded_npc_drinks_when_its_only_cleric_cant_cast_the_cure(condition):
+    from osrlib.core.effects import Condition, grant_condition
+
+    game, cleric, wounded = _cleric_and_wounded()
+    grant_condition(cleric, Condition(condition), None)
+    policy = Logged()
+    game.action_policies[pf.group_id(game)] = policy
+
+    pf.play(game)
+
+    assert ("npc_drink", "magic-item-9001") in [
+        (action.kind, action.item_id) for action in policy.chosen if action.monster_id == wounded.id
+    ]
+    assert not any(action.kind == "npc_cast" and action.monster_id == cleric.id for action in policy.chosen)
+
+
+def test_a_wounded_npc_leaves_its_potion_while_the_cleric_cures():
+    game, cleric, wounded = _cleric_and_wounded()
+    policy = Logged()
+    game.action_policies[pf.group_id(game)] = policy
+
+    pf.play(game)
+
+    assert [(a.kind, a.target_id) for a in policy.chosen if a.monster_id == cleric.id] == [("npc_cast", wounded.id)]
+    assert not any(action.kind == "npc_drink" for action in policy.chosen)
