@@ -100,8 +100,8 @@ for member in player.party:
 group = player.encounter.groups[0]
 print(group.label, group.count, group.distance_feet)
 # goblin 2 30
-print([member.model_dump(mode="json") for member in group.members])
-# [{'id': 'monster-0001', 'status': 'alive'}, {'id': 'monster-0002', 'status': 'alive'}]
+print([(member.id, member.status, member.helpless) for member in group.members])
+# [('monster-0001', 'alive', False), ('monster-0002', 'alive', False)]
 
 # The referee sees each monster's hit points.
 referee = session.view(Visibility.REFEREE)
