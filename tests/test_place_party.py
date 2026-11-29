@@ -6,7 +6,7 @@ room with a keyed goblin encounter, at (2, 1) to (3, 2). A stuck door joins (2, 
 """
 
 from crawl_fixtures import build_adventure, build_party
-from osrlib.crawl.commands import EnterDungeon, ForceDoor, GrantItem, MoveParty, PlaceParty, SetFlag
+from osrlib.crawl.commands import EndEncounter, EnterDungeon, ForceDoor, GrantItem, MoveParty, PlaceParty, SetFlag
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.crawl.events import (
     DetectionRolledEvent,
@@ -199,3 +199,33 @@ class TestTown:
         assert result.events == ()
         assert session.mode is SessionMode.TOWN
         assert session.command_log[-1] == PlaceParty(location=PartyLocation(kind="town"))
+
+
+class TestKeyedAreas:
+    """A placement runs no arrival checks, but it decides where the party's next step enters from (#476, #479)."""
+
+    def _met_room_a(self):
+        session = _session()
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        _place(session, (2, 1))
+        assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+        assert session.encounter is not None, "precondition: the step inside room_a opened its encounter"
+        assert session.execute(EndEncounter(outcome="parley")).accepted
+        return session
+
+    def test_a_placement_back_into_the_met_area_and_a_step_inside_open_nothing(self):
+        session = self._met_room_a()
+        _place(session, (2, 2))
+        session.execute(MoveParty(direction=Direction.EAST))
+        assert session.encounter is None
+
+    def test_a_placement_outside_and_a_step_back_in_open_the_encounter_again(self):
+        session = _session()
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        _place(session, (1, 0), level_number=2)
+        session.execute(MoveParty(direction=Direction.EAST))
+        assert session.encounter is not None, "precondition: the crypt's encounter opened"
+        assert session.execute(EndEncounter(outcome="parley")).accepted
+        _place(session, (1, 0), level_number=2)
+        session.execute(MoveParty(direction=Direction.EAST))
+        assert session.encounter is not None
