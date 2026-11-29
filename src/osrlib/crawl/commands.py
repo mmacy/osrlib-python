@@ -4468,11 +4468,13 @@ class SetMemberCondition(Command):
     - `silenced` and `feebleminded`: the member can't cast.
     - `weakened`: the member can't attack or cast, and no healing restores their hit points.
     - `entangled`: the member can't move, and can still attack and cast.
-    - `invisible`: in a battle, the monsters can't pick the member as a target.
+    - `invisible`: in a battle, the monsters can't pick the member as a target. The effect has the kind of the
+      *invisibility* spell, `invisibility`, so it ends when the member attacks or casts, as the spell's does.
     - `diseased`: magical healing doesn't heal the member.
-    - `charmed`, `afraid`, `poisoned`, and `lycanthropy_incubation`: no rule reads these for a party member, so they
-      record your ruling for the players to see, and a cure that lifts the condition, such as *remove fear*, ends
-      it.
+    - `afraid`: no rule reads it for a party member, so it records your ruling for the players to see. The fear
+      isn't magical, so *remove fear* ends it with no saving throw.
+    - `charmed`, `poisoned`, and `lycanthropy_incubation`: no rule reads these for a party member, so they record
+      your ruling for the players to see, and a cure that lifts the condition, such as *neutralize poison*, ends it.
 
     A referee can't set `dead`, because a death comes from damage: send
     [`DamageMember`][osrlib.crawl.commands.DamageMember]. Nor `confused`, whose behaviour in a battle comes from an
@@ -4487,6 +4489,13 @@ class SetMemberCondition(Command):
     kind. The events and the views don't identify the referee as the cause. The command draws nothing and takes no
     time, and it's legal in every mode, `game_over` and `victory` included.
 
+    Condition events are per effect. Each `ConditionGainedEvent` and
+    [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] has the `effect_id` of the effect that gave or
+    took back the condition, and a member has the condition while any effect gives it. So setting `paralysed` on a
+    member whom a ghoul already paralysed emits a `ConditionGainedEvent` for the referee's effect, and the member
+    stays paralysed when either effect ends. The events don't say whether the member still has the condition, so
+    read that from the member's `conditions` in the view after the command.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
 
@@ -4498,8 +4507,8 @@ class SetMemberCondition(Command):
 
     Events:
         A referee-visible [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent], then a
-        [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] when the member didn't already have the
-        condition from another cause.
+        [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] with the referee's effect's `effect_id`,
+        whether or not the member already had the condition from another effect.
 
     Examples:
         ```python
@@ -4538,8 +4547,10 @@ class ClearMemberCondition(Command):
     `victory` included.
 
     The players see the condition end as they see it end from any other cause: a player-visible
-    [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] unless another effect still gives the
-    member the condition.
+    [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`. The
+    event is per effect, as every condition event is, so it comes even when another effect still gives the member
+    the condition, and the member still has it. Read the member's `conditions` in the view after the command to
+    know whether the condition is gone.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4547,11 +4558,13 @@ class ClearMemberCondition(Command):
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `party.condition.not_set` - the member doesn't have this condition from an effect the referee set, because
-          the referee set none, or it expired, or a cure ended it.
+          the referee set none, or it expired, or a cure ended it. The `reason` param is `not_held` when the member
+          doesn't have the condition at all, and `other_cause` when another effect gives it, which this command
+          doesn't end.
 
     Events:
         A referee-visible [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent], then a
-        [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent].
+        [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`.
     """
 
     command_type: Literal["clear_member_condition"] = "clear_member_condition"

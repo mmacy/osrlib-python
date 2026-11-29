@@ -27,17 +27,19 @@ from osrlib.core.events import (
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     AdvanceTime,
+    CastSpell,
     ClearMemberCondition,
     DamageMember,
     EnterDungeon,
     GrantItem,
     HealMember,
+    ResolveBattleRound,
     SetMemberCondition,
 )
 from osrlib.crawl.events import GameOverEvent, PartyRanksChangedEvent, player_copy
 from osrlib.crawl.session import ADJUDICATION_STREAM, GameSession, SessionMode
 from osrlib.persistence import load_game, replay_game, save_game, session_state
-from positions_fixtures import HILD, battle, named
+from positions_fixtures import HILD, able, attach, battle, declare, hold_monsters, named, session, strike
 
 FIGHTER = "character-0001"
 SEED = 5
@@ -329,3 +331,69 @@ class TestLoggedAndReplayed:
         assert [event.model_dump() if event else None for event in trap] == [
             event.model_dump() if event else None for event in referee
         ]
+
+    """The referee's `invisible` and `afraid` follow their rules, and a clear's refusal says which case it is."""
+
+
+def test_the_referees_invisibility_ends_when_the_member_attacks():
+    game = battle(distance=5)
+    hold_monsters(game)
+    hild = named(game, "Hild")
+    game.execute(SetMemberCondition(character_id=hild, condition=Condition.INVISIBLE))
+    assert has_condition(game.member(hild), Condition.INVISIBLE)
+    plan = tuple(strike(game, member_id) if member_id == hild else declare(member_id) for member_id in able(game))
+    assert game.execute(ResolveBattleRound(declarations=plan)).accepted
+    assert not has_condition(game.member(hild), Condition.INVISIBLE)
+    result = game.execute(ClearMemberCondition(character_id=hild, condition=Condition.INVISIBLE))
+    assert [dict(rejection.params)["reason"] for rejection in result.rejections] == ["not_held"]
+
+
+class TestRemoveFear:
+    def _cast(self, game, target: str):
+        return game.execute(
+            CastSpell(character_id=named(game, "Tam"), spell_id="remove_fear", mode="remove", targets=(target,))
+        )
+
+    def test_remove_fear_calms_the_referees_fear_with_no_save(self):
+        game = session(0, spells={"Tam": ("remove_fear",)})
+        hild = named(game, "Hild")
+        game.execute(SetMemberCondition(character_id=hild, condition=Condition.AFRAID))
+        result = self._cast(game, hild)
+        assert result.accepted, result.rejections
+        assert not has_condition(game.member(hild), Condition.AFRAID)
+        assert not any(event.event_type == "saving_throw_rolled" for event in result.events)
+
+    def test_remove_fear_still_rolls_against_other_fear(self):
+        game = session(0, spells={"Tam": ("remove_fear",)})
+        hild = named(game, "Hild")
+        attach(game, EffectDefinition(kind="cause_fear", condition=Condition.AFRAID), hild)
+        result = self._cast(game, hild)
+        assert result.accepted, result.rejections
+        assert any(event.event_type == "saving_throw_rolled" for event in result.events)
+
+
+class TestClearReasons:
+    def test_the_refusal_says_whether_another_cause_holds_the_condition(self):
+        game = session(0)
+        hild = named(game, "Hild")
+        refused = game.execute(ClearMemberCondition(character_id=hild, condition=Condition.PARALYSED))
+        assert [dict(rejection.params)["reason"] for rejection in refused.rejections] == ["not_held"]
+        attach(game, EffectDefinition(kind="paralysis", condition=Condition.PARALYSED), hild)
+        refused = game.execute(ClearMemberCondition(character_id=hild, condition=Condition.PARALYSED))
+        assert [dict(rejection.params)["reason"] for rejection in refused.rejections] == ["other_cause"]
+
+    def test_the_events_are_per_effect(self):
+        game = session(0)
+        hild = named(game, "Hild")
+        attach(game, EffectDefinition(kind="paralysis", condition=Condition.PARALYSED), hild)
+        gained = game.execute(SetMemberCondition(character_id=hild, condition=Condition.PARALYSED))
+        assert [event.code for event in gained.events if event.visibility is Visibility.PLAYER] == [
+            "effects.condition.gained"
+        ]
+        removed = game.execute(ClearMemberCondition(character_id=hild, condition=Condition.PARALYSED))
+        assert [event.code for event in removed.events if event.visibility is Visibility.PLAYER] == [
+            "effects.condition.removed"
+        ]
+        assert (
+            "paralysed" in [member.conditions for member in game.view(Visibility.PLAYER).party if member.id == hild][0]
+        )

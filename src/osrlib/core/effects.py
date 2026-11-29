@@ -167,6 +167,10 @@ wherever [`EffectsLedger.attach`][osrlib.core.effects.EffectsLedger.attach] and
 stream, so an extra attack roll never changes the round on which a charmed creature saves and breaks free.
 """
 
+_NONMAGICAL_FEAR_PARAM = "nonmagical_fear"
+"""The flag param that marks an `afraid` effect as mundane fear, which *remove fear* calms with no saving throw."""
+
+
 _ROUNDS_PER_UNIT: dict[TimeUnit, int] = {
     TimeUnit.ROUND: 1,
     TimeUnit.TURN: ROUNDS_PER_TURN,
@@ -1171,6 +1175,10 @@ class EffectDefinition(_Model):
       a flag, and `bars_template_ids` and `bars_categories` are lists or one name as a string.
     - `web`: `escape_unit` is a [`TimeUnit`][osrlib.core.clock.TimeUnit] value and `escape_dice` a dice expression.
     - `burning_oil_pool`: `dice` is a dice expression that can't roll below 0.
+
+    *Remove fear* reads one more flag: on an effect whose `condition` is `afraid`, `nonmagical_fear` true means the
+    fear isn't magical, so the cure ends it with no saving throw. A referee's
+    [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] sets it.
 
     osrlib ignores any other key, and any key of a kind the list leaves out, so you can store your own values
     there."""

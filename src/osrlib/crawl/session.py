@@ -115,7 +115,7 @@ from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectsLedger
+from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, Condition, EffectsLedger
 from osrlib.core.events import (
     ConditionGainedEvent,
     DamageDealtEvent,
@@ -3360,6 +3360,26 @@ The effect's kind is the condition's name, as the players see it in the view, so
 from an effect that a rule attached."""
 
 
+def _referee_condition_kind(condition: Condition) -> str:
+    """The kind of the effect `SetMemberCondition` attaches for `condition`: the condition's name.
+
+    `invisible` takes the kind of the *invisibility* spell and the ring, `invisibility`, so the rules that end that
+    kind, an attack or a cast by the invisible member, end the referee's invisibility too.
+    """
+    return "invisibility" if condition is Condition.INVISIBLE else condition.value
+
+
+def _referee_condition_params(condition: Condition) -> dict[str, bool]:
+    """The params of the effect `SetMemberCondition` attaches: the referee's marker, and for fear, that it's mundane.
+
+    A referee's `afraid` isn't magical fear, so *remove fear* calms it with no saving throw.
+    """
+    params = {_REFEREE_CONDITION_PARAM: True}
+    if condition is Condition.AFRAID:
+        params[_NONMAGICAL_FEAR_PARAM] = True
+    return params
+
+
 def _dead_member(member: Character) -> list[Rejection]:
     return [Rejection(code="party.member.dead", params={"character": _member_id(member)})]
 
@@ -3387,8 +3407,9 @@ def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[
         source=source,
         clock=session.clock,
         ruleset=session.ruleset,
-        # Only a destructive kill of a member who carries magic items draws, for the items' saves. A referee's
-        # ruling draws from the referee's stream, so the rules' streams draw as they would without it.
+        # A destructive source gets the referee's stream, so the magic item saves of a member it kills draw from it
+        # and the rules' streams draw as they would without the command. Asking for the stream adds it to the
+        # session's saved streams even when nothing draws, so a non-destructive source doesn't ask.
         stream=session.streams.get(ADJUDICATION_STREAM) if command.destructive else None,
     )
     if ranks_before is not None:
@@ -3424,7 +3445,7 @@ def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list
 def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
     return [
         effect
-        for effect in session.ledger.active_on(_member_id(member), condition.value)
+        for effect in session.ledger.active_on(_member_id(member), _referee_condition_kind(condition))
         if effect.definition.condition is condition and _flag_param(effect.definition.params, _REFEREE_CONDITION_PARAM)
     ]
 
@@ -3448,11 +3469,11 @@ def _handle_set_member_condition(
             )
         ], []
     definition = EffectDefinition(
-        kind=command.condition.value,
+        kind=_referee_condition_kind(command.condition),
         condition=command.condition,
         duration_unit=None if command.rounds is None else TimeUnit.ROUND,
         duration_amount=command.rounds,
-        params={_REFEREE_CONDITION_PARAM: True},
+        params=_referee_condition_params(command.condition),
     )
     _, events = session.ledger.attach(
         definition, _member_id(member), clock=session.clock, allocator=session.allocator, registry=session.registry()
@@ -3469,10 +3490,16 @@ def _handle_clear_member_condition(
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
     effects = _referee_condition_effects(session, member, command.condition)
     if not effects:
+        # A referee panel shows the two cases differently: nothing to clear, or a condition only a rule can end.
+        held = command.condition in {record.condition for record in member.conditions}
         return [
             Rejection(
                 code="party.condition.not_set",
-                params={"character": _member_id(member), "condition": command.condition.value},
+                params={
+                    "character": _member_id(member),
+                    "condition": command.condition.value,
+                    "reason": "other_cause" if held else "not_held",
+                },
             )
         ], []
     events: list[Event] = []
