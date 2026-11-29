@@ -120,9 +120,7 @@ class Visibility(_StrEnum):
     Every event has one of these values, because in B/X the referee makes some rolls behind a screen. Filter
     a log on it before you show anything to a player, or call
     [`GameSession.view`][osrlib.crawl.session.GameSession.view], which builds the players' view and the referee's
-    view for you. [`player_copy`][osrlib.crawl.events.player_copy] reads it too: it returns `None` for a referee
-    event and the copy of a player event you can send to the players. A narrator that plays the referee reads every
-    event.
+    view for you. A narrator that plays the referee reads every event.
 
     A serialized event contains the lowercase value. The values stay fixed within a `schema_version`, the version
     stamp of the saved format.
