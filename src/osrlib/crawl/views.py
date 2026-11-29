@@ -1345,7 +1345,10 @@ class EncounterGroupView(_Model):
     Each entry exposes only its session id and coarse status. Use an `"alive"` entry's id in
     [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] for a spell or
     scroll aimed at individual creatures. The spell's range, target count, and touch checks still
-    apply. The tuple defaults to empty when you parse a view written before rosters were available."""
+    apply. Use a `"defeated"` entry's id there for an attack, a thrown flask, or a damage spell that
+    strikes a fallen creature's body. Every fallen creature can be struck, so its entry says nothing
+    about whether it will get back up. The tuple defaults to empty when you parse a view written before rosters
+    were available."""
 
     @field_validator("label_plural")
     @classmethod

@@ -3874,12 +3874,14 @@ def _resolve_damage(
         target = selected[0] if selected else None
         if target is None:
             return
-        if context.in_combat and ledger.active_on(_entity_id(target), "mirror_image"):
+        # A body can't defend itself, so a touch on a dead target lands without a roll, as a blow at one does.
+        fallen = has_condition(target, Condition.DEAD)
+        if context.in_combat and not fallen and ledger.active_on(_entity_id(target), "mirror_image"):
             # The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images (even if the attack
             # misses)". The touch destroys an image with no roll and has no effect on the target.
             state.events.extend(pop_mirror_image(ledger, _entity_id(target), registry=registry, clock=clock))
             return
-        if context.in_combat:
+        if context.in_combat and not fallen:
             hit, touch_events = _touch_attack(
                 caster, target, spell, retreating=context.target_retreating, ruleset=ruleset, stream=stream
             )
@@ -3910,7 +3912,8 @@ def _resolve_damage(
             continue
         passed = False
         save = mode.save
-        if save is not None:
+        # A dead target makes no saving throw, so the spell deals its full damage to a body.
+        if save is not None and not has_condition(target, Condition.DEAD):
             passed, save_events = _spell_save(target, mode, caster, stream, element=element)
             state.events.extend(save_events)
             if passed and save.on_save == "negates":

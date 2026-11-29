@@ -2975,7 +2975,9 @@ class BattleDeclaration(_Model):
       reloading weapon this round.
     - Each group's [`members`][osrlib.crawl.views.EncounterGroupView.members], the individual
       monster or NPC ids and their coarse statuses. Use an `"alive"` entry's id to select a
-      creature for a single-target or `up_to_n` spell or scroll.
+      creature for a single-target or `up_to_n` spell or scroll, and a `"defeated"` entry's id
+      to strike a fallen creature, as
+      [`targets`][osrlib.crawl.commands.BattleDeclaration.targets] describes.
     - [`advance_feet`][osrlib.crawl.views.EncounterView.advance_feet] on the encounter view,
       each member's place on the range track. Two members reach each other when their advances
       differ by 5' or less. A member needs to reach another to hand them an item, to give them a
@@ -2994,7 +2996,8 @@ class BattleDeclaration(_Model):
       With no `weapon_id`, the member attacks with the wielded weapon that suits the attack,
       or with bare hands when they wield none. Set `move="close"` to close on the group first
       and attack it in the same round. Set `back_stab` for a thief's melee attack in the free
-      round the party gets when it surprises the monsters, or from hiding after a `hide`.
+      round the party gets when it surprises the monsters, or from hiding after a `hide`. Name
+      a fallen creature of the group in `targets` to strike its body instead.
     - `cast` uses `spell_id`, `spell_mode`, `reversed`, and `targets`. `spell_id` is a spell
       id, like `"sleep"`. `spell_mode` is the key of one of the spell's modes, and `reversed`
       picks the spell's reversed form. A caster can't move in the round they cast, so leave
@@ -3227,6 +3230,29 @@ class BattleDeclaration(_Model):
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], or the
     session refuses the cast with `combat.attack.out_of_reach`, whose `target` param is the
     monster's id.
+
+    An `attack` or a thrown flask can name one fallen creature of the group in `target_group_id`
+    here: a `"defeated"` entry of the group's
+    [`members`][osrlib.crawl.views.EncounterGroupView.members]. In a battle that is still running,
+    the blow or the flask then strikes that body, whether or not the creature can get back up, so a
+    party can burn a fallen troll with oil or a torch before it rises. A battle ends when no group
+    that hasn't fled has a living monster, and then a fallen troll stays dead. The blow makes no
+    attack roll, and a [`FallenStruckEvent`][osrlib.crawl.events.FallenStruckEvent] reports it in
+    place of an `AttackRolledEvent`, followed by the damage. It takes the weapon's reach and range
+    checks, and a melee blow needs the member in the party's front rank toward the group. It
+    identifies no magic weapon, and an unidentified one strikes as the mundane weapon underneath. A
+    flask burns the body twice, as it burns a living creature. A `damage` spell, such as *magic
+    missile* or the reversed *cure light wounds*, can name a fallen creature too, with no attack
+    roll and no saving throw, and any other spell is refused one with
+    `magic.cast.unknown_target`, as before. The session refuses an `attack` or a flask with
+    `battle.declaration.unknown_target`, whose `reason` param is `"count"` for more than one id,
+    `"not_in_group"` for an id that isn't a creature of the group, `"not_fallen"` for a living
+    creature, and `"back_stab"` when the declaration sets `back_stab`. A weapon attack on a living
+    creature leaves this field empty and strikes the group's first living monster the member can
+    see, because choosing which living monster to strike isn't supported yet. To learn which
+    creatures a member can strike, judge the attack in
+    [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
+    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`.
 
     Three other declarations read one id from this field. The session refuses a declaration of
     one of them with any other number of ids with `battle.declaration.target_count`, whose

@@ -207,8 +207,9 @@ class TestExplicitBattleSpellTargets:
         assert cast.target_ids == (target_id,)
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
-    @pytest.mark.parametrize("case", ["unknown", "stale", "dead", "fled"])
+    @pytest.mark.parametrize("case", ["unknown", "stale", "fled"])
     def test_an_explicit_enemy_id_outside_the_live_encounter_is_refused_whole(self, case, enemy):
+        """A dead enemy is a target of a damage spell since #508, as `test_fallen_targets.py` tests."""
         session = npc_battle_session() if enemy == "npc" else battle_session(count=2, distance=40)
         group = session.encounter.groups[-1]
         if case == "unknown":
