@@ -963,6 +963,21 @@ def _spend_missile(monster: MonsterInstance, day: int) -> None:
     monster.missiles_day = max(day, monster.missiles_day)
 
 
+def _settle_breath(monster: MonsterInstance, day: int) -> None:
+    """Start the monster's count of breaths again when the clock's `day` is later than the day it counted them on.
+
+    A monster with no breaths counted changes nothing. One with breaths counted and no `breath_day`, from a save
+    made before the field, takes `day` as the day it counted them on.
+    """
+    if monster.breath_uses_today == 0:
+        return
+    if monster.breath_day is None:
+        monster.breath_day = day
+    elif day > monster.breath_day:
+        monster.breath_uses_today = 0
+        monster.breath_day = day
+
+
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
     """Return whether a `breath_weapon` ability's params give a breath that `resolve_breath` can resolve.
 
@@ -1650,7 +1665,18 @@ class MonsterInstance(_Model):
 
     [`resolve_breath`][osrlib.core.combat.resolve_breath] adds 1 each time when the breath has a
     daily limit. The limit is the `uses_per_day` param of the template's `breath_weapon` ability,
-    which is 3 for a dragon. A breath weapon with no `uses_per_day` has no daily limit.
+    which is 3 for a dragon. A breath weapon with no `uses_per_day` has no daily limit. A battle sets it back to 0
+    when the monster's group acts on a day after `breath_day`.
+    """
+
+    breath_day: int | None = Field(default=None, ge=0)
+    """The day of the session's clock, as [`GameClock.days`][osrlib.core.clock.GameClock.days] counts it, on which
+    `breath_uses_today` was counted, or `None` when it hasn't breathed since osrlib had the field.
+
+    A battle sets it each time the monster uses a breath weapon with a daily limit. When the monster's group comes
+    to act on a later day, the battle sets `breath_uses_today` back to 0, so a dragon breathes three times a day
+    rather than three times in all. A monster from a save made before osrlib had the field, with breaths spent,
+    counts them as spent on the day the battle first sees it, so it keeps them until the next day starts.
     """
 
     missiles_spent: int = Field(default=0, ge=0)

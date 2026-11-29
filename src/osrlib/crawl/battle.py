@@ -438,6 +438,7 @@ from osrlib.core.monsters import (
     _missiles_left,
     _paralysis_definition,
     _poison_onset,
+    _settle_breath,
     _spares_elves,
     _spend_missile,
 )
@@ -6931,6 +6932,9 @@ def _monster_block(
                 group.fled = True
                 events.append(MonsterEscapedEvent(group_id=group.id))
             continue
+        for monster in _living_monsters(session, group):
+            if isinstance(monster, MonsterInstance):
+                _settle_breath(monster, session.clock.days)
         events.extend(_resolve_gazes(session, group, free_round=free_round, mirrored=mirrored))
         _watch_disruption(events, pending_casters, disrupted, acted)
         if npc_actions is not None and group.id in npc_actions:
@@ -8015,9 +8019,12 @@ def _resolve_breath(session, monster, group) -> list[Event]:
         targets = [session.member(member_id) for member_id in _area_rows(group, placement, shape, params)]
         if not targets:
             return []
-    return resolve_breath(
+    events = resolve_breath(
         monster, targets, ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM), clock=session.clock
     )
+    if params.get("uses_per_day") is not None:
+        monster.breath_day = session.clock.days
+    return events
 
 
 def _watch_disruption(events, pending_casters, disrupted, acted) -> None:
