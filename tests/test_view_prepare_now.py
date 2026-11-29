@@ -417,7 +417,8 @@ def test_a_save_from_osrlib_2_8_0_gives_the_fields():
     view = _player_view(loaded)
     assert {sheet.name: sheet.reverses_at for sheet in view.party} == REVERSES_AT
     assert _moments(view) == EXPECTED["prepared"]
-    assert view == _player_view(scenario("prepared"))
+    # The 2.8.0 save still names the town Threshold; the current build names it Startingdale.
+    assert view == _player_view(scenario("prepared")).model_copy(update={"town_name": "Threshold"})
     assert loaded.execute(Rest(kind="night")).accepted
     assert _moments(_player_view(loaded)) == EXPECTED["slept_again"]
 

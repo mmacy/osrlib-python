@@ -138,7 +138,7 @@ def passage_adventure(gate: GateSpec | None = None) -> Adventure:
     )
     return Adventure(
         name="The Keep",
-        town=TownSpec(name="Threshold", travel_turns={"keep": 0}),
+        town=TownSpec(name="Startingdale", travel_turns={"keep": 0}),
         dungeons=(DungeonSpec(id="keep", name="Keep", levels=(level_1, level_2)),),
         items=(GATE_TOKEN,),
     )

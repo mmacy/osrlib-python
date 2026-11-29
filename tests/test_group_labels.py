@@ -55,7 +55,7 @@ def corridor(areas=(), wandering=None, width=8) -> LevelSpec:
 def session(level=None, monsters=()) -> GameSession:
     """The stock party, standing at the entrance of a one-level dungeon."""
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level or corridor(),))
-    town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
     adventure = Adventure(name="A", town=town, dungeons=(crypt,), monsters=tuple(monsters))
     game = GameSession.new(build_party(), adventure, seed=7)
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted

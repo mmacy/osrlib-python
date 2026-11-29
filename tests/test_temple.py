@@ -39,7 +39,7 @@ def session(gold: int = 5000, **town) -> GameSession:
     """The stock party in a town with a temple, with `gold` in the first member's purse."""
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    spec = TownSpec(name="Threshold", services=("temple",), travel_turns={"crypt": 1}, **town)
+    spec = TownSpec(name="Startingdale", services=("temple",), travel_turns={"crypt": 1}, **town)
     game = GameSession.new(build_party(), Adventure(name="A", town=spec, dungeons=(crypt,)), seed=7)
     if gold:
         payer = game.party.members[0]
@@ -194,7 +194,7 @@ def test_the_partys_funds_are_judged_against_the_towns_price():
 @pytest.mark.parametrize("prices", [{"raise_dead": -1}, {"resurrection": 5000}])
 def test_a_town_refuses_a_price_list_it_cant_charge(prices):
     with pytest.raises(ValidationError):
-        TownSpec(name="Threshold", healing_prices=prices)
+        TownSpec(name="Startingdale", healing_prices=prices)
 
 
 def test_the_towns_prices_are_part_of_the_save():

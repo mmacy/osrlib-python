@@ -169,7 +169,7 @@ def _game(seed: int, members: list[Character]) -> GameSession:
     """A session standing at the entrance of a one-cell-wide, two-cell corridor."""
     level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     game = GameSession.new(Party(members=members), adventure, seed=seed)
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     return game

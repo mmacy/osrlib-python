@@ -3740,7 +3740,7 @@
     },
     {
       "code": "exploration.location.entered",
-      "display_name": "Threshold",
+      "display_name": "Startingdale",
       "dungeon_id": null,
       "event_type": "location_entered",
       "level_number": null,
@@ -4202,7 +4202,7 @@
     },
     {
       "code": "exploration.location.entered",
-      "display_name": "Threshold",
+      "display_name": "Startingdale",
       "dungeon_id": null,
       "event_type": "location_entered",
       "level_number": null,
@@ -4275,7 +4275,7 @@
       "code": "session.quest.objective_completed",
       "event_type": "objective_completed",
       "name": "Bring it home",
-      "narrative": "Threshold's gate shuts behind you with the idol inside it.",
+      "narrative": "Startingdale's gate shuts behind you with the idol inside it.",
       "objective_id": "return-home",
       "quest_id": "the-idol",
       "quest_name": "The Jade Idol",
@@ -4466,7 +4466,7 @@
     },
     {
       "rounds": 900,
-      "text": "Threshold's gate shuts behind you with the idol inside it."
+      "text": "Startingdale's gate shuts behind you with the idol inside it."
     },
     {
       "rounds": 900,
@@ -5050,7 +5050,7 @@
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
-    "The party enters Threshold.",
+    "The party enters Startingdale.",
     "The adventure ends: 95 XP from monsters and 2740 XP from treasure, and each of 4 survivor(s) gets 708 XP.",
     "character-0001 gains 743 XP (base 708), now level 1.",
     "character-0002 gains 708 XP (base 708), now level 1.",
@@ -5083,13 +5083,13 @@
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
-    "The party enters Threshold.",
+    "The party enters Startingdale.",
     "The adventure ends: 0 XP from monsters and 50 XP from treasure, and each of 4 survivor(s) gets 12 XP.",
     "character-0001 gains 12 XP (base 12), now level 1.",
     "character-0002 gains 12 XP (base 12), now level 1.",
     "character-0003 gains 12 XP (base 12), now level 1.",
     "character-0004 gains 10 XP (base 12), now level 1.",
-    "Quest The Jade Idol: objective Bring it home is done. Threshold's gate shuts behind you with the idol inside it.",
+    "Quest The Jade Idol: objective Bring it home is done. Startingdale's gate shuts behind you with the idol inside it.",
     "Quest complete: The Jade Idol. The almoner counts out the reward without looking up. The idol is home.",
     "The adventure is over: The Jade Idol is finished. The almoner counts out the reward without looking up. The idol is home.",
     "character-0001 acquires 200 gp in coin.",

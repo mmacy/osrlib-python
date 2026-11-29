@@ -283,7 +283,7 @@ def test_a_nameless_bundled_monster_is_named_by_its_id_in_play():
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     adventure = Adventure(
         name="A",
-        town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
         monsters=(bundled(id="cave_goblin", name=""),),
     )

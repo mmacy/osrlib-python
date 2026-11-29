@@ -175,7 +175,7 @@ crypt = DungeonSpec(
         ),
     ),
 )
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
 session = GameSession.new(party, adventure, seed=7)

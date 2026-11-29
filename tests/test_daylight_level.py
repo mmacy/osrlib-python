@@ -55,7 +55,7 @@ def _adventure(light: Light, *, chance: int = 0) -> Adventure:
         wandering=WanderingSpec(chance_in_six=chance),
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def _session(light: Light = "daylight", *, torch: bool = False, seed: int = 1, chance: int = 0) -> GameSession:

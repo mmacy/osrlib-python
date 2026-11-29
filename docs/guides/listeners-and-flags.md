@@ -183,7 +183,7 @@ crypt = DungeonSpec(
     name="The Old Crypt",
     levels=(LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)}),),
 )
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 adventure = Adventure(
     name="A First Delve",
     town=town,

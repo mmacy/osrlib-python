@@ -138,13 +138,13 @@ class TownSpec(_Model):
         ```python
         from osrlib.crawl.adventure import TownSpec
 
-        threshold = TownSpec(
-            name="Threshold",
+        startingdale = TownSpec(
+            name="Startingdale",
             services=("temple", "smith"),
             travel_turns={"crypt": 1},
             healing_prices={"raise_dead": 1000},
         )
-        print(threshold.travel_turns["crypt"], threshold.healing_prices["raise_dead"])
+        print(startingdale.travel_turns["crypt"], startingdale.healing_prices["raise_dead"])
         # 1 1000
         ```
     """
@@ -152,7 +152,7 @@ class TownSpec(_Model):
     model_config = ConfigDict(frozen=True)
 
     name: str
-    """The town's name, to show the player, like `"Threshold"`."""
+    """The town's name, to show the player, like `"Startingdale"`."""
     description: str = ""
     """Text to show the player while the party is in town."""
     services: tuple[str, ...] = ()
@@ -280,7 +280,7 @@ class Adventure(_Model):
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(corridor,))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+            town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
             dungeons=(crypt,),
         )
         validate_adventure(adventure, load_monsters(), load_equipment())
@@ -1227,7 +1227,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), areas=(hall,))
         broken = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", levels=(level,)),),
         )
         try:

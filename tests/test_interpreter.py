@@ -112,7 +112,7 @@ def build_tower() -> Adventure:
     )
     return Adventure(
         name="The Tower",
-        town=TownSpec(name="Threshold", travel_turns={"tower": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"tower": 1}),
         dungeons=(DungeonSpec(id="tower", name="The Tower", levels=(upper, lower)),),
     )
 

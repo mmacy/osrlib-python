@@ -89,7 +89,7 @@ hero = Character(
 level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
 adventure = Adventure(
     name="A First Delve",
-    town=TownSpec(name="Threshold"),
+    town=TownSpec(name="Startingdale"),
     dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
 )
 session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -344,7 +344,7 @@ def exploration_rate(session) -> int:
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -432,7 +432,7 @@ def check_fatigue(session) -> list[Event]:
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), wandering=WanderingSpec(chance_in_six=0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -565,7 +565,7 @@ def consume_provisions(session) -> list[Event]:
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -705,7 +705,7 @@ def wandering_interval(session) -> int:
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -803,7 +803,7 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)

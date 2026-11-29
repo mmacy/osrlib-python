@@ -203,7 +203,7 @@ class ReplayVersionError(OsrlibError):
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,)),),
         )
 

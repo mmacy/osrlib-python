@@ -78,7 +78,7 @@ def build_vault_adventure(*, referee_notes: str = REFEREE_NOTES) -> Adventure:
     )
     return Adventure(
         name="The strongbox",
-        town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
 

@@ -46,7 +46,7 @@ unencumbered_rules = Ruleset(encumbrance=EncumbranceMode.NONE)
 assert fighter.movement_rate(unencumbered_rules) == 120
 
 crypt = DungeonSpec(id="crypt", name="The Crypt", levels=(LevelSpec(number=1, width=1, height=1, entrance=(0, 0)),))
-adventure = Adventure(name="A Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+adventure = Adventure(name="A Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 session = GameSession.new(Party(members=[fighter]), adventure, seed=3, ruleset=unencumbered_rules)
 assert session.ruleset is unencumbered_rules
 

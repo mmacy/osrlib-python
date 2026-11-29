@@ -235,7 +235,7 @@ def gauntlet_session(*, worn: bool) -> GameSession:
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     adventure = Adventure(
         name="A",
-        town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
     game = GameSession.new(Party(members=[member]), adventure, seed=7, ruleset=DETAILED)

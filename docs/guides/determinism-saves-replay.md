@@ -115,7 +115,7 @@ def build_adventure() -> Adventure:
     # The smallest adventure: a town and a one-corridor dungeon, two cells joined west-east.
     passage = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(passage,))
-    town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
     return Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
 

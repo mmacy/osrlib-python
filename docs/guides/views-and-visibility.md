@@ -253,7 +253,7 @@ party = Party(members=[hero.character])
 
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 
 # One errand, offered at the threshold: one objective the party is told about, and
 # one it is not.

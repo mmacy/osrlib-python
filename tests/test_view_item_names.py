@@ -70,7 +70,7 @@ def _adventure() -> Adventure:
     )
     return Adventure(
         name="The Drowned Saint",
-        town=TownSpec(name="Threshold", travel_turns={"shrine": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"shrine": 1}),
         dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
         items=(TEMPLE_IDOL,),
     )
@@ -659,7 +659,7 @@ def test_a_carried_item_the_catalog_lacks_is_named_from_its_embedded_template():
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     adventure = Adventure(
         name="An Empty Crypt",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
     game = GameSession.new(party, adventure, seed=5)

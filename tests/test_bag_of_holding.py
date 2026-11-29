@@ -71,7 +71,7 @@ def game(
         )
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=features)
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     party = Party(members=[_member(f"Fighter {number}", "fighter") for number in range(members)])
     return GameSession.new(party, adventure, seed=11, ruleset=ruleset)
 
@@ -426,7 +426,7 @@ def _open_crypt() -> Adventure:
         edges={"1,0:west": Edge(kind=EdgeKind.OPEN), "2,0:west": Edge(kind=EdgeKind.OPEN)},
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 @pytest.mark.parametrize("ruleset", [BASIC, DETAILED], ids=["basic", "detailed"])

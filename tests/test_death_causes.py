@@ -64,7 +64,7 @@ def _trap_session(effect: TrapEffect, seed: int) -> GameSession:
         areas=(AreaSpec(id="hall", cells=((1, 0),), trap=TrapSpec(kind="room", trigger="enter", effect=effect)),),
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     session = GameSession.new(
         Party(members=[_character(), _character("Wynn", "cleric", level=9)]), adventure, seed=seed
     )

@@ -46,7 +46,7 @@ def corridor(areas=(), features=(), edges=None, width=3) -> LevelSpec:
 
 def adventure(level: LevelSpec | None = None, **fields) -> Adventure:
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level or corridor(),))
-    fields.setdefault("town", TownSpec(name="Threshold", travel_turns={"crypt": 1}))
+    fields.setdefault("town", TownSpec(name="Startingdale", travel_turns={"crypt": 1}))
     return Adventure(name="A", dungeons=(crypt,), **fields)
 
 
@@ -232,11 +232,11 @@ def test_a_feature_inside_its_area_passes():
 
 def test_a_negative_travel_time_is_refused():
     with pytest.raises(ValidationError):
-        TownSpec(name="Threshold", travel_turns={"crypt": -3})
+        TownSpec(name="Startingdale", travel_turns={"crypt": -3})
 
 
 def test_a_travel_time_of_zero_is_accepted():
-    check(adventure(town=TownSpec(name="Threshold", travel_turns={"crypt": 0})))
+    check(adventure(town=TownSpec(name="Startingdale", travel_turns={"crypt": 0})))
 
 
 # ---------------------------------------------------------------------- overlapping areas (#162, item 14)

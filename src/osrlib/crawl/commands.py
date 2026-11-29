@@ -161,7 +161,7 @@ corridor = LevelSpec(
     edges={edge_key((0, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN)},
 )
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(corridor,))
-adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 session = GameSession.new(Party(members=[hero.character]), adventure, seed=11)
 
 # In town a move is refused: the mode gate runs before any other validation.
@@ -718,7 +718,7 @@ class SetPartyColumns(Command):
         ]
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=members), adventure, seed=7)
 
         result = session.execute(SetPartyColumns(columns=2))
@@ -823,7 +823,7 @@ class OpenDoor(Command):
         door = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
         level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={edge_key((0, 0), Direction.EAST): door})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -1363,7 +1363,7 @@ class TakeTreasure(Command):
         chest = FeatureSpec(id="chest", kind="treasure_cache", cell=(0, 0), coins=Coins(gp=50), item_ids=("rope",))
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=(chest,))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -2079,7 +2079,7 @@ class CastSpell(Command):
         ).character
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[mage]), adventure, seed=7)
 
         prepare = PrepareSpells(character_id=mage.id, selections=(MemorizedSpell(spell_id="light_mu"),))
@@ -2513,7 +2513,7 @@ class PurchaseEquipment(Command):
         ).character
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
         # One lot of torches (1 gp) and a tinder box (3 gp).
@@ -2639,7 +2639,7 @@ class ExchangeCoins(Command):
         ).character
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
         session.execute(GrantCoins(character_id=hero.id, coins=Coins(gp=1903, sp=887)))
 
@@ -4036,7 +4036,7 @@ class ResolveBattleRound(Command):
         ]
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=members), adventure, seed=1)
         session.execute(EnterDungeon(dungeon_id="crypt"))
         session.execute(SpawnMonsters(template_id="goblin", count_fixed=3, distance_feet=30))
@@ -5569,7 +5569,12 @@ class ActivateQuest(Command):
             concludes_adventure=True,
             narrative=NarrativeBlock(offer="The abbot wants the relic back.", completion="The relic is home."),
         )
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,), quests=(relic,))
+        adventure = Adventure(
+            name="A First Delve",
+            town=TownSpec(name="Startingdale"),
+            dungeons=(crypt,),
+            quests=(relic,),
+        )
         session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
         result = session.execute(ActivateQuest(quest_id="relic"))

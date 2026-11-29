@@ -69,7 +69,7 @@ def width_on(layout, position: tuple[int, int]) -> int | None:
         number=1, width=width, height=height, entrance=position, edges=open_edges(width, height), areas=areas
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     game = session(0, adventure=adventure)
     assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=6, distance_feet=20)).accepted
     assert game.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE), "precondition: the encounter opened"

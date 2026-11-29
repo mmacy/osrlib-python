@@ -88,7 +88,7 @@ Neither `status` nor `journal` calls `session.execute`, consumes RNG draws, or w
 
 ## Author the barrow adventure and fetch quest
 
-`examples/tui_crawler/content.py` defines the town (`Threshold`), a two-level barrow dungeon, a bundled quest item, and the concluding fetch quest using the models from [Building an adventure](../getting-started/building-an-adventure.md) and [Gates, triggers, and quests](../guides/gates-triggers-quests.md).
+`examples/tui_crawler/content.py` defines the town (`Startingdale`), a two-level barrow dungeon, a bundled quest item, and the concluding fetch quest using the models from [Building an adventure](../getting-started/building-an-adventure.md) and [Gates, triggers, and quests](../guides/gates-triggers-quests.md).
 
 ### Dungeon levels and wandering rivals
 
@@ -142,13 +142,13 @@ Four `move w` steps bring the party back to the entrance, where `town` resolves 
 
 ```text
 > town
-  The party enters Threshold.
+  The party enters Startingdale.
   The adventure ends: 0 XP from monsters and 50 XP from treasure, and each of 4 survivor(s) gets 12 XP.
   character-0001 gains 12 XP (base 12), now level 1.
   character-0002 gains 12 XP (base 12), now level 1.
   character-0003 gains 12 XP (base 12), now level 1.
   character-0004 gains 10 XP (base 12), now level 1.
-  Quest The Jade Idol: objective Bring it home is done. Threshold's gate shuts behind you with the idol inside it.
+  Quest The Jade Idol: objective Bring it home is done. Startingdale's gate shuts behind you with the idol inside it.
   Quest complete: The Jade Idol. The almoner counts out the reward without looking up. The idol is home.
   The adventure is over: The Jade Idol is finished. The almoner counts out the reward without looking up. The idol is home.
   character-0001 acquires 200 gp in coin.

@@ -322,7 +322,7 @@ def test_a_bundled_items_display_names_survive_the_adventure_document():
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     adventure = Adventure(
         name="A",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
         items=(idol, key),
     )

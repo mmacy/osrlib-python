@@ -87,7 +87,7 @@ def _adventure() -> Adventure:
     )
     return Adventure(
         name="The Drowned Priory",
-        town=TownSpec(name="Threshold", travel_turns={"priory": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"priory": 1}),
         dungeons=(DungeonSpec(id="priory", name="The Priory", levels=(level,)),),
     )
 
@@ -278,7 +278,8 @@ def test_a_save_from_osrlib_2_8_0_gives_the_names():
     game, _ = looted()
     view = _player_view(loaded)
     assert view.valuable_names == _expected(game)
-    assert view == _player_view(game)
+    # The 2.8.0 save still names the town Threshold; the current build names it Startingdale.
+    assert view == _player_view(game).model_copy(update={"town_name": "Threshold"})
 
 
 # ---------------------------------------------------------------------- the docs

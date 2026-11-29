@@ -87,7 +87,7 @@ def door_trap_adventure(
     )
     return Adventure(
         name="Door trap",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
 
@@ -329,7 +329,7 @@ def two_room_adventure() -> Adventure:
     )
     return Adventure(
         name="Two rooms",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
 

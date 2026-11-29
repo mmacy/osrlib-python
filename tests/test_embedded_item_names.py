@@ -63,7 +63,7 @@ def _empty_crypt() -> Adventure:
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     return Adventure(
         name="An Empty Crypt",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
 

@@ -28,7 +28,7 @@ CLW_PRICE = HEALING_SERVICES[CLW][1]
 def session(gold: int = 5000) -> GameSession:
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    town = TownSpec(name="Threshold", services=("temple",), travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", services=("temple",), travel_turns={"crypt": 1})
     game = GameSession.new(build_party(), Adventure(name="A", town=town, dungeons=(crypt,)), seed=7)
     if gold:
         assert game.execute(GrantCoins(character_id=game.party.members[0].id, coins=Coins(gp=gold))).accepted

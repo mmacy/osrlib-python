@@ -91,7 +91,7 @@ def build_hall(*, pit=None, vault=None, cellar=None, crypt=None) -> Adventure:
     return Adventure(
         name="The Trapped Hall",
         description="A hall of traps.",
-        town=TownSpec(name="Threshold", travel_turns={"hall": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"hall": 1}),
         dungeons=(DungeonSpec(id="hall", name="Hall", levels=(level,)),),
     )
 
@@ -481,7 +481,7 @@ def _room_level(*, area_cells, open_sides=(), doors=(), entrance=(0, 0), width=3
     return Adventure(
         name="The Room",
         description="One trapped room.",
-        town=TownSpec(name="Threshold", travel_turns={"hall": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"hall": 1}),
         dungeons=(DungeonSpec(id="hall", name="Hall", levels=(level,)),),
     )
 

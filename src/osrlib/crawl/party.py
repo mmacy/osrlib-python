@@ -191,7 +191,7 @@ class Party(_Model):
             ]
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=members), adventure, seed=7)
 
             # Ids come from the session; an event about the second member carries "character-0002".

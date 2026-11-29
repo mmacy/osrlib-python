@@ -95,7 +95,7 @@ def ring_session(seed: int = 7) -> tuple[GameSession, Character, Character]:
     )
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     session = GameSession.new(Party(members=[fighter, mage]), adventure, seed=seed)
     wearer, caster = session.party.members
     ring = MagicItemInstance(instance_id="magic-item-9001", template_id="ring_of_regeneration")
