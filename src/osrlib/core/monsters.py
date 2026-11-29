@@ -759,7 +759,10 @@ class MonsterAbility(_Model):
     """
 
     name: str = Field(min_length=1)
-    """The ability's name as the SRD prints it, for display."""
+    """The ability's name as the SRD prints it, for display, like `"Infravision"` or `"Hate goblins"`.
+
+    Where the SRD links a word in the name to another page, the name contains only the link text.
+    """
 
     prose: str
     """The SRD's description, to show a player or referee."""

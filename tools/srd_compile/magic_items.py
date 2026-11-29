@@ -569,7 +569,7 @@ def _derived_versus_sets(monsters: list[dict[str, object]]) -> dict[str, list[st
     """Enumerate the ability- and page-derived versus target sets from the monster data."""
     lycanthropes = sorted(str(m["id"]) for m in monsters if str(m["page"]).startswith("Lycanthrope"))
     dragons = sorted(str(m["id"]) for m in monsters if str(m["page"]).startswith("Dragon"))
-    spell_tags = {"spells", "language_srd_index_php_languages_languages_and_spells"}
+    spell_tags = {"spells", "language_and_spells"}
     spell_users = sorted(str(m["id"]) for m in monsters if any(a["tag"] in spell_tags for a in m["abilities"]))
     regenerating = sorted(str(m["id"]) for m in monsters if any(a["tag"] == "regeneration" for a in m["abilities"]))
     return {

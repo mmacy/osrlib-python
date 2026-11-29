@@ -1491,10 +1491,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "20%; 4 × 1st level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -1965,10 +1965,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [warp beasts](/srd/index.php/Warp_Beast \"Warp Beast\")",
+          "name": "Hate warp beasts",
           "params": {},
           "prose": "Always attack.",
-          "tag": "hate_warp_beasts_srd_index_php_warp_beast_warp_beast"
+          "tag": "hate_warp_beasts"
         }
       ],
       "ac": 5,
@@ -2091,10 +2091,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "40%; 4 × 1st level, 4 × 2nd level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -6567,10 +6567,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [goblins](/srd/index.php/Goblin \"Goblin\")",
+          "name": "Hate goblins",
           "params": {},
           "prose": "Normally attack on sight.",
-          "tag": "hate_goblins_srd_index_php_goblin_goblin"
+          "tag": "hate_goblins"
         }
       ],
       "ac": 4,
@@ -7099,10 +7099,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [djinn](/srd/index.php/Djinni_(Lesser) \"Djinni (Lesser)\")",
+          "name": "Hate djinn",
           "params": {},
           "prose": "Attack on sight.",
-          "tag": "hate_djinn_srd_index_php_djinni_lesser_djinni_lesser"
+          "tag": "hate_djinn"
         },
         {
           "manual": true,
@@ -10975,10 +10975,10 @@
         },
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "90’.",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         },
         {
           "manual": true,
@@ -10996,10 +10996,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [kobolds](/srd/index.php/Kobold \"Kobold\")",
+          "name": "Hate kobolds",
           "params": {},
           "prose": "Normally attack on sight.",
-          "tag": "hate_kobolds_srd_index_php_kobold_kobold"
+          "tag": "hate_kobolds"
         },
         {
           "manual": true,
@@ -11131,10 +11131,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "90’.",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         },
         {
           "manual": true,
@@ -11152,10 +11152,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [dwarves](/srd/index.php/Dwarf_(Monster) \"Dwarf (Monster)\")",
+          "name": "Hate dwarves",
           "params": {},
           "prose": "Attack on sight.",
-          "tag": "hate_dwarves_srd_index_php_dwarf_monster_dwarf_monster"
+          "tag": "hate_dwarves"
         },
         {
           "manual": true,
@@ -11310,10 +11310,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "100%; 4 × 1st level, 4 × 2nd level, 4 × 3rd level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -11789,10 +11789,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "30%; 3 × 1st level, 3 × 2nd level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -13697,10 +13697,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "Hate [pegasi](/srd/index.php/Pegasus \"Pegasus\")",
+          "name": "Hate pegasi",
           "params": {},
           "prose": "Will usually attack.",
-          "tag": "hate_pegasi_srd_index_php_pegasus_pegasus"
+          "tag": "hate_pegasi"
         },
         {
           "manual": true,
@@ -16093,17 +16093,17 @@
         },
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "90’.",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         },
         {
           "manual": true,
-          "name": "Hate [gnomes](/srd/index.php/Gnome \"Gnome\")",
+          "name": "Hate gnomes",
           "params": {},
           "prose": "Attack on sight.",
-          "tag": "hate_gnomes_srd_index_php_gnome_gnome"
+          "tag": "hate_gnomes"
         },
         {
           "manual": true,
@@ -20445,10 +20445,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [neanderthals](/srd/index.php/Neanderthal_(Caveman) \"Neanderthal (Caveman)\")",
+          "name": "Hate neanderthals",
           "params": {},
           "prose": "Attack on sight.",
-          "tag": "hate_neanderthals_srd_index_php_neanderthal_caveman_neanderthal_caveman"
+          "tag": "hate_neanderthals"
         }
       ],
       "ac": 5,
@@ -21091,10 +21091,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "Hate [hippogriffs](/srd/index.php/Hippogriff \"Hippogriff\")",
+          "name": "Hate hippogriffs",
           "params": {},
           "prose": "Natural enemies.",
-          "tag": "hate_hippogriffs_srd_index_php_hippogriff_hippogriff"
+          "tag": "hate_hippogriffs"
         },
         {
           "manual": true,
@@ -21379,10 +21379,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "60’. (Pits in the head allow heat sense.)",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         },
         {
           "manual": true,
@@ -22111,10 +22111,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "50%; 3 × 1st level, 3 × 2nd level, 3 × 3rd level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -23571,10 +23571,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "20%; 3 × 1st level, 3 × 2nd level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,
@@ -27661,10 +27661,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "90’. Granted by retractable eye membranes.",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         }
       ],
       "ac": 4,
@@ -29113,10 +29113,10 @@
         },
         {
           "manual": true,
-          "name": "Hate [blink dogs](/srd/index.php/Blink_Dog \"Blink Dog\")",
+          "name": "Hate blink dogs",
           "params": {},
           "prose": "Always attack them and their companions.",
-          "tag": "hate_blink_dogs_srd_index_php_blink_dog_blink_dog"
+          "tag": "hate_blink_dogs"
         }
       ],
       "ac": 4,
@@ -29631,10 +29631,10 @@
       "abilities": [
         {
           "manual": true,
-          "name": "[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision \"Hazards and Challenges\")",
+          "name": "Infravision",
           "params": {},
           "prose": "30’.",
-          "tag": "infravision_srd_index_php_hazards_and_challenges_infravision_hazards_and_challenges"
+          "tag": "infravision"
         },
         {
           "manual": true,
@@ -30739,10 +30739,10 @@
         },
         {
           "manual": true,
-          "name": "[Language](/srd/index.php/Languages \"Languages\") and spells",
+          "name": "Language and spells",
           "params": {},
           "prose": "10%; 3 × 1st level.",
-          "tag": "language_srd_index_php_languages_languages_and_spells"
+          "tag": "language_and_spells"
         },
         {
           "manual": true,

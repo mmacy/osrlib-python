@@ -443,8 +443,13 @@ def _sections(text: str) -> tuple[str, list[tuple[str, str]], list[tuple[str | N
             continue
         bullet = _BULLET.match(line)
         if bullet:
+            # A label can link a word to another SRD page (`**[Infravision](/srd/...):**`), and the ability's name
+            # and tag both come from the link text.
+            label = strip_links(bullet[1]).strip()
             prose = re.sub(r"\s+", " ", strip_emphasis(strip_links(bullet[2]))).strip()
-            bullets_by_section.setdefault(heading, []).append((bullet[1], prose))
+            if "](" in label or "](" in prose:
+                raise ValueError(f"link markup survives in the bullet {line!r}")
+            bullets_by_section.setdefault(heading, []).append((label, prose))
             continue
         stripped = re.sub(r"\s+", " ", strip_emphasis(strip_links(line))).strip()
         if stripped and not stripped.startswith(("#", "|", "-")) and heading not in intro_by_section:
