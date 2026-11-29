@@ -1533,7 +1533,9 @@ class EncounterView(_Model):
     The width is the side of the largest square of open cells that includes the party's cell, times
     10', divided by 5' for each combatant
     ([`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]). The square holds only
-    cells of the space the party stands in, so a door or the edge of a room bounds it. A one-cell
+    cells of the space the party stands in, so a wall, a door, or the edge of a room where it meets a corridor
+    bounds it. An open edge between two areas bounds nothing, so a cell keyed apart inside a room leaves the room as
+    wide as before. A one-cell
     corridor gives 2, and so does a crossroads of one-cell corridors. A room gives twice its shorter
     side in cells: a 4 by 4 room gives 8, and a 2 by 8 room gives 4. The width comes from the party's
     cell, so it's set in an encounter before a battle starts, and it stays the same for the whole

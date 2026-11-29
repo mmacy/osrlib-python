@@ -1608,10 +1608,15 @@ def _fighting_space(level, position: Position) -> set[Position]:
 
     The flood crosses open edges only. It stops at a wall. It stops at a door,
     because a doorway is a threshold rather than room to fight abreast. It stops
-    wherever the space itself changes, which is what keeps a room's open mouth
-    onto a corridor from counting the corridor as part of the room. Corridor cells
-    belong to no area, so the flood's connectivity is what separates one
-    passage from another.
+    between a cell of an area and a cell of no area, which is what keeps a room's
+    open mouth onto a corridor from counting the corridor as part of the room.
+    Corridor cells belong to no area, so the flood's connectivity is what separates
+    one passage from another.
+
+    An open edge between two areas is open floor, so the flood crosses it. An area
+    is a unit of the adventure's key, such as a cell cut out of a room for a prompt
+    or a trap, and the floor around it is the same room. So a room cut into several
+    areas that join by open edges is one space, as wide as the room.
 
     Args:
         level (osrlib.crawl.dungeon.LevelSpec): The level being fought on.
@@ -1620,7 +1625,7 @@ def _fighting_space(level, position: Position) -> set[Position]:
     Returns:
         The connected cells of that one space, including `position`.
     """
-    space = level.area_at(position)
+    keyed = level.area_at(position) is not None
     seen = {position}
     frontier = [position]
     while frontier:
@@ -1632,7 +1637,7 @@ def _fighting_space(level, position: Position) -> set[Position]:
             neighbour = (cell[0] + step[0], cell[1] + step[1])
             if neighbour in seen or not level.in_bounds(neighbour):
                 continue
-            if level.area_at(neighbour) is not space:
+            if (level.area_at(neighbour) is not None) is not keyed:
                 continue
             seen.add(neighbour)
             frontier.append(neighbour)
