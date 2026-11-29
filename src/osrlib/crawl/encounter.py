@@ -155,7 +155,7 @@ from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins, _item_name_fields
 from osrlib.core.monsters import MonsterInstance, _regular_plural
-from osrlib.core.spells import MAGIC_STREAM, turn_undead, validate_turn_undead
+from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_members
@@ -1120,6 +1120,11 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
         return [Rejection(code="encounter.none_active")], []
     if state.pursuit is not None:
         return [Rejection(code="encounter.turning.mid_pursuit")], []
+    # A class is a permanent fact, so a living member whose class can't turn undead gets `magic.turning.not_a_turner`
+    # before the check of whether they can act. A dead member and an unknown id get the refusals of `_member_able`.
+    living = _party_members._living_member(session, command.character_id)
+    if living is not None and not _turns_undead(living.definition):
+        return validate_turn_undead(living, living.definition), []
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []

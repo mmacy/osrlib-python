@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- [`PrepareSpells`][osrlib.crawl.commands.PrepareSpells], [`CastSpell`][osrlib.crawl.commands.CastSpell], and [`TurnUndead`][osrlib.crawl.commands.TurnUndead] check a living member's class before they check whether the member can act (#516). `PrepareSpells` refuses a member whose class casts no spells with `magic.memorize.not_a_caster`, and `TurnUndead` refuses a member whose class can't turn undead with `magic.turning.not_a_turner`. `CastSpell` gives a member whose class casts no spells the refusals that an awake member of that class gets, which end at `magic.cast.not_memorized`. The order is the same for a built-in class and for a class that an adventure defines. In 2.14.1 and before, a sleeping, paralysed, or petrified fighter got `session.command.member_incapacitated` from all three commands. A member of a class that can do the action who can't act, and a dead member, still get `session.command.member_incapacitated`, and an id that names no party member still gets `session.command.unknown_member`.
+
 ## [2.14.1] - 2026-11-29
 
 ### Changed

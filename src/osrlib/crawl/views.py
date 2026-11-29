@@ -558,7 +558,7 @@ class MemberView(_Model):
     It's false exactly when one of the refusals that belong to the moment applies to the member:
 
     - `session.command.wrong_mode`: the session isn't in town or exploring.
-    - `session.command.member_incapacitated`: the member can't act.
+    - `session.command.member_incapacitated`: the member is a caster who can't act.
     - `magic.memorize.needs_sleep`: the party hasn't slept since the member last prepared, which
       `needs_sleep_to_prepare` gives by itself.
 
@@ -584,7 +584,7 @@ class MemberView(_Model):
     and while the member can't act, the session refuses the command with `session.command.wrong_mode` or
     `session.command.member_incapacitated` before it checks the sleep, and this field still says whether the
     member will need to sleep. It's false for a class that casts nothing, which the session refuses with
-    `magic.memorize.not_a_caster` whether or not the party has slept."""
+    `magic.memorize.not_a_caster` whether or not the party has slept and whether or not the member can act."""
     thief_skills: dict[str, int] = {}
     """The member's chance at each thief skill at their level, keyed by the skill field names of
     [`ThiefSkillRow`][osrlib.core.classes.ThiefSkillRow], like `"open_locks"` and `"move_silently"`.

@@ -36,11 +36,20 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl._party_location import _cell_ref, _location
-from osrlib.crawl._party_members import _member_able, _named_spell_target
+from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
 
 
 def _handle_prepare_spells(session, command: PrepareSpells) -> tuple[list[Rejection], list[Event]]:
+    """Check and apply a `PrepareSpells`.
+
+    A living member whose class casts nothing gets `magic.memorize.not_a_caster` before the check of whether they can
+    act, because a sleeping fighter is no more a caster than an awake one. A caster who can't act, a dead member, and
+    an id that names no party member get the refusals of `_member_able`.
+    """
+    living = _living_member(session, command.character_id)
+    if living is not None and caster_profile(living.definition) is None:
+        return [_not_a_caster(living.definition)], []
     member, rejections = _member_able(session, command.character_id)
     if rejections:
         return rejections, []
@@ -83,8 +92,9 @@ def _needs_sleep(session, member: Character) -> bool:
 def _prepare_now(session, member, profile: CasterProfile | None) -> tuple[bool, bool]:
     """Return the member view's `can_prepare_now` and `needs_sleep_to_prepare`, with `profile` the member's.
 
-    It computes `can_prepare_now` from the checks of `PrepareSpells` that don't read the selections, in the order the
-    session makes them: the mode, whether the member can act, the class, and the sleep rule. `member` is a party
+    It computes `can_prepare_now` from the checks of `PrepareSpells` that don't read the selections: the mode, the
+    class, whether the member can act, and the sleep rule. The session checks a living member's class first, and
+    `can_prepare_now` is false for a class that casts nothing whether or not the member can act. `member` is a party
     member, so the check of whether the member can act is `_member_able`'s without its lookup of the id.
     """
     able = session.mode in PrepareSpells.allowed_modes and not incapacitated(member)
@@ -168,9 +178,18 @@ def _learnable_spells(session, member: Character) -> tuple[str, ...]:
 
 
 def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], list[Event]]:
-    member, rejections = _member_able(session, command.character_id)
-    if rejections:
-        return rejections, []
+    """Check and apply a `CastSpell`.
+
+    A living member whose class casts nothing skips the check of whether they can act, so a sleeping fighter gets the
+    refusals an awake fighter gets: the checks of the spell, the *silence*, and the targets, then
+    `magic.cast.not_memorized`. A caster who can't act, a dead member, and an id that names no party member get the
+    refusals of `_member_able`.
+    """
+    member = _living_member(session, command.character_id)
+    if member is None or caster_profile(member.definition) is not None:
+        member, rejections = _member_able(session, command.character_id)
+        if rejections:
+            return rejections, []
     try:
         spell = session.effective_spells.get(command.spell_id)
     except ValueError:

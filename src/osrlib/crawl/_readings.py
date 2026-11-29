@@ -10,11 +10,10 @@ time a check asks for it and gives the same answer after that.
 from collections.abc import Callable, Hashable, Sequence
 from typing import Any
 
-from osrlib.core.effects import Condition, has_condition
 from osrlib.core.validation import Rejection
 from osrlib.crawl._feature_handles import _current_feature_candidates
 from osrlib.crawl._light import _requires_light
-from osrlib.crawl._party_members import _member_able
+from osrlib.crawl._party_members import _living_member, _member_able
 
 
 class _Readings:
@@ -73,11 +72,8 @@ class _Readings:
         nothing true about someone who isn't there or who has died. A paralysed, petrified, or sleeping member counts
         as alive.
         """
-        try:
-            member = self.session.member(character_id)
-        except ValueError:
-            return None
-        if has_condition(member, Condition.DEAD) or self.thief(member):
+        member = _living_member(self.session, character_id)
+        if member is None or self.thief(member):
             return None
         return member
 
