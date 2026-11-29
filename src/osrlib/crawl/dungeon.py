@@ -918,6 +918,10 @@ class TrapSpec(_Model):
         block = TrapSpec(kind="room", trigger="enter", chance_in_six=1, resets=True, effect=stone)
         landing = AreaSpec(id="landing", cells=((4, 0),), trap=block)
 
+        # A portcullis that drops on the leader when the party walks out of the gatehouse.
+        portcullis = TrapSpec(kind="room", trigger="leave", effect=TrapEffect(damage_dice="3d6"))
+        gatehouse = AreaSpec(id="gatehouse", cells=((5, 0), (6, 0)), trap=portcullis)
+
         try:
             AreaSpec(id="vault", cells=((3, 0),), trap=needle)
         except ValueError as error:
@@ -932,18 +936,28 @@ class TrapSpec(_Model):
     """`"room"` for a trap over an area, or `"treasure"` for a trap on a cache.
     [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] accepts only room traps, and
     [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] accepts only treasure traps."""
-    trigger: Literal["enter", "open"]
+    trigger: Literal["enter", "open", "leave"]
     """The action that springs the trap.
 
     - `"enter"`: the party moves into a cell of the trapped area. The session rolls for the trap on
       every move into one of its cells, including moves within the area, until it springs or the
       party finds it.
+    - `"leave"` on a room trap: the party steps from a cell of the area to a cell outside it, like a
+      portcullis that drops behind a party on its way out. The session rolls before the step resolves,
+      so a spring that drops the party down a chute or leaves no one standing cancels the step. A step
+      between two cells of the area rolls nothing. A [`MoveParty`][osrlib.crawl.commands.MoveParty] step
+      counts, and so does a walk through a passage out of the area and the move back out of a keyed
+      area after the party evades its monsters. Stairs, a trap's slide, and a referee's
+      [`PlaceParty`][osrlib.crawl.commands.PlaceParty] don't. The spring hits the first living member
+      in marching order. The OSE SRD doesn't describe such a trap, so this is osrlib's reading. The
+      party can find it only with a [`Search`][osrlib.crawl.commands.Search] from a cell inside its
+      area, and the player view shows its state on the area alone, never on an edge.
     - `"open"` on a room trap: the party opens or forces a door on an edge of one of the area's
       cells, from either side, like a blade that drops when the door swings.
     - `"open"` on a treasure trap: the party opens the cache with
       [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    A treasure trap has to use `"open"`, because there is nothing to walk into on a cache."""
+    A treasure trap has to use `"open"`, because there is nothing to walk into or out of on a cache."""
     effect: TrapEffect
     """What the trap does once it springs. See [`TrapEffect`][osrlib.crawl.dungeon.TrapEffect]."""
     affects: Literal["triggerer", "party"] = "triggerer"
@@ -977,7 +991,7 @@ class TrapSpec(_Model):
     @model_validator(mode="after")
     def _treasure_traps_spring_on_open(self) -> TrapSpec:
         if self.kind == "treasure" and self.trigger != "open":
-            raise ValueError("a treasure trap springs on open; a cache has nothing to enter")
+            raise ValueError("a treasure trap springs on open; a cache has nothing to enter or leave")
         if self.kind == "treasure" and self.resets:
             raise ValueError("only a room trap can reset; a treasure trap guards one opening of its cache")
         return self

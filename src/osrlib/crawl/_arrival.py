@@ -194,6 +194,44 @@ def _room_trap_check(session) -> list[Event]:
     return events
 
 
+def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: Position) -> tuple[list[Event], bool]:
+    """The leave-trigger room trap: a step out of the trapped area springs it, before the step resolves.
+
+    The party is about to move from its cell to `destination` on level `level_number` of `dungeon_id`: a `MoveParty`
+    step, a walk through a passage, or the move back out of a keyed area after an evasion. The trap of the area the
+    party stands in rolls when that area's trigger is `"leave"` and `destination` lies outside the area, so a step
+    between two cells of the area rolls nothing. A trap that has sprung and doesn't reset, a found trap, and a disarmed
+    trap roll nothing, and the engine rolls no die for a party with no one left standing. A spring hits the first
+    living member in marching order.
+
+    Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute) or
+    left no one standing, and the caller then makes no move.
+    """
+    level = _level(session)
+    location = _location(session)
+    area = level.area_at(location.position)
+    if area is None or area.trap is None or area.trap.trigger != "leave":
+        return [], False
+    if (dungeon_id, level_number) == (location.dungeon_id, location.level_number) and level.area_at(
+        destination
+    ) is area:
+        return [], False
+    trap_ref = _area_ref(session, area.id)
+    state = session.dungeon_state
+    if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+        return [], False
+    living = session.party.living_members()
+    if not living:
+        return [], False
+    here_dungeon, here_level, _ = _dungeon_coords(session)
+    handle = _area_handle(session, here_dungeon, here_level, area.id)
+    events, sprung = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
+    if not sprung:
+        return events, False
+    moved = _location(session) != location
+    return events, moved or not session.party.living_members()
+
+
 def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[Event]:
     """The open-trigger room trap: opening a door of the trapped area springs it.
 

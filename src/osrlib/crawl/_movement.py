@@ -11,6 +11,7 @@ from osrlib.crawl._arrival import (
     _boundary_events,
     _enter_hooks,
     _keyed_encounter_check,
+    _leave_trap_check,
     _relocate,
     _room_trap_check,
     _set_entry_checked,
@@ -62,6 +63,9 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
         return [Rejection(code="exploration.move.blocked", params={"direction": command.direction.value})], []
 
     target = step(position, command.direction)
+    leave_events, cancelled = _leave_trap_check(session, dungeon_id, level_number, target)
+    if cancelled:
+        return [], leave_events
     old_area = level.area_at(position)
     state = session.dungeon_state
     explored_before = state.is_explored(_location(session).dungeon_id, _location(session).level_number, target)
@@ -75,7 +79,8 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     )
     state.mark_explored(location.dungeon_id, location.level_number, target)
     events: list[Event] = [
-        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=command.direction.value)
+        *leave_events,
+        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=command.direction.value),
     ]
     events.extend(_boundary_events(session, old_area, target))
     events.extend(_swing_shut(session))
@@ -119,8 +124,13 @@ def _cross_passage(session, passage: TransitionSpec) -> tuple[list[Rejection], l
         passage.to_dungeon_id, passage.to_level_number, passage.to_position
     )
     dungeon_id, level_number, _ = _dungeon_coords(session)
+    leave_events, cancelled = _leave_trap_check(
+        session, passage.to_dungeon_id, passage.to_level_number, passage.to_position
+    )
+    if cancelled:
+        return [], leave_events
     _find_way_back(session, passage, dungeon_id, level_number)
-    events = _pay_toll(session, passage.requires)
+    events = leave_events + _pay_toll(session, passage.requires)
     events.extend(
         _relocate(
             session,
