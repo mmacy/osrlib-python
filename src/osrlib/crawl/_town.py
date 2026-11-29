@@ -11,7 +11,7 @@ from osrlib.core.character import Character
 from osrlib.core.combat import _healing_blocked
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition
 from osrlib.core.events import Event
-from osrlib.core.items import COIN_VALUES_CP, Coins, _item_name_fields
+from osrlib.core.items import COIN_VALUES_CP, Coins, _fewest_coins, _item_name_fields
 from osrlib.core.spells import (
     MAGIC_STREAM,
     CastContext,
@@ -109,18 +109,6 @@ def _handle_sell_treasure(session, command: SellTreasure) -> tuple[list[Rejectio
 
 _DENOMINATIONS = ("pp", "gp", "ep", "sp", "cp")
 """The coin denominations, largest first."""
-
-
-def _fewest_coins(value_cp: int) -> Coins:
-    """Return the fewest coins worth `value_cp`, largest denomination first.
-
-    Each denomination's value divides the next larger one's (1, 10, 50, 100, 500 cp), so taking as many of each
-    coin as fit, largest first, gives the fewest coins.
-    """
-    counts: dict[str, int] = {}
-    for denomination in _DENOMINATIONS:
-        counts[denomination], value_cp = divmod(value_cp, COIN_VALUES_CP[denomination])
-    return Coins(**counts)
 
 
 def _handle_exchange_coins(session, command: ExchangeCoins) -> tuple[list[Rejection], list[Event]]:

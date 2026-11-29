@@ -2306,11 +2306,22 @@ class CoinPurse(_Model):
             paid += used * value
             if paid >= cost_cp:
                 break
-        change = paid - cost_cp
+        change = _fewest_coins(paid - cost_cp)
         for denomination in ("pp", "gp", "ep", "sp", "cp"):
-            value = COIN_VALUES_CP[denomination]
-            coins, change = divmod(change, value)
-            setattr(self, denomination, getattr(self, denomination) + coins)
+            setattr(self, denomination, getattr(self, denomination) + getattr(change, denomination))
+
+
+def _fewest_coins(value_cp: int) -> Coins:
+    """Return the fewest coins worth `value_cp` copper pieces, largest denomination first.
+
+    Each denomination's value in copper (1, 10, 50, 100, 500) divides the next larger one's, so taking as many of
+    each coin as fit, largest first, gives the fewest coins. [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend]
+    makes change with it, and so does an exchange `into="fewest"` in town.
+    """
+    counts: dict[str, int] = {}
+    for denomination in ("pp", "gp", "ep", "sp", "cp"):
+        counts[denomination], value_cp = divmod(value_cp, COIN_VALUES_CP[denomination])
+    return Coins(**counts)
 
 
 AnyInstance = Annotated[
