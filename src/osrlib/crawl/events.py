@@ -1334,7 +1334,7 @@ class EncounterGroupJoinedEvent(Event):
     """The ids of the group's members, the same ids as the group's
     [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] in the player view and as
     [`BattleStartedEvent.group_member_ids`][osrlib.crawl.events.BattleStartedEvent.group_member_ids] lists for the
-    first groups. A client that keeps a battle board from the events adds the group with these members at
+    first groups. A client that builds a battle board from the events adds the group with these members at
     `distance_feet`. It's empty on an event that osrlib 2.16.0 or earlier wrote."""
 
     @field_validator("label_plural")
