@@ -228,7 +228,7 @@ class TestInABattle:
         assert attacks_by(later, set(shaken)) == []
 
     def test_the_player_view_shows_the_new_group_and_what_the_party_saw(self):
-        """Seed 6: the view lists the new group with its member, its distance, and the afraid condition, and no more."""
+        """Seed 6: the view lists the new group with its member and its distance, and no more."""
         session = battle_session(count=2, distance=30, seed=6)
         give_wand(session)
 
@@ -238,12 +238,10 @@ class TestInABattle:
         view = session.view(Visibility.PLAYER).encounter
         first, runners = view.groups
         assert [member.id for member in runners.members] == [goblin_id]
-        assert (runners.count, runners.visible_conditions, runners.fleeing, runners.fled) == (
-            1,
-            ("afraid",),
-            False,
-            False,
-        )
+        assert (runners.count, runners.fleeing, runners.fled) == (1, False, False)
+        # The goblin ran out of the light, so nobody sees it now, and the view shows no condition (#594).
+        assert runners.seen_by == ()
+        assert runners.visible_conditions == ()
         assert runners.distance_feet == session.encounter.groups[1].distance_feet
         assert goblin_id not in [member.id for member in first.members]
         assert "afraid" not in first.visible_conditions
