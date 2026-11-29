@@ -56,8 +56,9 @@ unexplored cells, or 36 into explored ones. An action that takes a turn, like a 
 clock a whole turn and sets the odometer back to zero.
 
 The session draws the rolls for a trap from
-[`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM]: the 2-in-6 spring check (a d6 roll
-of 1 or 2 springs the trap), the saving throws, the damage, and the number of darts or other
+[`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM]: the spring check (a d6 roll equal to
+or under the trap's [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six], 2 by
+default, springs the trap), the saving throws, the damage, and the number of darts or other
 missiles. It rolls the duration of a condition a trap attaches on
 [`EFFECTS_STREAM`][osrlib.core.effects.EFFECTS_STREAM] instead, like every other effect's duration.
 

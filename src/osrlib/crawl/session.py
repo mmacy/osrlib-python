@@ -3222,10 +3222,12 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
     state = session.dungeon_state
     ref = f"{command.dungeon_id}:{command.level_number}:{trap_id}"
     previous = _current_trap_state(state, ref)
-    if previous == command.state and not (command.state == "armed" and ref in state.found_traps):
+    seen_reset = ref in state.reset_traps
+    if previous == command.state and not (command.state == "armed" and (ref in state.found_traps or seen_reset)):
         return [], []
-    # The party knows of a trap once the player view shows it a state for the trap.
-    known = ref in state.found_traps or (previous != "armed" and ref not in state.unnoticed_traps)
+    # The party knows of a trap once the player view shows it a state for the trap. A trap that resets and has
+    # gone off in play reads as armed, and the party knows of it.
+    known = ref in state.found_traps or seen_reset or (previous != "armed" and ref not in state.unnoticed_traps)
     for records in (state.removed_traps, state.sprung_traps):
         if ref in records:
             records.remove(ref)
@@ -3238,6 +3240,8 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
             # back would tell them that the cell or the cache is trapped.
             if ref in state.found_traps:
                 state.found_traps.remove(ref)
+            if seen_reset:
+                state.reset_traps.remove(ref)
             state.trap_doors.pop(ref, None)
             if area is not None:
                 for cell in _search._room_trap_search_cells(

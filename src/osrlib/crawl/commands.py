@@ -748,8 +748,9 @@ class OpenDoor(Command):
     [`PickLock`][osrlib.crawl.commands.PickLock] first.
 
     A room trap that triggers on `open` belongs to the area on either side of the door.
-    Opening the door gives each such trap a 2-in-6 chance to spring on the first living
-    member in marching order, unless the party has already found the trap.
+    Opening the door gives each such trap its chance to spring, 2 in 6 unless the trap's
+    [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, on the
+    first living member in marching order, unless the party has already found the trap.
 
     Modes:
         `exploring`
@@ -874,8 +875,9 @@ class ForceDoor(Command):
     check follows and the session records no noise. A failed attempt also alerts the
     area beyond the door, so its monsters can't be surprised when the party meets them
     there. A door that gives way counts as opened: each room trap that triggers on `open`
-    in the area on either side gets its 2-in-6 chance to spring, unless the party has found
-    it. The trap springs on the member who forced the door, or on the next member standing
+    in the area on either side gets its chance to spring, 2 in 6 unless the trap's
+    [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, unless the
+    party has found it. The trap springs on the member who forced the door, or on the next member standing
     if an earlier spring killed them.
 
     Modes:
@@ -4802,8 +4804,10 @@ class SetTrapState(Command):
       area or opens one of its doors, and a treasure trap no longer rolls when the party opens its
       cache. A disarmed treasure trap is in the state a thief's
       [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] leaves it in.
-    - `"sprung"`: the trap has gone off and never springs again. It's in the state the trap is in
-      after its spring roll succeeds, but no effect resolves and no one is hit.
+    - `"sprung"`: the trap has gone off and never springs again. It's in the state a trap that doesn't
+      reset is in after its spring roll succeeds, but no effect resolves and no one is hit. A room trap
+      with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set stays sprung too, until this
+      command arms it, so a referee can rule that a resetting trap has jammed.
     - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
       [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
@@ -4825,8 +4829,9 @@ class SetTrapState(Command):
     secret, because the players see the reset.
 
     Setting the state the trap already has changes nothing and emits no event. The exception is
-    `"armed"` on an armed trap that the party has found: the party forgets it, the attempts come
-    back, and the command emits its event.
+    `"armed"` on an armed trap that the party knows of: one it has found, or one that resets and has
+    sprung in play, which armed itself again. The party forgets it, the attempts come back, and the
+    command emits its event.
 
     An adventure document can contain this command as an authored consequence, so a trigger can
     set a trap's state when a flag is set.

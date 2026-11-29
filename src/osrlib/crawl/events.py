@@ -604,7 +604,7 @@ class TrapEvent(Event):
     What finding a trap does depends on the kind of trap. A found room trap never springs,
     whether the party enters its area or opens one of its doors: the party walks around
     the known pit and stands clear of the known blade, so the engine rolls no die for it
-    and emits nothing more. A found treasure trap still gets its 2-in-6 roll when the
+    and emits nothing more. A found treasure trap still gets its spring roll when the
     party takes the treasure with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
     unless a thief has removed it with
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], because finding a

@@ -976,7 +976,10 @@ class EnteredAreaView(_Model):
     the players know nothing about looks the same whether or not it's trapped. The view lists an area
     only once the party has entered it, so a trap found or sprung through a door of a room the party
     hasn't entered shows here once the party walks in. Before then, the door shows it in
-    [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]."""
+    [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state].
+
+    A trap with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set shows `"sprung"` once it has gone
+    off, though it armed itself again and still rolls, because the party saw it spring and hasn't found it."""
 
 
 class MapFeatureView(_Model):
@@ -3402,6 +3405,9 @@ def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", 
         return "sprung"
     if ref in state.found_traps:
         return "found"
+    if ref in state.reset_traps:
+        # A trap that resets armed itself again, but the party saw it go off.
+        return "sprung"
     return None
 
 
