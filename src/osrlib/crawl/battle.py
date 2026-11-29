@@ -3202,7 +3202,25 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return declaration
-    distance = placement.distance(member.id, group)
+    chosen = _default_weapon_id(member, placement.distance(member.id, group))
+    if chosen is None:
+        return declaration
+    return declaration.model_copy(update={"weapon_id": chosen})
+
+
+def _default_weapon_id(member, distance: int) -> str | None:
+    """The wielded weapon a member attacks with at `distance` when no weapon is named, or None for unarmed.
+
+    Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
+    the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
+    weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, such as a
+    torch. Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
+    `_confused_party_overrides`) both choose this way. The call reads state and takes no draw.
+
+    Returns:
+        A magic weapon's instance id, a mundane weapon's catalog id, or None when the member wields nothing that suits
+        the attack.
+    """
     missile = distance > MELEE_RANGE_FEET
     wanted = WeaponQuality.MISSILE if missile else WeaponQuality.MELEE
     weapons, improvised = [], []
@@ -3215,15 +3233,13 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
             kind.append((held.instance_id if is_magic else held.template.id, facet))
     suitable = weapons + improvised
     if not suitable:
-        return declaration
-    chosen = suitable[0][0]
+        return None
     if missile:
         for weapon_id, facet in suitable:
             ranges = getattr(facet, "missile_ranges", None)
             if ranges is None or distance <= ranges.long.max_feet:
-                chosen = weapon_id
-                break
-    return declaration.model_copy(update={"weapon_id": chosen})
+                return weapon_id
+    return suitable[0][0]
 
 
 def _declaration_facet(weapon):
@@ -4268,8 +4284,9 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     does. The attack roll takes the staff's attack bonus, so the staff of wizardry's +1 applies. The damage is the
     printed 2d6 alone, with no damage bonus and no Strength. Like any party melee attack, the strike gets +2
     against a group that's fleeing, counts as melee with the monster it hits or misses for *protection from evil*,
-    and breaks a protection ward that bars that monster. A member who no longer carries the staff makes no strike,
-    and nothing is spent.
+    and breaks a protection ward that bars that monster. A strike at a target under *mirror image* destroys one image
+    with no attack roll and deals no damage, and it still spends the charge, as a miss does. A member who no longer
+    carries the staff makes no strike, and nothing is spent.
     """
     from osrlib.core.combat import DamageSource, attack_roll, deal_damage
     from osrlib.crawl import _magic_items
@@ -4299,9 +4316,14 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
         situational_modifier=_gaze_stance_modifier(member, declaration),
         defender_retreating=_group_runs(session, group),
     )
-    rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
-    events.extend(rolled.events)
-    if rolled.hit and template.effect is not None:
+    if session.ledger.active_on(target.id, "mirror_image"):
+        # The strike destroys an image with no roll, and the charge is still spent below.
+        events.extend(pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock))
+        rolled = None
+    else:
+        rolled = attack_roll(member, target, instance, context=context, ruleset=session.ruleset, stream=stream)
+        events.extend(rolled.events)
+    if rolled is not None and rolled.hit and template.effect is not None:
         result = roll(str(template.effect.damage_dice), stream)
         source = DamageSource(keys=("magic",), magical=True, kind="device")
         events.extend(
@@ -5084,11 +5106,10 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     if not pool:
         return []
     weapon = _find_wielded(member, declaration.weapon_id)
-    combat_facet = getattr(weapon, "combat", None)
-    attack = combat_facet if combat_facet is not None else weapon
     distance = _member_distance(session, member.id, group)
     missile = _is_missile_declaration(weapon, distance)
     events: list[Event] = []
+    blows: list[list[Event]] = []
     swings = _haste_multiplier(session, member.id, "attacks_multiplier")
     for _ in range(swings):
         pool = _monster_pool(session, group)
@@ -5104,34 +5125,71 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
         )
-        result = resolve_attack(
-            member,
-            target,
-            attack,
-            context=context,
-            ruleset=session.ruleset,
-            stream=session.streams.get(COMBAT_STREAM),
-            clock=session.clock,
-        )
-        events.extend(result.events)
-        _note_fire(result.events, group, fire_damaged)
-        if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
-            events.extend(_on_hit_drain(session, weapon, target))
-        if not missile:
-            # Engaging in melee breaks the *protection from evil* ban against the
-            # creature actually fought (a RAW clause, and the modifiers persist).
-            engagements = state.melee_engagements.setdefault(member.id, [])
-            if target.id not in engagements:
-                engagements.append(target.id)
-            # Attacking a warded monster in melee breaks the whole circle (RAW).
-            events.extend(_break_party_wards(session, target))
-    if isinstance(weapon, MagicItemInstance):
+        blow = _party_blow(session, member, target, weapon, context, missile=missile)
+        blows.append(blow)
+        events.extend(blow)
+        _note_fire(blow, group, fire_damaged)
+    events.extend(_after_party_attack(session, member, weapon, blows, missile=missile, fired=fired))
+    return events
+
+
+def _party_blow(session, member, target, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
+    """Resolve one attack roll of a party member's weapon attack, with what the hit does beyond damage.
+
+    `weapon` is what `_find_wielded` returns: a mundane weapon or gear template, a magic instance, or None for
+    unarmed. A gear item attacks with its `combat` facet. A target under *mirror image* loses one image instead, with
+    no attack roll, as the Mirror Image page's "Attacks on the caster: Destroy one of the mirror images (even if the
+    attack misses)" says. A hit with a magic weapon applies its on-hit drain (see `_on_hit_drain`).
+
+    A melee attack on a monster or an NPC adventurer engages it, which breaks the *protection from evil* ban against
+    it, and breaks the party's wards that name it. `_resolve_party_attack` calls this for each swing and
+    `_confused_party_overrides` for a confused member's blow. Call `_after_party_attack` once the attack's swings are
+    done.
+    """
+    if session.ledger.active_on(target.id, "mirror_image"):
+        return pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+    combat_facet = getattr(weapon, "combat", None)
+    result = resolve_attack(
+        member,
+        target,
+        combat_facet if combat_facet is not None else weapon,
+        context=context,
+        ruleset=session.ruleset,
+        stream=session.streams.get(COMBAT_STREAM),
+        clock=session.clock,
+    )
+    events = list(result.events)
+    if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
+        events.extend(_on_hit_drain(session, weapon, target))
+    if not missile and target.id not in {other.id for other in session.party.members}:
+        # Engaging in melee breaks the *protection from evil* ban against the
+        # creature actually fought (a RAW clause, and the modifiers persist).
+        engagements = session.battle.melee_engagements.setdefault(member.id, [])
+        if target.id not in engagements:
+            engagements.append(target.id)
+        # Attacking a warded monster in melee breaks the whole circle (RAW).
+        events.extend(_break_party_wards(session, target))
+    return events
+
+
+def _after_party_attack(
+    session, member, weapon, blows: list[list[Event]], *, missile: bool, fired: list[str] | None = None
+) -> list[Event]:
+    """What a party member's weapon attack does once its swings are done.
+
+    `blows` contains the events of each swing, as `_party_blow` returned them. The first attack roll with an
+    enchanted weapon identifies it and reveals a curse, which sticks (see the adaptations register), so a weapon whose
+    every swing only destroyed a mirror image stays unidentified. A shot with a reload-quality weapon joins `fired`.
+    The attack ends the member's invisibility, as the Invisibility page says: "If the subject attacks or casts a
+    spell, the invisibility is broken".
+    """
+    events: list[Event] = []
+    rolled = any(isinstance(event, AttackRolledEvent) for blow in blows for event in blow)
+    if isinstance(weapon, MagicItemInstance) and rolled:
         from osrlib.crawl import _magic_items
 
-        # The first attack roll with an enchanted arm identifies it, and reveals
-        # a curse, which sticks (see the adaptations register).
         events.extend(_magic_items._identify_item_events(session, member, weapon))
-    if missile and weapon is not None:
+    if missile and weapon is not None and fired is not None:
         facet = _declaration_facet(weapon)
         if WeaponQuality.RELOAD in getattr(facet, "qualities", ()):
             fired.append(member.id)
@@ -5266,6 +5324,13 @@ def _break_party_wards(session, target) -> list[Event]:
 
 
 def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]:
+    """Resolve a thrown flask of holy water or oil at the first visible monster in the group's reachable rank.
+
+    The flask leaves the member's pack when the throw comes up. A throw at a target under *mirror image* destroys one
+    image with no attack roll, as every attack on that target does. The flask then hits nothing, so it deals no damage
+    on the throw and none at the next round, because the second damage follows only a hit that deals damage. The
+    throw ends the member's invisibility either way.
+    """
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return []
@@ -5280,6 +5345,12 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         # (holy water, a flask of burning oil) before the round ran.
         return []
     template = instance.template
+    target = pool[0]
+    if session.ledger.active_on(target.id, "mirror_image"):
+        # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
+        events = pop_mirror_image(session.ledger, target.id, registry=session.registry(), clock=session.clock)
+        events.extend(_break_invisibility(session, member))
+        return events
     context = AttackContext(
         distance_feet=_member_distance(session, member.id, group),
         situational_modifier=_gaze_stance_modifier(member, declaration),
@@ -5288,7 +5359,7 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
     )
     result = resolve_splash_attack(
         member,
-        pool[0],
+        target,
         template,
         context=context,
         ruleset=session.ruleset,
@@ -5655,8 +5726,16 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
     This mirrors the monster override. The re-save for anyone above 2 HD runs
     first on the magic stream, with a character counting their level. Then
     `attack_caster_group` sends the member at the nearest monster group's front
-    rank when engaged, picked uniformly on the combat stream, `attack_own_group`
-    sends them at a fellow party member, and `no_action` leaves them babbling.
+    rank, picked uniformly on the combat stream, when the member could strike that group
+    hand to hand as `_melee_rejection` judges it: within 5' of it and in its front rank.
+    `attack_own_group` sends them at a fellow party member they can see, and `no_action`
+    leaves them babbling. A member whose state refuses an attack (see `_cannot_attack`)
+    makes neither attack.
+
+    Either attack is one melee attack at 5' with the weapon `_default_weapon_id` chooses for 5', or unarmed when the
+    member wields no melee weapon. It resolves through `_party_blow` and `_after_party_attack`, as an ordinary
+    attack's swing does, but it's never a back-stab and *haste* doesn't double it, because confusion replaces the
+    declaration those come from.
     """
     events: list[Event] = []
     for member, declaration in by_member.values():
@@ -5685,13 +5764,15 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                 continue
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
+        if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, member):
+            continue
         if outcome == "attack_caster_group":
             groups = [
                 group for group in session.encounter.groups if not group.fled and _living_monsters(session, group)
             ]
             if groups:
                 nearest = min(groups, key=lambda group: _member_distance(session, member.id, group))
-                if _member_distance(session, member.id, nearest) <= MELEE_RANGE_FEET:
+                if _melee_rejection(member.id, nearest, _placement(session)) is None:
                     pool = _monster_pool(session, nearest)
                     if pool:
                         target = pool[session.streams.get(COMBAT_STREAM).randbelow(len(pool))]
@@ -5700,19 +5781,17 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                             situational_modifier=stance_modifier,
                             defender_retreating=_group_runs(session, nearest),
                         )
-                        result = resolve_attack(
-                            member,
-                            target,
-                            None,
-                            context=context,
-                            ruleset=session.ruleset,
-                            stream=session.streams.get(COMBAT_STREAM),
-                            clock=session.clock,
-                        )
-                        events.extend(result.events)
-                        _note_fire(result.events, nearest, fire_damaged)
+                        weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                        blow = _party_blow(session, member, target, weapon, context, missile=False)
+                        events.extend(blow)
+                        _note_fire(blow, nearest, fire_damaged)
+                        events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
         elif outcome == "attack_own_group":
-            fellows = [other for other in session.party.living_members() if other.id != member.id]
+            fellows = [
+                other
+                for other in session.party.living_members()
+                if other.id != member.id and not has_condition(other, Condition.INVISIBLE)
+            ]
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 context = AttackContext(
@@ -5720,17 +5799,22 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     situational_modifier=stance_modifier,
                     defender_ally_ac_bonus=_ally_protection_bonus(session, target, _nearest_group(session, target.id)),
                 )
-                result = resolve_attack(
-                    member,
-                    target,
-                    None,
-                    context=context,
-                    ruleset=session.ruleset,
-                    stream=session.streams.get(COMBAT_STREAM),
-                    clock=session.clock,
-                )
-                events.extend(result.events)
+                weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                blow = _party_blow(session, member, target, weapon, context, missile=False)
+                events.extend(blow)
+                events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
     return events
+
+
+def _cannot_attack(session, attacker) -> bool:
+    """Whether the attacker's own state refuses any attack it makes, as `validate_attack` judges it.
+
+    That's a dead, petrified, paralysed, asleep, weakened, or blind attacker. The confusion overrides ask this after
+    the behaviour roll, so a confused combatant who can't attack rolls its behaviour as every confused combatant who
+    can act does, then makes no pick and no attack. The kernel's check doesn't read the defender, the weapon, or a
+    context with no distance, so the call passes the attacker for the defender. It reads state and takes no draw.
+    """
+    return bool(validate_attack(attacker, attacker, None, AttackContext(), ruleset=session.ruleset))
 
 
 # ---------------------------------------------------------------------- the monster block
@@ -5806,6 +5890,8 @@ def _ready(
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
+    - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
+      `_cannot_attack`).
     - A `melee` has a `target_id` that's a living party member in the group's reach (see `_reachable_front_rank`)
       or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see `_in_front_rank`), no
       ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a monster's `routine` is
@@ -5840,7 +5926,7 @@ def _ready(
         return _Ready(actor) if monster and not validate_breath(actor) else None
     if action.kind == "melee":
         target = _living_member(session, action.target_id)
-        if target is None or not _in_front_rank(session, actor, group):
+        if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
             return None
         reach = {*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())}
         if target.id not in reach or not _reachable_targets(session, actor, [target]):
@@ -5852,7 +5938,7 @@ def _ready(
         return None
     if action.kind == "npc_shoot":
         target = _living_member(session, action.target_id)
-        if target is None:
+        if target is None or _cannot_attack(session, actor):
             return None
         if _npc_wielded(actor, missile=True, distance_feet=_member_distance(session, target.id, group)) is None:
             return None
@@ -6392,11 +6478,14 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     distinct from the ledger's tick-time effects. A confused monster's attack on a party member in
     `retreating` gets the retreat's +2 and ignores the shield, as every attack on that member does.
 
-    A confused member who can't act makes no roll, as a confused party member makes none. Only a confused
+    A confused member who can't act makes no roll, as a confused party member makes none. One whose state refuses an
+    attack, such as a weakened or blind one, rolls its behaviour and then makes no pick and no attack (see
+    `_cannot_attack`). Only a confused
     member in the group's front rank can attack the party (see `_in_front_rank`). One behind it that rolls
     an attack on the party makes no pick and attacks no one. An attack on another member of the group
-    needs no place in the front rank. The pick of a party member passes over a thief hiding unseen while it can
-    pick another member (see `_passing_over_hidden`), and an attack on a hiding member ends the attempt.
+    needs no place in the front rank, and it picks among the group's other living, visible members. The pick of a
+    party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
+    an attack on a hiding member ends the attempt.
     """
     events: list[Event] = []
     for monster in _living_monsters(session, group):
@@ -6424,6 +6513,8 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
                 continue
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
+        if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, monster):
+            continue
         if outcome == "attack_caster_group":
             if not _in_front_rank(session, monster, group):
                 continue  # behind the front rank, it can't reach the party
@@ -6434,7 +6525,11 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
                 _stop_hiding(session, target.id)
                 events.extend(_resolve_melee(session, monster, target, group, retreating=target.id in retreating))
         elif outcome == "attack_own_group":
-            fellows = [other for other in _living_monsters(session, group) if other.id != monster.id]
+            fellows = [
+                other
+                for other in _living_monsters(session, group)
+                if other.id != monster.id and not has_condition(other, Condition.INVISIBLE)
+            ]
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 events.extend(_resolve_melee(session, monster, target, group, retreating=False))
