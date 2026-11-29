@@ -1438,12 +1438,12 @@ class DeclarationFizzledEvent(Event):
     as the declaration's `target_group_id` gave it. It's `None` on the other codes."""
 
     group_label: str = ""
-    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
 
     group_label_plural: str = ""
-    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
 

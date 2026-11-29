@@ -24,7 +24,7 @@ fields and write your own line, or pass the event to a narrator. There's nothing
 configure, no way to register a template, and no translation. You have the same structured
 fields this formatter reads, so you can write any wording you like. Party members and
 creatures come out as ids, like `orc-1`, because an event refers to them by id. Where an event
-carries the name the players know a thing by, the line uses it: an item's name from the event's
+contains the name the players know a thing by, the line uses it: an item's name from the event's
 `item_names`, a group's label and count, an area's name, and the display names that the quest
 and objective events take from the adventure's author. An event from an older log that has no
 such name gets the id instead.

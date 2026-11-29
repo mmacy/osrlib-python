@@ -346,7 +346,7 @@ class LocationEnteredEvent(Event):
     a dungeon whose author gave it no name, and on an event loaded from a save written before the field
     existed."""
     area_name: str = ""
-    """On an area entry, the area's [`AreaSpec.name`][osrlib.crawl.dungeon.AreaSpec.name], like `"Guard room"`,
+    """On an area entry, the area's [`AreaSpec.name`][osrlib.crawl.dungeon.AreaSpec.name], such as `"Guard room"`,
     without the spaces at either end. The player view shows the same name in
     [`EnteredAreaView.name`][osrlib.crawl.views.EnteredAreaView.name] from the moment the party walks a cell of the
     area, which is the moment of this event. It's empty on the other entries, for an area whose author gave it no
@@ -1836,11 +1836,11 @@ class GroupMovedEvent(Event):
     group_id: str
     """Which group moved, as its encounter group id."""
     label: str = ""
-    """What to call one creature of the group that moved, like `"goblin"`: the
+    """What to call one creature of the group that moved, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     label_plural: str = ""
-    """What to call two or more creatures of the group that moved, like `"goblins"`: the
+    """What to call two or more creatures of the group that moved, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     count: int | None = None
@@ -1937,11 +1937,11 @@ class MemberMovedEvent(Event):
     near, it's the one that comes first in
     [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups]."""
     group_label: str = ""
-    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_label_plural: str = ""
-    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_count: int | None = None
@@ -2163,11 +2163,11 @@ class FallenStruckEvent(Event):
     group_id: str
     """The creature's group, by [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id]."""
     group_label: str = ""
-    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_label_plural: str = ""
-    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_count: int | None = None
@@ -2261,11 +2261,11 @@ class MonsterFledEvent(Event):
     group_id: str
     """Which group broke, as its encounter group id."""
     label: str = ""
-    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     label_plural: str = ""
-    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     count: int | None = None
@@ -2343,11 +2343,11 @@ class MonsterEscapedEvent(Event):
     group_id: str
     """Which group got away, as its encounter group id."""
     label: str = ""
-    """What to call one creature of the group, like `"goblin"`: the
+    """What to call one creature of the group, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     label_plural: str = ""
-    """What to call two or more creatures of the group, like `"goblins"`: the
+    """What to call two or more creatures of the group, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     count: int | None = None
@@ -2382,11 +2382,11 @@ class MonstersLeftBehindEvent(Event):
     source_group_id: str
     """The group that ran off without them."""
     label: str = ""
-    """What to call one creature of the new group, like `"goblin"`: the
+    """What to call one creature of the new group, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     label_plural: str = ""
-    """What to call two or more creatures of the new group, like `"goblins"`: the
+    """What to call two or more creatures of the new group, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     count: int
@@ -2464,11 +2464,11 @@ class MonsterDefeatedEvent(Event):
     [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] gave it. Read `group_label` to name the
     creature as the players saw it. `None` on an event recorded by osrlib 2.14.1 or earlier."""
     group_label: str = ""
-    """What to call one creature of the group in `group_id`, like `"goblin"`: the
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
     [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
     the same function. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_label_plural: str = ""
-    """What to call two or more creatures of the group in `group_id`, like `"goblins"`: the
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
     [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
     for it. Empty on an event written by osrlib 2.18.0 or earlier."""
     group_count: int | None = None

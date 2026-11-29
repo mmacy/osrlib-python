@@ -1,4 +1,4 @@
-"""Each player event that names a group by id carries the group's label and living count (#562).
+"""Each player event that names a group by id contains the group's label and living count (#562).
 
 A client that words an event from a stored log has no player view to read, so the events state what the view's
 `EncounterGroupView` would show at that moment. The tests replay seeded battles and keep the bookkeeping a client
