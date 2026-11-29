@@ -5086,14 +5086,13 @@ def _missile_fizzle(session, member_id: str, group, *, item_id: str | None = Non
         reason = "battle.declaration.no_target"
     else:
         return None
-    names = _fizzled_item_names(session, member_id, item_id) if item_id is not None else {}
     return DeclarationFizzledEvent(
         code="battle.missile.fizzled",
         actor_id=member_id,
         item_id=item_id,
         reason=reason,
         group_id=group.id if group is not None else None,
-        **names,
+        **_fizzled_item_names(session, member_id, item_id),
     )
 
 
