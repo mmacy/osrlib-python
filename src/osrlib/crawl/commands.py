@@ -2975,7 +2975,9 @@ class BattleDeclaration(_Model):
       reloading weapon this round.
     - Each group's [`members`][osrlib.crawl.views.EncounterGroupView.members], the individual
       monster or NPC ids and their coarse statuses. Use an `"alive"` entry's id to select a
-      creature for a single-target or `up_to_n` spell or scroll.
+      creature for a single-target or `up_to_n` spell or scroll, and a `"defeated"` entry's id
+      to strike a fallen creature, as
+      [`targets`][osrlib.crawl.commands.BattleDeclaration.targets] describes.
     - [`advance_feet`][osrlib.crawl.views.EncounterView.advance_feet] on the encounter view,
       each member's place on the range track. Two members reach each other when their advances
       differ by 5' or less. A member needs to reach another to hand them an item, to give them a
@@ -2994,7 +2996,8 @@ class BattleDeclaration(_Model):
       With no `weapon_id`, the member attacks with the wielded weapon that suits the attack,
       or with bare hands when they wield none. Set `move="close"` to close on the group first
       and attack it in the same round. Set `back_stab` for a thief's melee attack in the free
-      round the party gets when it surprises the monsters, or from hiding after a `hide`.
+      round the party gets when it surprises the monsters, or from hiding after a `hide`. Name
+      a fallen creature of the group in `targets` to strike its body instead.
     - `cast` uses `spell_id`, `spell_mode`, `reversed`, and `targets`. `spell_id` is a spell
       id, like `"sleep"`. `spell_mode` is the key of one of the spell's modes, and `reversed`
       picks the spell's reversed form. A caster can't move in the round they cast, so leave
@@ -3100,12 +3103,47 @@ class BattleDeclaration(_Model):
     [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] from
     [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups].
 
-    These declarations need it: an `attack`, a `close`, a thrown item, a wand, staff, or rod
-    that strikes or covers an area, and a `cast` of a spell whose area covers creatures. A use of
-    the staff of power or wizardry without it is one of the staff's other powers, not a strike. An area
-    spell aimed at a group isn't placed at a point, because the range track has no positions
-    inside a group. It covers the group's living members in the order they were spawned, as many
-    as its size and the party's rank width allow.
+    These declarations need it: an `attack`, a `close`, a thrown item, and a wand, staff, or rod
+    that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
+    staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
+    because the range track has no positions inside a group. It covers the group's living members
+    in the order they were spawned, as many as its size and the party's rank width allow.
+
+    A `cast` or a scroll read of a spell whose area covers creatures, such as *protection from evil
+    10' radius*, *bless*, or *fire ball*, can leave this field unset to centre the area on the party.
+    The centre is the one member named in `targets`, or the caster when `targets` is empty, and the
+    spell's range is checked against the caster's distance to that member. A spell whose area is
+    the caster's own, such as *protection from evil 10' radius*, whose range is "10’ around the
+    caster", is always centred on the caster, and the session refuses another member's id with
+    `battle.declaration.area_around_caster`. The area reaches each living member whose rank, among
+    the rows that [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within
+    half the area's extent of the centre's rank: a sphere's radius, or half a square's side. The
+    rows count as 10' apart, as a cell is deep, and a row that stands farther back starts at its
+    own distance. So a 10' radius centred on a member in the second row of a 10' corridor reaches
+    the first three rows, and one centred on the third row reaches the second and third. An area
+    aimed at a group covers `ceil(span / 10)` rows from the front instead, so the same radius covers
+    two rows there.
+
+    Which creatures in its reach the area covers comes from the spell's page, as the usage's
+    `area_scope` param states it:
+
+    - `"allies"`, such as *protection from evil 10' radius*'s "the caster and all allies within
+      10’": the members it reaches. *Bless* says "Allies ... who are not yet in melee", so it
+      leaves out a member in the front rank of a group within 5'.
+    - `"all"`, such as *resist cold*'s "All creatures within range" or *fire ball*'s "Creatures
+      caught in the fire ball": the members it reaches and, under the ruleset's
+      [`aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire], the monsters of a
+      group's front rank that fight a member it reaches, when they stand within its reach, 5'
+      beyond that member. So a *fire ball* centred on the party burns the members it covers.
+    - `"enemies"`, such as *blight*'s "enemies within a 20’ square area": only those monsters.
+
+    An area aimed at a group takes the group as it always has, whatever its `area_scope`. The
+    session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
+    isn't a living party member with `magic.cast.unknown_target`. To learn which centres the session
+    accepts, judge the cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]
+    with a [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is
+    `"targets"`, at the member ids, and with one whose `target_field` is `"target_group_id"`, at the
+    group ids.
 
     Some spell modes affect a total number of Hit Dice, like *sleep*'s. Their targeting mode is
     `hd_budget`. A `cast` in such a mode can set either this field or `targets`. With this field,
@@ -3176,8 +3214,10 @@ class BattleDeclaration(_Model):
     [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], enemy ids from
     [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members], or, for a
     spell that affects a place, a cell reference like
-    `cell:crypt:1:3,4` that [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds. Leave it empty
-    for a spell whose area covers creatures, which takes `target_group_id` instead.
+    `cell:crypt:1:3,4` that [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds. For a spell whose
+    area covers creatures, leave it empty and set `target_group_id` to aim the area at a group, or
+    leave `target_group_id` unset and give at most one member id, the centre of an area on the party,
+    as [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes.
 
     An enemy must be a living monster or NPC in a current encounter group that hasn't fled.
     An unknown id, an enemy outside the current groups, a dead enemy, or an enemy in a fled
@@ -3206,6 +3246,29 @@ class BattleDeclaration(_Model):
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], or the
     session refuses the cast with `combat.attack.out_of_reach`, whose `target` param is the
     monster's id.
+
+    An `attack` or a thrown flask can name one fallen creature of the group in `target_group_id`
+    here: a `"defeated"` entry of the group's
+    [`members`][osrlib.crawl.views.EncounterGroupView.members]. In a battle that is still running,
+    the blow or the flask then strikes that body, whether or not the creature can get back up, so a
+    party can burn a fallen troll with oil or a torch before it rises. A battle ends when no group
+    that hasn't fled has a living monster, and then a fallen troll stays dead. The blow makes no
+    attack roll, and a [`FallenStruckEvent`][osrlib.crawl.events.FallenStruckEvent] reports it in
+    place of an `AttackRolledEvent`, followed by the damage. It takes the weapon's reach and range
+    checks, and a melee blow needs the member in the party's front rank toward the group. It
+    identifies no magic weapon, and an unidentified one strikes as the mundane weapon underneath. A
+    flask burns the body twice, as it burns a living creature. A `damage` spell, such as *magic
+    missile* or the reversed *cure light wounds*, can name a fallen creature too, with no attack
+    roll and no saving throw, and any other spell is refused one with
+    `magic.cast.unknown_target`, as before. The session refuses an `attack` or a flask with
+    `battle.declaration.unknown_target`, whose `reason` param is `"count"` for more than one id,
+    `"not_in_group"` for an id that isn't a creature of the group, `"not_fallen"` for a living
+    creature, and `"back_stab"` when the declaration sets `back_stab`. A weapon attack on a living
+    creature leaves this field empty and strikes the group's first living monster the member can
+    see, because choosing which living monster to strike isn't supported yet. To learn which
+    creatures a member can strike, judge the attack in
+    [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
+    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`.
 
     Three other declarations read one id from this field. The session refuses a declaration of
     one of them with any other number of ids with `battle.declaration.target_count`, whose

@@ -22,6 +22,7 @@ import positions_fixtures as pf
 from osrlib.core.effects import Condition, EffectDefinition, has_condition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import MagicItemInstance
+from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import CastSpell, Command, CommandResult, EngageBattle, GrantItem, UseItem
 from osrlib.crawl.session import GameSession
 
@@ -275,15 +276,21 @@ def test_a_scroll_read_gives_a_dead_invisible_goblin_the_unknown_answer():
     assert refusal(game, use) == [("magic.cast.unknown_target", {"target": goblin})]
 
 
-def test_a_battle_cast_gives_a_dead_invisible_goblin_the_unknown_answer():
-    game = pf.battle(ROSTER, spells={"Wren": ("magic_missile",)})
-    goblin = game.encounter.groups[0].monster_ids[0]
-    pf.attach(game, INVISIBLE, goblin)
-    kill(game.combatant(goblin))
-    wren = pf.named(game, "Wren")
-    declaration = pf.declare(wren, "cast", spell_id="magic_missile", spell_mode="missiles", targets=(goblin,))
+def test_a_battle_cast_at_a_dead_invisible_goblin_is_judged_as_at_a_dead_visible_one():
+    """The view doesn't show a dead goblin's conditions, so a damage spell ignores its invisibility (#508)."""
+    answers = []
+    for invisible in (True, False):
+        game = pf.battle(ROSTER, spells={"Wren": ("magic_missile",)})
+        goblin = game.encounter.groups[0].monster_ids[0]
+        if invisible:
+            pf.attach(game, INVISIBLE, goblin)
+        kill(game.combatant(goblin))
+        wren = pf.named(game, "Wren")
+        declaration = pf.declare(wren, "cast", spell_id="magic_missile", spell_mode="missiles", targets=(goblin,))
+        answers.append(preview_battle_round(game, pf.plan(game, declaration)).rejections)
 
-    assert pf.refused(game, declaration) == [("magic.cast.unknown_target", {"target": goblin, "character": wren})]
+    assert answers[0] == answers[1]
+    assert not any(answers[0].values())
 
 
 def test_a_petrified_invisible_goblin_shows_in_the_view_and_is_refused_as_invisible():

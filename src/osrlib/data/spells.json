@@ -271,7 +271,10 @@
                 "versus_other_alignment": false
               }
             ],
-            "params": {}
+            "params": {
+              "area_scope": "allies",
+              "excludes_in_melee": true
+            }
           },
           "key": "battle",
           "manual": false,
@@ -305,7 +308,9 @@
       ],
       "name": "Bless",
       "overrides_applied": [
-        "modes.1.manual_target"
+        "modes.0.effect.params",
+        "modes.1.manual_target",
+        "reversed_form.modes.0.effect.params"
       ],
       "range": "60’",
       "range_spec": {
@@ -356,7 +361,9 @@
                   "versus_other_alignment": false
                 }
               ],
-              "params": {}
+              "params": {
+                "area_scope": "enemies"
+              }
             },
             "key": "battle",
             "manual": false,
@@ -2185,6 +2192,7 @@
             "kind": "dispel",
             "modifiers": [],
             "params": {
+              "area_scope": "all",
               "survival_pct_per_level": 5
             }
           },
@@ -2209,7 +2217,9 @@
         }
       ],
       "name": "Dispel Magic",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -2390,6 +2400,7 @@
             "kind": "damage",
             "modifiers": [],
             "params": {
+              "area_scope": "all",
               "dice_per_level": "1d6",
               "element": "fire"
             }
@@ -2419,7 +2430,9 @@
         }
       ],
       "name": "Fire Ball",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "240’",
       "range_spec": {
         "feet": 240,
@@ -3298,6 +3311,7 @@
             "kind": "condition",
             "modifiers": [],
             "params": {
+              "area_scope": "all",
               "broken_by_attack_or_cast": true,
               "effect_kind": "invisibility"
             }
@@ -3323,7 +3337,9 @@
         }
       ],
       "name": "Invisibility 10’ Radius",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "120’",
       "range_spec": {
         "feet": 120,
@@ -3981,6 +3997,7 @@
             "kind": "damage",
             "modifiers": [],
             "params": {
+              "area_scope": "all",
               "destructive": true,
               "dice_per_level": "1d6",
               "element": "lightning"
@@ -4012,7 +4029,9 @@
         }
       ],
       "name": "Lightning Bolt",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "180’",
       "range_spec": {
         "feet": 180,
@@ -4755,6 +4774,7 @@
               }
             ],
             "params": {
+              "area_scope": "allies",
               "bars_melee_from": [
                 "enchanted",
                 "constructed",
@@ -4784,7 +4804,9 @@
         }
       ],
       "name": "Protection from Evil 10’ Radius",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "10’ around the caster",
       "range_spec": {
         "feet": 10,
@@ -4841,6 +4863,7 @@
               }
             ],
             "params": {
+              "area_scope": "allies",
               "bars_melee_from": [
                 "enchanted",
                 "constructed",
@@ -4870,7 +4893,9 @@
         }
       ],
       "name": "Protection from Evil 10’ Radius",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "10’ around the caster",
       "range_spec": {
         "feet": 10,
@@ -5769,6 +5794,7 @@
               }
             ],
             "params": {
+              "area_scope": "all",
               "unharmed_by_nonmagical": "cold"
             }
           },
@@ -5793,7 +5819,9 @@
         }
       ],
       "name": "Resist Cold",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "30’",
       "range_spec": {
         "feet": 30,
@@ -6962,6 +6990,7 @@
             "kind": "condition",
             "modifiers": [],
             "params": {
+              "area_scope": "all",
               "augmented_strength_rounds": 4,
               "effect_kind": "web",
               "escape_dice": "2d4",
@@ -6990,7 +7019,9 @@
         }
       ],
       "name": "Web",
-      "overrides_applied": [],
+      "overrides_applied": [
+        "modes.0.effect.params.area_scope"
+      ],
       "range": "10’",
       "range_spec": {
         "feet": 10,

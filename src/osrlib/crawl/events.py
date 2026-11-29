@@ -119,6 +119,7 @@ __all__ = [
     "EncounterStartedEvent",
     "EvasionEvent",
     "ExhaustionEvent",
+    "FallenStruckEvent",
     "FatigueEvent",
     "FlagSetEvent",
     "GameOverEvent",
@@ -1947,6 +1948,56 @@ class PartyRanksChangedEvent(Event):
     are party member ids, so the field contains no monster id."""
 
 
+class FallenStruckEvent(Event):
+    """A party member struck a fallen creature with a weapon, a bare hand, or a thrown flask.
+
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] when a member's `attack`
+    or thrown flask names a fallen creature in
+    [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets]. A blow at a body
+    makes no attack roll, so this event comes in place of the
+    [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] an attack on a living creature gets.
+    Each blow has one, so a member under *haste* who strikes twice has two. What the blow did follows
+    it: a [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent], whose `keys` contain `fire` for a
+    torch or burning oil, or a [`DamageAbsorbedEvent`][osrlib.core.events.DamageAbsorbedEvent] when the
+    creature can't be harmed that way, such as by holy water when it isn't undead. So a client can word
+    "Hild burns the fallen troll" from this event, the damage event's keys, and the creature's group in
+    the player view.
+
+    The event says nothing about whether the creature can get back up. Every fallen creature of a group
+    that hasn't fled can be struck in this way, whether or not it regenerates.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.fallen.struck"})
+    """The only message code this event uses."""
+
+    event_type: Literal["fallen_struck"] = "fallen_struck"
+    """The event type, `fallen_struck`, which identifies this class in serialized form."""
+    code: str = "battle.fallen.struck"
+    """The message code, always `battle.fallen.struck`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees its own member strike the body."""
+    character_id: str
+    """The member who struck, by party member id."""
+    target_id: str
+    """The fallen creature, by its id in
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members], where its status is
+    `"defeated"`."""
+    group_id: str
+    """The creature's group, by [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id]."""
+    item_id: str | None = None
+    """What the member struck with, as the declaration named it: a mundane weapon's catalog id, a magic
+    weapon's instance id, or the flask's catalog id, such as `oil_flask`. It's `None` for a bare hand."""
+    item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call the item in `item_id`, keyed by that id, as
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] names it, so an unidentified magic
+    weapon has its masked name. It's empty for a bare hand."""
+    item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of the item in `item_names`, with the same key, from
+    [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]."""
+    missile: bool = False
+    """True when the blow was a shot, a thrown weapon, or a thrown flask, and False for a blow in melee."""
+
+
 class HideAttemptedEvent(Event):
     """A party member tried to hide in shadows during a battle.
 
@@ -3284,6 +3335,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     MemberWithdrewEvent,
     PartyLineMovedEvent,
     PartyRanksChangedEvent,
+    FallenStruckEvent,
     HideAttemptedEvent,
     MonsterFledEvent,
     MonsterEscapedEvent,

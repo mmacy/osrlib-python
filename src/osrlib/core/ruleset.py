@@ -285,7 +285,10 @@ class Ruleset(_Model):
 
     An adaptation, on by default. Turn it off and an area effect aimed at a monster group
     never counts party members among its targets, so a fireball is safe to cast at
-    monsters the party is fighting in melee.
+    monsters the party is fighting in melee. The flag also governs the mirror case: with it on, an
+    area spell that a member centres on the party in a battle, and whose page names every creature in
+    its area or only enemies, catches the monsters in melee with a member it reaches, when they stand
+    within its reach. With it off, such an area catches no monster.
     """
 
     formation_width_limit: bool = True

@@ -39,7 +39,9 @@ and fails if the page no longer reads the way the division expects.
 Each manual mode's `manual_target`, which says whether a cast names nothing, the caster, a creature, or an
 object or place, comes from `overrides/spells.json`. Each override's `reason` quotes the page's **Range** line and
 the sentence that says what the spell affects, and `check_manual_targets` fails the compile when a manual mode has
-no value or an automated mode has one.
+no value or an automated mode has one. Each automated area mode's `area_scope` param, which says whether the area
+covers allies, enemies, or every creature in it, comes from the same file, and `check_area_scopes` fails the compile
+when an area mode has none.
 """
 
 import re
@@ -1538,3 +1540,45 @@ def check_manual_targets(spells: list[dict[str, object]]) -> None:
         raise ValueError(f"manual modes with no manual_target in overrides/spells.json: {missing}")
     if misplaced:
         raise ValueError(f"automated modes with a manual_target: {misplaced}")
+
+
+_AREA_SCOPES = ("allies", "enemies", "all")
+
+
+def check_area_scopes(spells: list[dict[str, object]]) -> None:
+    """Check that every automated `area` mode states its `area_scope`, and that no other mode does.
+
+    The `area_scope` param says which creatures in the area the spell's page names: `allies`, as *protection from
+    evil 10' radius* "wards the caster and all allies within 10’", `enemies`, as *blight* harms "enemies within a
+    20’ square area", or `all`, as *fire ball*'s "Creatures caught in the fire ball". A battle reads it when a member
+    centres the area on the party. It comes from `overrides/spells.json`, whose `reason` quotes the page's **Range**
+    line and the sentence that names the creatures. The compiler runs this after it applies the overrides, so a new
+    area mode can't compile without a classification.
+
+    Raises:
+        ValueError: If an automated `area` mode has no `area_scope` or one that isn't a known scope, or another mode
+            has one.
+    """
+    missing = []
+    misplaced = []
+    for entry in spells:
+        reversed_form = entry.get("reversed_form")
+        forms = [("modes", entry["modes"])]
+        if isinstance(reversed_form, dict):
+            forms.append(("reversed_form.modes", reversed_form["modes"]))
+        for path, modes in forms:
+            assert isinstance(modes, list)
+            for index, mode in enumerate(modes):
+                where = f"{entry['id']} {path}.{index} ({mode['key']})"
+                targeting = mode.get("targeting") or {}
+                effect = mode.get("effect") or {}
+                scope = (effect.get("params") or {}).get("area_scope")
+                area = targeting.get("mode") == "area" and not mode["manual"] and bool(effect)
+                if area and scope not in _AREA_SCOPES:
+                    missing.append(where)
+                elif not area and scope is not None:
+                    misplaced.append(where)
+    if missing:
+        raise ValueError(f"area modes with no area_scope of {_AREA_SCOPES} in overrides/spells.json: {missing}")
+    if misplaced:
+        raise ValueError(f"modes with an area_scope that aren't automated area modes: {misplaced}")

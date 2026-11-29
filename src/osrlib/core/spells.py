@@ -658,7 +658,8 @@ class SpellEffect(_Model):
         catalog = load_spells()
         fire_ball = catalog.get("fire_ball").mode("damage").effect
         assert fire_ball.kind == "damage"
-        assert fire_ball.params == {"dice_per_level": "1d6", "element": "fire"}  # 1d6 per caster level
+        assert fire_ball.params["dice_per_level"] == "1d6"  # 1d6 per caster level
+        assert fire_ball.params["element"] == "fire"
 
         blind = catalog.get("light_mu").mode("blind").effect
         assert (blind.kind, blind.condition) == ("condition", Condition.BLIND)
@@ -715,8 +716,11 @@ class SpellEffect(_Model):
     [`parse`][osrlib.core.dice.parse]. The checked params of an automated mode, by kind:
 
     - Every kind: `excludes_undead`, `undead_only`, `person_gate`, `arcane_caster_only`, `hd_bonus_required`,
-      `excludes_hd_4_plus`, and `includes_caster` are flags. With `hd_bonus_required`, `hd_count` is a whole
-      number.
+      `excludes_hd_4_plus`, `includes_caster`, and `excludes_in_melee` are flags. With `hd_bonus_required`,
+      `hd_count` is a whole number. `area_scope` is `"allies"`, `"enemies"`, or `"all"`: which creatures an `area`
+      mode's page says it covers. A battle reads it, and `excludes_in_melee`, when a member centres the area on the
+      party (see [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id]).
+      Every built-in `area` mode has an `area_scope`.
     - `damage`: `destructive` and `touch_attack` are flags. With `missiles_base` or `touch_attack`, `dice` is
       required and can't roll below 0, because each roll is dealt as damage. Otherwise `dice_per_level` is a dice
       expression, or `dice` is required when there's no `dice_per_level`.
@@ -2172,8 +2176,10 @@ class CastContext(_Model):
     in_combat: bool = False
     """True when the cast happens in a fight.
 
-    In combat, a touch spell like *cause light wounds* needs a melee attack roll and can miss.
-    Outside combat, the caster touches the target without a roll.
+    In combat, a touch spell like *cause light wounds* needs a melee attack roll and can miss. A touch on a target
+    under *mirror image* destroys one image instead, with no roll and no effect on the target, as
+    [`pop_mirror_image`][osrlib.core.spells.pop_mirror_image] describes. Outside combat, the caster touches the target
+    without a roll.
     """
 
     distance_feet: int | None = None
@@ -3555,6 +3561,8 @@ def _effect_params(params: Mapping[str, Any]) -> dict[str, Any]:
         "escape_unit",
         "augmented_strength_rounds",
         "giant_strength_rounds",
+        "area_scope",
+        "excludes_in_melee",
     }
     return {key: value for key, value in params.items() if key not in consumed}
 
@@ -3669,6 +3677,9 @@ def _check_eligibility_params(params: Mapping[str, Any]) -> None:
     if _flag_param(params, "hd_bonus_required"):
         _whole_number_param(params, "hd_count", 4)
     _flag_param(params, "includes_caster")
+    _flag_param(params, "excludes_in_melee")
+    if "area_scope" in params and params["area_scope"] not in ("allies", "enemies", "all"):
+        raise ValueError(f"area_scope has to be 'allies', 'enemies', or 'all', got {params['area_scope']!r}")
 
 
 def _check_damage_params(spell_id: str, effect: SpellEffect) -> None:
@@ -3761,7 +3772,19 @@ def _resolve_effect(
     """Dispatch one automated mode's resolution: the casting interpreter."""
     kind = _mode_effect(mode).kind
     if kind == "damage":
-        _resolve_damage(caster, spell, mode, selected, state, context, ruleset=ruleset, stream=stream, clock=clock)
+        _resolve_damage(
+            caster,
+            spell,
+            mode,
+            selected,
+            state,
+            context,
+            ruleset=ruleset,
+            stream=stream,
+            clock=clock,
+            ledger=ledger,
+            registry=registry,
+        )
     elif kind == "heal":
         _resolve_heal(mode, selected, state, stream)
     elif kind == "cure":
@@ -3815,6 +3838,8 @@ def _resolve_damage(
     ruleset: Ruleset,
     stream: RngStream,
     clock: GameClock,
+    ledger: EffectsLedger,
+    registry: dict[str, Any],
 ) -> None:
     effect = _mode_effect(mode)
     params = effect.params
@@ -3858,7 +3883,14 @@ def _resolve_damage(
         target = selected[0] if selected else None
         if target is None:
             return
-        if context.in_combat:
+        # A body can't defend itself, so a touch on a dead target lands without a roll, as a blow at one does.
+        fallen = has_condition(target, Condition.DEAD)
+        if context.in_combat and not fallen and ledger.active_on(_entity_id(target), "mirror_image"):
+            # The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images (even if the attack
+            # misses)". The touch destroys an image with no roll and has no effect on the target.
+            state.events.extend(pop_mirror_image(ledger, _entity_id(target), registry=registry, clock=clock))
+            return
+        if context.in_combat and not fallen:
             hit, touch_events = _touch_attack(
                 caster, target, spell, retreating=context.target_retreating, ruleset=ruleset, stream=stream
             )
@@ -3889,7 +3921,8 @@ def _resolve_damage(
             continue
         passed = False
         save = mode.save
-        if save is not None:
+        # A dead target makes no saving throw, so the spell deals its full damage to a body.
+        if save is not None and not has_condition(target, Condition.DEAD):
             passed, save_events = _spell_save(target, mode, caster, stream, element=element)
             state.events.extend(save_events)
             if passed and save.on_save == "negates":
@@ -4221,10 +4254,12 @@ def pop_mirror_image(
     """Destroy one of a caster's mirror images.
 
     *Mirror image* surrounds its caster with illusory copies. In the SRD, each attack on the caster
-    destroys one image, even if the attack misses. This module doesn't handle attacks, so call this
-    once for each attack aimed at a caster who has images, in place of resolving that attack
-    against the caster. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package calls
-    this for you.
+    destroys one image, even if the attack misses. This module resolves only one kind of attack, the
+    touch attack of a spell cast with
+    [`CastContext.in_combat`][osrlib.core.spells.CastContext.in_combat] set, and that touch calls this
+    in place of its attack roll. For every other attack, call this once for each attack aimed at a
+    caster who has images, in place of resolving that attack against the caster. In a game session's
+    battle, the [`osrlib.crawl`][osrlib.crawl] package calls this for you.
 
     You can call it for anyone. For a target with no mirror images, it returns an empty list, so you
     don't need to check first. When the last image goes, the function releases the effect from the

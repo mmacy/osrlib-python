@@ -207,8 +207,9 @@ class TestExplicitBattleSpellTargets:
         assert cast.target_ids == (target_id,)
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
-    @pytest.mark.parametrize("case", ["unknown", "stale", "dead", "fled"])
+    @pytest.mark.parametrize("case", ["unknown", "stale", "fled"])
     def test_an_explicit_enemy_id_outside_the_live_encounter_is_refused_whole(self, case, enemy):
+        """A dead enemy is a target of a damage spell since #508, as `test_fallen_targets.py` tests."""
         session = npc_battle_session() if enemy == "npc" else battle_session(count=2, distance=40)
         group = session.encounter.groups[-1]
         if case == "unknown":
@@ -238,6 +239,29 @@ class TestExplicitBattleSpellTargets:
             ("magic.cast.unknown_target", {"target": target_id, "character": declaration.character_id})
         ]
         assert result.events == ()
+        assert save_game(session) == before
+
+    @pytest.mark.parametrize("enemy", ["monster", "npc"])
+    def test_a_dead_enemy_is_refused_for_a_spell_that_isnt_a_damage_spell(self, enemy):
+        """*Hold person* can't name a dead enemy, as before #508, where a damage spell now can."""
+        session = npc_battle_session() if enemy == "npc" else battle_session(count=2, distance=40)
+        target_id = session.encounter.groups[-1].monster_ids[0]
+        kill(session.combatant(target_id))
+        caster_id = prepare_spell(session, "hold_person_mu", level=5)
+        declaration = BattleDeclaration(
+            character_id=caster_id,
+            action="cast",
+            spell_id="hold_person_mu",
+            spell_mode="individual",
+            targets=(target_id,),
+        )
+        before = save_game(session)
+
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(declaration,))))
+
+        assert [(rejection.code, dict(rejection.params)) for rejection in result.rejections] == [
+            ("magic.cast.unknown_target", {"target": target_id, "character": caster_id})
+        ]
         assert save_game(session) == before
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])

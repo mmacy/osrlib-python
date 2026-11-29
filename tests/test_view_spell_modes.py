@@ -253,19 +253,29 @@ def test_a_bundled_reverses_missile_usage_has_its_own_count():
     assert "sparks" not in sheet.mode_missile_counts
 
 
-def test_a_target_group_is_required_or_optional_as_the_view_says():
-    """*Fire ball* takes its targets from a group, and *sleep*'s `hd_budget` usage may take them from one."""
+def test_a_target_group_is_optional_as_the_view_says():
+    """*Fire ball* and *sleep*'s `hd_budget` usage may take their targets from a group (#434).
+
+    A *fire ball* with no group is centred on its caster. In 2.16.0 the view gave *fire ball* `"required"`, and the
+    session refused the cast with `battle.declaration.unknown_group`.
+    """
     roster = (pf.HILD, pf.OSRIC, pf.WREN)
     game = pf.battle(roster, spells={"Wren": ("fire_ball", "sleep")}, levels={"Wren": 5})
     wren = pf.named(game, "Wren")
     view = _player_view(game)
     fire_ball = view.spell_modes["fire_ball"][0]
     sleep = {mode.key: mode for mode in view.spell_modes["sleep"]}
-    assert (fire_ball.targeting, fire_ball.target_group) == (TargetingMode.AREA, "required")
+    assert (fire_ball.targeting, fire_ball.target_group) == (TargetingMode.AREA, "optional")
     assert (sleep["hd_budget"].target_group, sleep["single_4_plus"].target_group) == ("optional", "none")
 
-    no_group = BattleDeclaration(character_id=wren, action="cast", spell_id="fire_ball", spell_mode="damage")
-    assert [code for code, _ in pf.refused(game, no_group)] == ["battle.declaration.unknown_group"]
+    two_centres = BattleDeclaration(
+        character_id=wren,
+        action="cast",
+        spell_id="fire_ball",
+        spell_mode="damage",
+        targets=(wren, pf.named(game, "Hild")),
+    )
+    assert [code for code, _ in pf.refused(game, two_centres)] == ["magic.cast.target_count"]
     at_group = BattleDeclaration(
         character_id=wren, action="cast", spell_id="sleep", spell_mode="hd_budget", target_group_id=pf.group_id(game)
     )
