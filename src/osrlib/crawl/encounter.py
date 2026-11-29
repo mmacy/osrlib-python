@@ -875,7 +875,7 @@ def _open_encounter(
 
 
 def _always_attacks(instance) -> bool:
-    """Return whether a monster's template says it always attacks; an NPC adventurer has no template and doesn't."""
+    """Return whether a monster's template says it always attacks. An NPC adventurer has no template, so it doesn't."""
     template = getattr(instance, "template", None)
     return bool(getattr(template, "always_attacks", False))
 
