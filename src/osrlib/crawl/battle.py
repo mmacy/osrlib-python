@@ -342,6 +342,7 @@ assert "combat.initiative.rolled" in [event.code for event in result.events]
 
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from fractions import Fraction
 from typing import Any, Literal, NamedTuple, Protocol, cast
 
 from pydantic import ConfigDict
@@ -379,7 +380,7 @@ from osrlib.core.combat import (
     validate_breath,
 )
 from osrlib.core.creature import Creature
-from osrlib.core.dice import roll
+from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.effects import (
     _DEFAULT_INFRAVISION_FEET,
     _WARD_BANDS,
@@ -936,7 +937,13 @@ class ScriptedPolicy:
     [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] from it, a monster with a ranged attack routine
     shoots from where the group stands, as an NPC archer does. A ranged routine is one whose every attack has a
     [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as a giant's boulder, a cyclops's rock, or a
-    manticore's tail spikes, whatever its `use`. The monster picks its target with equal chance from the first row
+    manticore's tail spikes, whatever its `use`. The OSE SRD doesn't say when such a monster throws and when it
+    closes, so osrlib reads it this way: the monster shoots when the group's close can't bring a member within its
+    reach this round, or when the ranged routine's average damage is at least that of its best `PRIMARY` or
+    `ALTERNATIVE` routine. Otherwise it closes and swings, so a fire giant 40' away closes and swings its 5d6
+    weapon rather than throwing a 3d6 boulder, a stone giant, whose weapon and boulder both deal 3d6, throws, and a
+    manticore throws its six 1d6 spikes rather than closing to claw and bite. The comparison draws nothing. The
+    monster picks its target with equal chance from the first row
     of the party's ranks toward the group, leaving out invisible members and members beyond the routine's range,
     and takes a `shoot` action. Any monster of the group can shoot, not only its front rank. It doesn't shoot while
     it's weakened or blind, or when it has no missile left, as a manticore has once it throws all its spikes. A
@@ -1108,10 +1115,11 @@ class ScriptedPolicy:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
             if nearest > MELEE_RANGE_FEET:
-                shot = _monster_shot(session, monster, group, first_row, stream)
-                if shot is not None:
-                    actions.append(shot)
-                    continue
+                if _shoots_rather_than_closes(session, monster, group, placement, arrival):
+                    shot = _monster_shot(session, monster, group, first_row, stream)
+                    if shot is not None:
+                        actions.append(shot)
+                        continue
                 actions.append(MonsterAction(monster_id=monster.id, kind="close"))
                 if arrival is None and not cannot_move(monster):
                     # The session moves the group by the first close of a monster that can move.
@@ -1355,6 +1363,52 @@ class NpcPartyPolicy:
                 target = targets[stream.randbelow(len(targets))]
                 actions.append(MonsterAction(monster_id=npc.id, kind="melee", target_id=target.id))
         return actions
+
+
+def _average_damage(routine: AttackRoutine) -> Fraction:
+    """The routine's average damage over all its attacks, as an exact fraction. An attack with no damage counts 0.
+
+    A dice expression's average is halfway between its lowest and highest totals. A fixed amount counts as itself,
+    and a choice of fixed amounts, such as an insect swarm's 2 or 4, as their mean.
+    """
+    total = Fraction(0)
+    for attack in routine.attacks:
+        if attack.damage is not None:
+            expression = parse(attack.damage)
+            each = Fraction(_lowest_total(expression) + _highest_total(expression), 2)
+        elif attack.fixed_damage is not None:
+            each = Fraction(attack.fixed_damage)
+        elif attack.fixed_damage_options:
+            each = Fraction(sum(attack.fixed_damage_options), len(attack.fixed_damage_options))
+        else:
+            each = Fraction(0)
+        total += each * attack.count
+    return total
+
+
+def _shoots_rather_than_closes(session, monster, group, placement: _Placement, arrival: list | None) -> bool:
+    """Whether the default policy has a monster with a ranged routine shoot this round instead of closing.
+
+    It shoots when the group's close can't bring a member within the monster's reach this round, or when its best
+    ranged routine's average damage is at least its best melee routine's, among the routines `_pick_routine`
+    chooses from. `arrival` is the members the group's close reaches when an earlier monster's close already decided
+    the move, and None when this monster's close would make it, at its own rate. A monster with no ranged routine
+    gets True, so the caller asks `_monster_shot`, which returns None for it before any draw. The call reads state
+    and takes no draw.
+    """
+    routines = monster.template.attacks
+    ranged = [routine for routine in routines if routine.use is not RoutineUse.SPECIAL and _ranged_routine(routine)]
+    if not ranged:
+        return True
+    if arrival is None:
+        if cannot_move(monster):
+            return True
+        arrival = _seen_after_close(session, group, placement, _encounter_rate(monster, session))
+    if not _reachable_targets(session, monster, arrival):
+        return True
+    melee = [routine for routine in routines if routine.use in _PICKED_ROUTINE_USES]
+    best_melee = max((_average_damage(routine) for routine in melee), default=Fraction(0))
+    return max(_average_damage(routine) for routine in ranged) >= best_melee
 
 
 def _monster_shot(session, monster, group, first_row: list, stream) -> MonsterAction | None:
@@ -7510,9 +7564,9 @@ def _resolve_routine(
 
     An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile,
     so it takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one
-    with `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a `supply` spends one missile
-    for each attack it makes, an attack on a mirror image included, and makes no more once the supply is out. The
-    attacks stop when the target dies.
+    with `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack
+    with a `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no
+    more once the supply is out. The attacks stop when the target dies.
     """
     events: list[Event] = []
     for attack in chosen.attacks:

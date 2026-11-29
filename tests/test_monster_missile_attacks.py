@@ -459,10 +459,7 @@ class TestTheDefaultPolicyShoots:
 
         assert _moves(_hold(session))
 
-    def test_the_cave_locust_spits_from_10_feet_and_the_cobra_closes(self):
-        locust = _default("cave_locust", distance=10)
-        assert [event.attack_name for event in _monster_rolls(locust, _hold(locust))] == ["spit"]
-
+    def test_the_cobra_closes_from_10_feet(self):
         cobra = _default("spitting_cobra", distance=10)
         events = _hold(cobra)
         assert _moves(events), "the cobra's spit reaches 6', so it closes from 10'"
@@ -574,3 +571,51 @@ class TestWithin5FeetARangedAttackIsABlow:
             stream=RngStreams(4).get(COMBAT_STREAM),
         )
         assert rolled.auto and not rolled.events[0].missile
+
+
+class TestAMonsterThatCanReachAMemberThisRoundClosesAndSwings:
+    """The default policy shoots when its close can't reach a member this round, or when the ranged routine's
+    average damage is at least the melee routine's."""
+
+    # Template, a distance inside one move, what it does there, a distance outside one move, what it does there.
+    CASES = [
+        ("cloud_giant", 40, ["weapon"], 60, ["boulder"]),
+        ("fire_giant", 40, ["weapon"], 60, ["boulder"]),
+        ("frost_giant", 40, ["weapon"], 60, ["boulder"]),
+        ("stone_giant", 40, ["boulder"], 60, ["boulder"]),
+        ("cyclops", 30, ["club"], 50, ["rock"]),
+        ("manticore", 40, ["tail spike"] * 6, 60, ["tail spike"] * 6),
+    ]
+
+    @pytest.mark.parametrize(("template_id", "inside", "near", "outside", "far"), CASES)
+    def test_inside_and_outside_one_move(self, template_id, inside, near, outside, far):
+        for distance, names in ((inside, near), (outside, far)):
+            session = _default(template_id, distance=distance)
+            events = _hold(session)
+            assert [event.attack_name for event in _monster_rolls(session, events)] == names, distance
+            closed = names[0] in ("weapon", "club")
+            assert bool(_moves(events)) is closed, "a monster that swings closed first, and one that shoots didn't"
+
+    @pytest.mark.parametrize("distance", [10, 20])
+    def test_the_cave_locust_closes_and_bites_rather_than_spitting(self, distance):
+        session = _default("cave_locust", distance=distance)
+
+        events = _hold(session)
+
+        assert _moves(events)
+        assert "spit" not in [event.attack_name for event in _monster_rolls(session, events)]
+
+    def test_the_comparison_draws_nothing(self):
+        """A giant that closes draws what a giant with no boulder would: the target pick and nothing else."""
+
+        def play(template):
+            session = _default("fire_giant", distance=40, seed=8)
+            if template is not None:
+                giant = _group_monsters(session)[0]
+                object.__setattr__(giant, "template", template)
+            events = _hold(session)
+            return [event.model_dump(mode="json") for event in events], save_game(session)["payload"]["rng_streams"]
+
+        fire = load_monsters().get("fire_giant")
+        no_boulder = fire.model_copy(update={"attacks": fire.attacks[:1]})
+        assert play(None) == play(no_boulder)
