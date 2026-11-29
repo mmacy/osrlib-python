@@ -394,8 +394,8 @@ def test_the_cleric_cures_the_most_wounded_npc_it_can_see():
     assert not any(kind == "npc_drink" for _, kind, _ in chosen)
 
 
-def test_an_invisible_wounded_cleric_doesnt_cure_itself_and_drinks():
-    """An invisible caster can't name itself, as on the party's side, so the wounded cleric drinks its potion."""
+def test_an_invisible_wounded_cleric_cures_itself():
+    """An invisible caster can name itself (#523), so the wounded cleric casts its cure on itself and doesn't drink."""
     from osrlib.core.effects import Condition, grant_condition
     from osrlib.core.items import MagicItemInstance
     from test_npc_spell_picks import Logged, _cleric_and_wounded
@@ -408,11 +408,44 @@ def test_an_invisible_wounded_cleric_doesnt_cure_itself_and_drinks():
     policy = Logged()
     game.action_policies[pf.group_id(game)] = policy
 
-    pf.play(game)
+    events = pf.play(game)
 
-    assert [(action.kind, action.item_id) for action in policy.chosen if action.monster_id == cleric.id] == [
-        ("npc_drink", "magic-item-9002")
+    assert [(action.kind, action.target_id) for action in policy.chosen if action.monster_id == cleric.id] == [
+        ("npc_cast", cleric.id)
     ]
+    assert [event.target_ids for event in _casts(events, cleric.id)] == [(cleric.id,)]
+    assert cleric.current_hp > 1
+
+
+def test_an_npc_cure_on_itself_resolves_after_the_party_makes_it_invisible():
+    """The re-check accepts the NPC as its own target after Wren's *invisibility* on it earlier in the round."""
+    from osrlib.core.effects import Condition, has_condition
+
+    for seed in pf.SEEDS:
+        game = pf.session(seed, roster=(pf.HILD, pf.WREN), spells={"Wren": ("invisibility",)})
+        game.execute(SpawnNpcParty(party_kind="basic", distance_feet=60))
+        if game.mode is SessionMode.ENCOUNTER:
+            game.execute(EngageBattle())
+        if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != 60:
+            continue
+        npcs = [game.combatant(npc_id) for npc_id in game.encounter.groups[0].monster_ids]
+        cleric = next((n for n in npcs if any(c.spell_id == "cure_light_wounds" for c in n.memorized_spells)), None)
+        if cleric is None or cleric.max_hp < 4:
+            continue
+        cleric.current_hp = 1
+        game.action_policies[pf.group_id(game)] = Fixed(_cast(cleric.id, cleric.id, "cure_light_wounds", "heal"))
+        wren = pf.named(game, "Wren")
+        invisibility = pf.declare(
+            wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(cleric.id,)
+        )
+        events = pf.play(game, invisibility)
+        if pf.monsters_first(game, events):
+            continue
+        assert _fizzles(events, cleric.id) == []
+        assert [event.target_ids for event in _casts(events, cleric.id)] == [(cleric.id,)]
+        assert not has_condition(cleric, Condition.INVISIBLE)
+        return
+    raise AssertionError("precondition: no seed had the party act first against a cleric with a cure")
 
 
 def test_a_cast_at_a_member_who_steps_out_of_range_after_the_declaration_fizzles():

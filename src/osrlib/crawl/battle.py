@@ -1086,7 +1086,8 @@ class NpcPartyPolicy:
     1. A caster with a memorized healing spell heals the NPC group's most wounded member who is
        below half their hit points: the one with the lowest ratio of current to maximum hit points.
        Of two with the same ratio, it heals the one that comes first in the group's order. It passes
-       over an invisible member, itself included, because an invisible combatant can't be targeted. A caster
+       over another member who is invisible, because an invisible combatant can't be targeted, but it can heal
+       itself while invisible. A caster
        who can't cast it, for example because they're silenced, takes the next action that applies.
     2. An NPC below half their hit points, in a group where no caster casts a healing spell this
        round under the first rule, drinks a healing potion they carry. This is the only item these tactics use.
@@ -1313,7 +1314,8 @@ def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | No
     """Return the cure an NPC adventurer casts this round, or None when it casts none.
 
     The NPC casts its first healing spell at the group's most wounded member below half their hit points that the
-    cast can name, so it passes over an invisible member, itself included (see `_npc_target_rejection`). It casts
+    cast can name, so it passes over another member who is invisible but can heal itself while invisible (see
+    `_npc_target_rejection`). It casts
     when it can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
     asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
     sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
@@ -1324,7 +1326,7 @@ def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | No
     wounded = [
         member
         for member in living
-        if member.current_hp * 2 < member.max_hp and _npc_target_rejection(session, member) is None
+        if member.current_hp * 2 < member.max_hp and _npc_target_rejection(session, npc, member) is None
     ]
     if cure is None or not wounded:
         return None
@@ -3741,7 +3743,9 @@ def _cast_targets(
     targets: list = []
     distance: int | None = None
     for target_ref in declaration.targets:
-        entity, group, refused = _party_members._named_spell_target(session, target_ref, in_battle=True)
+        entity, group, refused = _party_members._named_spell_target(
+            session, target_ref, in_battle=True, caster_id=declaration.character_id
+        )
         if refused is not None:
             return [], None, [refused]
         targets.append(entity)
@@ -6319,7 +6323,7 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     """
     from osrlib.core.spells import CastContext, caster_profile
 
-    refused = _npc_target_rejection(session, target)
+    refused = _npc_target_rejection(session, npc, target)
     if refused is not None:
         return [refused]
     targets, distance = _npc_cast_targets(session, npc, group, mode, target)
@@ -6334,16 +6338,16 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
     )
 
 
-def _npc_target_rejection(session, target) -> Rejection | None:
-    """Return why an NPC adventurer's cast can't name `target` now, or None when it can.
+def _npc_target_rejection(session, npc, target) -> Rejection | None:
+    """Return why `npc`'s cast can't name `target` now, or None when it can.
 
     These are the checks a party member's cast declaration takes in a battle (see
     `_party_members._named_spell_target`), from the NPC's side, where the party members are the enemy:
 
     - A dead target gets `magic.cast.unknown_target`, as a dead monster does on the party's side. So does a creature
       of the encounter whose group has fled.
-    - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on, the NPC itself
-      included.
+    - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on. The NPC can name
+      itself while invisible, as a party member can.
 
     The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
     call reads state and takes no draw.
@@ -6352,7 +6356,7 @@ def _npc_target_rejection(session, target) -> Rejection | None:
         return None
     if has_condition(target, Condition.DEAD):
         return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    return _party_members._named_spell_target(session, target.id, in_battle=True)[2]
+    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id)[2]
 
 
 def _resolve_npc_cast(
@@ -6380,7 +6384,7 @@ def _resolve_npc_cast(
     context = CastContext(
         in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
     )
-    refused = _npc_target_rejection(session, target)
+    refused = _npc_target_rejection(session, npc, target)
     rejections = (
         [refused]
         if refused is not None
