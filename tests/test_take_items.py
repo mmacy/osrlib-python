@@ -28,7 +28,7 @@ from osrlib.crawl.commands import (
     parse_command,
 )
 from osrlib.crawl.encounter import start_encounter
-from osrlib.crawl.events import ItemIdentifiedEvent, ItemsGivenEvent
+from osrlib.crawl.events import ItemIdentifiedEvent, ItemsTakenEvent
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
@@ -92,9 +92,9 @@ class TestTakingFromTheHelpless:
         result = game.execute(TakeItems(character_id=hild, from_id=wren, item_ids=("tinder_box", "torch")))
         assert result.accepted, codes(result)
         assert game.clock.rounds == clock, "exploring, a hand-over takes no time"
-        (taken,) = [event for event in result.events if isinstance(event, ItemsGivenEvent)]
-        assert taken.code == "exploration.item.taken"
-        assert (taken.character_id, taken.recipient_id) == (wren, hild)
+        (taken,) = [event for event in result.events if isinstance(event, ItemsTakenEvent)]
+        assert (taken.event_type, taken.code) == ("items_taken", "exploration.item.taken")
+        assert (taken.character_id, taken.from_id) == (hild, wren)
         assert taken.item_ids == ("tinder_box", "torch")
         assert taken.visibility is Visibility.PLAYER
         assert taken.item_names == {"tinder_box": "tinder box", "torch": "torch"}

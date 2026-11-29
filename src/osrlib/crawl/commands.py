@@ -1434,11 +1434,10 @@ class TakeItems(Command):
 
     Events:
         [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]s for the effects of an
-        equipped magic item, then an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] with
-        code `exploration.item.taken`, whose `character_id` is the member the goods came from and
-        whose `recipient_id` is the taker. In an encounter, the encounter round's events follow.
-        During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows
-        instead.
+        equipped magic item, then an [`ItemsTakenEvent`][osrlib.crawl.events.ItemsTakenEvent],
+        whose `character_id` is the taker and whose `from_id` is the member the goods came from.
+        In an encounter, the encounter round's events follow. During a pursuit, a
+        [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
 
     Examples:
         ```python

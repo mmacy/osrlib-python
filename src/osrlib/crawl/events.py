@@ -134,6 +134,7 @@ __all__ = [
     "ItemsGivenEvent",
     "ItemsLeftBehindEvent",
     "ItemsRemovedEvent",
+    "ItemsTakenEvent",
     "JournalEntryAddedEvent",
     "LightEvent",
     "ListenedEvent",
@@ -885,31 +886,26 @@ class ItemsLeftBehindEvent(Event):
 class ItemsGivenEvent(Event):
     """Items or coins passed from one party member to another.
 
-    Emitted by [`GiveItems`][osrlib.crawl.commands.GiveItems], by
-    [`TakeItems`][osrlib.crawl.commands.TakeItems], and by
+    Emitted by [`GiveItems`][osrlib.crawl.commands.GiveItems], and by
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for a `give_item`
     declaration, which hands over one item in the party's magic phase. Update both members'
     inventories on screen when it arrives. Nothing enters or leaves the party, so
-    the party's total is unchanged. The code identifies the member who acted: `exploration.item.given` when the giver
-    handed the goods over, and `exploration.item.taken` when the recipient took them from a giver who is dead,
-    paralysed, or asleep.
+    the party's total is unchanged.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.given", "exploration.item.taken"})
-    """The message codes this event uses."""
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.given"})
+    """The only message code this event uses."""
 
     event_type: Literal["items_given"] = "items_given"
     """The event type, `items_given`, which identifies this class in serialized form."""
     code: str = "exploration.item.given"
-    """The message code: `exploration.item.given` for a hand-over by the giver, and `exploration.item.taken` for
-    goods that the recipient took with `TakeItems`. An event from a log that osrlib 2.16.0 or earlier wrote always
-    has `exploration.item.given`."""
+    """The message code, always `exploration.item.given`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the party arranged the handover."""
     character_id: str
-    """The member the goods came from. Under `exploration.item.taken`, that's the helpless member, who didn't act."""
+    """The member who handed the goods over."""
     recipient_id: str
-    """The member who received them. Under `exploration.item.taken`, that's the member who took them and acted."""
+    """The member who took them."""
     item_ids: tuple[str, ...] = ()
     """What was handed over, as catalog ids for mundane gear and instance ids for valuables and
     magic items."""
@@ -942,6 +938,60 @@ class ItemsGivenEvent(Event):
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
     sentence, as in "Wren gives the Prior's chain of office to Sam", and use `item_names` for the pieces that aren't
     keys."""
+
+
+class ItemsTakenEvent(Event):
+    """Items or coins that a party member took from a member who is dead, paralysed, or asleep.
+
+    Emitted by [`TakeItems`][osrlib.crawl.commands.TakeItems]. `character_id` is the member who took the goods and
+    acted, and `from_id` is the helpless member they came from. Update both members' inventories on screen when it
+    arrives. Nothing enters or leaves the party, so the party's total is unchanged. The goods fields are those of
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent], built the same way.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.taken"})
+    """The only message code this event uses."""
+
+    event_type: Literal["items_taken"] = "items_taken"
+    """The event type, `items_taken`, which identifies this class in serialized form."""
+    code: str = "exploration.item.taken"
+    """The message code, always `exploration.item.taken`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: a member of the party took the goods."""
+    character_id: str
+    """The member who took the goods, the one who acted."""
+    from_id: str
+    """The member the goods came from, who is dead, paralysed, or asleep and didn't act."""
+    item_ids: tuple[str, ...] = ()
+    """What was taken, as catalog ids for mundane gear and instance ids for valuables and magic items."""
+    coins_gp_value: int = 0
+    """The coins taken, as their value in gold pieces."""
+    coins: Coins = Coins()
+    """The same coins by denomination, so a client can show the exact amount, and every coin of a small amount that
+    `coins_gp_value` rounds down to zero."""
+    item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call one of each item in `item_ids`, keyed by the same id, such as
+    `{"tinder_box": "tinder box", "magic-item-0003": "potion"}`. Each name is the name that
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has for that id, so an unidentified magic
+    item has its masked name and never its true name. The names are the ones the party knew when the event
+    happened."""
+    item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
+    from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
+    your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. Both members are in the party, so the
+    views built before and after the command name the pieces too. It's empty on an event that lists no such
+    piece."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Sam takes the Prior's chain of office from Wren", and use `item_names` for the pieces that
+    aren't keys."""
 
 
 class LightEvent(Event):
@@ -3268,6 +3318,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CoinsExchangedEvent,
     CarryingTreasureSetEvent,
     TrapStateSetEvent,
+    ItemsTakenEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

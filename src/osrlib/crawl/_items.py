@@ -24,7 +24,7 @@ from osrlib.crawl._magic_items import _attach_worn_item_effects, _release_instan
 from osrlib.crawl._party_members import _consume_item, _grant_mundane, _member_able, _remove_instance
 from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, TakeItems, UnequipItem
 from osrlib.crawl.dungeon import DroppedItem, DropPile
-from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent
+from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent, ItemsTakenEvent
 
 
 def _handle_drop_items(session, command: DropItems) -> tuple[list[Rejection], list[Event]]:
@@ -133,7 +133,7 @@ def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], li
     rejections = _validate_carried(source, command.item_ids, command.coins)
     if rejections:
         return rejections, []
-    events = _apply_give(session, source, taker, command.item_ids, command.coins, code="exploration.item.taken")
+    events = _apply_give(session, source, taker, command.item_ids, command.coins, taken=True)
     if session.mode is SessionMode.ENCOUNTER:
         from osrlib.crawl import encounter as encounter_module
 
@@ -142,15 +142,15 @@ def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], li
 
 
 def _apply_give(
-    session, giver, recipient, item_ids: tuple[str, ...], coins: Coins, *, code: str = "exploration.item.given"
+    session, giver, recipient, item_ids: tuple[str, ...], coins: Coins, *, taken: bool = False
 ) -> list[Event]:
     """Move the named goods and coins from giver to recipient, and take no time.
 
     [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems], and a battle's
     `give_item` declaration hand goods over through this, after their checks have passed. A given magic item
     releases any worn effects first, then arrives unequipped in the recipient's pack. Mundane items merge into a like
-    stack, and coins move purse to purse. `code` is the code of the `ItemsGivenEvent`: `exploration.item.taken` when
-    the recipient took the goods from a helpless giver.
+    stack, and coins move purse to purse. The closing event is an `ItemsGivenEvent`, or with `taken` an
+    `ItemsTakenEvent` whose `character_id` is the recipient, who took the goods from a helpless giver.
     """
     events: list[Event] = []
     given: list = []
@@ -184,17 +184,29 @@ def _apply_give(
         moved = getattr(coins, denomination)
         setattr(giver_purse, denomination, getattr(giver_purse, denomination) - moved)
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + moved)
-    events.append(
-        ItemsGivenEvent(
-            code=code,
-            character_id=giver.id,
-            recipient_id=recipient.id,
-            item_ids=tuple(item_ids),
-            coins_gp_value=coins.value_gp,
-            coins=coins,
-            **_goods_name_fields(given),
+    names = _goods_name_fields(given)
+    if taken:
+        events.append(
+            ItemsTakenEvent(
+                character_id=recipient.id,
+                from_id=giver.id,
+                item_ids=tuple(item_ids),
+                coins_gp_value=coins.value_gp,
+                coins=coins,
+                **names,
+            )
         )
-    )
+    else:
+        events.append(
+            ItemsGivenEvent(
+                character_id=giver.id,
+                recipient_id=recipient.id,
+                item_ids=tuple(item_ids),
+                coins_gp_value=coins.value_gp,
+                coins=coins,
+                **names,
+            )
+        )
     return events
 
 

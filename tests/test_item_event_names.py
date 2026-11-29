@@ -69,6 +69,7 @@ from osrlib.crawl.events import (
     ItemsGivenEvent,
     ItemsLeftBehindEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
     ItemUsedEvent,
     LootDroppedEvent,
     TreasureSoldEvent,
@@ -128,6 +129,7 @@ NAMED = (
     CurseRevealedEvent,
     EquipmentDestroyedEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
 )
 
 VALUABLE_NAMED = (
@@ -139,6 +141,7 @@ VALUABLE_NAMED = (
     DeclarationFizzledEvent,
     TreasureSoldEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
 )
 """The item events whose `item_ids` can list a gem or a piece of jewellery."""
 
@@ -310,7 +313,7 @@ def test_a_drop_and_a_give_name_what_moved():
 
 
 def test_goods_taken_from_a_dead_member_are_named_as_a_give_names_them():
-    """`TakeItems` reports an `ItemsGivenEvent`, so a valuable's own name and a masked ring's name come too (#481)."""
+    """An `ItemsTakenEvent` has a gift's goods fields, so a valuable's own name and a masked ring's name come too."""
     game, _ = _looted()
     holder, ring = _carried(game, "ring_of_weakness")
     seal = next(
@@ -323,10 +326,10 @@ def test_goods_taken_from_a_dead_member_are_named_as_a_give_names_them():
     if holder != seal[0]:
         kill(game.member(holder))
     taker = next(member.id for member in game.party.members if member.id not in (holder, seal[0]))
-    taken = _only(play(game, TakeItems(character_id=taker, from_id=seal[0], item_ids=(seal[1],))), ItemsGivenEvent)
-    assert taken.code == "exploration.item.taken"
+    taken = _only(play(game, TakeItems(character_id=taker, from_id=seal[0], item_ids=(seal[1],))), ItemsTakenEvent)
+    assert (taken.character_id, taken.from_id) == (taker, seal[0])
     assert dict(taken.valuable_names) == {seal[1]: "The abbot's seal ring"}
-    taken = _only(play(game, TakeItems(character_id=taker, from_id=holder, item_ids=(ring,))), ItemsGivenEvent)
+    taken = _only(play(game, TakeItems(character_id=taker, from_id=holder, item_ids=(ring,))), ItemsTakenEvent)
     assert dict(taken.item_names) == {ring: "ring"}
 
 
