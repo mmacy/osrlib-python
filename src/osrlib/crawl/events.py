@@ -3381,12 +3381,12 @@ class TrapStateSetEvent(Event):
 
 
 class HitEffectDueEvent(Event):
-    """A monster's hit carries an effect that the session doesn't apply, so the referee rules on it.
+    """A monster's hit has an effect that the session doesn't apply, so the referee rules on it.
 
     Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] right after the
     hit's [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] and its damage, once for
-    each such effect the attack lists, and once for each hit. A sprite's spell carries `curse`,
-    a rust monster's touch carries `rusting`, and a giant rat's bite carries `disease` whose
+    each such effect the attack lists, and once for each hit. A sprite's spell lists `curse`,
+    a rust monster's touch lists `rusting`, and a giant rat's bite lists `disease`, whose
     ability is `manual`. The session applies the six kinds in the adaptations register and nothing
     else, so this event tells you that a ruling is due and on whom. It draws nothing and changes
     nothing.

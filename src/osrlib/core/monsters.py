@@ -532,7 +532,7 @@ class RoutineUse(_StrEnum):
     monster carries. Examples are an elephant's trample, a giant's thrown boulder, and a sperm
     whale's ram against a ship. A policy of your own can name the routine when your game decides the
     situation applies. Battle then rolls its attacks as melee attacks. A routine whose attacks all have a
-    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like the giant's boulder, is the exception: the
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as the giant's boulder, is the exception: the
     default policy shoots with it from where the group stands, in a `"shoot"` action.
     """
 
@@ -1623,8 +1623,8 @@ class MonsterInstance(_Model):
 
     missiles_spent: int = Field(default=0, ge=0)
     """How many missiles of its template's supply it had spent on `missiles_day`, for a monster whose attack has a
-    [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply], like the manticore's tail spikes. 0 for every
-    other monster.
+    [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply], such as the manticore's tail spikes. 0 for
+    every other monster.
 
     A battle adds 1 for each missile the monster throws or shoots. Each day the session's clock starts after
     `missiles_day` gives back the supply's `regrows_per_day`, so the monster has `total` less what it spent and hasn't

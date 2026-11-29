@@ -380,7 +380,7 @@ class AttackContext(_Model):
     range, 0 at medium, and −1 at long.
 
     A monster's attack with a [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet],
-    like a giant's boulder, is a missile at any distance. The OSE SRD gives such an attack one
+    such as a giant's boulder, is a missile at any distance. The OSE SRD gives such an attack one
     limit and no bands, so it takes no range modifier, and `validate_attack` rejects it past
     the limit.
     """

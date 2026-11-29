@@ -372,7 +372,7 @@ class AttackRolledEvent(Event):
     modifier and spares a helpless defender the automatic hit, so it never disagrees with how the attack was
     resolved. A party member's or an NPC adventurer's attack with a missile weapon, and a melee-and-missile weapon
     thrown past 5', are missiles. A monster's attack is a missile when it has a
-    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like a giant's boulder or a manticore's tail
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as a giant's boulder or a manticore's tail
     spike, or when its [`AttackContext.monster_missile`][osrlib.core.combat.AttackContext.monster_missile] is set.
     Read it to word the attack as a throw or a shot rather than a swing."""
 

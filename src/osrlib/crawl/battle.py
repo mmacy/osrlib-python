@@ -187,14 +187,14 @@ During a round, the session also applies these rules without a command for them:
   round. The session skips a `melee` by any other monster, and a confused monster behind the front
   rank doesn't attack the party. Any monster or NPC adventurer of the group can breathe, gaze, shoot, cast, or
   drink a potion, as the party's back ranks can shoot and cast. A monster shoots with an attack routine whose
-  attacks have a range, like a giant's boulder, at a member of the first row toward its group.
+  attacks have a range, such as a giant's boulder, at a member of the first row toward its group.
 - A monster or NPC adventurer that can't act when its action comes up doesn't act, whatever its
   policy chose. That happens to an NPC adventurer put to sleep after the NPCs chose their actions
   at the start of the round.
 - When a monster's attack hits, the session applies the effects the attack lists: paralysis,
   poison, mummy rot, energy drain, petrification, and the spitting cobra's blindness. Each effect
   gets the saving throw the OSE SRD gives for it, if any. The adaptations register lists the
-  effects the session leaves to the referee. When a hit carries one of those, a referee-visibility
+  effects the session leaves to the referee. When a hit has one of those, a referee-visibility
   [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] names the monster, the target, and
   the effect's tag, so the referee knows that a ruling is due.
 - A petrifying gaze, like the basilisk's or the medusa's, reaches each member in the gazer's
@@ -713,7 +713,7 @@ class MonsterAction(_Model):
       daily limit allows, and for an NPC adventurer.
     - `"shoot"` makes a monster's ranged attack routine, the one `routine` names, at `target_id`, from where the
       group stands. Every attack in the routine has a
-      [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like a giant's boulder or a manticore's
+      [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as a giant's boulder or a manticore's
       tail spikes. Any monster of the group can shoot, not only its front rank. The attack resolves at the
       target's own distance to the group, with no range bonus or penalty. The session skips a `"shoot"` by an
       NPC adventurer, one by a monster that's weakened or blind, one whose routine has an attack without a
@@ -753,7 +753,7 @@ class MonsterAction(_Model):
     - `ALTERNATIVE` is a routine the monster can use in place of the first in any round, like a
       mule's bite in place of its kick. The session rolls its attacks.
     - `SITUATIONAL` is a routine for a situation osrlib doesn't model, like an elephant's trample.
-      The session rolls its attacks as melee attacks. A routine whose attacks have a range, like a giant's
+      The session rolls its attacks as melee attacks. A routine whose attacks have a range, such as a giant's
       boulder, is rolled at 5' in a `"melee"` and at the target's distance in a `"shoot"`.
     - `SPECIAL` is a breath, a gaze, or a spell. The session rolls nothing for it, so the monster
       does nothing that round.
@@ -935,11 +935,11 @@ class ScriptedPolicy:
     Otherwise, while every member the group can see is farther than
     [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] from it, a monster with a ranged attack routine
     shoots from where the group stands, as an NPC archer does. A ranged routine is one whose every attack has a
-    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like a giant's boulder, a cyclops's rock, or a
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as a giant's boulder, a cyclops's rock, or a
     manticore's tail spikes, whatever its `use`. The monster picks its target with equal chance from the first row
     of the party's ranks toward the group, leaving out invisible members and members beyond the routine's range,
     and takes a `shoot` action. Any monster of the group can shoot, not only its front rank. It doesn't shoot while
-    it's weakened or blind, or when it has no missile left, like a manticore that has thrown all its spikes. A
+    it's weakened or blind, or when it has no missile left, as a manticore has once it throws all its spikes. A
     monster that doesn't shoot takes a `close` action. When the group's move will bring a member within reach, each
     monster that closes also takes a `melee` action in the same round, aimed at a member of the front rank the
     move will produce. Once the group is within reach, each monster picks a target at random from the group's
@@ -972,7 +972,7 @@ class ScriptedPolicy:
     `ALTERNATIVE`, and puts the choice in
     [`MonsterAction.routine`][osrlib.crawl.battle.MonsterAction.routine]. For example, a thoul
     claws or swings a weapon, and a mule kicks or bites. For a melee, the policy never picks a `SITUATIONAL` or
-    `SPECIAL` routine, like an elephant's trample or a vampire's gaze. A situational routine with a range, like a
+    `SPECIAL` routine, such as an elephant's trample or a vampire's gaze. A situational routine with a range, such as a
     giant's boulder, is one it uses only to shoot. For a monster with only one routine to pick from, the policy
     makes no random roll.
 
