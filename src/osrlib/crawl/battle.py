@@ -4050,14 +4050,30 @@ def _declared_target(session, declaration: BattleDeclaration):
     return session.registry().get(declaration.targets[0])
 
 
+def _named_still_there(session, named, group, *, missile: bool) -> bool:
+    """Whether the living creature a declaration named can still take the blow: alive, in its group, and visible.
+
+    A melee blow also needs the creature in its group's front rank (see `_in_front_rank`). The call reads state and
+    takes no draw.
+    """
+    return (
+        not has_condition(named, Condition.DEAD)
+        and named.id in group.monster_ids
+        and not has_condition(named, Condition.INVISIBLE)
+        and (missile or _in_front_rank(session, named, group))
+    )
+
+
 def _named_fizzle_reason(session, member_id: str, group, named, *, missile: bool) -> str | None:
     """Why a blow at the creature a declaration names can't come up now, or None when it can.
 
-    The pre-phase recorded in `session._struck_alive` the members whose declaration named a living creature. Such a
-    blow fizzles with `battle.declaration.unknown_target` when the creature has died or left its group since, and
-    with `battle.declaration.invisible_target` when it has turned invisible. A melee blow also fizzles with
-    `combat.attack.out_of_reach` when the creature no longer stands in its group's front rank. A blow at a fallen
-    creature fizzles with `battle.declaration.unknown_target` when the body has got up. Every blow fizzles with
+    The SRD's Combat page says "Players must inform the referee if they intend to cast a spell or move when in melee.
+    Other actions need not be declared.", so a blow isn't bound to the monster its declaration named the way a cast
+    is bound to its target. The pre-phase recorded in `session._struck_alive` the members whose declaration named a
+    living creature. When that creature has died, left its group, turned invisible, or, for a melee blow, left the
+    front rank (see `_named_still_there`), the blow goes to the group's first living, visible monster of the reachable
+    rank, as an unnamed blow does, and fizzles with `battle.declaration.no_target` only when there's none. A blow at a
+    fallen creature fizzles with `battle.declaration.unknown_target` when the body has got up. Every blow fizzles with
     `battle.declaration.unknown_group` when the group has run out of the battle. The member's own place is checked
     after this, as for any attack. The call reads state and takes no draw.
     """
@@ -4066,16 +4082,25 @@ def _named_fizzle_reason(session, member_id: str, group, named, *, missile: bool
     if named is None:
         return "battle.declaration.unknown_target"
     if member_id in session._struck_alive:
-        if has_condition(named, Condition.DEAD) or named.id not in group.monster_ids:
-            return "battle.declaration.unknown_target"
-        if has_condition(named, Condition.INVISIBLE):
-            return "battle.declaration.invisible_target"
-        if not missile and not _in_front_rank(session, named, group):
-            return "combat.attack.out_of_reach"
-        return None
+        if _named_still_there(session, named, group, missile=missile) or _monster_pool(session, group):
+            return None
+        return "battle.declaration.no_target"
     if not has_condition(named, Condition.DEAD):
         return "battle.declaration.unknown_target"
     return None
+
+
+def _named_or_default(session, member_id: str, named, group, *, missile: bool):
+    """The creature a blow lands on: the named one while it can still take it, else the default, or None for nobody.
+
+    The default is the group's first living, visible monster of the reachable rank, as an unnamed blow takes.
+    """
+    if named is not None and member_id in session._struck_alive and _named_still_there(
+        session, named, group, missile=missile
+    ):
+        return named
+    pool = _monster_pool(session, group)
+    return pool[0] if pool else None
 
 
 def _strike_fallen(session, member, body, group, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
@@ -6098,16 +6123,11 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
         events.extend(_after_party_attack(session, member, weapon, blows, missile=missile, fired=fired))
         return events
     for _ in range(swings):
-        if named is not None:
-            # A second swing goes at the named creature too, while it still stands where the first one found it.
-            if _named_fizzle_reason(session, member.id, group, named, missile=missile) is not None:
-                break
-            target = named
-        else:
-            pool = _monster_pool(session, group)
-            if not pool:
-                break
-            target = pool[0]  # the first living, visible monster in the reachable rank
+        # The named creature while it can take the blow, as a second swing under *haste* finds it, and otherwise the
+        # first living, visible monster in the reachable rank.
+        target = _named_or_default(session, member.id, named, group, missile=missile)
+        if target is None:
+            break
         context = AttackContext(
             distance_feet=distance if missile else MELEE_RANGE_FEET,
             situational_modifier=_gaze_stance_modifier(member, declaration),
@@ -6348,7 +6368,9 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         _note_fire(events, group, fire_damaged)
         events.extend(_break_invisibility(session, member))
         return events
-    target = named if named is not None else pool[0]
+    target = _named_or_default(session, member.id, named, group, missile=True)
+    if target is None:
+        return []
     if session.ledger.active_on(target.id, "mirror_image"):
         # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
         events = pop_mirror_image(

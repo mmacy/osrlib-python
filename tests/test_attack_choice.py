@@ -17,9 +17,10 @@ import pytest
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import DeclarationFizzledEvent, Visibility
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
-from osrlib.crawl.commands import GrantItem
+from osrlib.crawl.commands import GrantItem, SpawnMonsters
 from positions_fixtures import (
     AELIN,
+    HASTE,
     HILD,
     NIM,
     OSRIC,
@@ -131,22 +132,59 @@ class TestCandidateJudgements:
 
 
 class TestTheBlowComesUp:
-    def test_a_blow_at_a_monster_killed_earlier_in_the_round_fizzles(self):
+    """The SRD's Combat page says "Other actions need not be declared", so a blow is bound to no monster."""
+
+    def test_a_blow_at_a_monster_killed_earlier_in_the_round_strikes_the_first_monster(self):
         """Hild and Osric both name the second goblin, and Hild, first in marching order, kills it."""
         for first_seed in range(0, 80):
-            game, (_, second, *_) = goblins(first_seed=first_seed)
-            events = play(game, at(game, HILD[0], second), at(game, OSRIC[0], second))
-            if has_condition(game.combatant(second), Condition.DEAD) and not attacks_by(events, named(game, OSRIC[0])):
+            game, (first, second, *_) = goblins(first_seed=first_seed)
+            hild_attack = at(game, HILD[0], second)
+            events = play(game, hild_attack, at(game, OSRIC[0], second))
+            osric_blows = attacks_by(events, named(game, OSRIC[0]))
+            if has_condition(game.combatant(second), Condition.DEAD) and osric_blows[0].defender_id != second:
                 break
         else:
             pytest.fail("precondition: Hild's blow killed the goblin first")
 
+        assert [blow.defender_id for blow in osric_blows] == [first]
+        assert not [event for event in events if isinstance(event, DeclarationFizzledEvent)]
+
+    def test_a_hasted_second_swing_goes_on_when_the_first_kills_the_named_monster(self):
+        for first_seed in range(0, 80):
+            game, (first, second, *_) = goblins(first_seed=first_seed)
+            hild = named(game, HILD[0])
+            attach(game, HASTE, hild)
+            blows = attacks_by(play(game, at(game, HILD[0], second)), hild)
+            if (
+                len(blows) == 2
+                and blows[0].defender_id == second
+                and has_condition(game.combatant(second), Condition.DEAD)
+            ):
+                if blows[1].defender_id != second:
+                    break
+        else:
+            pytest.fail("precondition: Hild's first swing killed the goblin")
+
+        assert blows[1].defender_id == first
+
+    def test_a_blow_whose_named_monster_and_group_are_all_gone_fizzles(self):
+        """With no monster left to fall back on, the blow fizzles as an unnamed blow does."""
+        for first_seed in range(0, 120):
+            game = battle(roster=(HILD, OSRIC, AELIN), count=1, distance=5, first_seed=first_seed)
+            assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=120)).accepted
+            hold_monsters(game)
+            (goblin,) = game.encounter.groups[0].monster_ids
+            events = play(game, at(game, HILD[0], goblin), at(game, OSRIC[0], goblin))
+            if has_condition(game.combatant(goblin), Condition.DEAD) and not attacks_by(events, named(game, OSRIC[0])):
+                break
+        else:
+            pytest.fail("precondition: Hild killed the only goblin first")
+
         (fizzle,) = [event for event in events if isinstance(event, DeclarationFizzledEvent)]
-        assert (fizzle.code, fizzle.actor_id, fizzle.target_id, fizzle.reason) == (
+        assert (fizzle.code, fizzle.actor_id, fizzle.reason) == (
             "battle.melee.fizzled",
             named(game, OSRIC[0]),
-            second,
-            "battle.declaration.unknown_target",
+            "battle.declaration.no_target",
         )
 
 

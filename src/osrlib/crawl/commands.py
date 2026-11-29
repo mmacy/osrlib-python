@@ -3414,11 +3414,12 @@ class BattleDeclaration(_Model):
       [`helpless`][osrlib.crawl.views.EncounterMemberView.helpless] says when the players can see
       that it's asleep, paralysed, or turned to stone, and a melee blow at such a creature hits
       without a roll. A thief's back-stab, in the free round or from hiding, can name one too. When
-      the blow comes up, it fizzles if the creature has died, left the group, turned invisible, or,
-      for a melee blow, left the front rank: a
-      [`DeclarationFizzledEvent`][osrlib.core.events.DeclarationFizzledEvent] at
-      `battle.melee.fizzled` or `battle.missile.fizzled`, with the creature's id as `target_id`.
-      A second blow under *haste* goes at the same creature while it still stands there.
+      the blow comes up and the creature has died, left the group, turned invisible, or, for a
+      melee blow, left the front rank, the blow goes to the first living, visible monster of the
+      front rank, as a blow that names nobody does, because the SRD's Combat page says "Other
+      actions need not be declared". The `AttackRolledEvent` names the monster actually struck.
+      The blow fizzles only when the group has no such monster either. A second blow under *haste*
+      chooses the same way.
     - A `"defeated"` entry is a fallen creature. In a battle that is still running, the blow or
       the flask strikes that body, whether or not the creature can get back up, so a party can burn
       a fallen troll with oil or a torch before it rises. A battle ends when no group that hasn't
