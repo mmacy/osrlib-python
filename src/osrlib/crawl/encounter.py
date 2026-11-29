@@ -415,7 +415,7 @@ class EncounterState(_Model):
     rolls no reaction and changes nothing. The session sets it from
     [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
     [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The player view
-    doesn't show it. An encounter saved by osrlib 2.16.0 or earlier has it False."""
+    doesn't show it. An encounter saved by osrlib 2.17.0 or earlier has it False."""
     entered_from: Position | None = None
     """The cell the party stepped in from when a keyed encounter opened, or None.
 
