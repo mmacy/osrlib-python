@@ -2172,8 +2172,10 @@ class CastContext(_Model):
     in_combat: bool = False
     """True when the cast happens in a fight.
 
-    In combat, a touch spell like *cause light wounds* needs a melee attack roll and can miss.
-    Outside combat, the caster touches the target without a roll.
+    In combat, a touch spell like *cause light wounds* needs a melee attack roll and can miss. A touch on a target
+    under *mirror image* destroys one image instead, with no roll and no effect on the target, as
+    [`pop_mirror_image`][osrlib.core.spells.pop_mirror_image] describes. Outside combat, the caster touches the target
+    without a roll.
     """
 
     distance_feet: int | None = None
@@ -3761,7 +3763,19 @@ def _resolve_effect(
     """Dispatch one automated mode's resolution: the casting interpreter."""
     kind = _mode_effect(mode).kind
     if kind == "damage":
-        _resolve_damage(caster, spell, mode, selected, state, context, ruleset=ruleset, stream=stream, clock=clock)
+        _resolve_damage(
+            caster,
+            spell,
+            mode,
+            selected,
+            state,
+            context,
+            ruleset=ruleset,
+            stream=stream,
+            clock=clock,
+            ledger=ledger,
+            registry=registry,
+        )
     elif kind == "heal":
         _resolve_heal(mode, selected, state, stream)
     elif kind == "cure":
@@ -3815,6 +3829,8 @@ def _resolve_damage(
     ruleset: Ruleset,
     stream: RngStream,
     clock: GameClock,
+    ledger: EffectsLedger,
+    registry: dict[str, Any],
 ) -> None:
     effect = _mode_effect(mode)
     params = effect.params
@@ -3857,6 +3873,11 @@ def _resolve_damage(
     if _flag_param(params, "touch_attack"):
         target = selected[0] if selected else None
         if target is None:
+            return
+        if context.in_combat and ledger.active_on(_entity_id(target), "mirror_image"):
+            # The Mirror Image page: "Attacks on the caster: Destroy one of the mirror images (even if the attack
+            # misses)". The touch destroys an image with no roll and has no effect on the target.
+            state.events.extend(pop_mirror_image(ledger, _entity_id(target), registry=registry, clock=clock))
             return
         if context.in_combat:
             hit, touch_events = _touch_attack(
@@ -4221,10 +4242,12 @@ def pop_mirror_image(
     """Destroy one of a caster's mirror images.
 
     *Mirror image* surrounds its caster with illusory copies. In the SRD, each attack on the caster
-    destroys one image, even if the attack misses. This module doesn't handle attacks, so call this
-    once for each attack aimed at a caster who has images, in place of resolving that attack
-    against the caster. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package calls
-    this for you.
+    destroys one image, even if the attack misses. This module resolves only one kind of attack, the
+    touch attack of a spell cast with
+    [`CastContext.in_combat`][osrlib.core.spells.CastContext.in_combat] set, and that touch calls this
+    in place of its attack roll. For every other attack, call this once for each attack aimed at a
+    caster who has images, in place of resolving that attack against the caster. In a game session's
+    battle, the [`osrlib.crawl`][osrlib.crawl] package calls this for you.
 
     You can call it for anyone. For a target with no mirror images, it returns an empty list, so you
     don't need to check first. When the last image goes, the function releases the effect from the
