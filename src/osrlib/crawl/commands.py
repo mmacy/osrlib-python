@@ -6400,8 +6400,8 @@ class SetGroupMorale(Command):
     [`EncounterGroup.morale_ruling`][osrlib.crawl.encounter.EncounterGroup.morale_ruling]. While it holds, every
     morale check the group makes uses this score, instead of its template's score and whichever alternate the
     battle would apply. A spell's morale modifier still applies, as the SRD's adjustments do, except at a score of
-    2 or 12. A score of 12 means the group never checks, and a score of 2 means it won't fight: in a battle it runs
-    at once, as a group of morale 2 runs when the battle starts, and in an encounter it runs when the battle starts.
+    2 or 12. A score of 12 means the group never checks. A score of 2 means the group won't fight, so in a battle it
+    runs at once, and a ruling made during an encounter sends it running when the battle starts.
     The ruling doesn't undo a check already made. A group that has held two checks fights on, because the SRD says
     "If a monster makes two successful morale checks in an encounter, it will fight until killed", and a group
     already running keeps running. A group that splits off this one in a battle, such as its afraid members, keeps

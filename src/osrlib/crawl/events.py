@@ -3795,7 +3795,7 @@ class JointSpellEvent(Event):
     It has player visibility, because the party sees the monsters work a spell together at one of its members and sees
     the member's save. Its fields and its line don't say it's a curse, because that would tell the players what the
     spell does before the referee rules, as the [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] of a hit
-    keeps an effect's tag from them.
+    withholds an effect's tag from them.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.monster.joint_spell"})

@@ -1505,10 +1505,10 @@ class KeyedMonster(_Model):
 
     In a battle, a group from this line checks morale at the template's alternate score for a leader, king, or
     chieftain while a monster of the leader's line is alive and its group neither flees nor has fled, and at its
-    usual score once the leader has fallen or fled. The link holds on every visit, because the session keeps the
+    usual score once the leader has fallen or fled. The link holds on every visit, because the session records the
     line each recorded group came from in
     [`KeyedGroupState.line`][osrlib.crawl.dungeon.KeyedGroupState.line]. A template with no such alternate,
-    such as a skeleton's, checks at its usual score whatever this says. The encounter refuses a line that leads
+    such as a skeleton's, checks at its usual score whatever `leader_line` says. The encounter refuses a line that leads
     itself, a leader that isn't one of its lines, and a chain of leaders that comes back to a line it started from,
     when the document loads. The players never see this field: they see the monsters stand or run."""
 
@@ -2519,7 +2519,7 @@ class KeyedGroupState(_Model):
     line the group's monsters came from. The session sets it when the monsters spawn, one group for each line, and a
     group that splits off in a battle keeps its line when the session records it. A battle reads it for a line's
     [`leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line]. `None` for a record that a save from osrlib
-    2.18.0 or earlier holds. That save's adventure has no `leader_line`, because the save keeps the adventure it
+    2.18.0 or earlier contains. That save's adventure has no `leader_line`, because the save contains the adventure it
     started with. Loading a save refuses a line that isn't one of the area's."""
 
 
