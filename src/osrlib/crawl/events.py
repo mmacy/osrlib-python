@@ -5,8 +5,9 @@ Every command you run through
 [`CommandResult`][osrlib.crawl.commands.CommandResult] whose `events` tuple contains
 instances of the classes here and of the kernel classes in
 [`osrlib.core.events`][osrlib.core.events]. Read them in order. Each event's `visibility`
-specifies whether the players may see it or only the referee may, so leave out the referee-only
-ones when you show them to a player. Turn each one into a line with
+specifies whether the players may see it or only the referee may. Before you show an event to a
+player, pass it to [`player_copy`][osrlib.crawl.events.player_copy], which leaves out the
+referee-only ones and blanks the authored ids that a player event can carry. Turn each one into a line with
 [`format_message`][osrlib.messages.format_message] or with a renderer of your own that
 switches on the event's `code`. The session also appends the same objects to
 `GameSession.event_log`, and [`save_game`][osrlib.persistence.save_game] writes that log
@@ -36,19 +37,20 @@ this module, and [`ALL_EVENT_CLASSES`][osrlib.crawl.events.ALL_EVENT_CLASSES] pu
 kernel classes in front of them. [`AnyEvent`][osrlib.crawl.events.AnyEvent] is the union
 of every event class, for type hints and JSON Schema.
 [`parse_any_event`][osrlib.crawl.events.parse_any_event] turns a serialized record back
-into an event.
+into an event, and [`player_copy`][osrlib.crawl.events.player_copy] returns the copy of an
+event that you send to the players.
 
 Typical usage:
 
 ```python
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
-from osrlib.core.events import Visibility
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, MoveParty
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -71,7 +73,7 @@ session.execute(EnterDungeon(dungeon_id="crypt"))
 result = session.execute(MoveParty(direction=Direction.EAST))
 print([event.code for event in result.events])
 # ['exploration.party.moved']
-table = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+table = [format_message(copy) for event in result.events if (copy := player_copy(event)) is not None]
 print(table)
 # ['The party moves to (1, 0), facing east.']
 ```
@@ -79,11 +81,18 @@ print(table)
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Union
+from typing import Annotated, ClassVar, Literal, Union, overload
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from osrlib.core.events import KERNEL_EVENT_CLASSES, Event, Visibility, _classes_by_type, _parse_record
+from osrlib.core.events import (
+    KERNEL_EVENT_CLASSES,
+    Event,
+    UndeadTurnedEvent,
+    Visibility,
+    _classes_by_type,
+    _parse_record,
+)
 from osrlib.core.frozen import FrozenMap
 from osrlib.core.items import Coins
 from osrlib.core.monsters import _regular_plural
@@ -161,6 +170,7 @@ __all__ = [
     "WanderingCheckEvent",
     "XpAwardedEvent",
     "parse_any_event",
+    "player_copy",
 ]
 
 
@@ -2994,3 +3004,130 @@ def parse_any_event(data: Mapping[str, object]) -> Event | None:
         ```
     """
     return _parse_record(data, _all_classes_by_type(), "event")
+
+
+_WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
+    TrapEvent: {"trap_ref": ""},
+    SearchCompletedEvent: {"found": ()},
+    MonsterDefeatedEvent: {"template_id": "", "xp": 0},
+    UndeadTurnedEvent: {"types.template_id": "", "types.column": None, "types.threshold": None},
+}
+"""The fields that `player_copy` blanks in a player event, and the value each one gets, by event class.
+
+A dotted name reaches into each model of a tuple field: `"types.column"` is the `column` of every entry of `types`.
+Each field here holds an authored id, or a value that names one, that the player view hides. The test that checks the
+event catalog for leaks reads this table, so a new field of a player event is either listed here or on that test's
+allowlist."""
+
+_RECORD_FIELDS = ("event_type", "code", "visibility")
+"""The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
+
+
+def _withheld_fields(cls: type) -> dict[str, object] | None:
+    for base in cls.__mro__:
+        if base in _WITHHELD_FROM_PLAYERS:
+            return _WITHHELD_FROM_PLAYERS[base]
+    return None
+
+
+def _blank(data: dict, path: str, value: object) -> None:
+    name, _, rest = path.partition(".")
+    if not rest:
+        data[name] = value
+        return
+    for entry in data[name]:
+        _blank(entry, rest, value)
+
+
+@overload
+def player_copy[E: Event](event: E) -> E | None: ...
+
+
+@overload
+def player_copy(event: Mapping[str, object]) -> dict | None: ...
+
+
+def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
+    """Return the copy of an event that you can send to the players, or `None` for a referee event.
+
+    Call it on every event before it leaves your program for a player's screen or browser: each event of a
+    [`CommandResult`][osrlib.crawl.commands.CommandResult], or each entry of
+    [`GameSession.event_log`][osrlib.crawl.session.GameSession.event_log]. Send the copy it returns, and send nothing
+    when it returns `None`. Keep the event itself for your referee's screen, your logs, and your saves.
+
+    A player event can carry an id that an adventure's author wrote, for something the player view doesn't show the
+    players: the area beyond a door they haven't opened, a cache the view lists only under its handle, or the true
+    template of a monster they saw as something else. The copy blanks each such field and keeps every other field as
+    it is:
+
+    - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
+      and `feature_id` for a treasure trap.
+    - [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] is empty. Read `found_handles`
+      and `feature_ids`.
+    - [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] is empty and its
+      `xp` is `0`. Read `family_id`.
+    - In each entry of [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types], `template_id` is
+      empty and `column` and `threshold` are `None`. Read `family_id` and `outcome`.
+
+    The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
+    class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
+    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event with
+    nothing to blank comes back as it is, the same object, since events never change. So does a player event of a
+    class your own program defined, because its fields are your program's, unless the class subclasses one of the
+    classes above, whose fields the copy blanks as it does theirs.
+
+    The function returns `None` exactly when the event's `visibility` is
+    [`Visibility.REFEREE`][osrlib.core.events.Visibility], so the players get one copy for each player event, in the
+    order of the log. It draws nothing, reads no session, and doesn't change the event.
+
+    A session restored with [`load_game`][osrlib.persistence.load_game] keeps an entry whose event type this
+    version of osrlib has no class for as the plain `dict` it was in the save. For a dict whose `visibility` is
+    `"player"`, the function returns a new dict with only its `event_type`, `code`, and `visibility`, because osrlib
+    can't tell which of its other fields are safe to show. It returns `None` for any other dict, including one with
+    no `visibility`.
+
+    Args:
+        event: An event, or an entry of `GameSession.event_log` that is a `dict`.
+
+    Returns:
+        The players' copy of the event, or `None` when the players may not see it.
+
+    Raises:
+        TypeError: If `event` is neither an [`Event`][osrlib.core.events.Event] nor a mapping.
+
+    Examples:
+        ```python
+        from osrlib.core.events import HitPointsReportedEvent
+        from osrlib.crawl.events import MonsterDefeatedEvent, player_copy
+        from osrlib.messages import format_message
+
+        slain = MonsterDefeatedEvent(
+            monster_id="monster-0001", template_id="doppelganger", outcome="slain", xp=125, family_id="goblin"
+        )
+        copy = player_copy(slain)
+        print(copy.template_id == "", copy.family_id)
+        # True goblin
+        print(format_message(copy))
+        # monster-0001 (goblin) is slain.
+
+        print(player_copy(HitPointsReportedEvent(target_id="monster-0001", current_hp=2, max_hp=7)))
+        # None
+        print(player_copy({"event_type": "newer", "code": "future.thing.happened", "visibility": "player", "x": 1}))
+        # {'event_type': 'newer', 'code': 'future.thing.happened', 'visibility': 'player'}
+        ```
+    """
+    if isinstance(event, Event):
+        if event.visibility is not Visibility.PLAYER:
+            return None
+        withheld = _withheld_fields(type(event))
+        if withheld is None:
+            return event
+        data = event.model_dump()
+        for path, value in withheld.items():
+            _blank(data, path, value)
+        return type(event).model_validate(data)
+    if isinstance(event, Mapping):
+        if event.get("visibility") != Visibility.PLAYER.value:
+            return None
+        return {name: event[name] for name in _RECORD_FIELDS if name in event}
+    raise TypeError(f"player_copy takes an event or a mapping, not {type(event).__name__}")

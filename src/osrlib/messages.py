@@ -304,6 +304,28 @@ def _xp_awarded(event: Any) -> str:
     return line
 
 
+def _trap(event: Any) -> str:
+    """The trap's reference in parentheses, with a leading space, or nothing when a player's copy blanked it."""
+    return f" ({event.trap_ref})" if event.trap_ref else ""
+
+
+def _finds(event: Any) -> list[str]:
+    """What a search found, from `found`, or from `found_handles` with each handle left out when `found` is blank.
+
+    A player's copy of the event has `found` empty. Its `found_handles` entries keep their kind and any door's
+    direction, which is what the line prints: `room_trap:north` for a trap behind the north door.
+    """
+    if event.found:
+        return list(event.found)
+    finds = []
+    for entry in event.found_handles:
+        kind, *rest = entry.split(":")
+        if rest and rest[0] in ("area", "feature"):
+            rest = rest[2:]
+        finds.append(":".join([kind, *rest]))
+    return finds
+
+
 def _turning(event: UndeadTurnedEvent, outcome: str) -> str:
     pool = f", {event.hd_pool} HD affected" if event.hd_pool is not None else ""
     return f"{event.caster_id} presents the holy symbol (rolled {event.roll}{pool}): {outcome}."
@@ -422,24 +444,23 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.listen.silent": lambda event: f"{event.character_id} hears nothing beyond the {event.direction} door.",
     "exploration.detection.rolled": _detection,
     "exploration.search.found": lambda event: (
-        f"{event.character_id} searches ({event.kind}) and finds: {_listed(list(event.found))}."
+        f"{event.character_id} searches ({event.kind}) and finds"
+        + (f": {_listed(finds)}." if (finds := _finds(event)) else " something.")
     ),
     "exploration.search.nothing": lambda event: f"{event.character_id} searches ({event.kind}) and finds nothing.",
     "exploration.trap.sprung": lambda event: (
-        f"A trap springs ({event.trap_ref})" + (f" on {event.character_id}" if event.character_id else "") + "!"
+        f"A trap springs{_trap(event)}" + (f" on {event.character_id}" if event.character_id else "") + "!"
     ),
-    "exploration.trap.safe": lambda event: f"The known trap ({event.trap_ref}) does not go off.",
+    "exploration.trap.safe": lambda event: f"The known trap{_trap(event)} does not go off.",
     "exploration.trap.found": lambda event: (
         (event.character_id or "The party")
-        + f" finds a trap ({event.trap_ref})"
+        + f" finds a trap{_trap(event)}"
         + (f" beyond the {event.direction} door" if event.direction else "")
         + "."
     ),
-    "exploration.trap.removed": lambda event: (
-        (event.character_id or "The party") + f" removes the trap ({event.trap_ref})."
-    ),
+    "exploration.trap.removed": lambda event: (event.character_id or "The party") + f" removes the trap{_trap(event)}.",
     "exploration.trap.removal_failed": lambda event: (
-        (event.character_id or "The party") + f" fails to remove the trap ({event.trap_ref})."
+        (event.character_id or "The party") + f" fails to remove the trap{_trap(event)}."
     ),
     "exploration.item.acquired": lambda event: f"{event.character_id} acquires " + _goods(event) + ".",
     "exploration.item.consumed": lambda event: f"{event.character_id} uses up {event.item_id}.",
@@ -513,7 +534,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "battle.group.left_behind": lambda event: (
         f"{event.source_group_id} leaves {event.count} helpless behind as {event.group_id}."
     ),
-    "battle.monster.defeated": lambda event: f"{event.monster_id} ({event.template_id}) is {event.outcome}.",
+    "battle.monster.defeated": lambda event: (
+        event.monster_id
+        + (f" ({name})" if (name := event.template_id or event.family_id) else "")
+        + f" is {event.outcome}."
+    ),
     "battle.ended.victory": lambda event: "The battle is won.",
     "battle.ended.fled": lambda event: "The party flees the battle.",
     "battle.ended.defeat": lambda event: "The party is defeated.",
@@ -617,15 +642,17 @@ def format_message(event: Event) -> str:
 
     Call it on each event in a [`CommandResult`][osrlib.crawl.commands.CommandResult]'s
     `events`, or on each event in a session's `event_log`, to get a transcript a person can
-    read. If you're showing the result to a player, first keep only the events whose
-    `visibility` is [`Visibility.PLAYER`][osrlib.core.events.Visibility], so referee-only
-    events stay hidden.
+    read. If you're showing the result to a player, format the copy that
+    [`player_copy`][osrlib.crawl.events.player_copy] returns instead, and skip the events it
+    returns `None` for. The copy leaves out the referee-only events and blanks the authored ids
+    a player event can carry, and the line for a copy leaves the blanked fields out. A
+    defeated monster's line, for one, names the family the players saw rather than its
+    template.
 
     A session's `event_log` can also contain plain dicts. After
     [`load_game`][osrlib.persistence.load_game], an entry whose event type this version of
     osrlib doesn't recognize stays the dict it was in the save. Skip those, or print their
-    `code` key, before you filter on `visibility`. A dict has no `visibility` attribute, and
-    this function takes an event object, not a dict.
+    `code` key. This function takes an event object, not a dict.
 
     On an event osrlib built, it doesn't raise and it doesn't return an empty string. An
     event whose code has no template, like a base [`Event`][osrlib.core.events.Event] you
