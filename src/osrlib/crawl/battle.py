@@ -1082,15 +1082,22 @@ class NpcPartyPolicy:
 
     1. A caster with a memorized healing spell heals the NPC group's most wounded member who is
        below half their hit points: the one with the lowest ratio of current to maximum hit points.
-       Of two with the same ratio, it heals the one that comes first in the group's order.
-    2. An NPC below half their hit points, in a group with no healing spell left, drinks a healing
-       potion they carry. This is the only item these tactics use.
+       Of two with the same ratio, it heals the one that comes first in the group's order. A caster
+       who can't cast it, for example because they're silenced, takes the next action that applies.
+    2. An NPC below half their hit points, in a group where no caster casts a healing spell this
+       round under the first rule, drinks a healing potion they carry. This is the only item these tactics use.
     3. A caster with a memorized spell that deals damage, like *magic missile*, casts it at the
        player party. Spells the referee resolves by hand don't count. The caster picks the
        highest-level spell, with ties broken by spell id. An area spell catches the player party's
        ranks toward the NPC group from the front, as many ranks as its size covers. For a spell with
        one target, the caster picks a member at random from the first row of the player party's
-       ranks toward the NPC group, leaving out invisible members.
+       ranks toward the NPC group, leaving out invisible members and members beyond the spell's
+       range. A spell that shoots more than one missile at higher levels, such as *magic missile*,
+       aims every missile at that member. The caster casts only a spell that
+       [`validate_cast`][osrlib.core.spells.validate_cast] accepts with those targets and that
+       distance, measured where everyone stands when the round starts, before the NPC group's
+       close. When `validate_cast` refuses the cast at every member, for example because every
+       member is beyond the spell's range, the caster takes the next action that applies.
     4. An NPC with a missile weapon shoots while every member of the player party it can see is
        farther than [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] from the NPC group.
        It picks its target at random from the first row of the player party's ranks toward the NPC
@@ -1119,7 +1126,12 @@ class NpcPartyPolicy:
 
     NPCs declare their spells at the start of the round. An attack that hits or a failed saving
     throw can disrupt an NPC's spell, as it can a player character's, because the OSE SRD's rule
-    applies to both sides. NPCs choose all their actions then, so an NPC whom the party puts to sleep,
+    applies to both sides. When an NPC's spell comes up, the session checks it again with
+    `validate_cast`. A spell that something earlier in the round made illegal, such as a
+    *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
+    memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at
+    `magic.cast.fizzled` states the rejection code in its `reason`. A policy of your own that declares a cast the rules
+    refuse gets the same fizzle. NPCs choose all their actions then, so an NPC whom the party puts to sleep,
     paralyses, or turns to stone before the NPCs act does nothing that round. Every random choice
     comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
@@ -1209,21 +1221,14 @@ class NpcPartyPolicy:
         pool = _seen(session, _reachable_front_rank(group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
         catalog = session.effective_spells
-        cure_available = any(_npc_cure_spell(member, catalog) is not None for member in living)
+        cures = {npc.id: _npc_cure_action(session, group, npc, living, catalog) for npc in living}
+        cure_available = any(action is not None for action in cures.values())
         for npc in living:
             if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
                 continue
-            cure = _npc_cure_spell(npc, catalog)
-            wounded = [member for member in living if member.current_hp * 2 < member.max_hp]
-            if cure is not None and wounded:
-                # `min` keeps the first of equal members, so a tie goes to the one first in the group's order.
-                target = min(wounded, key=lambda member: member.current_hp / member.max_hp)
-                spell, mode = cure
-                actions.append(
-                    MonsterAction(
-                        monster_id=npc.id, kind="npc_cast", target_id=target.id, spell_id=spell.id, spell_mode=mode
-                    )
-                )
+            cure = cures[npc.id]
+            if cure is not None:
+                actions.append(cure)
                 continue
             if npc.current_hp * 2 < npc.max_hp and not cure_available:
                 potion = _npc_healing_potion(npc)
@@ -1233,16 +1238,28 @@ class NpcPartyPolicy:
             offense = _npc_offensive_spell(npc, catalog)
             if offense is not None:
                 spell, mode = offense
+                usage = spell.mode(mode)
                 target_id = None
-                targeting = spell.mode(mode).targeting
-                if targeting is not None and targeting.mode is not TargetingMode.AREA and first_row:
-                    target_id = first_row[stream.randbelow(len(first_row))].id
-                actions.append(
-                    MonsterAction(
-                        monster_id=npc.id, kind="npc_cast", target_id=target_id, spell_id=spell.id, spell_mode=mode
+                if usage.targeting is None or usage.targeting.mode is TargetingMode.AREA:
+                    castable = not _npc_cast_rejections(session, npc, group, spell, usage, None)
+                else:
+                    # Only the members the cast can reach are candidates, so the draw is over the same list as
+                    # before whenever every member of the row is in range.
+                    candidates = [
+                        member
+                        for member in first_row
+                        if not _npc_cast_rejections(session, npc, group, spell, usage, member)
+                    ]
+                    castable = bool(candidates)
+                    if candidates:
+                        target_id = candidates[stream.randbelow(len(candidates))].id
+                if castable:
+                    actions.append(
+                        MonsterAction(
+                            monster_id=npc.id, kind="npc_cast", target_id=target_id, spell_id=spell.id, spell_mode=mode
+                        )
                     )
-                )
-                continue
+                    continue
             if nearest > MELEE_RANGE_FEET:
                 # A shot needs a member within the long range of a missile weapon the NPC wields.
                 in_range = [
@@ -1284,6 +1301,28 @@ def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | No
         return catalog.get(spell_id)
     except ValueError:
         return None
+
+
+def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | None:
+    """Return the cure an NPC adventurer casts this round, or None when it casts none.
+
+    The NPC casts its first healing spell at the group's most wounded member below half their hit points, when it
+    can act, isn't confused, and `validate_cast` accepts the cast (see `_npc_cast_rejections`). `NpcPartyPolicy`
+    asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
+    sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
+    """
+    if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
+        return None
+    cure = _npc_cure_spell(npc, catalog)
+    wounded = [member for member in living if member.current_hp * 2 < member.max_hp]
+    if cure is None or not wounded:
+        return None
+    # `min` keeps the first of equal members, so a tie goes to the one first in the group's order.
+    target = min(wounded, key=lambda member: member.current_hp / member.max_hp)
+    spell, mode = cure
+    if _npc_cast_rejections(session, npc, group, spell, spell.mode(mode), target):
+        return None
+    return MonsterAction(monster_id=npc.id, kind="npc_cast", target_id=target.id, spell_id=spell.id, spell_mode=mode)
 
 
 def _npc_cure_spell(npc, catalog):
@@ -6063,46 +6102,96 @@ def _masked_npc_attack_names(events, weapon) -> list[Event]:
     ]
 
 
+def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
+    """Return the targets an NPC adventurer's cast takes and the distance its range is checked against.
+
+    An area spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`), and its range is
+    checked against the nearest member's distance. A spell with one target is checked against the target member's
+    own distance to the group. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand
+    together on the range track, so a cure spell, which works by touch, reaches any of them. A usage that takes one
+    target per missile, such as *magic missile*'s, lists the target once for each missile the NPC's level gives, with
+    `_missile_count`, the count `validate_cast` asks for. The OSE SRD's Magic Missile page says "Multiple missiles
+    may be directed at a single target", and the NPC aims them all at the member its policy picked. The call reads
+    state and takes no draw.
+    """
+    from osrlib.core.spells import _missile_count
+
+    targeting = mode.targeting
+    placement = _placement(session)
+    distance = _nearest_member_distance(session, group)
+    if targeting is not None and targeting.mode is TargetingMode.AREA:
+        covered = _area_rows(group, placement, targeting.shape, targeting.dimensions)
+        return [session.member(member_id) for member_id in covered], distance
+    if target is None:
+        return [], distance
+    if target.id in placement.order:
+        distance = placement.distance(target.id, group)
+    elif target.id in group.monster_ids:
+        distance = 0
+    count = 1
+    if (
+        targeting is not None
+        and targeting.mode is TargetingMode.UP_TO_N
+        and mode.effect is not None
+        and "missiles_base" in mode.effect.params
+    ):
+        count = _missile_count(mode.effect, npc.level)
+    return [target] * count, distance
+
+
+def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejection]:
+    """Return why the rules refuse an NPC adventurer's cast with the targets and distance it resolves with.
+
+    `NpcPartyPolicy` picks a spell only when this is empty, so it never declares a cast that can't be made, and
+    `_resolve_npc_cast` checks the same thing when the cast comes up. The call reads state and takes no draw.
+    """
+    from osrlib.core.spells import CastContext, caster_profile
+
+    targets, distance = _npc_cast_targets(session, npc, group, mode, target)
+    return validate_cast(
+        npc,
+        spell,
+        mode.key,
+        profile=caster_profile(npc.definition),
+        targets=targets,
+        context=CastContext(in_combat=True, distance_feet=distance),
+        ledger=session.ledger,
+    )
+
+
 def _resolve_npc_cast(
     session, npc, group, ready: _Ready, disrupted: set, *, retreating: Collection[str] = frozenset()
 ) -> list[Event]:
     """Resolve (or disrupt) an NPC's declared cast through the character kernel.
 
     `ready` is what `_npc_cast_ready` found for the cast: the spell, its mode, the creature in its `target_id`, and
-    the NPC's caster profile. An area
-    spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`). The spell's range is
-    checked against the target member's own distance to the group, or against the nearest member's distance for an
-    area spell. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand together on
-    the range track, so a cure spell, which works by touch, reaches any of them. A touch spell's attack on a member
-    in `retreating` gets the retreat's +2, as every attack on that member does.
+    the NPC's caster profile. `_npc_cast_targets` gives the targets and the distance the spell's range is checked
+    against. A touch spell's attack on a member in `retreating` gets the retreat's +2, as every attack on that member
+    does.
+
+    The policy declared the cast only when `validate_cast` accepted it, but something earlier in the round can
+    change what the checks read, such as a *silence 15' radius* on the NPC, or a target member who stepped out of
+    range. Then the cast fizzles, as a party member's does in the magic phase: the NPC loses the memorized copy, and
+    a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first rejection code in `reason`.
     """
-    from osrlib.core.spells import CastContext, cast_spell, validate_cast
+    from osrlib.core.spells import CastContext, cast_spell
 
     spell, mode, target, profile = ready.spell, ready.mode, ready.target, ready.profile
     if npc.id in disrupted:
         return disrupt_casting(npc, spell.id, reversed=False)
-    targeting = mode.targeting
-    placement = _placement(session)
-    distance = _nearest_member_distance(session, group)
-    if targeting is not None and targeting.mode is TargetingMode.AREA:
-        covered = _area_rows(group, placement, targeting.shape, targeting.dimensions)
-        targets: list = [session.member(member_id) for member_id in covered]
-    elif target is not None:
-        targets = [target]
-        if target.id in placement.order:
-            distance = placement.distance(target.id, group)
-        elif target.id in group.monster_ids:
-            distance = 0
-    else:
-        targets = []
+    targets, distance = _npc_cast_targets(session, npc, group, mode, target)
     context = CastContext(
         in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
     )
-    if validate_cast(npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger):
-        return []
+    rejections = validate_cast(
+        npc, spell, mode.key, profile=profile, targets=targets, context=context, ledger=session.ledger
+    )
+    if rejections:
+        disrupt_casting(npc, spell.id, reversed=False)
+        return [_fizzle_event(npc.id, spell.id, reversed=False, reason=rejections[0].code)]
     if target is not None:
-        # `_npc_cast_ready` sets a target only for a spell with one target, and a spell cast at a hiding member
-        # ends the attempt.
+        # `_npc_cast_ready` sets a target only for a spell that isn't an area spell, and a spell cast at a hiding
+        # member ends the attempt.
         _stop_hiding(session, target.id)
     result = cast_spell(
         npc,
