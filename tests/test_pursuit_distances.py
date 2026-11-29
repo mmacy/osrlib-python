@@ -1,7 +1,7 @@
 """Acceptance tests for issue 379: during a pursuit, each group's distance follows the chase.
 
-Each round of a chase, a pursuing group's `distance_feet` grows by the party's running rate and shrinks by the pace of
-the slowest pursuer, and the pursuit's gap is the nearest pursuer's distance. A group that doesn't pursue stands where
+Each round of a chase, a pursuing group's `distance_feet` grows by the party's running rate and shrinks by the group's
+own running rate, and the pursuit's gap is the nearest pursuer's distance. A group that doesn't pursue stands where
 it is while the party runs on, so its distance grows by the party's rate. A wand used during the chase measures from
 these distances, and the player view shows one distance for each group. When the pursuers catch the party, only the
 groups that reached it stand at 5' when the battle opens.
@@ -147,22 +147,20 @@ def test_a_group_that_drops_out_falls_behind_and_a_wand_no_longer_reaches_it():
 
 
 def test_only_the_groups_that_caught_the_party_stand_at_melee_range():
-    """Orcs and wolves chase from 40' (seed 1), and the wand paralyses the orcs in the chase's second round.
+    """Orcs and wolves chase from 100' (seed 1), each group at its own rate.
 
-    The orcs paced the chase, so the gap held at 40' until then. With the orcs out of it, the wolves set the pace and
-    catch the party in that same round. The battle opens with the wolves at 5' and the orcs 160' back, where the party
-    left them.
+    The orcs keep pace with the party and stay 100' back. The wolves gain 60' a round, so they're 40' back after the
+    round `Evade` runs and catch the party in the next. The battle opens with the wolves at 5' and the orcs 100' back,
+    where the chase left them.
     """
-    session = chase(1, ("orc", 2), ("normal_wolf", 2), distance=40)
-    give_wand(session, "wand_of_paralysation")
-    orcs, wolves = session.encounter.groups
+    session = chase(1, ("orc", 2), ("normal_wolf", 2), distance=100)
+    assert distances(session) == view_distances(session) == [100, 40]
 
-    events = use_wand(session, orcs.id)
+    events = session.execute(Wait()).events
 
-    assert all(has_condition(session.combatant(monster_id), Condition.PARALYSED) for monster_id in orcs.monster_ids)
     assert [event.code for event in events if isinstance(event, PursuitEvent)] == ["encounter.pursuit.caught"]
     assert session.mode is SessionMode.BATTLE
-    assert distances(session) == view_distances(session) == [40 + PARTY_RATE, 5]
+    assert distances(session) == view_distances(session) == [100, 5]
 
 
 def test_the_party_escapes_when_the_last_pursuer_drops_out_and_nothing_reads_the_distances_after():

@@ -588,6 +588,12 @@ class MovementMode(_Model):
     Read them from [`MonsterTemplate.movement`][osrlib.core.monsters.MonsterTemplate.movement]. The
     first is the rate the stat block prints first, which is the creature's main way of moving.
     Later ones are its other ways of moving, and you pick the one the situation calls for. Frozen.
+
+    In an encounter, a battle, and a chase, the session moves a monster in the fastest of its modes
+    that works in a dungeon: the mode with no descriptor, and a mode whose descriptor is `"flying"`
+    or `"gliding"`, ignoring letter case. A monster with none of those moves in its first mode, and so
+    do the built-in insect swarms, whose page says a swarm may be made of creepers or of flyers. So a
+    normal bat, at 9' (3') and 120' (40') flying, closes on the party at 40' a round.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -599,7 +605,9 @@ class MovementMode(_Model):
     """Feet covered in one combat round, a third of `rate_feet`, rounded down."""
 
     descriptor: str | None = None
-    """How the creature is moving, in the SRD's word: `"flying"`, `"swimming"`, `"in webs"`. `None` for walking."""
+    """How the creature is moving, in the SRD's word: `"flying"`, `"swimming"`, `"in webs"`. `None` for walking.
+
+    The session uses a mode in a dungeon only when this is `None`, `"flying"`, or `"gliding"`."""
 
 
 class MonsterSaves(_Model):

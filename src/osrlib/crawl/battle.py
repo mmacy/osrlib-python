@@ -434,6 +434,8 @@ from osrlib.core.monsters import (
     MonsterAbility,
     MonsterAttack,
     MonsterInstance,
+    MonsterTemplate,
+    MovementMode,
     RoutineUse,
     _area_extent_feet,
     _attack_penalty_bonus,
@@ -467,6 +469,7 @@ from osrlib.crawl.events import (
     BattleRoundEvent,
     BattleStartedEvent,
     DetectionRolledEvent,
+    EvasionEvent,
     FallenStruckEvent,
     GroupMovedEvent,
     HideAttemptedEvent,
@@ -1146,7 +1149,7 @@ class ScriptedPolicy:
                 actions.append(MonsterAction(monster_id=monster.id, kind="close"))
                 if arrival is None and not cannot_move(monster):
                     # The session moves the group by the first close of a monster that can move.
-                    arrival = _seen_after_close(session, group, placement, _encounter_rate(monster, session))
+                    arrival = _seen_after_close(session, group, placement, _group_close_rate(session, group, monster))
                 reachable = _reachable_targets(session, monster, arrival or [])
                 targets = _preferred_targets(monster, _passing_over_hidden(session, reachable))
             else:
@@ -1373,7 +1376,7 @@ class NpcPartyPolicy:
                 actions.append(MonsterAction(monster_id=npc.id, kind="close"))
                 if arrival is None and not cannot_move(npc):
                     # The session moves the group by the first close of a member who can move.
-                    arrival = _seen_after_close(session, group, placement, _encounter_rate(npc, session))
+                    arrival = _seen_after_close(session, group, placement, _group_close_rate(session, group, npc))
                 reachable = _reachable_targets(session, npc, arrival or [])
                 targets = _passing_over_statues(_passing_over_hidden(session, reachable))
             else:
@@ -1426,7 +1429,7 @@ def _shoots_rather_than_closes(session, monster, group, placement: _Placement, a
     if arrival is None:
         if cannot_move(monster):
             return True
-        arrival = _seen_after_close(session, group, placement, _encounter_rate(monster, session))
+        arrival = _seen_after_close(session, group, placement, _group_close_rate(session, group, monster))
     if not _reachable_targets(session, monster, arrival):
         return True
     melee = [routine for routine in routines if routine.use in _PICKED_ROUTINE_USES]
@@ -1997,12 +2000,50 @@ def _group_morale_score(session, group) -> int | None:
     return combatant.template.morale
 
 
+_DUNGEON_MOVEMENT_DESCRIPTORS = frozenset({"flying", "gliding"})
+"""The descriptors of the movement modes a monster can use in a dungeon besides its mode with no descriptor.
+
+A mode with any other descriptor needs something the dungeon doesn't have: water for `"swimming"` and `"in water"`, the
+monster's own webs for `"in webs"`, or a change of form for `"in human form"`. The adaptations register lists every
+descriptor in the built-in data and the reading for each.
+"""
+
+
+_GROUND_SWARM_TEMPLATES = frozenset({"insect_swarm_2", "insect_swarm_3", "insect_swarm_4"})
+"""The built-in templates that move in their first mode although they have a flying mode.
+
+The OSE SRD's Insect Swarm page says "A swarm may be composed of creepers (e.g. spiders, ants, centipedes) or flyers
+(e.g. bees, hornets)", so whether a swarm flies depends on what it's made of, and the template doesn't say. These
+templates keep the ground rate they had before the flying rule. The adaptations register gives the reading.
+"""
+
+
+def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
+    """The movement mode a monster closes, flees, and pursues in: the fastest one it can use in a dungeon.
+
+    The usable modes are the one with no descriptor and those whose descriptor, ignoring case, is in
+    `_DUNGEON_MOVEMENT_DESCRIPTORS`. When two usable modes are equally fast, the one printed first counts. A template
+    with no usable mode, such as one that only swims, moves in the first mode printed, and so does a built-in insect
+    swarm, as `_GROUND_SWARM_TEMPLATES` says. `_encounter_rate`,
+    `_group_run_rate`, and through it every chase rule read this, so a monster moves at one rate in a battle and a
+    chase. The call draws nothing.
+    """
+    if template.id in _GROUND_SWARM_TEMPLATES:
+        return template.movement[0]
+    usable = [
+        mode
+        for mode in template.movement
+        if mode.descriptor is None or mode.descriptor.strip().lower() in _DUNGEON_MOVEMENT_DESCRIPTORS
+    ]
+    if not usable:
+        return template.movement[0]
+    return max(usable, key=lambda mode: mode.rate_feet)
+
+
 def _encounter_rate(member_or_monster, session) -> int:
-    """Encounter (per-round) rate: printed rate ÷ 3."""
+    """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
     if isinstance(member_or_monster, MonsterInstance):
-        modes = member_or_monster.template.movement
-        base = next((mode for mode in modes if mode.descriptor is None), modes[0])
-        return base.encounter_rate_feet
+        return _monster_movement_mode(member_or_monster.template).encounter_rate_feet
     return member_or_monster.movement_rate(session.ruleset) // 3
 
 
@@ -2013,6 +2054,26 @@ def _haste_multiplier(session, entity_id: str, key: str) -> int:
         if value is not None:
             multiplier = max(multiplier, value)
     return multiplier
+
+
+def _side_move_multiplier(session, combatants) -> int:
+    """*Haste*'s movement multiplier for a body that moves as one: the smallest of its combatants' multipliers.
+
+    The OSE SRD's Haste page says "Subjects’ maximum movement rates are doubled". A party or a group moves at the
+    pace of its slowest member, so the doubling applies only when every combatant in `combatants` is hasted. With
+    no combatant it's 1. The party's formation moves and running rate and a group's close, flight, and running rate
+    all read this. The call draws nothing.
+    """
+    return min((_haste_multiplier(session, combatant.id, "movement_multiplier") for combatant in combatants), default=1)
+
+
+def _group_close_rate(session, group, mover) -> int:
+    """How far a group closes in one round: `mover`'s encounter rate, doubled when every living member is hasted.
+
+    `mover` is the group's member whose `close` moves the group. The default policy judges a close with this rate,
+    and the round moves the group by it, so the two agree. The call draws nothing.
+    """
+    return _encounter_rate(mover, session) * _side_move_multiplier(session, _living_monsters(session, group))
 
 
 # ---------------------------------------------------------------------- positions on the range track
@@ -3510,12 +3571,15 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
             group.id: min(_member_distance(session, member.id, group) for member in standing) for group in groups
         }
         session.battle = None
-        # Only a group still willing and able to pursue: not one that failed morale and
-        # not the shaken (they are fleeing themselves), and not a group whose
-        # living members all lie helpless, because retreat from those succeeds.
-        pursuers = [group for group in groups if encounter_module._group_pursues(session, group)]
+        # The retreat is an evasion, so it takes the test an `Evade` takes: only a group still willing and able to
+        # pursue, and as fast as the party, gives chase. When none does, the evasion succeeds at once.
+        pursuers = encounter_module._keeping_pace(session, groups)
         if not pursuers:
-            return [BattleEndedEvent(code="battle.ended.fled"), *encounter_module.end_encounter(session, "evaded")]
+            return [
+                BattleEndedEvent(code="battle.ended.fled"),
+                EvasionEvent(code="encounter.evasion.succeeded"),
+                *encounter_module.end_encounter(session, "evaded"),
+            ]
         session.mode = SessionMode.ENCOUNTER
         session.encounter.evading = True
         # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
@@ -5877,10 +5941,7 @@ def _party_move_multiplier(session) -> int:
     A documented adaptation (see the
     [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)).
     """
-    living = session.party.living_members()
-    if not living:
-        return 1
-    return min(_haste_multiplier(session, member.id, "movement_multiplier") for member in living)
+    return _side_move_multiplier(session, session.party.living_members())
 
 
 def _party_attacks(
@@ -7203,7 +7264,7 @@ def _monster_block(
                 # where it is. Flight resumes only if someone can move again.
                 continue
             events.extend(_leave_helpless_behind(session, group))
-            rate = _pursuer_full_rate(session, group)
+            rate = _group_run_rate(session, group)
             group.distance_feet += rate
             events.append(
                 GroupMovedEvent(group_id=group.id, distance_feet=group.distance_feet, **_rank_fields(session))
@@ -7237,7 +7298,7 @@ def _monster_block(
             attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
             if action.kind == "close":
                 moved = True
-                arrival = _closing_distance(session, group, _encounter_rate(actor, session))
+                arrival = _closing_distance(session, group, _group_close_rate(session, group, actor))
                 events.extend(_place_closing_group(session, group, arrival))
             elif action.kind == "breath":
                 events.extend(_resolve_breath(session, actor, group))
@@ -7561,14 +7622,21 @@ def _group_runs(session, group) -> bool:
     return group.fleeing or _group_all_shaken(session, group)
 
 
-def _pursuer_full_rate(session, group) -> int:
+def _group_run_rate(session, group) -> int:
+    """How far a group runs in one round at full speed, in feet: when it flees a battle, and in a chase.
+
+    A monster group runs at the full rate of the mode `_monster_movement_mode` picks from its stat block, which its
+    monsters share. An NPC adventurer group runs at the movement rate of its slowest living member, as the party runs at
+    its slowest member's, and a group with no living member has 0. Either rate doubles when every living member is
+    hasted, as `_side_move_multiplier` reads it. The call draws nothing.
+    """
     combatant = session.combatant(group.monster_ids[0])
+    living = _living_monsters(session, group)
     if getattr(combatant, "definition", None) is not None:
-        living = _living_monsters(session, group)
-        return min(member.movement_rate(session.ruleset) for member in living) if living else 0
-    modes = combatant.template.movement
-    base = next((mode for mode in modes if mode.descriptor is None), modes[0])
-    return base.rate_feet
+        rate = min(member.movement_rate(session.ruleset) for member in living) if living else 0
+    else:
+        rate = _monster_movement_mode(combatant.template).rate_feet
+    return rate * _side_move_multiplier(session, living)
 
 
 def _leave_helpless_behind(session, group) -> list[Event]:

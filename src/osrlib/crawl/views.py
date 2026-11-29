@@ -1325,7 +1325,8 @@ class EncounterGroupView(_Model):
     that hasn't fled can still be out of the chase. Its living members are held by a condition that
     stops it pursuing, such as sleep, paralysis, fear, turning, or a web, or all of its members are
     dead, or it's running after a failed morale check, with `fleeing` true. A group also stays out
-    when it dropped out and fell more than 120' behind before it could follow again.
+    when it dropped out and fell more than 120' behind before it could follow again, and while the
+    party runs faster than it, as it does from zombies that run at 60'.
 
     The view asks the check that the next chase round runs to pick its pursuers, so after a command
     that ran a chase round, the flag is true for the groups that moved as pursuers in that round. A
