@@ -7,9 +7,13 @@ identifying one is "by trial and error", so the first time a bag takes treasure 
 nothing, and every number the players see is what it would be with any other unidentified miscellaneous item.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from crawl_fixtures import _member
+from osrlib.core.character import party_to_document
 from osrlib.core.events import Visibility
 from osrlib.core.items import (
     MAX_LOAD_COINS,
@@ -30,13 +34,14 @@ from osrlib.crawl.commands import (
     GiveItems,
     GrantCoins,
     GrantItem,
+    LightSource,
+    MoveParty,
     RemoveItem,
     SellTreasure,
-    SetCarryingTreasure,
     TakeTreasure,
     TravelToTown,
 )
-from osrlib.crawl.dungeon import DungeonSpec, FeatureSpec, LevelSpec, ValuableSpec
+from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, ValuableSpec
 from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
@@ -375,24 +380,76 @@ def _fresh_party_document():
     return party_to_document([_member("Fighter 0", "fighter")])
 
 
-def test_a_save_whose_bag_already_holds_treasure_identifies_it_at_the_first_command():
-    """A 2.15.0 save could hold an unidentified bag with 5,000 coins in it: the first accepted command identifies it."""
-    session = game(BASIC)
-    member_id = session.party.members[0].id
-    bag = grant(session, member_id, "bag_of_holding")
-    session.member(member_id).inventory.purse.gp = 5000  # the state a 2.15.0 save holds after a 5,000 gp haul
-    restored = load_game(save_game(session))
-    assert restored.view(Visibility.PLAYER).party[0].encumbrance.carried_coins == 5000
-    assert not restored.member(member_id).inventory.items[-1].identified
-    result = restored.execute(SetCarryingTreasure(character_id=member_id, carrying=True))
-    assert identified(result) == [bag.instance_id]
-    assert restored.view(Visibility.PLAYER).party[0].encumbrance.carried_coins == 600
+OLD_SAVES = {
+    mode: Path(__file__).parent / "saves" / f"bag_of_holding_{mode}_2.15.0.json" for mode in ("basic", "detailed")
+}
+"""Saves written by osrlib 2.15.0, in which a fighter with a lit torch stands at a crypt's entrance with 2,000 gp and an
+unidentified bag of holding. That engine weighed the bag at 600 coins, so the fighter could walk east."""
+
+
+@pytest.mark.parametrize(("mode", "carried"), [("basic", 600), ("detailed", 680)])
+def test_an_old_save_loads_with_its_filled_bag_identified_and_the_member_can_move(mode, carried):
+    document = json.loads(OLD_SAVES[mode].read_text())
+    assert document["engine_version"] == "2.15.0"
+    session = load_game(document)
+    bag = session.party.members[0].inventory.items[0]
+    assert bag.template_id == "bag_of_holding"
+    assert bag.identified, "the older engine had already put the treasure in the bag"
+    assert not any(isinstance(event, ItemIdentifiedEvent) for event in session.event_log), "no event records it"
+    view = member_view(session)
+    assert view.encumbrance.carried_coins == carried
+    assert view.movement_rate_feet > 0
+    moved = session.execute(MoveParty(direction=Direction.EAST))
+    assert moved.accepted, moved.rejections
+    assert identified(moved) == []
+
+
+def test_a_replay_of_an_old_save_identifies_the_bag_with_an_event_and_agrees_with_the_load():
+    loaded = load_game(json.loads(OLD_SAVES["basic"].read_text()))
+    party_document = party_to_document([_member("Carrier", "fighter")])
+    replayed = replay_game(loaded.master_seed, party_document, loaded.adventure, loaded.ruleset, loaded.command_log)
+    assert [bag.identified for bag in replayed.party.members[0].inventory.items[:1]] == [True]
+    assert [event.instance_id for event in replayed.event_log if isinstance(event, ItemIdentifiedEvent)] == [
+        loaded.party.members[0].inventory.items[0].instance_id
+    ]
+    assert member_view(replayed).encumbrance == member_view(loaded).encumbrance
+    assert member_view(replayed).movement_rate_feet == member_view(loaded).movement_rate_feet
+
+
+def _open_crypt() -> Adventure:
+    level = LevelSpec(
+        number=1,
+        width=3,
+        height=1,
+        entrance=(0, 0),
+        edges={"1,0:west": Edge(kind=EdgeKind.OPEN), "2,0:west": Edge(kind=EdgeKind.OPEN)},
+    )
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+
+
+@pytest.mark.parametrize("ruleset", [BASIC, DETAILED], ids=["basic", "detailed"])
+def test_a_new_party_with_a_filled_bag_identifies_it_at_the_first_command_and_can_move(ruleset):
+    """A new session opens in town, and EnterDungeon doesn't weigh the party, so the bag is identified before a move."""
+    carrier = _member("Carrier", "fighter")
+    carrier.inventory.items.append(MagicItemInstance(instance_id="magic-item-7777", template_id="bag_of_holding"))
+    carrier.inventory.purse.gp = 3000
+    session = GameSession.new(Party(members=[carrier]), _open_crypt(), seed=3, ruleset=ruleset)
+    assert member_view(session).movement_rate_feet == 0
+    entered = session.execute(EnterDungeon(dungeon_id="crypt"))
+    assert entered.accepted
+    assert identified(entered) == ["magic-item-7777"]
+    for item_id in ("torch", "tinder_box"):
+        assert session.execute(GrantItem(character_id=carrier.id, item_id=item_id)).accepted
+    assert session.execute(LightSource(character_id=session.party.members[0].id, item_id="torch")).accepted
+    moved = session.execute(MoveParty(direction=Direction.EAST))
+    assert moved.accepted, moved.rejections
 
 
 # ---------------------------------------------------------------------- the room left
 
 
-def test_the_room_is_none_without_a_load_limit_and_a_2_15_view_validates():
+def test_the_room_is_none_without_a_load_limit_and_a_2_16_view_validates():
     session = game(NONE)
     assert member_view(session).encumbrance.treasure_room_coins is None
     old = EncumbranceView.model_validate({"mode": "basic", "carried_coins": 10, "max_load_coins": 1600})

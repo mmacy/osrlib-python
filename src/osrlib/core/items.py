@@ -2941,7 +2941,8 @@ def treasure_weight_coins(inventory: Inventory) -> int:
     its capacity weighs what it weighs. With two bags, the character fills one before
     starting the next, so 15,000 coins weigh 1,200. An unidentified bag holds nothing, so
     the weight never shows what an unidentified item is. In a session, the engine identifies
-    a bag the first time it would make its carrier's treasure lighter. The
+    a bag the first time the treasure outside its carrier's identified bags weighs more than
+    600 coins, under every encumbrance option. The
     [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) records this
     ruling.
 
@@ -3066,12 +3067,13 @@ def _packed_weight(loose: int, bags: list[tuple[int, int]]) -> int:
 
 
 def _bags_to_identify(inventory: Inventory) -> list[MagicItemInstance]:
-    """Return the unidentified bags of holding that would make the character's treasure lighter, in inventory order.
+    """Return the unidentified bags of holding that would take the character's treasure, in inventory order.
 
-    A bag takes treasure only when that makes the load lighter, which is when the treasure that the identified bags
-    don't hold weighs more than the bag's full weight of 600 coins. Taking treasure is using the bag, and the first
-    use of a magic item identifies it, so these are the bags the session identifies. Each bag returned counts as
-    identified for the bags after it.
+    A bag takes treasure when the treasure that the identified bags don't hold weighs more than the bag's full
+    weight of 600 coins, because only then does the bag make the treasure lighter. Taking treasure is using the bag,
+    and the first use of a magic item identifies it, so these are the bags the session identifies. The answer
+    doesn't depend on the encumbrance option, because it's about what the party learns of the item, not about a
+    load. Each bag returned counts as identified for the bags after it.
 
     Args:
         inventory: The inventory to check. It isn't changed.

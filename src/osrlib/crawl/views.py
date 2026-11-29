@@ -281,8 +281,8 @@ class EncumbranceView(_Model):
     `effective_strength` shows their effect too. An identified bag of holding takes the member's treasure when that
     makes the load lighter, so each bag weighs the smaller of what it holds and 600 coins. An unidentified bag holds
     nothing, so until the session identifies it, every number here is what it would be with any other unidentified
-    miscellaneous item. The session identifies a bag at the end of the first command after which it would make the
-    load lighter.
+    miscellaneous item. The session identifies a bag at the end of the first command after which the treasure outside
+    the member's identified bags weighs more than 600 coins.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -311,13 +311,17 @@ class EncumbranceView(_Model):
     treasure_room_coins: int | None = None
     """How many more coins of treasure the member can take and still move, or `None` under `none`, where no load
     limit applies. A gem, a piece of jewellery, or a potion counts by its weight in coins, like a coin. It's 0 when
-    the member is at or past the maximum load.
+    one more coin of treasure would overload the member.
 
-    It isn't `max_load_coins` minus `carried_coins` when the member has an identified bag of holding, because a
-    full bag's coins add nothing to the load. Use it to warn before a sale or an exchange: the command leaves a
-    member who can move now able to move exactly when the treasure weight it adds, less the treasure weight it
-    takes away, is at most this. An unidentified bag isn't counted, so until the session identifies the bag, the
-    room is what the member would have without it. A view from 2.15.0 or before has `None` here."""
+    It isn't `max_load_coins` minus `carried_coins` when the member has an identified bag of holding, because the
+    coins in a bag past its first 600 add nothing to the load. So a member with an identified bag can carry exactly
+    `max_load_coins` and still have room, which the bag's free space gives. Use it to warn before a sale or an
+    exchange. For a member who can move now and has no unidentified bag of holding, the command leaves the member
+    able to move exactly when the treasure weight it adds, less the treasure weight it takes away, is at most this.
+    An unidentified bag isn't counted, so until the session identifies the bag, the room is what the member would
+    have without it. A warning built on it can then report an overload that doesn't happen, because the same
+    command makes the bag take the treasure and identifies it, but it never misses one. A view from 2.16.0 or
+    before has `None` here."""
 
 
 class MemberView(_Model):
