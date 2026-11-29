@@ -155,6 +155,7 @@ __all__ = [
     "SurpriseRolledEvent",
     "TimeAdvancedEvent",
     "TrapEvent",
+    "TrapStateSetEvent",
     "TreasureSoldEvent",
     "TriggerFiredEvent",
     "WanderingCheckEvent",
@@ -2742,6 +2743,37 @@ class CarryingTreasureSetEvent(Event):
     """The member the judgment is about."""
     carrying: bool
     """The judgment now: true when the member is carrying a significant amount of treasure."""
+class TrapStateSetEvent(Event):
+    """A referee set a trap's state.
+
+    Emitted by the referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] when the trap's
+    state changes. It has referee visibility, because the players didn't see the ruling happen in
+    the game. A trap the party knows of shows its new state in the player view at once, in the
+    `trap_state` of [`EnteredAreaView`][osrlib.crawl.views.EnteredAreaView],
+    [`EdgeView`][osrlib.crawl.views.EdgeView], or [`MapFeatureView`][osrlib.crawl.views.MapFeatureView].
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.trap.state_set"})
+    """The only message code this event uses."""
+
+    event_type: Literal["trap_state_set"] = "trap_state_set"
+    """The event type, `trap_state_set`, which identifies this class in serialized form."""
+    code: str = "session.trap.state_set"
+    """The message code, always `session.trap.state_set`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event records a referee's ruling."""
+    trap_ref: str
+    """Which trap this is, as `"<dungeon id>:<level number>:<area or feature id>"`, the same
+    reference as [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref]."""
+    kind: Literal["room", "treasure"]
+    """`"room"` for a room trap over an area, or `"treasure"` for a trap on a cache, as the trap's
+    [`TrapSpec.kind`][osrlib.crawl.dungeon.TrapSpec.kind] is."""
+    state: Literal["armed", "disarmed", "sprung"]
+    """The state the trap is in now, as the command's
+    [`SetTrapState.state`][osrlib.crawl.commands.SetTrapState.state] set it."""
+    previous_state: Literal["armed", "disarmed", "sprung"]
+    """The state the trap was in before. `"armed"` covers an armed trap that the party had found,
+    which the command makes the party forget when `state` is `"armed"`."""
 
 
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
@@ -2812,6 +2844,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     MemberRemovedEvent,
     CoinsExchangedEvent,
     CarryingTreasureSetEvent,
+    TrapStateSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

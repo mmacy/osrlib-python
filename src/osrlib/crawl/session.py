@@ -178,6 +178,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetTrapState,
     SpawnMonsters,
     SpawnNpcParty,
 )
@@ -207,6 +208,7 @@ from osrlib.crawl.events import (
     QuestActivatedEvent,
     QuestCompletedEvent,
     TimeAdvancedEvent,
+    TrapStateSetEvent,
     TriggerFiredEvent,
     XpAwardedEvent,
 )
@@ -3136,6 +3138,87 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     return [], events
 
 
+def _current_trap_state(dungeon_state: DungeonState, ref: str) -> Literal["armed", "disarmed", "sprung"]:
+    """The `SetTrapState` state a trap is in. A removed trap reads as disarmed, as the views read it."""
+    if ref in dungeon_state.removed_traps:
+        return "disarmed"
+    if ref in dungeon_state.sprung_traps:
+        return "sprung"
+    return "armed"
+
+
+def _room_trap_search_cells(level, area) -> set[tuple[int, int]]:
+    """The cells where a `room_traps` search can find `area`'s trap.
+
+    A search finds the trap of the area the searcher stands in, and an open-trigger trap of an area
+    on either side of a door of the searched cell, as `_search._reveal` reads them.
+    """
+    from osrlib.crawl.dungeon import Direction, EdgeKind, step
+
+    owned = {cell for cell in area.cells if level.area_at(cell) is area}
+    cells = set(owned)
+    if area.trap.trigger == "open":
+        for cell in owned:
+            for direction in Direction:
+                if level.edge(cell, direction).kind is EdgeKind.DOOR:
+                    cells.add(step(cell, direction))
+    return cells
+
+
+def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple[list[Rejection], list[Event]]:
+    try:
+        dungeon = session.adventure.dungeon(command.dungeon_id)
+        level = dungeon.level(command.level_number)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_location", params={"dungeon": command.dungeon_id})], []
+    area = None
+    if command.area_id is not None:
+        area = next((candidate for candidate in level.areas if candidate.id == command.area_id), None)
+        if area is None:
+            return [Rejection(code="session.command.unknown_area", params={"area": command.area_id})], []
+        trap, trap_id = area.trap, area.id
+    else:
+        # The command's validator sets exactly one of the two ids.
+        feature_id = command.feature_id or ""
+        features = (*level.features, *(feature for candidate in level.areas for feature in candidate.features))
+        feature = next((candidate for candidate in features if candidate.id == feature_id), None)
+        if feature is None:
+            return [Rejection(code="session.command.unknown_feature", params={"feature": feature_id})], []
+        trap, trap_id = feature.trap, feature.id
+    if trap is None:
+        return [Rejection(code="session.command.no_trap", params={"trap": trap_id})], []
+    state = session.dungeon_state
+    ref = f"{command.dungeon_id}:{command.level_number}:{trap_id}"
+    previous = _current_trap_state(state, ref)
+    if previous == command.state and not (command.state == "armed" and ref in state.found_traps):
+        return [], []
+    # The party knows of a trap once the player view shows it a state for the trap.
+    known = ref in state.found_traps or (previous != "armed" and ref not in state.unnoticed_traps)
+    for records in (state.removed_traps, state.sprung_traps):
+        if ref in records:
+            records.remove(ref)
+    if command.state == "armed":
+        if ref in state.found_traps:
+            state.found_traps.remove(ref)
+        if ref in state.unnoticed_traps:
+            state.unnoticed_traps.remove(ref)
+        state.trap_doors.pop(ref, None)
+        if area is not None:
+            from osrlib.crawl.dungeon import cell_ref
+
+            for cell in sorted(_room_trap_search_cells(level, area)):
+                key = f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps"
+                state.search_attempts.pop(key, None)
+        else:
+            state.inspect_attempts.pop(ref, None)
+            state.removal_attempts.pop(ref, None)
+    else:
+        (state.removed_traps if command.state == "disarmed" else state.sprung_traps).append(ref)
+        if not known and ref not in state.unnoticed_traps:
+            state.unnoticed_traps.append(ref)
+    return [], [TrapStateSetEvent(trap_ref=ref, kind=trap.kind, state=command.state, previous_state=previous)]
+
+
 def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list[Rejection], list[Event]]:
     location = command.location
     events: list[Event] = []
@@ -3221,6 +3304,7 @@ _REFEREE_HANDLERS = {
     SpawnMonsters: _handle_spawn_monsters,
     SpawnNpcParty: _handle_spawn_npc_party,
     SetDoorState: _handle_set_door_state,
+    SetTrapState: _handle_set_trap_state,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

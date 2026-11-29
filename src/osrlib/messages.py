@@ -566,6 +566,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f" for {_listed(_pile_parts(event.received))}."
     ),
     "session.flag.set": lambda event: f"Flag {event.key} = {event.value!r}.",
+    "session.trap.state_set": lambda event: (
+        f"The referee sets the {event.kind} trap ({event.trap_ref}) from {event.previous_state} to {event.state}."
+    ),
     "session.monsters.spawned": _monsters_spawned,
     "session.xp.awarded": _xp_awarded,
     "session.level.gained": lambda event: (

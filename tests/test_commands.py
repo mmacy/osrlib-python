@@ -48,6 +48,7 @@ REFEREE_COMMANDS = {
     "add_member",
     "remove_member",
     "set_carrying_treasure",
+    "set_trap_state",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -163,6 +164,7 @@ def sample_command(command_class):
         "RemoveMember": dict(character_id="character-0002", give_to="character-0001"),
         "ExchangeCoins": dict(character_id="character-0001", coins={"gp": 1903, "sp": 887}, into="fewest"),
         "SetCarryingTreasure": dict(character_id="character-0002", carrying=True),
+        "SetTrapState": dict(dungeon_id="delve", level_number=1, area_id="pit_room", state="disarmed"),
     }
     return command_class(**samples[command_class.__name__])
 

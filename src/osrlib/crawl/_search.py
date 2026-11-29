@@ -190,7 +190,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
                     candidates.append((area, direction))
         for candidate, direction_found in candidates:
             trap_ref = _area_ref(session, candidate.id)
-            if trap_ref not in state.found_traps and trap_ref not in state.sprung_traps:
+            if trap_ref not in (*state.found_traps, *state.sprung_traps, *state.removed_traps):
                 state.found_traps.append(trap_ref)
                 if direction_found is not None:
                     _record_trap_door(session, trap_ref, _edge_ref(session, direction_found))

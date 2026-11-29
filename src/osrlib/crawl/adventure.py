@@ -69,6 +69,7 @@ from osrlib.crawl.commands import (
     RemoveCoins,
     RemoveItem,
     SetDoorState,
+    SetTrapState,
     SpawnMonsters,
 )
 from osrlib.crawl.dungeon import (
@@ -862,6 +863,23 @@ def _validate_consequence(
             errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
         elif level.edge((consequence.x, consequence.y), consequence.direction).kind is not EdgeKind.DOOR:
             errors.append(f"{site} names no door at ({consequence.x}, {consequence.y}) {consequence.direction.value}")
+    elif isinstance(consequence, SetTrapState):
+        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        if level is None:
+            errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
+        elif consequence.area_id is not None:
+            area = next((area for area in level.areas if area.id == consequence.area_id), None)
+            if area is None:
+                errors.append(f"{site} references unknown area {consequence.area_id!r}")
+            elif area.trap is None:
+                errors.append(f"{site} names area {consequence.area_id!r}, which has no trap")
+        else:
+            features = (*level.features, *(feature for area in level.areas for feature in area.features))
+            feature = next((feature for feature in features if feature.id == consequence.feature_id), None)
+            if feature is None:
+                errors.append(f"{site} references unknown feature {consequence.feature_id!r}")
+            elif feature.trap is None:
+                errors.append(f"{site} names feature {consequence.feature_id!r}, which has no trap")
     elif isinstance(consequence, PlaceParty):
         # A town placement refers to the adventure's one town and needs no check, and the
         # location model guarantees a dungeon location's fields are set together.
