@@ -589,6 +589,24 @@ class TestTheTransitionField:
                 row_level(2, width=1),
             )
 
+    def test_a_save_whose_adventure_shares_a_hidden_stairs_cell_is_refused_when_it_loads(self):
+        session = start(two_levels(down=stairs((2, 0), 2, (0, 0))), 1)
+        document = json.loads(json.dumps(save_game(session)))
+        transitions = document["payload"]["adventure"]["dungeons"][0]["levels"][0]["transitions"]
+        transitions.append({**transitions[0], "kind": "trapdoor", "hidden": True})
+        with pytest.raises(ContentValidationError, match=r"hidden transition at \(2, 0\) shares its cell"):
+            load_game(document)
+
+    def test_a_session_on_such_an_adventure_is_refused_when_it_starts(self):
+        level = row_level(transitions=(stairs((2, 0), 2, (0, 0), hidden=True), stairs((2, 0), 2, (0, 0))))
+        adventure = Adventure(
+            name="Hidden things",
+            town=TownSpec(name="Startingdale", travel_turns={"site": 1}),
+            dungeons=(DungeonSpec(id="site", name="The Site", levels=(level, row_level(2, width=1))),),
+        )
+        with pytest.raises(ContentValidationError, match=r"hidden transition at \(2, 0\) shares its cell"):
+            GameSession.new(build_party(), adventure, seed=1)
+
     def test_a_hidden_passage_and_stairs_may_share_a_cell(self):
         passage = TransitionSpec(
             kind="passage", position=(2, 0), side=EAST, to_dungeon_id="site", to_level_number=2,

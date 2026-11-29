@@ -733,7 +733,8 @@ class GameSession:
                 letter that isn't a treasure type, an entrance off the grid, a keyed encounter's or a
                 wandering table's unknown monster, a keyed encounter's alignment outside its monster's
                 options, a feature's unknown item or magic item, or a transition, or a trap's
-                transition, that leads to a level that doesn't exist or to a cell off its grid. These
+                transition, that leads to a level that doesn't exist or to a cell off its grid, or a hidden
+                stairs, trapdoor, or chute that shares its cell with another. These
                 checks still run for `load_game`, which doesn't run the other checks on a saved
                 adventure.
         """

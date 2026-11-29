@@ -1034,8 +1034,9 @@ def _play_reference_problems(
     These are the checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure makes a
     command raise, through the same functions and with the same lines: the treasure type letters of the bundled
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
-    table's monsters, each feature's item and magic item ids, and where each transition and each trap's transition
-    lead. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
+    table's monsters, each feature's item and magic item ids, where each transition and each trap's transition
+    lead, and each hidden stairs, trapdoor, or chute that shares its cell with another, which play can't tell apart. A
+    [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
     [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`
     and `equipment` are the session's effective catalogs.
@@ -1060,6 +1061,7 @@ def _play_reference_problems(
                 _validate_transition_target(
                     transition, f"{owner}: transition at {transition.position}", adventure, errors
                 )
+            _validate_hidden_transitions(level, owner, errors)
     return errors
 
 
