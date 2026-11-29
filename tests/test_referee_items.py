@@ -234,6 +234,7 @@ class TestGrantItemMagic:
             ItemAcquiredEvent(
                 character_id=SECOND,
                 item_ids=ids,
+                item_quantities=dict.fromkeys(ids, 1),
                 origin="grant",
                 item_names=dict.fromkeys(ids, "potion"),
                 item_names_plural=dict.fromkeys(ids, "potions"),
@@ -309,6 +310,7 @@ class TestGrantItemMagic:
             ItemAcquiredEvent(
                 character_id=LEAD,
                 item_ids=("torch",) * 6,
+                item_quantities={"torch": 6},
                 origin="grant",
                 item_names={"torch": "torch"},
                 item_names_plural={"torch": "torches"},

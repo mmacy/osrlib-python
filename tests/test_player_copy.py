@@ -783,6 +783,7 @@ _allow(
     "SpellBookUpdatedEvent.spell_id",
     "SpellDeclaredEvent.spell_id",
     "ItemAcquiredEvent.item_ids",
+    "ItemAcquiredEvent.item_quantities",
     "ItemConsumedEvent.item_id",
     "ItemsDroppedEvent.item_ids",
     "ItemsLeftBehindEvent.item_ids",

@@ -809,7 +809,11 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + "."
     ),
     "session.time.advanced": lambda event: f"Time advances {event.n} {event.unit}(s), to round {event.rounds_total}.",
-    "session.game_over": lambda event: f"The game is over: {event.reason}.",
+    "session.game_over": lambda event: (
+        "The game is over: the party has fallen."
+        if event.cause == "party_fallen"
+        else f"The game is over: {event.reason}."
+    ),
     "adjudication.dice_rolled": lambda event: (
         f"Referee rolls {event.expression}: [{', '.join(str(die) for die in event.rolls)}]"
         f", for a total of {event.total}."

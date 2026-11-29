@@ -81,7 +81,7 @@ print(table)
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Union, overload
+from typing import Annotated, Any, ClassVar, Literal, Union, overload
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
@@ -771,7 +771,19 @@ class ItemAcquiredEvent(Event):
     """The member whose pack the goods went into."""
     item_ids: tuple[str, ...] = ()
     """What was acquired: a catalog id for mundane gear, and a session-scoped instance id for a
-    valuable or a magic item, so an unidentified item's true nature stays hidden."""
+    valuable or a magic item, so an unidentified item's true nature stays hidden.
+
+    A [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and a [`GrantItem`][osrlib.crawl.commands.GrantItem]
+    list a catalog id once for each unit, so a grant of six torches lists `torch` six times. A
+    [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] lists each id once for each purchase lot, as the
+    command named it, so one purchase of torches lists `torch` once for its six torches. Read `item_quantities` for
+    how many units of each id arrived, whatever the command."""
+    item_quantities: Annotated[Mapping[str, int], FrozenMap] = FrozenMap()
+    """How many units of each id in `item_ids` arrived, keyed by the same id, such as
+    `{"torch": 6, "magic-item-0003": 1}`. A purchase of one lot of torches gives `{"torch": 6}`, and so does a grant
+    of six torches. Every magic item and valuable is one unit of its own id. Word a line from it with `item_names` and
+    `item_names_plural`, as in "Wren acquires 6 torches". It's empty on an event that moved only coins, and on an
+    event written by osrlib 2.18.0 or earlier."""
     coins_gp_value: int = 0
     """The coins acquired, converted to their value in gold pieces, and zero when only items
     changed hands."""
@@ -3028,6 +3040,10 @@ class TimeAdvancedEvent(Event):
     `GameSession.clock.rounds`."""
 
 
+_PARTY_FALLEN_REASON = "the party has fallen"
+"""The `reason` every `GameOverEvent` has, which its `cause` names as `"party_fallen"`."""
+
+
 class GameOverEvent(Event):
     """No party member is left standing, and the session has ended.
 
@@ -3055,8 +3071,20 @@ class GameOverEvent(Event):
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: it's the party's ending."""
     reason: str
-    """Why the session ended, as a short phrase. Every ending has the same reason, that the party
-    has fallen. What killed them is in the events just before it."""
+    """Why the session ended, as an English phrase, `"the party has fallen"`. Every ending has the same reason. Match
+    on `cause` instead, which is a fixed value. What killed the party is in the events just before it."""
+    cause: Literal["party_fallen"] | None = None
+    """Why the session ended, as a value a program can match on: `"party_fallen"` when no member is left standing,
+    which is every ending. An event written by osrlib 2.18.0 or earlier has no `cause`, and osrlib fills it in when
+    it reads the event, from the `reason` that version wrote. It's `None` only for a `reason` osrlib never wrote."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _cause_from_the_reason(cls, data: Any) -> Any:
+        """Give an event from an older log the `cause` its `reason` stands for."""
+        if isinstance(data, dict) and data.get("cause") is None and data.get("reason") == _PARTY_FALLEN_REASON:
+            return {**data, "cause": "party_fallen"}
+        return data
 
 
 class DiceRolledEvent(Event):

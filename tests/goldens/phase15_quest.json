@@ -225,6 +225,9 @@
       "item_names_plural": {
         "votive_idol": "Votive idols of jade"
       },
+      "item_quantities": {
+        "votive_idol": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -332,6 +335,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -413,6 +417,9 @@
       },
       "item_names_plural": {
         "torch": "torches"
+      },
+      "item_quantities": {
+        "torch": 6
       },
       "origin": "grant",
       "valuable_names": {},

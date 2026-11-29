@@ -181,6 +181,7 @@
       "visibility": "referee"
     },
     {
+      "cause": "party_fallen",
       "code": "session.game_over",
       "event_type": "game_over",
       "reason": "the party has fallen",

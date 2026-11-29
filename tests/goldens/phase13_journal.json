@@ -162,6 +162,9 @@
       "item_names_plural": {
         "silver_dagger": "silver daggers"
       },
+      "item_quantities": {
+        "silver_dagger": 1
+      },
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},

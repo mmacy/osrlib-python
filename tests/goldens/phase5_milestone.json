@@ -1605,6 +1605,9 @@
       "item_names_plural": {
         "valuable-0005": "pieces of jewellery"
       },
+      "item_quantities": {
+        "valuable-0005": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1630,6 +1633,9 @@
       },
       "item_names_plural": {
         "valuable-0006": "pieces of jewellery"
+      },
+      "item_quantities": {
+        "valuable-0006": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -1660,6 +1666,10 @@
         "valuable-0002": "gems",
         "valuable-0003": "gems"
       },
+      "item_quantities": {
+        "valuable-0002": 1,
+        "valuable-0003": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1688,6 +1698,10 @@
       "item_names_plural": {
         "valuable-0001": "gems",
         "valuable-0004": "gems"
+      },
+      "item_quantities": {
+        "valuable-0001": 1,
+        "valuable-0004": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -1806,6 +1820,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1826,6 +1841,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1846,6 +1862,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1866,6 +1883,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2773,6 +2791,16 @@
         "torch": "torches",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "arrows": 20,
+        "chainmail": 1,
+        "dagger": 1,
+        "long_bow": 1,
+        "rations_standard": 14,
+        "sword": 1,
+        "torch": 12,
+        "waterskin": 2
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2793,6 +2821,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2818,6 +2847,9 @@
       },
       "item_names_plural": {
         "valuable-0009": "gems"
+      },
+      "item_quantities": {
+        "valuable-0009": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -2847,6 +2879,10 @@
       "item_names_plural": {
         "valuable-0007": "gems",
         "valuable-0008": "gems"
+      },
+      "item_quantities": {
+        "valuable-0007": 1,
+        "valuable-0008": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -4172,6 +4208,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4198,6 +4235,9 @@
       "item_names_plural": {
         "jade-idol": "Jade Idols of the Barrow King"
       },
+      "item_quantities": {
+        "jade-idol": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4218,6 +4258,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4238,6 +4279,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4420,6 +4462,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},

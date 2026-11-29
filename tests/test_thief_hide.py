@@ -710,7 +710,8 @@ def _digest(game: GameSession) -> str:
     events' `ranks`, `front_rank`, and `group_front_ranks`, `BattleStartedEvent`'s `advance_feet`,
     `group_distance_feet`, and `group_member_ids`, every `PartyLineMovedEvent`, and every `PartyRanksChangedEvent`
     (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492). It leaves out the group events' labels and
-    living counts (#562), and the condition events' `target_dead` and `target_petrified` (#541).
+    living counts (#562), and the condition events' `target_dead` and `target_petrified` (#541), and
+    `ItemAcquiredEvent.item_quantities` and `GameOverEvent.cause` (#252).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -751,6 +752,11 @@ def _digest(game: GameSession) -> str:
         # no draw, so they are left out whatever their values, as the rank fields are.
         for key in _GROUP_FIELDS.get(event["event_type"], ()):
             event.pop(key, None)
+        # An acquisition's quantities restate what it lists and take no draw (#252).
+        if event["event_type"] == "item_acquired":
+            del event["item_quantities"]
+        if event["event_type"] == "game_over":
+            del event["cause"]
         # The condition events' flags restate the creature's conditions, which the same log states, and take no draw.
         if event["event_type"] in ("condition_gained", "condition_removed"):
             del event["target_dead"]

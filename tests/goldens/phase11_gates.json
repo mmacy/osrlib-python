@@ -182,6 +182,10 @@
         "brass_key": "Brass keys",
         "toll_token": "Ferryman's tokens"
       },
+      "item_quantities": {
+        "brass_key": 1,
+        "toll_token": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -312,6 +316,9 @@
       },
       "item_names_plural": {
         "silver_seal": "Silver seals"
+      },
+      "item_quantities": {
+        "silver_seal": 1
       },
       "origin": "treasure",
       "valuable_names": {},

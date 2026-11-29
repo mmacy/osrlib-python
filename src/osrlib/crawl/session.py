@@ -104,6 +104,7 @@ print(restored.view(Visibility.PLAYER) == view)
 # command handlers are at the bottom of this module.
 
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, Protocol, overload
 
@@ -2503,7 +2504,7 @@ class GameSession:
         events: list[Event] = [BattleEndedEvent(code="battle.ended.defeat")] if self.battle is not None else []
         events.extend(encounter_module._abandon_encounter(self))
         self.mode = SessionMode.GAME_OVER
-        events.append(GameOverEvent(reason="the party has fallen"))
+        events.append(GameOverEvent(reason="the party has fallen", cause="party_fallen"))
         return events
 
     # ------------------------------------------------------------------ views
@@ -2648,7 +2649,11 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
         granted_goods = list(granted)
     return [], [
         ItemAcquiredEvent(
-            character_id=_member_id(member), item_ids=item_ids, origin="grant", **_item_name_fields(granted_goods)
+            character_id=_member_id(member),
+            item_ids=item_ids,
+            item_quantities=Counter(item_ids),
+            origin="grant",
+            **_item_name_fields(granted_goods),
         )
     ]
 

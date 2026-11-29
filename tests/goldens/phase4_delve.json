@@ -1442,6 +1442,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1489,6 +1490,15 @@
         "torch": "torches",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "iron_spikes": 12,
+        "rations_standard": 7,
+        "sword": 1,
+        "tinder_box": 1,
+        "torch": 24,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1509,6 +1519,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1544,6 +1555,12 @@
         "sword": "swords",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "rations_standard": 7,
+        "sword": 1,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1564,6 +1581,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1599,6 +1617,12 @@
         "sword": "swords",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "leather": 1,
+        "rations_standard": 7,
+        "sword": 1,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1619,6 +1643,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1654,6 +1679,12 @@
         "rations_standard": "standard rations",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "mace": 1,
+        "rations_standard": 7,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1674,6 +1705,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1705,6 +1737,11 @@
         "dagger": "daggers",
         "rations_standard": "standard rations",
         "waterskin": "waterskins"
+      },
+      "item_quantities": {
+        "dagger": 1,
+        "rations_standard": 7,
+        "waterskin": 1
       },
       "origin": "purchase",
       "valuable_names": {},
@@ -3017,6 +3054,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3037,6 +3075,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3057,6 +3096,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3077,6 +3117,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3097,6 +3138,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
