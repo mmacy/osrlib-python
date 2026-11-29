@@ -671,12 +671,12 @@ class SetPartyColumns(Command):
 
     Rejections:
         - `session.command.wrong_mode` - an encounter or battle is underway, or the session has ended.
-        - `exploration.party.bad_columns` - `columns` is less than 1 or more than the living members. The
-          `columns` param is the number sent, and `max_columns` is the number of living members.
+        - `exploration.party.bad_columns` - `columns` is less than 1 or more than the members in the party, the
+          dead included. The `columns` param is the number sent, and `max_columns` is the number of members.
 
     Events:
         A [`PartyColumnsSetEvent`][osrlib.crawl.events.PartyColumnsSetEvent] with the new setting.
-        [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and
+        [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and in an encounter
         [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width it gives where the
         party stands.
 
@@ -726,9 +726,12 @@ class SetPartyColumns(Command):
 
     command_type: Literal["set_party_columns"] = "set_party_columns"
     columns: int | None = None
-    """How many members stand side by side at most, from 1 to the number of living members, or `None` to stand
-    as many abreast as the space allows, which is how a party stands until it sends this command. The session
-    refuses any other number with `exploration.party.bad_columns`."""
+    """How many members stand side by side at most, from 1 to the number of members in the party, or `None` to
+    stand as many abreast as the space allows, which is how a party stands until it sends this command. The bound
+    counts the dead, because a dead member keeps a place in the party until a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes them out, and can be raised. So a setting sent while
+    every member lived can be sent again after a death. A rank never holds more members than are living. The
+    session refuses any other number with `exploration.party.bad_columns`."""
 
 
 class OpenDoor(Command):

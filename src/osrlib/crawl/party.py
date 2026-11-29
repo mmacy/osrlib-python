@@ -123,8 +123,8 @@ class Party(_Model):
     Set it with [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] in town or while exploring. Don't assign
     it directly, so the change is logged and a replay reproduces it. It lasts until the next `SetPartyColumns`, across
     battles, and it's saved with the party. A save written before osrlib had the field loads with it unset. A number
-    larger than the living members does no harm: a rank never holds more members than there are.
-    [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and
+    larger than the living members, as after a death, does no harm: a rank never holds more members than there are.
+    [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows it, and in an encounter
     [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width it gives where the party
     stands."""
 
@@ -251,7 +251,7 @@ class Party(_Model):
         rates = [member.movement_rate(ruleset) for member in self.living_members()]
         return min(rates, default=0)
 
-    def ranks(self, width: int) -> list[list[Character]]:
+    def ranks(self, width: int | None) -> list[list[Character]]:
         """Chunk the living members into combat ranks of `width`, in marching order.
 
         A rank is one row of the formation. The first `width` living members stand in front and
@@ -259,25 +259,27 @@ class Party(_Model):
         with a width it works out from the space the party stands in, so you rarely choose a width
         yourself. Call it to draw the formation, or to find out who is in front outside a fight.
         When the party has chosen its [`columns`][osrlib.crawl.party.Party.columns], a rank holds
-        no more than that many members, whatever `width` you pass, so `ranks(view.formation_width)`
-        gives the marching-order ranks the session uses.
+        no more than that many members, whatever `width` you pass. So pass
+        [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] as it is, `None` included,
+        to get the marching-order ranks the session uses.
 
         The ranks aren't stored. Each call works them out again, so when a front-rank member dies,
         the next living member is in front from the next call on.
 
         Args:
-            width: How many characters stand side by side. In a battle, the session works this out
-                from the width of the space the party stands in (see
+            width: How many characters stand side by side, or `None` for no limit. In a battle, the
+                session works this out from the width of the space the party stands in (see
                 [`FIGHTER_FRONTAGE_FEET`][osrlib.crawl.battle.FIGHTER_FRONTAGE_FEET]) while the
-                `formation_width_limit` ruleset option is on, and puts the whole party in one rank
-                when it's off.
+                `formation_width_limit` ruleset option is on, and passes `None` when it's off and the
+                party has no `columns`.
 
         Returns:
-            The ranks, front first, each `width` wide, or `columns` wide when that's smaller. The
-                last rank contains the remainder and can be shorter. Empty when nobody is alive.
+            The ranks, front first, each `width` wide, or `columns` wide when that's smaller. With
+                `width` and `columns` both `None`, every living member stands in one rank. The last
+                rank contains the remainder and can be shorter. Empty when nobody is alive.
 
         Raises:
-            ValueError: If `width` is not positive.
+            ValueError: If `width` is a number that is not positive.
 
         Examples:
             ```python
@@ -307,11 +309,13 @@ class Party(_Model):
             # 2 ['Brand']
             ```
         """
-        if width < 1:
+        if width is not None and width < 1:
             raise ValueError(f"rank width must be positive, got {width}")
         if self.columns is not None:
-            width = min(width, self.columns)
+            width = self.columns if width is None else min(width, self.columns)
         living = self.living_members()
+        if width is None:
+            return [living] if living else []
         return [living[index : index + width] for index in range(0, len(living), width)]
 
     def reorder(self, character_ids: Sequence[str]) -> None:

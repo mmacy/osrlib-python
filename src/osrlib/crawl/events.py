@@ -259,9 +259,10 @@ class PartyColumnsSetEvent(Event):
 
     Emitted by [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns]. The setting is
     [`Party.columns`][osrlib.crawl.party.Party.columns]. Nobody moves when it changes, because the command is sent
-    outside an encounter, where the ranks are only the marching order cut into rows. Read
-    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] after it for the width of each rank where
-    the party stands.
+    outside an encounter, where the ranks are only the marching order cut into rows.
+    [`PlayerView.party_columns`][osrlib.crawl.views.PlayerView.party_columns] shows the setting after it, and
+    [`PlayerView.rank_width`][osrlib.crawl.views.PlayerView.rank_width] shows the width of each rank once an
+    encounter opens.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.party.columns_set"})

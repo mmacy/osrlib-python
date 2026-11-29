@@ -2068,7 +2068,7 @@ class PlayerView(_Model):
     party_columns_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`SetPartyColumns`][osrlib.crawl.commands.SetPartyColumns] now, for each value
     it can take, keyed by the value: `"none"` for `columns=None`, then `"1"`, `"2"`, and so on up to the number of
-    living members.
+    members in the party, the dead included, so the current setting always has a key.
 
     Read it to offer a choice of formation with the choices the session would refuse disabled. Each value is a tuple
     of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `SetPartyColumns`
@@ -2079,17 +2079,20 @@ class PlayerView(_Model):
     isn't a key gets `exploration.party.bad_columns`. A `PlayerView` that osrlib 2.16.0 built has no
     `party_columns_rejections`, and it validates with the map empty."""
     rank_width: int | None = None
-    """How many members stand side by side in each rank of the party where it stands now, or `None` when nothing
+    """How many members stand side by side in each rank of the party, or `None` when nothing the players know
     limits a rank.
 
-    It's the smaller of `party_columns` and the space's width, which is
-    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width] in an encounter. In a
-    dungeon, with `party_columns` unset, it's the space's width. In town, there's no space to measure, so it's
-    `party_columns`. With the ruleset's `formation_width_limit` flag off, the space has no limit, so it's
-    `party_columns` too. The marching-order ranks are the living members cut into rows this wide, and in a battle the
-    ranks toward each group ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this
-    wide. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with it to draw the marching order. A `PlayerView` that
-    osrlib 2.16.0 built has no `rank_width`, and it validates with `None`."""
+    In an encounter or a battle, it's the smaller of `party_columns` and the space's width,
+    [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width], so it's the space's width
+    when `party_columns` is unset. With the ruleset's `formation_width_limit` flag off, the space has no limit, so
+    it's `party_columns`. The ranks toward each group
+    ([`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks]) are rows at most this wide.
+
+    Outside an encounter, in town and while exploring, it's `party_columns`, so `None` when that's unset. The
+    session measures the space from cells the party may not have seen yet, so the view shows the space's width only
+    where `EncounterView.formation_width` already shows it. Call [`Party.ranks`][osrlib.crawl.party.Party.ranks] with
+    it to draw the marching order: with `None`, every living member stands in one rank, capped by `party_columns`.
+    A `PlayerView` that osrlib 2.16.0 built has no `rank_width`, and it validates with `None`."""
     location: PartyLocation
     """Where the party is: the town, or a dungeon cell with its facing."""
     clock_rounds: int
@@ -2831,7 +2834,8 @@ def build_player_view(session) -> PlayerView:
         party=members,
         party_columns=session.party.columns,
         party_columns_rejections=_party_columns_offers(session),
-        rank_width=_rank_width(session),
+        # Outside an encounter the space's width would describe cells the party may not have seen.
+        rank_width=_rank_width(session) if session.encounter is not None else session.party.columns,
         location=session.dungeon_state.location,
         clock_rounds=session.clock.rounds,
         mode=session.mode.value,
@@ -2884,7 +2888,7 @@ def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
 
 def _party_columns_offers(session) -> dict[str, tuple[Rejection, ...]]:
     """The view's `party_columns_rejections`, from the check `SetPartyColumns` runs."""
-    values: list[int | None] = [None, *range(1, len(session.party.living_members()) + 1)]
+    values: list[int | None] = [None, *range(1, len(session.party.members) + 1)]
     return {
         "none" if value is None else str(value): tuple(_party_columns_rejections(session, value)) for value in values
     }

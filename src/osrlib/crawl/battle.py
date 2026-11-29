@@ -1724,11 +1724,7 @@ def _party_ranks(session) -> list[list]:
     and `_ally_protection_bonus`). Every rule that measures reach reads the ranks toward each group by distance
     (see `_ranks_toward`).
     """
-    width = _rank_width(session)
-    living = session.party.living_members()
-    if width is None:
-        return [living] if living else []
-    return session.party.ranks(width)
+    return session.party.ranks(_rank_width(session))
 
 
 def _ally_protection_bonus(session, defender, group=None) -> int:

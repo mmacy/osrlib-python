@@ -157,7 +157,9 @@ def _party_columns_rejections(session, columns: int | None) -> list[Rejection]:
                 params={"command": SetPartyColumns.model_fields["command_type"].default, "mode": session.mode.value},
             )
         ]
-    most = len(session.party.living_members())
+    # Every member counts, the dead too: a dead member keeps a place in the party and can be raised, so the
+    # current setting stays sendable after a death.
+    most = len(session.party.members)
     if columns is not None and not 1 <= columns <= most:
         return [Rejection(code="exploration.party.bad_columns", params={"columns": columns, "max_columns": most})]
     return []
