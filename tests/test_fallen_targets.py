@@ -181,15 +181,15 @@ class TestBurningAFallenRegenerator:
         )
         assert game.member(named(game, HILD[0])).inventory.carried_item("oil_flask") is None
 
-    def test_the_oil_burns_the_body_again_as_the_round_ends(self):
-        """The douse that deals the second round of damage expires when the clock advances at the end of the round."""
+    def test_the_oil_burns_the_body_again_at_the_end_of_the_next_round(self):
+        """The douse that deals the second round of damage expires at the end of the round after the throw (#480)."""
         game = fight(hp=40)
         body = fell(game)
         grant(game, HILD[0], "oil_flask")
 
-        events = play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask"))
+        (first,) = damage_to(play(game, at_body(game, HILD[0], "use_item", body, item_id="oil_flask")), body)
+        (second,) = damage_to(play(game), body)
 
-        first, second = damage_to(events, body)
         assert first.attacker_id == named(game, HILD[0])
         assert first.non_regenerable and second.non_regenerable
         assert game.combatant(body).nonregen_damage == first.amount + second.amount

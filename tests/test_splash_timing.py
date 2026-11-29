@@ -1,0 +1,90 @@
+"""When a thrown flask's second die of damage lands in a battle (#480).
+
+The OSE SRD's splash weapon quality (Weapons and Armour): "On a successful attack, the container smashes and douses
+the target with the liquid. The listed damage is inflicted for two rounds, as the liquid drips off." osrlib deals the
+first die when the flask hits and the second at the end of the next round, so a target that survives the first die has
+a round to act. A flask whose first die kills its target deals no second die. A flask thrown at a fallen creature
+(#508) burns it on the throw and again at the end of the next round. In 2.16.0 both dice landed in the round of the
+hit, because the douse expired when that round's clock advanced.
+"""
+
+from osrlib.core.effects import Condition, has_condition
+from osrlib.core.events import DamageDealtEvent
+from osrlib.crawl.commands import GrantItem, SpawnMonsters
+from osrlib.crawl.session import GameSession
+from positions_fixtures import HILD, OSRIC, battle, declare, group_id, hold_monsters, named, play, strike
+
+
+def damage_to(events, target_id: str) -> list[DamageDealtEvent]:
+    return [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == target_id]
+
+
+def throw_until_it_hits(game: GameSession, item_id: str = "oil_flask") -> tuple[str, list]:
+    """Hild throws flasks at the first monster until one hits, and returns that monster and the round's events."""
+    target = game.encounter.groups[0].monster_ids[0]
+    hild = named(game, HILD[0])
+    for _ in range(20):
+        events = play(game, declare(hild, "use_item", item_id=item_id, target_group_id=group_id(game)))
+        if damage_to(events, target):
+            return target, events
+    raise AssertionError("precondition: a flask hit")
+
+
+def flask_battle(
+    template_id: str, item_id: str = "oil_flask", *, distance: int = 10, first_seed: int = 0
+) -> GameSession:
+    game = battle(roster=(HILD, OSRIC), template_id=template_id, count=1, distance=distance, first_seed=first_seed)
+    assert game.execute(GrantItem(character_id=named(game, HILD[0]), item_id=item_id, quantity=20)).accepted
+    hold_monsters(game)
+    return game
+
+
+class TestTheSecondDie:
+    def test_it_lands_at_the_end_of_the_next_round(self):
+        game = flask_battle("ogre")
+        ogre, hit_round = throw_until_it_hits(game)
+        assert has_condition(game.combatant(ogre), Condition.DEAD) is False, "precondition: the ogre survived the hit"
+
+        (first,) = damage_to(hit_round, ogre)
+        assert first.attacker_id == named(game, HILD[0])
+        (second,) = damage_to(play(game), ogre)
+        assert second.attacker_id is None
+        assert "fire" in second.keys
+        assert damage_to(play(game), ogre) == []
+
+    def test_a_target_the_first_die_kills_takes_no_second_die(self):
+        """A far goblin keeps the battle running after the near one dies to the first die."""
+        for first_seed in range(0, 60):
+            game = flask_battle("goblin", first_seed=first_seed)
+            assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=120)).accepted
+            hold_monsters(game)
+            goblin, hit_round = throw_until_it_hits(game)
+            if has_condition(game.combatant(goblin), Condition.DEAD):
+                break
+        else:
+            raise AssertionError("precondition: a first die killed the goblin")
+        assert len(damage_to(hit_round, goblin)) == 1
+
+        assert damage_to(play(game), goblin) == []
+        assert not game.ledger.active_on(goblin, "splash_douse")
+
+
+class TestAFlaskAtABody:
+    def test_it_burns_on_the_throw_and_at_the_end_of_the_next_round(self):
+        game = flask_battle("goblin", distance=5)
+        assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=120)).accepted
+        hold_monsters(game)
+        goblin = game.encounter.groups[0].monster_ids[0]
+        osric = named(game, OSRIC[0])
+        for _ in range(30):
+            if has_condition(game.combatant(goblin), Condition.DEAD):
+                break
+            play(game, strike(game, osric))
+        assert has_condition(game.combatant(goblin), Condition.DEAD), "precondition: Osric felled the goblin"
+        throw = declare(named(game, HILD[0]), "use_item", item_id="oil_flask", target_group_id=group_id(game))
+
+        first = damage_to(play(game, throw.model_copy(update={"targets": (goblin,)})), goblin)
+        second = damage_to(play(game), goblin)
+
+        assert len(first) == len(second) == 1
+        assert first[0].attacker_id == named(game, HILD[0]) and second[0].attacker_id is None

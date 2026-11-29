@@ -6273,11 +6273,12 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
 
 
 def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> list[Event]:
-    """Resolve a flask thrown at a fallen creature: no attack roll, the first damage, and the second at the next round.
+    """Resolve a flask thrown at a fallen creature: no attack roll, the first damage, and the second a round later.
 
     The flask lands without a roll, as any blow at a body does (see `_strike_fallen`). On damage, the douse that deals
-    the second round of damage attaches, as it does after a hit on a living creature, so burning oil burns the body
-    twice.
+    the second round of damage attaches, so burning oil burns the body on the throw and again at the end of the next
+    round. A hit on a living creature attaches the douse only when the creature survives the first die (see
+    `resolve_splash_attack`), whereas the body was dead before the throw.
     """
     context = AttackContext(distance_feet=_member_distance(session, member.id, group), lit=True)
     names = _item_name_fields([template])
