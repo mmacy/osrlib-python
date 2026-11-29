@@ -1,9 +1,10 @@
 """A key that opens a door's lock (issue #490).
 
-`DoorSpec.key_item_id` names the item that opens the lock. While any member carries it, the dead included, `OpenDoor` and `ForceDoor`
-pass the lock check, and the accepted command unlocks the door with an `exploration.door.unlocked` event that names the
-key holder, before the door's own event. The SRD has no keys, so this is an authoring fact. The tests play in the vault
-of `attempt_fixtures`, whose hall has a north door with no lock and an east door with a lock.
+`DoorSpec.key_item_id` names the item that opens the lock. While any member carries it, the dead included, `OpenDoor`
+and `ForceDoor` pass the lock check, and the accepted command unlocks the door with an `exploration.door.unlocked` event
+that names the member who turns the key, before the door's own event. The SRD has no keys, so this is an authoring
+fact. The tests play in the vault of `attempt_fixtures`, whose hall has a north door with no lock and an east door with
+a lock.
 """
 
 import json
