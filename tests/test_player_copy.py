@@ -696,6 +696,30 @@ _allow(
     "MemberRemovedEvent.given_to",
 )
 _allow(
+    "party member ids, group ids, and monster ids that the session's allocator mints, or a party member's id, as keys,"
+    " values, or rows of the battle's positions and ranks, never authored",
+    "BattleStartedEvent.advance_feet",
+    "BattleStartedEvent.group_distance_feet",
+    "BattleStartedEvent.group_member_ids",
+    "GroupMovedEvent.ranks",
+    "GroupMovedEvent.front_rank",
+    "GroupMovedEvent.group_front_ranks",
+    "MemberMovedEvent.ranks",
+    "MemberMovedEvent.front_rank",
+    "MemberMovedEvent.group_front_ranks",
+    "MemberWithdrewEvent.ranks",
+    "MemberWithdrewEvent.front_rank",
+    "MemberWithdrewEvent.group_front_ranks",
+    "PartyLineMovedEvent.advance_feet",
+    "PartyLineMovedEvent.group_distance_feet",
+    "PartyRanksChangedEvent.ranks",
+    "PartyRanksChangedEvent.front_rank",
+    "PartyRanksChangedEvent.group_front_ranks",
+    "MonsterFledEvent.source_group_id",
+    "MonsterFledEvent.monster_ids",
+    "MonstersLeftBehindEvent.monster_ids",
+)
+_allow(
     "a value from a fixed set that osrlib defines, like a direction, a kind, or an outcome",
     "DamageDealtEvent.keys",
     "DamageAbsorbedEvent.keys",
