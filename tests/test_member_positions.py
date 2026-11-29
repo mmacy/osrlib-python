@@ -35,7 +35,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl import battle as battle_module
 from osrlib.crawl.battle import BattleState, group_front_rank, member_distance_feet
 from osrlib.crawl.commands import AnyCommand, ResolveBattleRound, SessionMode, SpawnMonsters
-from osrlib.crawl.events import MemberMovedEvent, parse_any_event
+from osrlib.crawl.events import MemberMovedEvent, PartyLineMovedEvent, parse_any_event
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from positions_fixtures import (
@@ -534,8 +534,8 @@ class TestTheRanksTowardAGroup:
 class TestThePartyLineMovesBack:
     """At the end of the party's movement step, when every living member who isn't invisible stands behind the party
     line, the line moves back to the foremost of them. Every advance and every group's distance grow by the same
-    number of feet, so no distance between a member and a group changes, and no event reports it. A group can then
-    close on the party as usual.
+    number of feet, so no distance between a member and a group changes, and a `PartyLineMovedEvent` reports it. A
+    group can then close on the party as usual.
     """
 
     def test_a_lone_withdrawal_that_takes_the_whole_party_behind_the_line_moves_the_line_back(self):
@@ -554,6 +554,10 @@ class TestThePartyLineMovesBack:
         assert group_moves(events) == [], "nobody moved toward or away from anyone"
         assert advances(game) == {hild: 0, osric: -10, nim: -20, aelin: -10, wren: -30, tam: -10}
         assert game.encounter.groups[0].distance_feet == 50
+        (line,) = [event for event in events if isinstance(event, PartyLineMovedEvent)]
+        assert line.feet == 10
+        assert line.advance_feet == advances(game)
+        assert line.group_distance_feet == {group_id(game): 50}
         distances = {member_id: member_distance_feet(game, member_id, group_id(game)) for member_id in advances(game)}
         assert distances == {hild: 50, osric: 60, nim: 70, aelin: 60, wren: 80, tam: 60}
 

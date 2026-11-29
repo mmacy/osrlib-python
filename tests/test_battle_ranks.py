@@ -1,0 +1,439 @@
+"""Acceptance tests for the party's ranks in the player view (#440) and on the movement events (#439).
+
+bxvtt plays a battle round back event by event on a board, and draws only what the engine states. #440 asks for every
+row of the party's ranks in `EncounterView.ranks` and `BattleRoundPreview.ranks`. #439 asks for the ranks on each
+movement event, and for an event when the party line moves back, so a client that starts from the view before a round
+and applies the round's events arrives at the view after it.
+
+The battles are the positions fixtures' walk-through battles, built by command. A hall two cells square gives a
+formation four wide, so the six members stand in two rows before anyone moves.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.events import Visibility
+from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.battle import BattleRoundPreview, preview_battle_round
+from osrlib.crawl.commands import SpawnMonsters
+from osrlib.crawl.events import (
+    GroupMovedEvent,
+    MemberMovedEvent,
+    MemberWithdrewEvent,
+    PartyLineMovedEvent,
+    parse_any_event,
+)
+from osrlib.crawl.views import EncounterView, PlayerView
+from osrlib.messages import format_message
+from positions_fixtures import (
+    HILD,
+    NIM,
+    attach,
+    battle,
+    close,
+    declare,
+    group_id,
+    hall,
+    hold_monsters,
+    named,
+    play,
+)
+
+VIEW_2_14_1 = Path(__file__).parent / "saves" / "view_battle_ranks_player_view_2.14.1.json"
+"""The player view of a battle in the hall after Hild closed on two goblins, dumped as JSON by osrlib 2.14.1, which
+had no `ranks` field."""
+
+INVISIBLE = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE, permanent=True)
+
+
+def encounter(game) -> EncounterView:
+    view = game.view(Visibility.PLAYER).encounter
+    assert view is not None
+    return view
+
+
+def ids(game, *names: str) -> tuple[str, ...]:
+    return tuple(named(game, name) for name in names)
+
+
+def withdraw(member_id: str, move: str = "fighting_withdrawal", replacement_id: str | None = None):
+    return declare(member_id, "move", move=move, replacement_id=replacement_id)
+
+
+def in_hall(**battle_args):
+    game = battle(adventure=hall(), **battle_args)
+    assert encounter(game).formation_width == 4, "precondition: the hall's formation is four wide"
+    return game
+
+
+# ---------------------------------------------------------------------- #440: the ranks in the view
+
+
+class TestTheRanksInTheView:
+    def test_before_anyone_moves_the_rows_are_the_marching_order_ranks(self):
+        game = in_hall()
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        view = encounter(game)
+
+        assert view.ranks == ((hild, osric, nim, aelin), (wren, tam))
+        assert view.front_rank == view.ranks[0]
+
+    def test_a_member_who_closes_alone_has_a_row_of_their_own(self):
+        game = in_hall()
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        play(game, close(game, nim))
+
+        view = encounter(game)
+        assert view.ranks == ((nim,), (hild, osric, aelin, wren), (tam,))
+        assert view.front_rank == (nim,)
+
+    def test_a_member_who_withdraws_stands_in_a_row_behind(self):
+        game = in_hall()
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        play(game, withdraw(hild))
+
+        assert encounter(game).ranks == ((osric, nim, aelin, wren), (tam,), (hild,))
+
+    def test_a_dead_member_has_no_row_and_a_statue_keeps_theirs(self):
+        game = in_hall()
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+        game.member(osric).conditions = (ActiveCondition(condition=Condition.DEAD, effect_id="effect-9901"),)
+        game.member(nim).conditions = (ActiveCondition(condition=Condition.PETRIFIED, effect_id="effect-9902"),)
+
+        view = encounter(game)
+
+        assert view.ranks == ((hild, nim, aelin, wren), (tam,))
+        assert view.front_rank == view.ranks[0]
+
+    def test_an_invisible_member_keeps_their_row(self):
+        game = in_hall()
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+        attach(game, INVISIBLE, osric)
+
+        assert encounter(game).ranks == ((hild, osric, nim, aelin), (wren, tam))
+
+    def test_outside_a_battle_the_rows_are_the_marching_order_ranks(self):
+        game = in_hall(engage=False)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        view = encounter(game)
+
+        assert not view.in_battle
+        assert view.ranks == ((hild, osric, nim, aelin), (wren, tam))
+        assert view.front_rank == view.ranks[0]
+
+    def test_with_no_width_limit_each_distance_is_one_row(self):
+        game = battle(adventure=hall(), ruleset=Ruleset(formation_width_limit=False))
+        assert encounter(game).formation_width is None, "precondition: no width limit"
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        assert encounter(game).ranks == ((hild, osric, nim, aelin, wren, tam),)
+        play(game, close(game, nim), withdraw(tam))
+
+        assert encounter(game).ranks == ((nim,), (hild, osric, aelin, wren), (tam,))
+
+    def test_the_rows_measure_toward_the_nearest_group(self):
+        """Hild closes on the far group alone. The near group stays nearest, so the rows are the rows toward it."""
+        game = in_hall(distance=30)
+        assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40)).accepted
+        assert len(game.encounter.groups) == 2, "precondition: the far group joined the battle"
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        play(game, close(game, hild, group=group_id(game, 1)))
+
+        view = encounter(game)
+        assert view.advance_feet[hild] == 20, "precondition: Hild stopped short of the near group"
+        assert view.ranks == ((hild,), (osric, nim, aelin, wren), (tam,))
+        near, far = view.groups
+        assert near.front_rank == () and far.front_rank == ()
+
+    def test_a_view_from_2_14_1_validates_with_the_rows_empty(self):
+        view = PlayerView.model_validate_json(VIEW_2_14_1.read_text())
+
+        assert view.encounter is not None and view.encounter.front_rank, (
+            "precondition: the 2.14.1 view has a front rank"
+        )
+        assert view.encounter.ranks == ()
+
+
+class TestTheRanksInThePreview:
+    def test_a_plan_with_no_move_gives_the_views_rows(self):
+        game = in_hall()
+
+        preview = preview_battle_round(game, [declare(named(game, "Hild"))])
+
+        assert preview.ranks == encounter(game).ranks
+
+    def test_the_rows_follow_the_planned_moves(self):
+        game = in_hall()
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+        plan = [close(game, nim), withdraw(hild)]
+
+        preview = preview_battle_round(game, plan)
+        play(game, *plan)
+
+        assert preview.ranks == ((nim,), (osric, aelin, wren, tam), (hild,))
+        assert preview.ranks == encounter(game).ranks
+
+    def test_a_trade_shows_in_the_order_within_a_row(self):
+        game = in_hall()
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        preview = preview_battle_round(game, [withdraw(osric, replacement_id=wren)])
+
+        assert preview.ranks == ((hild, wren, nim, aelin), (tam,), (osric,))
+
+    def test_a_preview_from_2_14_1_parses_with_the_rows_empty(self):
+        game = in_hall()
+        document = preview_battle_round(game, []).model_dump(mode="json")
+        document.pop("ranks")
+
+        assert BattleRoundPreview.model_validate(document).ranks == ()
+
+
+# ---------------------------------------------------------------------- #439: the ranks on the movement events
+
+
+class Board:
+    """What a playback client knows: the positions and ranks it read from the view, updated from events alone.
+
+    It reads the view once, before the round, and from then on changes only what an event states.
+    """
+
+    def __init__(self, view: EncounterView):
+        self.advance_feet = dict(view.advance_feet)
+        self.distance_feet = {group.id: group.distance_feet for group in view.groups}
+        self.ranks = view.ranks
+        self.front_rank = view.front_rank
+        self.group_front_rank = {group.id: group.front_rank for group in view.groups}
+
+    def apply(self, event) -> None:
+        if isinstance(event, PartyLineMovedEvent):
+            self.advance_feet.update(event.advance_feet)
+            self.distance_feet.update(event.group_distance_feet)
+            return
+        if isinstance(event, MemberMovedEvent):
+            self.advance_feet[event.character_id] = event.advance_feet
+        elif isinstance(event, GroupMovedEvent):
+            self.distance_feet[event.group_id] = event.distance_feet
+        elif not isinstance(event, MemberWithdrewEvent):
+            return
+        self.ranks = event.ranks
+        self.front_rank = event.front_rank
+        self.group_front_rank.update(event.group_front_ranks)
+
+    def member_distance_feet(self) -> dict[str, dict[str, int]]:
+        return {
+            group: {member: distance - advance for member, advance in self.advance_feet.items()}
+            for group, distance in self.distance_feet.items()
+        }
+
+
+def as_view(view: EncounterView) -> dict:
+    """The parts of the view a board draws."""
+    return {
+        "advance_feet": dict(view.advance_feet),
+        "distance_feet": {group.id: group.distance_feet for group in view.groups},
+        "ranks": view.ranks,
+        "front_rank": view.front_rank,
+        "group_front_rank": {group.id: group.front_rank for group in view.groups},
+        "member_distance_feet": {group.id: dict(group.member_distance_feet) for group in view.groups},
+    }
+
+
+def as_board(board: Board) -> dict:
+    return {
+        "advance_feet": board.advance_feet,
+        "distance_feet": board.distance_feet,
+        "ranks": board.ranks,
+        "front_rank": board.front_rank,
+        "group_front_rank": board.group_front_rank,
+        "member_distance_feet": board.member_distance_feet(),
+    }
+
+
+def two_groups(seed_from: int = 0):
+    """The hall battle with goblins at 30' and a second, frightened group of goblins at 40' that runs."""
+    game = in_hall(distance=30, first_seed=seed_from)
+    assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40)).accepted
+    assert len(game.encounter.groups) == 2, "precondition: the second group joined the battle"
+    for index, monster_id in enumerate(game.encounter.groups[1].monster_ids):
+        game.combatant(monster_id).conditions = (
+            ActiveCondition(condition=Condition.AFRAID, effect_id=f"effect-990{index}"),
+        )
+    return game
+
+
+class TestPlayingARoundBackFromItsEvents:
+    def test_the_events_take_the_view_before_the_round_to_the_view_after_it(self):
+        """One round with every kind of move, applied to the earlier view's ranks and distances.
+
+        Nim and Wren are invisible. Nim closes on the near goblins, and Wren holds on the line. Every other member
+        falls back alone, and Osric names Wren to take his place, so the members the monsters can see all stand behind
+        the line and it moves back. The near goblins close, and the frightened goblins run.
+        """
+        game = two_groups()
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+        attach(game, INVISIBLE, nim)
+        attach(game, INVISIBLE, wren)
+        before = encounter(game)
+        near, far = (group.id for group in before.groups)
+
+        events = play(
+            game,
+            close(game, nim, group=near),
+            withdraw(hild),
+            withdraw(osric, replacement_id=wren),
+            withdraw(aelin),
+            withdraw(tam),
+        )
+
+        kinds = [type(event).__name__ for event in events]
+        assert "MemberMovedEvent" in kinds and "MemberWithdrewEvent" in kinds and "PartyLineMovedEvent" in kinds
+        closes = [event for event in events if isinstance(event, MemberMovedEvent) and event.move == "close"]
+        assert [event.character_id for event in closes] == [nim], "precondition: Nim closed in"
+        group_moves = {event.group_id: event.distance_feet for event in events if isinstance(event, GroupMovedEvent)}
+        assert set(group_moves) == {near, far}, "precondition: both groups moved"
+        line = next(event for event in events if isinstance(event, PartyLineMovedEvent))
+        assert line.feet == 10, "the line moved back to the foremost visible members, 10' behind it"
+
+        board = Board(before)
+        for event in events:
+            board.apply(event)
+
+        after = encounter(game)
+        assert after.ranks != before.ranks, "precondition: the ranks changed"
+        distances = {group.id: group.distance_feet for group in after.groups}
+        assert distances[near] < 30 + line.feet, "precondition: the near goblins closed"
+        assert distances[far] > 40 + line.feet, "precondition: the frightened goblins ran"
+        assert as_board(board) == as_view(after)
+
+    def test_a_group_that_closes_behind_the_line_moves_it_first(self):
+        """The goblins stand 10' from the line and passed Nim while Nim was invisible, so Nim stands 60' forward of the
+        line and holds it there. Hild stands 25' behind it and is the nearest member they can see. The goblins' close
+        toward Hild would end behind the line, so the line moves back first, and its event comes right before the
+        goblins' move.
+        The positions are set on the battle state, as `test_monster_reach.py` sets them for the same case."""
+        game = battle((HILD, NIM), distance=10)
+        hild, nim = ids(game, "Hild", "Nim")
+        game.battle.advance_feet.update({nim: 60, hild: -25})
+        before = encounter(game)
+
+        events = play(game)
+
+        line = next(index for index, event in enumerate(events) if isinstance(event, PartyLineMovedEvent))
+        assert events[line].feet == 10, "the goblins' 20' close from 10' ends 10' behind the line"
+        assert isinstance(events[line + 1], GroupMovedEvent), "the group's move follows the line's"
+        board = Board(before)
+        for event in events:
+            board.apply(event)
+        assert as_board(board) == as_view(encounter(game))
+
+    def test_a_round_with_no_movement_event_leaves_the_ranks_alone(self):
+        game = in_hall()
+        hold_monsters(game)
+        before = encounter(game)
+
+        events = play(game)
+
+        assert not [event for event in events if isinstance(event, (MemberMovedEvent, GroupMovedEvent))]
+        assert encounter(game).ranks == before.ranks
+
+
+class TestTheFieldsOnTheEvents:
+    def test_each_movement_event_gives_who_is_in_melee_after_the_move(self):
+        """Hild closes on goblins 25' away and joins the melee, which the view before the round can't say."""
+        game = in_hall(distance=25)
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        (move,) = [event for event in play(game, close(game, hild)) if isinstance(event, MemberMovedEvent)]
+
+        assert move.group_front_ranks == {group_id(game): (hild,)}
+        assert move.front_rank == (hild,)
+        assert move.ranks == ((hild,), (osric, nim, aelin, wren), (tam,))
+
+    def test_a_trade_gives_the_ranks_after_the_trade(self):
+        game = in_hall()
+        hold_monsters(game)
+        hild, osric, nim, aelin, wren, tam = ids(game, "Hild", "Osric", "Nim", "Aelin", "Wren", "Tam")
+
+        events = play(game, withdraw(osric, replacement_id=wren))
+
+        (moved,) = [event for event in events if isinstance(event, MemberMovedEvent)]
+        (trade,) = [event for event in events if isinstance(event, MemberWithdrewEvent)]
+        assert moved.ranks == ((hild, nim, aelin, wren), (tam,), (osric,)), "before the trade, in marching order"
+        assert trade.ranks == ((hild, wren, nim, aelin), (tam,), (osric,)), "after the trade"
+
+    def test_an_invisible_member_is_listed_as_the_view_lists_them(self):
+        """The fields name party members and the groups the view lists. An invisible member is in the view's rows,
+        so the events name them in the same place, and no monster id appears."""
+        game = in_hall(distance=25)
+        hold_monsters(game)
+        hild = named(game, "Hild")
+        attach(game, INVISIBLE, hild)
+
+        (move,) = [event for event in play(game, close(game, hild)) if isinstance(event, MemberMovedEvent)]
+
+        view = encounter(game)
+        assert move.ranks == view.ranks and move.front_rank == view.front_rank
+        assert dict(move.group_front_ranks) == {group.id: group.front_rank for group in view.groups}
+        party = {member.id for member in game.party.members}
+        named_ids = {member_id for row in move.ranks for member_id in row}
+        named_ids |= {member_id for row in move.group_front_ranks.values() for member_id in row}
+        assert named_ids <= party
+        assert set(move.group_front_ranks) == {group.id for group in view.groups}
+
+    def test_a_formation_move_gives_the_ranks_on_each_group_move(self):
+        game = in_hall()
+        hold_monsters(game)
+
+        events = play(game, *(withdraw(member.id) for member in game.party.members))
+
+        (move,) = [event for event in events if isinstance(event, GroupMovedEvent)]
+        assert move.ranks == encounter(game).ranks
+        assert move.group_front_ranks == {group_id(game): ()}
+
+    def test_the_line_event_parses_and_has_a_message(self):
+        event = PartyLineMovedEvent(feet=10, advance_feet={"pc-1": 0}, group_distance_feet={"group-1": 40})
+
+        assert parse_any_event(event.model_dump(mode="json")) == event
+        assert event.visibility is Visibility.PLAYER
+        assert format_message(event) == "The party gives ground, and its line moves 10' back."
+
+    @pytest.mark.parametrize(
+        "record",
+        [
+            {"event_type": "group_moved", "code": "battle.group.moved", "group_id": "group-1", "distance_feet": 30},
+            {
+                "event_type": "member_moved",
+                "code": "battle.member.moved",
+                "character_id": "pc-1",
+                "move": "close",
+                "advance_feet": 10,
+                "group_id": "group-1",
+                "distance_feet": 5,
+            },
+            {
+                "event_type": "member_withdrew",
+                "code": "battle.member.withdrew",
+                "character_id": "pc-1",
+                "replacement_id": "pc-2",
+            },
+        ],
+        ids=["group_moved", "member_moved", "member_withdrew"],
+    )
+    def test_an_event_from_2_14_1_parses_with_the_ranks_empty(self, record):
+        event = parse_any_event({**record, "visibility": "player"})
+
+        assert event.ranks == () and event.front_rank == () and event.group_front_ranks == {}

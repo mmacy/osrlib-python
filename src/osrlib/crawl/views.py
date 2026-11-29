@@ -1239,7 +1239,9 @@ class EncounterGroupView(_Model):
     A row never mixes distances. Arrival order, then marching order, decides who is in the front row,
     so the member who got there in an earlier round stands in front of one who arrives later. This
     tuple then lists that row's members in marching order. It's always the same value as
-    [`group_front_rank`][osrlib.crawl.battle.group_front_rank] for this group.
+    [`group_front_rank`][osrlib.crawl.battle.group_front_rank] for this group. During a round, each
+    movement event, such as [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent], includes this
+    value for every group in its `group_front_ranks`, as the move leaves it.
 
     The session refuses a melee attack on this group by any other member with
     `battle.declaration.not_in_front_rank`, or with `combat.attack.out_of_reach` when the member is
@@ -1343,10 +1345,10 @@ class EncounterView(_Model):
     The nearest group is the group that hasn't fled and has a living member, and that stands closest
     to any living member. When two are equally near, it's the one that comes first in `groups`. The
     ranks toward a group are the living members sorted by their distance to it and cut into rows of
-    `formation_width`, and this is the first row, however far away it stands. With the ruleset's
-    `formation_width_limit` flag off, the row holds every living member at the nearest distance.
-    Outside a battle, every member stands on the party line, so it's the party's first rank in
-    marching order.
+    `formation_width`, and this is the first row, however far away it stands. It's always the first
+    entry of `ranks`, or empty when `ranks` is. With the ruleset's `formation_width_limit` flag off,
+    the row holds every living member at the nearest distance. Outside a battle, every member stands
+    on the party line, so it's the party's first rank in marching order.
 
     In a fight with one group, before any member has moved, it's the members who can attack that
     group in melee once it's within 5'. As soon as members stand at different distances, or the party
@@ -1413,6 +1415,35 @@ class EncounterView(_Model):
     place in the front rank. To
     learn who can back-stab beside the declarations planned so far, read
     [`BattleRoundPreview.can_back_stab`][osrlib.crawl.battle.BattleRoundPreview.can_back_stab]."""
+    ranks: tuple[tuple[str, ...], ...] = ()
+    """Every row of the party's ranks toward the nearest group, nearest first, each row in marching
+    order. The first row is `front_rank`, and the two come from the same code, so they always agree.
+
+    The nearest group is the one `front_rank` measures toward. The rows are the living members sorted
+    by their distance to that group, and cut into rows of at most `formation_width`. A row never mixes
+    distances, so a member who closed in alone, or fell back alone, has a row of their own even when it
+    isn't full. Among members at the same distance, the member who got there in an earlier round
+    stands in the earlier row, and marching order settles a tie. Every member stands on the line
+    before anyone moves, so the rows are then the marching-order ranks. With the ruleset's
+    `formation_width_limit` flag off, each row contains every member at its distance.
+
+    The rows include every living member. A dead member has no row, and the next member takes the place.
+    A member turned to stone, asleep, or paralysed isn't dead, so they keep their row, as they keep
+    their place in `front_rank`. A member who withdrew or retreated alone stands in a row by their
+    distance, farther back. An invisible member and a hiding member have rows like everyone else,
+    because the party knows where its own members stand. Outside a battle, every member stands on the
+    party line, so the rows are the marching-order ranks, and with no group at all they're the
+    marching-order ranks too.
+
+    The rows measure toward the nearest group only. The rows toward another group can differ, because
+    each member's distance to it differs. Read that group's
+    [`front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] to learn who is in melee with it,
+    and its [`member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet] for
+    each member's distance to it.
+
+    During a round, each movement event, such as
+    [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent], includes the same field as the move
+    leaves it. A view built by osrlib 2.14.1 or earlier validates with it empty."""
     advance_feet: dict[str, int] = {}
     """Each living member's place on the range track, keyed by member id, in feet forward of the party
     line. Empty outside a battle.
@@ -1422,7 +1453,9 @@ class EncounterView(_Model):
     group moves forward, and a member who falls back alone moves back, below zero once they're behind
     the line. When every member the monsters can see is behind the line, the line moves back to the
     foremost of them. This field and each group's `distance_feet` then show the moved values, and no
-    distance between a member and a group changes. Use it to draw where each member stands. Each group's
+    distance between a member and a group changes. A
+    [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent] reports that move during the
+    round. Use it to draw where each member stands. Each group's
     [`member_distance_feet`][osrlib.crawl.views.EncounterGroupView.member_distance_feet] gives the
     distance it leaves between the member and that group."""
     formation_width: int | None = None
@@ -3474,12 +3507,12 @@ def _encounter_view(session) -> EncounterView | None:
         _able_declarers,
         _back_stabbers,
         _formation_width,
-        _front_rank_toward_nearest,
+        _group_front_ranks,
         _group_lit,
         _hide_rejection,
         _members_seeing,
         _placement,
-        _reachable_front_rank,
+        _ranks_toward_nearest,
         _signed_distance,
     )
 
@@ -3494,6 +3527,8 @@ def _encounter_view(session) -> EncounterView | None:
     pursuer_ids = (
         {group.id for group in _chase_pursuers(session, state.pursuit)} if state.pursuit is not None else set()
     )
+    # The movement events' rank fields read the same function, so a client that applies them arrives at this view.
+    group_front_ranks = _group_front_ranks(session, placement) if battle is not None else {}
     groups = []
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
@@ -3509,7 +3544,7 @@ def _encounter_view(session) -> EncounterView | None:
         seen_by: tuple[str, ...] = ()
         if battle is not None:
             distances = {member_id: _signed_distance(session, member_id, group) for member_id in living_ids}
-            front_rank = tuple(_reachable_front_rank(group, placement))
+            front_rank = group_front_ranks[group.id]
             lit = _group_lit(session, group, placement)
             seen_by = tuple(_members_seeing(session, group, placement, lit=lit))
         groups.append(
@@ -3546,6 +3581,8 @@ def _encounter_view(session) -> EncounterView | None:
     can_hide: tuple[str, ...] = ()
     hiding: tuple[str, ...] = ()
     can_back_stab: tuple[str, ...] = ()
+    # `front_rank` is the first of these rows, so the two never disagree.
+    ranks = tuple(tuple(row) for row in _ranks_toward_nearest(session, placement))
     if battle is not None:
         # The lists come from the checks the round runs, so the view never offers what the session refuses.
         can_hide = tuple(member.id for member in declarers if _hide_rejection(session, member, placement) is None)
@@ -3559,7 +3596,8 @@ def _encounter_view(session) -> EncounterView | None:
         battle_round=battle.round if battle is not None else None,
         pursuit_gap_feet=state.pursuit.gap_feet if state.pursuit is not None else None,
         declarers=tuple(member.id for member in declarers),
-        front_rank=tuple(_front_rank_toward_nearest(session, placement)),
+        front_rank=ranks[0] if ranks else (),
+        ranks=ranks,
         immobile=tuple(member.id for member in declarers if cannot_move(member)),
         reloading=tuple(fired),
         can_hide=can_hide,

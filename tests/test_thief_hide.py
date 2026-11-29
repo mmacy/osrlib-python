@@ -704,9 +704,12 @@ def _digest(game: GameSession) -> str:
     them out: `DeathEvent.poison` when it's false, `LocationEnteredEvent.display_name` (#314), and the item events'
     `item_names` and `item_names_plural` and `EquipmentDestroyedEvent`'s `saved_item_names` and
     `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437), and
-    `MonsterDefeatedEvent.family_id` and `group_id` (#441).
+    `MonsterDefeatedEvent.family_id` and `group_id` (#441). It also leaves out the movement events' `ranks`,
+    `front_rank`, and `group_front_ranks` and every `PartyLineMovedEvent` (#439), which report positions the battle
+    state already contains and take no draw.
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
+    events = [event for event in events if event["event_type"] != "party_line_moved"]
     for event in events:
         if event["event_type"] == "death" and event["poison"] is False:
             del event["poison"]
@@ -717,6 +720,9 @@ def _digest(game: GameSession) -> str:
         if event["event_type"] == "monster_defeated":
             del event["family_id"]
             del event["group_id"]
+        if event["event_type"] in ("member_moved", "member_withdrew", "group_moved"):
+            for key in ("ranks", "front_rank", "group_front_ranks"):
+                del event[key]
         for key in ("item_names", "item_names_plural", "saved_item_names", "saved_item_names_plural"):
             event.pop(key, None)
     record = {"events": events, "streams": _streams(game)}

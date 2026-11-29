@@ -126,6 +126,7 @@ def sample_event(event_class, code):
             character_id="pc-1", move="close", advance_feet=25, group_id="group-1", distance_feet=5
         ),
         "MemberWithdrewEvent": dict(character_id="pc-1", replacement_id="pc-3"),
+        "PartyLineMovedEvent": dict(feet=10, advance_feet={"pc-1": 0}, group_distance_feet={"group-1": 40}),
         "HideAttemptedEvent": dict(character_id="pc-1"),
         "MonsterFledEvent": dict(group_id="group-1"),
         "MonsterEscapedEvent": dict(group_id="group-1"),
