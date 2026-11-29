@@ -627,8 +627,8 @@ def test_a_search_that_finds_nothing_reads_the_same_beside_a_trap_and_beside_non
     assert set(empty) == set(trapped) == {("exploration.search.nothing", (), ())}
 
 
-def test_arming_a_threshold_trap_gives_back_the_searches_of_the_cells_that_see_it():
-    """The refund walks the same cells a search covers, so the cell beside the pit gets its searches back."""
+def test_arming_a_threshold_trap_gives_back_the_searches_of_the_cell_it_was_found_from():
+    """The refund covers the cells the party knows lie at the trap, so the cell beside the pit gets its searches back."""
     session, _ = _search_until_found(range(80), PIT, at=(1, 0), pit=_trap())
     arm = session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="armed"))
     assert arm.accepted and arm.events
