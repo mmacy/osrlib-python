@@ -280,9 +280,18 @@ def test_hold_portal_holds_the_door_for_2d6_turns():
         refused = session.execute(command)
         assert [rejection.code for rejection in refused.rejections] == ["exploration.door.held"]
         assert save_game(session) == before
-    # The hold ends with its duration, and the door opens again.
-    while session.clock.rounds < state.held_until_round:
-        assert session.execute(Rest(kind="turn")).accepted
+    # The hold ends with its duration, with a player event, and the door opens again.
+    end = state.held_until_round
+    ended = []
+    while session.clock.rounds < end:
+        rest = session.execute(Rest(kind="turn"))
+        assert rest.accepted
+        ended.extend(event for event in rest.events if event.code == "exploration.door.hold_ended")
+    (event,) = ended
+    assert (event.visibility, event.x, event.y, event.direction) == ("player", 1, 1, "north")
+    assert format_message(event) == "The hold on the door north of (1, 1) ends."
+    stale = door(session, Direction.NORTH)
+    assert (stale.held_until_round, stale.hold_caster_level, stale.known_held) == (None, None, False)
     assert edge_view(session, NORTH_DOOR).door_held is False
     assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
 
@@ -409,8 +418,8 @@ def test_the_referee_places_and_lifts_a_hold_and_a_wizard_lock():
     assert [(event.code, event.visibility) for event in result.events] == [("exploration.door.held", "referee")]
     assert edge_view(session, NORTH_DOOR).door_held is False, "the party doesn't know of the referee's hold"
     assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
-        "exploration.door.held"
-    ]
+        "exploration.door.stuck"
+    ], "an unknown hold reads as a stuck door"
     lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, held_turns=0)
     assert codes(session.execute(lift)) == ["exploration.door.hold_ended"]
     lock = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, wizard_lock_level=9)
@@ -582,3 +591,92 @@ def test_the_list_is_empty_in_town():
     view = session.view(Visibility.PLAYER)
     assert isinstance(view, PlayerView)
     assert view.door_targets == ()
+
+
+# ---------------------------------------------------------------------- a hold the party doesn't know of
+
+
+def referee_hold(session: GameSession, direction: Direction = Direction.EAST, *, level: int = 20, turns: int = 50):
+    hold = SetDoorState(
+        dungeon_id="vault",
+        level_number=1,
+        x=1,
+        y=1,
+        direction=direction,
+        held_turns=turns,
+        hold_caster_level=level,
+    )
+    assert session.execute(hold).accepted
+
+
+def test_an_unknown_hold_plays_as_a_stuck_door():
+    """A held door the party doesn't know of answers every command as a stuck door does, with no roll."""
+    held, stuck = game(east=DoorSpec()), game(east=DoorSpec(stuck=True))
+    referee_hold(held)
+    tam = member(held, "Tam")
+    assert held.view(Visibility.PLAYER) == stuck.view(Visibility.PLAYER)
+    for session in (held, stuck):
+        refused = session.execute(OpenDoor(direction=Direction.EAST))
+        assert [rejection.code for rejection in refused.rejections] == ["exploration.door.stuck"]
+    # Tam is level 3, far below the hold's caster. The held world's attempt fails without a roll.
+    draws = {key: state.model_dump(mode="json") for key, state in held.streams.export_states().items()}
+    forced = held.execute(ForceDoor(direction=Direction.EAST, character_id=tam))
+    assert forced.accepted
+    assert [(event.code, event.character_id) for event in forced.events] == [("exploration.door.stuck", tam)]
+    assert {key: state.model_dump(mode="json") for key, state in held.streams.export_states().items()} == draws
+    assert held.noise_since_check
+
+
+def test_a_member_three_levels_above_breaks_an_unknown_hold():
+    session = game(east=DoorSpec())
+    referee_hold(session, level=4)  # Hild is level 7
+    result = session.execute(ForceDoor(direction=Direction.EAST, character_id=member(session, "Hild")))
+    assert [event.code for event in door_events(result)] == ["exploration.door.hold_broken"]
+    assert door(session, Direction.EAST).open
+
+
+def test_an_unknown_hold_ends_with_a_referee_event():
+    session = game(east=DoorSpec())
+    referee_hold(session, turns=1)
+    end = door(session, Direction.EAST).held_until_round
+    ended = []
+    while session.clock.rounds < end:
+        rest = session.execute(Rest(kind="turn"))
+        ended.extend(event for event in rest.events if event.code == "exploration.door.hold_ended")
+    assert [event.visibility for event in ended] == ["referee"]
+    assert player_copy(ended[0]) is None
+
+
+def test_a_hold_ends_on_time_while_the_party_is_in_town():
+    from osrlib.crawl.commands import TravelToTown
+
+    session = game(east=DoorSpec())
+    cast(session, "hold_portal", Direction.EAST)
+    end = door(session, Direction.EAST).held_until_round
+    assert session.execute(TravelToTown()).accepted
+    ended = []
+    while session.clock.rounds < end:
+        rest = session.execute(Rest(kind="turn"))
+        assert rest.accepted
+        ended.extend(event for event in rest.events if event.code == "exploration.door.hold_ended")
+    assert [event.visibility for event in ended] == ["player"]
+    assert door(session, Direction.EAST).held_until_round is None
+
+
+def test_ending_holds_costs_nothing_where_no_door_is_held():
+    """A turn's events are the same with and without the hold check when no door is held."""
+    session = game()
+    assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+    before = save_game(session)
+    rest = session.execute(Rest(kind="turn"))
+    assert rest.accepted
+    assert not any(event.code == "exploration.door.hold_ended" for event in rest.events)
+    assert save_game(session) != before  # the turn passed
+
+
+def test_a_referee_hold_on_a_known_hold_stays_known():
+    session = game(east=DoorSpec())
+    cast(session, "hold_portal", Direction.EAST)
+    assert edge_view(session).door_held is True
+    referee_hold(session, level=2, turns=4)
+    assert edge_view(session).door_held is True

@@ -792,10 +792,12 @@ class EdgeView(_Model):
     """Whether a *hold portal* that the party knows of holds the door shut now. `None` on an edge that is not a door.
 
     It's true while the hold lasts on a door that a party member cast *hold portal* at. A hold that a referee set with
-    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] stays `False`, because the party doesn't know of it. A held
-    door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and [`ForceDoor`][osrlib.crawl.commands.ForceDoor]
-    with `exploration.door.held`, except a `ForceDoor` by a member at least 3 levels above the hold's caster, which
-    breaks the hold. A *knock* ends the hold and opens the door. A `PlayerView` that osrlib 2.16.0 or earlier built
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] stays `False`, because the party doesn't know of it, and
+    the door plays as a stuck door. A known hold refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] with `exploration.door.held`, except a `ForceDoor` by a member at
+    least 3 levels above the hold's caster, which breaks the hold. A *knock* ends the hold and opens the door. When
+    the hold runs out, a player [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` reports
+    it and this turns false. A `PlayerView` that osrlib 2.16.0 or earlier built
     validates with it `None`."""
     door_wizard_locked: bool | None = None
     """Whether a *wizard lock* that the party knows of locks the door. `None` on an edge that is not a door.

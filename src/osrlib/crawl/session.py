@@ -1882,8 +1882,9 @@ class GameSession:
             n: How many rounds to advance.
 
         Returns:
-            The ledger's events, each expired light's event followed by its `LightEvent`, and then
-                the food and water events for each new day.
+            The ledger's events, each expired light's event followed by its `LightEvent`, a
+                [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each
+                *hold portal* that ended, and then the food and water events for each new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
@@ -1914,6 +1915,7 @@ class GameSession:
                         source=source,
                     )
                 )
+        out.extend(_doors._expire_holds(self))
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
@@ -3266,7 +3268,9 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
 def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorState) -> list[Event]:
     """Apply a `SetDoorState`'s hold and wizard lock, and return the referee events for each one placed or removed.
 
-    A hold or a lock the referee places isn't known to the party, and removing one clears what the party knew of it.
+    A hold or a lock the referee places on a door with none isn't known to the party. One that replaces a hold or a
+    lock the party knows of stays known, so the player view doesn't change without an event. Removing one clears what
+    the party knew of it.
     """
 
     def event(code: str) -> DoorEvent:
@@ -3276,17 +3280,19 @@ def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorStat
 
     events: list[Event] = []
     if command.held_turns:
+        # A hold the party knows of stays known, or its `door_held` would turn false with no event.
+        state.known_held = state.known_held and _doors._held(session, state)
         state.held_until_round = session.clock.rounds + command.held_turns * ROUNDS_PER_TURN
         state.hold_caster_level = command.hold_caster_level or 1
-        state.known_held = False
         events.append(event("exploration.door.held"))
     elif command.held_turns == 0 and _doors._held(session, state):
         _doors._end_hold(state)
         events.append(event("exploration.door.hold_ended"))
     if command.wizard_lock_level:
+        # A lock the party knows of stays known, for the reason above.
+        state.known_wizard_locked = state.known_wizard_locked and state.wizard_lock_level is not None
         state.wizard_lock_level = command.wizard_lock_level
         state.wizard_lock_caster_id = None
-        state.known_wizard_locked = False
         events.append(event("exploration.door.wizard_locked"))
     elif command.wizard_lock_level == 0 and state.wizard_lock_level is not None:
         state.wizard_lock_level = None

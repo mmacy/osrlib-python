@@ -2043,17 +2043,25 @@ class DoorState(_Model):
     sets it 2d6 turns ahead, rolled on the effects stream when the spell is cast, and a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets it with `held_turns`. A *knock*, a member who breaks the
     hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], and a `SetDoorState` with `held_turns=0` end the hold
-    and set it back to `None`. A held door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
-    `exploration.door.held`. A save from osrlib 2.16.0 or earlier loads with it `None`."""
+    and set it back to `None`, and so does the clock reaching it, which emits a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended`: a player event when the party knew
+    of the hold, and a referee event otherwise.
+
+    A hold the party knows of refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
+    `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
+    `exploration.door.stuck`, and a `ForceDoor` is accepted and fails, with the noise and the
+    `exploration.door.stuck` event of a failed attempt and no roll. A member at least 3 levels above
+    `hold_caster_level` breaks either hold with `ForceDoor`. A save from osrlib 2.16.0 or earlier loads with it
+    `None`."""
     hold_caster_level: int | None = Field(default=None, ge=1)
     """The level of the caster of the *hold portal*, or `None` when the door isn't held. The OSE SRD's page says
     "Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort", and
     the session reads that as a member at least 3 levels above this level, who opens the door with `ForceDoor`."""
     known_held: bool = False
-    """Whether the party knows of the *hold portal* on the door. A party member's cast sets it, and the session
-    sets it false again only when a referee's `SetDoorState` sets or ends a hold, because a hold the referee sets isn't
-    known. While the door is held and this is true,
-    [`EdgeView.door_held`][osrlib.crawl.views.EdgeView.door_held] is true."""
+    """Whether the party knows of the *hold portal* on the door. A party member's cast sets it. The end of the hold
+    clears it, and a referee's `SetDoorState` that holds a door that isn't held already leaves it false, because the
+    party doesn't know of that hold. A `SetDoorState` that replaces a hold the party knows of keeps it true. While the
+    door is held and this is true, [`EdgeView.door_held`][osrlib.crawl.views.EdgeView.door_held] is true."""
     wizard_lock_level: int | None = Field(default=None, ge=1)
     """The level of the caster of a *wizard lock* on the door, or `None` for a door with no wizard lock. The lock is
     permanent. A party member's cast of *wizard lock* sets it, a door whose

@@ -9,7 +9,7 @@ from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
 from osrlib.core.clock import ROUNDS_PER_TURN
-from osrlib.core.events import Event
+from osrlib.core.events import Event, Visibility
 from osrlib.core.items import _item_name_fields
 from osrlib.core.spells import caster_profile
 from osrlib.core.validation import Rejection
@@ -179,6 +179,34 @@ def _end_hold(state: DoorState) -> None:
     state.known_held = False
 
 
+def _expire_holds(session) -> list[Event]:
+    """End each *hold portal* whose last round the clock has reached, and return a `hold_ended` event for each.
+
+    `GameSession.advance_rounds` calls this after every advance, wherever the party is, so a hold ends on time on
+    another level or while the party is in town. The event is a player event when the party knew of the hold, and a
+    referee event otherwise. It reads the stored doors alone, because only a stored door can be held, so it draws
+    nothing and changes nothing when no door is held.
+    """
+    events: list[Event] = []
+    for ref, state in session.dungeon_state.doors.items():
+        if state.held_until_round is None or session.clock.rounds < state.held_until_round:
+            continue
+        known = state.known_held
+        _end_hold(state)
+        _, _, cell, side = ref.rsplit(":", 3)
+        x_text, y_text = cell.split(",", 1)
+        events.append(
+            DoorEvent(
+                code="exploration.door.hold_ended",
+                x=int(x_text),
+                y=int(y_text),
+                direction=side,
+                visibility=Visibility.PLAYER if known else Visibility.REFEREE,
+            )
+        )
+    return events
+
+
 def _wizard_lock_passer(session, state: DoorState):
     """The first living member in marching order who passes the door's *wizard lock*, or `None`.
 
@@ -239,7 +267,8 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
     if locked:
         return [Rejection(code="exploration.door.locked")], []
     if _held(session, state):
-        return [Rejection(code="exploration.door.held")], []
+        # A hold the party doesn't know of reads as a stuck door, so the refusal tells it nothing more.
+        return [Rejection(code="exploration.door.held" if state.known_held else "exploration.door.stuck")], []
     if edge.door.stuck:
         return [Rejection(code="exploration.door.stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
@@ -297,13 +326,17 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     locked, holder, passer = _lock_refusal(session, edge, state)
     if locked:
         return [Rejection(code="exploration.door.locked")], []
-    breaks_hold = False
+    breaks_hold = masked = False
     if _held(session, state):
         # "Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort."
-        if state.hold_caster_level is None or member.level < state.hold_caster_level + 3:
+        if state.hold_caster_level is not None and member.level >= state.hold_caster_level + 3:
+            breaks_hold = True
+        elif state.known_held:
             return [Rejection(code="exploration.door.held")], []
-        breaks_hold = True
-    if not breaks_hold and not edge.door.stuck:
+        else:
+            # A hold the party doesn't know of reads as a stuck door: the attempt is accepted and fails.
+            masked = True
+    if not breaks_hold and not masked and not edge.door.stuck:
         return [Rejection(code="exploration.door.not_stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
     if refusal is not None:
@@ -327,9 +360,12 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     events.extend(_pass_wizard_lock(session, command.direction, passer))
     if breaks_hold:
         return [], events + _break_hold(session, command, edge, member)
-    check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     x, y = _position(session)
-    if check.passed:
+    # A masked attempt rolls nothing, because no roll could open a held door.
+    passed = (
+        not masked and detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM)).passed
+    )
+    if passed:
         events.extend(_pay_toll(session, edge.door.requires))
         stored = _materialize_door(session, command.direction)
         stored.open = True

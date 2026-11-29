@@ -771,7 +771,10 @@ class OpenDoor(Command):
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
         - `exploration.door.locked` - the door is still locked, and no living member carries its key. Pick the lock
-          with [`PickLock`][osrlib.crawl.commands.PickLock] first.
+          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
+          code too.
+        - `exploration.door.held` - a *hold portal* that the party knows of holds the door. A hold the party doesn't
+          know of gets `exploration.door.stuck` instead.
         - `exploration.door.stuck` - the door is stuck. Force it with
           [`ForceDoor`][osrlib.crawl.commands.ForceDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -903,7 +906,12 @@ class ForceDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
         - `exploration.door.locked` - the door is locked, no living member carries its key, and forcing doesn't open
-          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first.
+          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
+          passes gets this code too.
+        - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
+          least 3 levels above its caster. A member who is breaks the hold in one round, with no roll, and the
+          command emits `exploration.door.hold_broken`. At a hold the party doesn't know of, the attempt is accepted
+          and fails as at a stuck door, with no roll.
         - `exploration.door.not_stuck` - the door isn't stuck. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -5124,10 +5132,11 @@ class SetDoorState(Command):
     lock."""
     held_turns: int | None = Field(default=None, ge=0, le=100_000)
     """Hold the door shut for this many turns from now, as *hold portal* does, or `0` to end a hold. `None` leaves it
-    as it is. A held door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
-    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] with `exploration.door.held`, except a `ForceDoor` by a member at
-    least 3 levels above `hold_caster_level`. The party doesn't know of a hold you set, so the player view doesn't
-    show it. A new hold emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.held`, and ending
+    as it is. The party doesn't know of a hold you set on a door that isn't held already, so the door plays as a
+    stuck door, as [`DoorState.held_until_round`][osrlib.crawl.dungeon.DoorState.held_until_round] describes, and the
+    player view doesn't show the hold. A hold you set over one the party knows of stays known. A member at least 3
+    levels above `hold_caster_level` breaks the hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. A new hold
+    emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.held`, and ending
     one emits `exploration.door.hold_ended`, both at referee visibility."""
     hold_caster_level: int | None = Field(default=None, ge=1, le=36)
     """The caster level of the hold that `held_turns` sets, from 1 to 36. `None` with a positive `held_turns` reads as
