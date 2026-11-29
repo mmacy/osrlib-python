@@ -441,6 +441,7 @@ class Driver:
             while exploration_x(session) < column:
                 self.move(Direction.EAST)
             self.light_up()
+            corridor = session.dungeon_state.location.position
             self.x(MoveParty(direction=Direction.SOUTH))
             if session.encounter is None:
                 raise self.SeedRejected("a kennel was empty")
@@ -469,7 +470,10 @@ class Driver:
                 if "encounter.exhaustion.gained" not in self.beats.codes:
                     raise self.SeedRejected("the party never ran itself ragged")
                 exhaustion_done = True
-            self.move(Direction.NORTH)
+            # A party that gets away goes back to the corridor cell it stepped in from, so only a fought kennel
+            # needs the step back out.
+            if session.dungeon_state.location.position != corridor:
+                self.move(Direction.NORTH)
             if distraction_done and exhaustion_done:
                 break
         if not (distraction_done and exhaustion_done):

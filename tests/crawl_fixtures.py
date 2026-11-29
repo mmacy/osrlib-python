@@ -241,6 +241,92 @@ def build_adventure(wandering_chance: int = 1) -> Adventure:
     )
 
 
+def without_guards(adventure: Adventure, area_id: str = "room_a") -> Adventure:
+    """Return the adventure with the keyed encounter of the delve's level-1 area `area_id` taken out.
+
+    A keyed area's monsters guard its authored treasure caches until the area is resolved, so a test of a cache's own
+    rules that stands the party on room_a's chest without a fight uses the room with no goblins in it.
+    """
+    dungeon = adventure.dungeons[0]
+    level_1 = dungeon.levels[0]
+    areas = tuple(area.model_copy(update={"encounter": None}) if area.id == area_id else area for area in level_1.areas)
+    level_1 = level_1.model_copy(update={"areas": areas})
+    dungeon = dungeon.model_copy(update={"levels": (level_1, *dungeon.levels[1:])})
+    return adventure.model_copy(update={"dungeons": (dungeon, *adventure.dungeons[1:])})
+
+
+DEN_REF = "den:1:den"
+"""The keyed area's reference in `build_den_adventure`."""
+
+
+def build_den_adventure(encounter: KeyedEncounter, *, wandering_chance: int = 0, triggers: tuple = ()) -> Adventure:
+    """Build a corridor that leads east into a three-cell keyed den, with stairs that come up inside the den.
+
+    ```text
+        x0    x1     x2 ... x5    x6     x7       x8
+    y0  ENT---STAIRS-corr---corr--[den---den/chest-den]
+    ```
+
+    Level 1 is entered at (0, 0). The den covers (6, 0), (7, 0), and (8, 0) and holds `encounter`, and an authored
+    chest of 500 gp, with a poison needle, stands on (7, 0). The stairs down at (1, 0) lead to a one-cell level 2,
+    whose stairs up land the party on (7, 0), inside the den. The levels' wandering chance is `wandering_chance` in
+    six. The adventure uses only fields that osrlib 2.16.0 has, so a test can build a save with that release.
+    """
+    edges = {edge_key((x, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN) for x in range(8)}
+    needle = TrapSpec(
+        kind="treasure",
+        trigger="open",
+        effect=TrapEffect(save={"category": "death", "on_save": "negates"}, kills=True, poison=True),
+    )
+    chest = FeatureSpec(
+        id="chest", kind="treasure_cache", description="A chest.", cell=(7, 0), coins=Coins(gp=500), trap=needle
+    )
+    den = AreaSpec(id="den", name="Den", cells=((6, 0), (7, 0), (8, 0)), encounter=encounter, features=(chest,))
+    wandering = WanderingSpec(chance_in_six=wandering_chance, interval_turns=2)
+    level_1 = LevelSpec(
+        number=1,
+        width=9,
+        height=1,
+        edges=edges,
+        areas=(den,),
+        entrance=(0, 0),
+        wandering=wandering,
+        transitions=(
+            TransitionSpec(
+                kind="stairs_down",
+                position=(1, 0),
+                to_dungeon_id="den",
+                to_level_number=2,
+                to_position=(0, 0),
+                to_facing=Direction.EAST,
+            ),
+        ),
+    )
+    level_2 = LevelSpec(
+        number=2,
+        width=1,
+        height=1,
+        edges={},
+        wandering=wandering,
+        transitions=(
+            TransitionSpec(
+                kind="stairs_up",
+                position=(0, 0),
+                to_dungeon_id="den",
+                to_level_number=1,
+                to_position=(7, 0),
+                to_facing=Direction.EAST,
+            ),
+        ),
+    )
+    return Adventure(
+        name="The Den",
+        town=TownSpec(name="Threshold", travel_turns={"den": 1}),
+        dungeons=(DungeonSpec(id="den", name="The Den", levels=(level_1, level_2)),),
+        triggers=triggers,
+    )
+
+
 def build_fetch_quest(**overrides) -> QuestSpec:
     """The shared fetch quest over the delve: one visible objective, one hidden.
 

@@ -2384,9 +2384,9 @@ class GameSession:
         This is the only path into `game_over`, whatever felled the party: a lost battle, a trap, a fall,
         starvation, a poison that finished the last member while the referee moved the clock, a
         basilisk's gaze, a cockatrice's beak. Any open encounter or battle clears, because a session
-        that has ended has no live play state,
-        and the session reports the ending as one
-        [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
+        that has ended has no live play state. The effects on the encounter's monsters end with it, and a keyed area
+        keeps the monsters still standing, so a referee who resumes play finds them there. The session reports the
+        ending as one [`GameOverEvent`][osrlib.crawl.events.GameOverEvent], after the events of those effects ending.
 
         This runs because of an event, not because of the party's state: it runs only for a command whose
         events killed or petrified a member, so carrying an already-fallen party to town, which is the first
@@ -2401,10 +2401,11 @@ class GameSession:
         """
         if self.mode.terminal or _anyone_standing(self.party):
             return []
-        self.battle = None
-        self.encounter = None
+        from osrlib.crawl import encounter as encounter_module
+
+        events = encounter_module._abandon_encounter(self)
         self.mode = SessionMode.GAME_OVER
-        return [GameOverEvent(reason="the party has fallen")]
+        return [*events, GameOverEvent(reason="the party has fallen")]
 
     # ------------------------------------------------------------------ views
 
@@ -3271,6 +3272,13 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
             return [Rejection(code="session.command.out_of_bounds")], []
         session.dungeon_state.location = location
         session.dungeon_state.mark_explored(dungeon_id, level_number, position)
+        # A placement runs no arrival checks. It keeps the record of the area whose keyed encounter the party has
+        # met only when it puts the party back in that area, so the next step into an area from outside opens it.
+        from osrlib.crawl._party_location import _area_ref
+
+        placed_area = level.area_at(position)
+        if placed_area is None or _area_ref(session, placed_area.id) != session.dungeon_state.entry_checked_area:
+            session.dungeon_state.entry_checked_area = None
         session.mode = SessionMode.EXPLORING
         events.append(
             LocationEnteredEvent(
@@ -3283,6 +3291,7 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
         )
     else:
         session.dungeon_state.location = location
+        session.dungeon_state.entry_checked_area = None
         session.mode = SessionMode.TOWN
         events.append(
             LocationEnteredEvent(
@@ -3324,8 +3333,10 @@ def _handle_end_encounter(session: GameSession, command: EndEncounter) -> tuple[
         return [Rejection(code="encounter.none_active")], []
     area_ref = state.area_ref
     events = encounter_module.end_encounter(session, command.outcome)
-    if command.resolve_area and area_ref is not None and area_ref not in session.dungeon_state.resolved_encounters:
-        session.dungeon_state.resolved_encounters.append(area_ref)
+    if command.resolve_area and area_ref is not None:
+        session.dungeon_state.keyed_groups.pop(area_ref, None)
+        if area_ref not in session.dungeon_state.resolved_encounters:
+            session.dungeon_state.resolved_encounters.append(area_ref)
     return [], events
 
 

@@ -29,7 +29,7 @@ Set [`Edge.kind`][osrlib.crawl.dungeon.Edge.kind] to `EdgeKind.OPEN`, `EdgeKind.
 
 ## Keyed areas
 
-Grid cells outside every [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] are unkeyed corridors. Add an `AreaSpec` to group one or more cells into a named room and attach a `description` for your UI, an `encounter`, `features`, a room `trap`, or area `treasure`. When the party steps into any cell of an area, the session rolls `AreaSpec.treasure` (on first entry), checks any `"enter"` room trap, and spawns any undefeated keyed encounter. If two areas include the same cell, that cell belongs to whichever area appears first in `level.areas`, and every area must include at least one cell not claimed by an earlier area:
+Grid cells outside every [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] are unkeyed corridors. Add an `AreaSpec` to group one or more cells into a named room and attach a `description` for your UI, an `encounter`, `features`, a room `trap`, or area `treasure`. When the party steps into any cell of an area from outside it, the session rolls `AreaSpec.treasure` (on first entry), checks any `"enter"` room trap, and opens the keyed encounter if the area isn't cleared. A step between two cells of the same area opens nothing. If two areas include the same cell, that cell belongs to whichever area appears first in `level.areas`, and every area must include at least one cell not claimed by an earlier area:
 
 ```{.python .no-run}
 guard_post = AreaSpec(
@@ -50,6 +50,15 @@ level = LevelSpec(
 ```
 
 In [`KeyedEncounter`][osrlib.crawl.dungeon.KeyedEncounter], pass one or more [`KeyedMonster`][osrlib.crawl.dungeon.KeyedMonster] entries (up to 100 monsters total across the encounter), each specifying a `template_id` and either `count_fixed` or `count_dice`. Pass any ID from [`load_monsters`][osrlib.data.load_monsters] (listed in [the monster id index][monsters-index]) or a monster ID bundled on `Adventure.monsters` (see [Bundling custom monsters with an adventure](../guides/authoring-custom-content.md#bundling-custom-monsters-with-an-adventure)). You can also override `aware` (`True` prevents the monsters from being surprised), `stance` (fixing the reaction instead of rolling), `alignment`, and `hoard` (`True` by default, which rolls the monsters' lair treasure onto the area's first cell).
+
+### How a keyed room behaves across visits
+
+You can key a room of any size and shape, and the monsters behave the same way on every visit:
+
+- The session spawns the monsters the first time the party walks into the area, and it remembers them. When the encounter ends with some monsters still standing, the next time the party walks in it meets those survivors, with the wounds the party gave them, less 1d3 hit points of natural healing for each full day since, and with the treasure they carry. The session doesn't roll the count, the hit points, or the carried treasure again.
+- After a parley, the party can walk around inside the area without meeting the monsters again. They're met again when the party leaves the area and comes back.
+- A party that evades the monsters, or escapes a chase, goes back to the cell it stepped into the area from. A party that came in by stairs, a passage, or a slide has no such cell, so it stays where it is.
+- While any of the area's monsters remain, they guard every treasure cache in the area, whatever their stance: the `"treasure_cache"` features you wrote, the treasure rolled for `AreaSpec.treasure`, and the lair hoard. The session refuses `TakeTreasure`, `InspectTreasure`, and `RemoveTreasureTrap` on those caches, and the player view leaves them out of `features_here`. The caches become available when the party slays or routs the last of the area's monsters, or when a referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `resolve_area=True` clears the area.
 
 An `AreaSpec` also accepts features, traps, and area treasure:
 

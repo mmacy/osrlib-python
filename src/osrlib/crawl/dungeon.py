@@ -104,6 +104,7 @@ __all__ = [
     "FeatureSpec",
     "GeneratedCache",
     "KeyedEncounter",
+    "KeyedGroupState",
     "KeyedMonster",
     "LevelSpec",
     "PartyLocation",
@@ -1234,11 +1235,26 @@ class KeyedMonster(_Model):
 class KeyedEncounter(_Model):
     """The monsters waiting in a keyed area, and what you decide about them in advance.
 
-    Put one on an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]. The monsters spawn when the party
-    enters any cell of the area, and the session opens an encounter. The session rolls surprise,
+    Put one on an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]. The monsters spawn the first time the
+    party enters any cell of the area, and the session opens an encounter. The session rolls surprise,
     distance, and reaction, though you can set the reaction here, and stop the monsters from being
-    surprised. When the encounter ends with every monster slain or routed, the area is clear, and no
-    monsters spawn when the party enters it again.
+    surprised. The encounter opens when the party walks into the area, not on a step between two of its
+    cells, so a party that parleys can cross a room of several cells.
+
+    The session remembers the monsters it spawned for the area. If the encounter ends with some of them
+    still standing, the session records the survivors in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups], and the next time
+    the party walks in, the encounter opens with them: the same monsters, wounded as the party left them
+    but healed 1d3 hit points for each full day since, with the treasure they carry. The count, the hit
+    points, and the carried treasure are rolled once. A party that evades or escapes a chase goes back to
+    the cell it stepped in from, outside the area. While any of the area's monsters remain, they guard
+    every treasure cache in the area, and the session refuses
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them, whatever the monsters' stance.
+    When every one of the area's monsters is slain or routed, the area is clear, and no monsters spawn when
+    the party enters it again. A referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
+    `resolve_area=True` clears it too.
 
     Attributes:
         monsters: The monster lines, each a template and a count.
@@ -1289,7 +1305,7 @@ class KeyedEncounter(_Model):
     """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the
     treasure types in each monster's `treasure` the first time the monsters spawn. It puts the result
     on the first cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache]. If the
-    party leaves and comes back before the area is clear, the monsters spawn again, but the session
+    party leaves and comes back before the area is clear, it meets the same monsters, and the session
     doesn't roll the hoard again. Set it `False` for a monster room with no treasure. Stocking a
     dungeon by the B/X rules often produces such a room, because only some monster rooms get treasure
     on the stocking roll."""
@@ -1316,7 +1332,8 @@ class AreaSpec(_Model):
     Areas are how you key a dungeon, the way a printed adventure numbers its rooms. Each area covers
     some cells of a [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], and a cell outside every area is
     corridor. When the party moves into a cell of the area, the session rolls the area's treasure,
-    rolls for a trap that springs on entering, and spawns the encounter, in that order. Showing the
+    rolls for a trap that springs on entering, and opens the keyed encounter when the party has just
+    walked in from outside the area, in that order. Showing the
     area's description is up to you.
 
     Attributes:
@@ -1979,6 +1996,48 @@ class DropPile(_Model):
     """The magic items lying here, each with the charges or quantity it had before it was dropped."""
 
 
+class KeyedGroupState(_Model):
+    """One group of a keyed area's monsters, as the session keeps it between visits.
+
+    The session spawns a keyed area's monsters once, the first time the party enters the area, and
+    records each group here, in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups]. When the
+    encounter ends with some of them still standing, the session keeps those survivors and the
+    treasure they carry in the record. The next time the party enters the area, the encounter opens
+    with the same survivors in the same groups, with their current hit points and their treasure, instead of a new
+    group. Each encounter gives the group a new
+    [`EncounterGroup.id`][osrlib.crawl.encounter.EncounterGroup.id], so the record doesn't include one.
+
+    Attributes:
+        monster_ids: The group's monsters that are still standing.
+        member_treasure: The treasure each of them carries, by monster id.
+        group_treasure: The treasure the group shares, or `None`.
+        ended_round: The round the area's encounter last ended, or `None`.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    monster_ids: list[str] = Field(min_length=1)
+    """The ids of the group's monsters, in spawn order. Pass one to
+    [`GameSession.combatant`][osrlib.crawl.session.GameSession.combatant] to get the monster. While
+    the area's encounter is open, it lists every monster the group had when the encounter opened.
+    When the encounter ends, the session drops each one that was slain or routed."""
+    member_treasure: dict[str, TreasureBundle] = {}
+    """The treasure each surviving monster carries, keyed by monster id, as
+    [`EncounterGroup.member_treasure`][osrlib.crawl.encounter.EncounterGroup.member_treasure] held it
+    when the encounter ended. It's empty while the area's encounter is open, because the encounter's
+    groups hold the treasure then."""
+    group_treasure: TreasureBundle | None = None
+    """The treasure the group shares, as
+    [`EncounterGroup.group_treasure`][osrlib.crawl.encounter.EncounterGroup.group_treasure] held it
+    when the encounter ended, or `None`. It's `None` while the area's encounter is open."""
+    ended_round: int | None = None
+    """The session clock's round count when the area's encounter last ended, or `None` while the
+    encounter is open and before it first ends. When the encounter opens again, each wounded
+    survivor recovers 1d3 hit points for each full day since this round, as natural healing, up to
+    its maximum."""
+
+
 def _pile_goods(
     equipment: EquipmentCatalog, pile: DropPile
 ) -> list[ItemTemplate | MagicItemInstance | ValuableInstance]:
@@ -2048,6 +2107,8 @@ class DungeonState(_Model):
         generated_treasure_areas: Areas whose treasure the session has already rolled.
         generated_lair_hoards: Areas whose keyed encounter's hoard the session has already rolled.
         resolved_encounters: Areas whose keyed encounter has been cleared.
+        keyed_groups: The monsters of each keyed area met and not yet cleared.
+        entry_checked_area: The area whose keyed encounter was checked for during the party's present stay.
         listen_attempts: Who has listened at each door.
         search_attempts: Who has searched each cell for what.
         inspect_attempts: Who has inspected each cache for traps.
@@ -2130,11 +2191,40 @@ class DungeonState(_Model):
     already rolled, as area references.
 
     The session rolls a lair's hoard the first time the party meets its monsters. If the party leaves
-    and comes back, the monsters spawn again, but the session doesn't roll the hoard again. The party
-    finds the cache from the first visit, or nothing if it took that cache."""
+    and comes back, it meets the survivors that `keyed_groups` kept, and the session doesn't roll the
+    hoard again. The party finds the cache from the first visit, or nothing if it took that cache."""
     resolved_encounters: list[str] = []
-    """The areas whose keyed encounter ended with every monster slain or routed, as area references.
-    When the party enters one of these areas again, no monsters spawn."""
+    """The areas whose keyed encounter ended with every one of the area's monsters slain or routed, or that a
+    referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with `resolve_area=True` cleared, as area
+    references. When the party enters one of these areas again, no monsters spawn, and the treasure caches
+    in it are no longer guarded."""
+    keyed_groups: dict[str, list[KeyedGroupState]] = {}
+    """The monsters of each keyed area that the party has met and not yet cleared, keyed by area reference.
+
+    The session spawns an area's monsters the first time the party enters it, and records their groups
+    here, each a [`KeyedGroupState`][osrlib.crawl.dungeon.KeyedGroupState]. When the encounter ends, it
+    drops the monsters that were slain or routed, and records the treasure the others carry. The next
+    time the party enters the area, the encounter opens with those survivors instead of a new group, so
+    the count, the hit points, and the carried treasure are rolled once. When no survivor is left, the
+    session removes the entry and adds the area to `resolved_encounters`.
+
+    The entry lists monster ids that the session minted, never anything that the adventure authored. A
+    save from osrlib 2.16.0 or earlier has no entries, so the next time such a party enters an
+    unresolved area, the session spawns a new group and records it."""
+    entry_checked_area: str | None = None
+    """The area whose keyed encounter the session has already checked for during the party's present stay
+    in it, as an area reference, or `None`.
+
+    After every arrival, the session compares the area the party stands in with this field. When they
+    differ, the party has entered the area: the session sets this field to the area, or to `None` for a
+    cell outside every area, and opens the area's keyed encounter if it isn't resolved. When they're the
+    same, the party has only moved within the area, so no encounter opens. A stair, a passage, a slide,
+    and the way in from town each count as entering the area the party lands in, and a trip to town clears
+    the field. [`PlaceParty`][osrlib.crawl.commands.PlaceParty] runs no arrival checks. It keeps the field
+    only when it puts the party in the area the field names, and otherwise sets it to `None`, so the party's
+    next step into an area from outside it, or its first step inside an area it was placed in, opens the
+    area's encounter. A placement in town clears it. A save from osrlib 2.16.0 or earlier has `None`, so its
+    party's first step inside an unresolved area opens the encounter once."""
     listen_attempts: dict[str, list[str]] = {}
     """Which characters have listened at each door, as lists of character ids keyed by
     [`edge_ref`][osrlib.crawl.dungeon.edge_ref]. Each character gets one try at each door, so a bad

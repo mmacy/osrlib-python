@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_adventure, build_party, without_guards
 from osrlib.core.items import AmmunitionTemplate, ArmourTemplate, GearTemplate, ItemTemplate, WeaponTemplate
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
 from osrlib.crawl.adventure import Adventure, validate_adventure
@@ -73,7 +73,7 @@ def bundled_adventure(
     cache_item_ids: tuple[str, ...] = ("holy_water",),
 ) -> Adventure:
     """The fixture delve with room_a's chest re-stocked (and disarmed) and the bundle swapped."""
-    adventure = build_adventure(wandering_chance=0)
+    adventure = without_guards(build_adventure(wandering_chance=0))
     dungeon = adventure.dungeons[0]
     level_1 = dungeon.levels[0]
     areas = []

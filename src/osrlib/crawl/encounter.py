@@ -160,7 +160,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
-from osrlib.crawl.dungeon import TreasureBundle, _pile_goods
+from osrlib.crawl.dungeon import Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
     EncounterEndedEvent,
     EncounterGroupJoinedEvent,
@@ -363,9 +363,12 @@ class EncounterState(_Model):
     """How the encounter started: `"wandering"` from the wandering-monster check, `"keyed"` from an
     area the adventure placed monsters in, or `"spawned"` from a referee command."""
     area_ref: str | None = None
-    """The keyed area's reference, when `kind` is `"keyed"`. When every monster in the encounter is
+    """The keyed area's reference, when `kind` is `"keyed"`. When every one of the area's monsters is
     slain or routed, [`end_encounter`][osrlib.crawl.encounter.end_encounter] marks the area's
-    encounter resolved, so entering the area again doesn't start another fight. When the party gets
+    encounter resolved, so entering the area again doesn't start another fight. Otherwise it keeps
+    the survivors in [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups],
+    and they're there the next time the party walks in. A group that a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] added isn't the area's. When the party gets
     past the monsters some other way, [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
     `resolve_area=True` marks it resolved too."""
     groups: list[EncounterGroup] = Field(min_length=1)
@@ -401,6 +404,17 @@ class EncounterState(_Model):
     `hostile_deadline`."""
     pursuit: PursuitState | None = None
     """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None."""
+    entered_from: Position | None = None
+    """The cell the party stepped in from when a keyed encounter opened, or None.
+
+    It's set only when a [`MoveParty`][osrlib.crawl.commands.MoveParty] step from a cell outside the
+    keyed area opened the encounter, so it always names a cell outside the area. When the encounter ends
+    because the party evaded or escaped a chase, [`end_encounter`][osrlib.crawl.encounter.end_encounter]
+    moves the party back to this cell. It's None for a wandering or spawned encounter, for a party that
+    arrived in the area by a stair, a passage, a slide, or the way in from town, for an encounter that
+    a step between two cells of the area opened (after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]
+    into the area, or on a save from osrlib 2.16.0 or earlier), and in an encounter saved by osrlib 2.16.0
+    or earlier. Then a party that gets away stays where it is."""
 
 
 def _monsters(session, state: EncounterState | None = None) -> list:
@@ -1630,6 +1644,17 @@ def end_encounter(session, outcome: str) -> list[Event]:
     every effect still active on any of the encounter's monsters ends, because the encounter is
     over. That includes a slain troll's pending revival.
 
+    For a keyed encounter, the area's monsters that are neither slain nor routed stay in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups] with the treasure
+    they carry, and the encounter opens with them the next time the party walks into the area. When
+    none is left, the function marks the area resolved. A group that joined the encounter from a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] isn't the area's, so it neither stays nor
+    keeps the area unresolved. When `outcome` is `"evaded"` or `"escaped"` and the area isn't
+    resolved, the party goes back to the cell it stepped in from,
+    [`EncounterState.entered_from`][osrlib.crawl.encounter.EncounterState.entered_from], with a
+    [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] at the end of the returned events. The
+    move takes no time and runs no arrival checks. A party with no such cell stays where it is.
+
     When [`Ruleset.xp_award_timing`][osrlib.core.ruleset.Ruleset.xp_award_timing] is
     `XpAwardTiming.IMMEDIATE`, the party gets the experience for the defeated monsters here, and
     the function clears `session.defeated_monsters`. Otherwise, the records stay until the party
@@ -1661,7 +1686,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
         [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] when anything drops, the events of
         effects ending, the experience award when the ruleset awards it immediately, the
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and the events of the
-        clock advance after it.
+        clock advance after it, and, for a party that got away from a keyed area, the events of its
+        move back out.
 
     Raises:
         ValueError: If no encounter is open on the session. The session is left as it was, with no
@@ -1724,6 +1750,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
     events: list[Event] = _split_off_shaken(session)
     session.battle = None
     all_defeated = True
+    standing: set[str] = set()
     for group in state.groups:
         # A group whose living members are all turned or afraid retreats as a whole, so each of them is routed, as
         # a member of a group that failed morale is (see the adaptations register).
@@ -1737,6 +1764,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                 monster_outcome = "routed"
             if monster_outcome is None:
                 all_defeated = False
+                standing.add(monster_id)
                 continue
             if getattr(combatant, "definition", None) is not None:
                 # A defeated NPC adventurer is worth the XP of a monster with Hit Dice
@@ -1771,8 +1799,6 @@ def end_encounter(session, outcome: str) -> list[Event]:
         for monster_id in group.monster_ids:
             for effect in list(session.ledger.active_on(monster_id)):
                 events.extend(session.ledger.release(effect.effect_id, session.registry()))
-    if state.area_ref is not None and all_defeated:
-        session.dungeon_state.resolved_encounters.append(state.area_ref)
     from osrlib.core.ruleset import XpAwardTiming
 
     if session.ruleset.xp_award_timing is XpAwardTiming.IMMEDIATE and session.defeated_monsters:
@@ -1787,10 +1813,156 @@ def end_encounter(session, outcome: str) -> list[Event]:
     target = max(boundary, state.started_round + ROUNDS_PER_TURN)
     if target > session.clock.rounds:
         events.extend(session.advance_rounds(target - session.clock.rounds))
+    if state.area_ref is not None:
+        _record_keyed_survivors(session, state, standing, all_defeated)
     session.encounter = None
     session.odometer_thirds = 0
     if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE):
         session.mode = SessionMode.EXPLORING
+    if (
+        outcome in _GOT_AWAY
+        and state.area_ref is not None
+        and state.area_ref not in session.dungeon_state.resolved_encounters
+    ):
+        events.extend(_leave_keyed_area(session, state))
+    return events
+
+
+_GOT_AWAY = frozenset({"evaded", "escaped"})
+"""The outcomes of an encounter that the party ended by running from the monsters."""
+
+
+def _record_keyed_survivors(session, state: EncounterState, standing: set[str], all_defeated: bool) -> None:
+    """Keep the keyed area's monsters still standing in `DungeonState.keyed_groups`, or resolve the area.
+
+    Only the monsters the record listed when the encounter opened are the area's, so a group that a referee's
+    `SpawnMonsters` added doesn't stay in the area and doesn't keep it unresolved. Each surviving group keeps its
+    order, the treasure its survivors carry, and the group's bundle, and the record notes the round the encounter
+    ended for the survivors' natural healing. An encounter saved by osrlib 2.16.0 or earlier has no record, so the
+    area is resolved only when every monster in the encounter is defeated, as in that release.
+    """
+    from osrlib.crawl.dungeon import KeyedGroupState
+
+    dungeon_state = session.dungeon_state
+    area_ref = state.area_ref
+    if _party_area_ref(session) == area_ref:
+        # The check for the area has run for this stay, an encounter restored from an older save included.
+        dungeon_state.entry_checked_area = area_ref
+    record = dungeon_state.keyed_groups.get(area_ref)
+    if record is None:
+        if all_defeated and area_ref not in dungeon_state.resolved_encounters:
+            dungeon_state.resolved_encounters.append(area_ref)
+        return
+    ours = {monster_id for kept in record for monster_id in kept.monster_ids}
+    kept_groups = []
+    for group in state.groups:
+        survivors = [monster_id for monster_id in group.monster_ids if monster_id in ours and monster_id in standing]
+        if not survivors:
+            continue
+        kept_groups.append(
+            KeyedGroupState(
+                monster_ids=survivors,
+                member_treasure={
+                    monster_id: group.member_treasure[monster_id]
+                    for monster_id in survivors
+                    if monster_id in group.member_treasure
+                },
+                group_treasure=group.group_treasure,
+                ended_round=session.clock.rounds,
+            )
+        )
+    if kept_groups:
+        dungeon_state.keyed_groups[area_ref] = kept_groups
+        return
+    del dungeon_state.keyed_groups[area_ref]
+    if area_ref not in dungeon_state.resolved_encounters:
+        dungeon_state.resolved_encounters.append(area_ref)
+
+
+def _abandon_encounter(session) -> list[Event]:
+    """Close the open encounter and its battle when the party has fallen, with none of the rewards of a victory.
+
+    No experience is recorded, nothing drops, and no time passes, because no member stands to earn, take, or spend
+    any of it. The monsters' effects end, as they do with every encounter, so a troll stops regenerating once the
+    party is gone. A keyed area keeps its monsters that are neither slain nor routed, with their treasure and the
+    round, as `end_encounter` keeps them, so a referee who resumes play finds the same monsters there. The function
+    returns the events of the effects ending. With no encounter open, it closes the battle, if any, and returns no
+    events.
+    """
+    from osrlib.crawl.battle import _group_all_shaken
+
+    session.battle = None
+    state = session.encounter
+    if state is None:
+        return []
+    standing: set[str] = set()
+    for group in state.groups:
+        running = group.fled or group.fleeing or _group_all_shaken(session, group)
+        for monster_id in group.monster_ids:
+            combatant = session.combatant(monster_id)
+            if combatant is None or running:
+                continue
+            if not has_condition(combatant, Condition.DEAD) and not has_condition(combatant, Condition.TURNED):
+                standing.add(monster_id)
+    events: list[Event] = []
+    for group in state.groups:
+        for monster_id in group.monster_ids:
+            for effect in list(session.ledger.active_on(monster_id)):
+                events.extend(session.ledger.release(effect.effect_id, session.registry()))
+    if state.area_ref is not None:
+        _record_keyed_survivors(session, state, standing, all_defeated=False)
+    session.encounter = None
+    return events
+
+
+def _party_area_ref(session) -> str | None:
+    """The area reference of the area the party stands in, or None in a corridor or outside a dungeon."""
+    from osrlib.crawl._party_location import _area_ref, _level, _position
+
+    if session.dungeon_state.location.kind != "dungeon":
+        return None
+    area = _level(session).area_at(_position(session))
+    return None if area is None else _area_ref(session, area.id)
+
+
+def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
+    """Move a party that got away from a keyed area's monsters back to the cell it stepped in from.
+
+    The party goes back only while it still stands in the area, the cell it came from is next to it and outside
+    the area, and the edge between them is still open, so a party that arrived by a stair, a passage, or a slide
+    stays where it is. The move reports a `PartyMovedEvent` and the area entry of the cell it lands on, doors left
+    behind swing shut, and nothing else runs: no time passes, and no trap, treasure roll, or encounter checks
+    for the cell. The party faces the way it went.
+    """
+    from osrlib.crawl._arrival import _boundary_events, _swing_shut
+    from osrlib.crawl._movement import _step_passable
+    from osrlib.crawl.dungeon import Direction, PartyLocation, step
+    from osrlib.crawl.events import PartyMovedEvent
+
+    location = session.dungeon_state.location
+    target = state.entered_from
+    if target is None or _party_area_ref(session) != state.area_ref:
+        return []
+    level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
+    old_area = level.area_at(location.position)
+    if not level.in_bounds(target) or level.area_at(target) is old_area:
+        return []
+    direction = next((side for side in Direction if step(location.position, side) == target), None)
+    if direction is None or not _step_passable(session, direction):
+        return []
+    session.dungeon_state.location = PartyLocation(
+        kind="dungeon",
+        dungeon_id=location.dungeon_id,
+        level_number=location.level_number,
+        position=target,
+        facing=direction,
+    )
+    session.dungeon_state.entry_checked_area = _party_area_ref(session)
+    events: list[Event] = [
+        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value)
+    ]
+    events.extend(_boundary_events(session, old_area, target))
+    events.extend(_swing_shut(session))
     return events
 
 

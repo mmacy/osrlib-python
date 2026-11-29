@@ -1,6 +1,6 @@
 {
   "checkpoints": {
-    "end": 125,
+    "end": 123,
     "mid_battle": 44,
     "mid_exploration": 34
   },
@@ -1182,11 +1182,6 @@
     },
     {
       "command_type": "move_party",
-      "direction": "north",
-      "source": null
-    },
-    {
-      "command_type": "move_party",
       "direction": "east",
       "source": null
     },
@@ -1319,11 +1314,6 @@
     },
     {
       "command_type": "wait",
-      "source": null
-    },
-    {
-      "command_type": "move_party",
-      "direction": "north",
       "source": null
     },
     {
@@ -5526,6 +5516,15 @@
       "visibility": "player"
     },
     {
+      "code": "exploration.party.moved",
+      "event_type": "party_moved",
+      "facing": "north",
+      "narrative": null,
+      "visibility": "player",
+      "x": 3,
+      "y": 0
+    },
+    {
       "code": "effects.effect.attached",
       "effect_id": "effect-0006",
       "event_type": "effect_attached",
@@ -5543,15 +5542,6 @@
       "stopped_by": null,
       "tries": null,
       "visibility": "player"
-    },
-    {
-      "code": "exploration.party.moved",
-      "event_type": "party_moved",
-      "facing": "north",
-      "narrative": null,
-      "visibility": "player",
-      "x": 3,
-      "y": 0
     },
     {
       "code": "exploration.party.moved",
@@ -7207,9 +7197,9 @@
     "The encounter ends (escaped).",
     "Effect effect-0001 (light) on character-0001 expires.",
     "The torch carried by character-0001 gutters out.",
+    "The party moves to (3, 0), facing north.",
     "Effect effect-0006 (light) attached to character-0001.",
     "character-0001 lights a torch.",
-    "The party moves to (3, 0), facing north.",
     "The party moves to (4, 0), facing east.",
     "The party moves to (5, 0), facing east.",
     "The party moves to (5, 1), facing south.",

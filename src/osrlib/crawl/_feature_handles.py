@@ -4,7 +4,7 @@ import hmac
 from dataclasses import dataclass
 from hashlib import sha256
 
-from osrlib.crawl._party_location import _cell_ref, _feature_ref, _features_here
+from osrlib.crawl._party_location import _area_ref, _cell_ref, _feature_ref, _features_here, _level, _position
 from osrlib.crawl.dungeon import FeatureSpec, GeneratedCache, Position, cell_ref
 
 __all__ = []
@@ -124,6 +124,12 @@ def _dungeon_state_reference_problems(session) -> list[str]:
     for ref in state.piles:
         if _parse_cell_location(session, ref) is None:
             problems.append(f"drop pile key {ref!r} names no cell of the adventure")
+    for ref in state.keyed_groups:
+        parsed_area = _area_at_ref(session, ref)
+        if parsed_area is None or parsed_area[2].encounter is None:
+            problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
+    if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
+        problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
     return problems
 
 
@@ -209,6 +215,19 @@ def _cache_available(session, cache: GeneratedCache) -> bool:
     return True
 
 
+def _guarded_here(session) -> bool:
+    """Return whether the party's cell is in a keyed area that isn't resolved, so its monsters guard its caches.
+
+    The feature commands then refuse every treasure cache on the cell with `exploration.feature.unknown`: one the
+    author wrote, the area's rolled treasure, and the lair hoard, which `_lair_cache_available` also keeps hidden.
+    The player view's `features_here` leaves them out. The map still shows the caches the party can see.
+    """
+    area = _level(session).area_at(_position(session))
+    if area is None or area.encounter is None:
+        return False
+    return _area_ref(session, area.id) not in session.dungeon_state.resolved_encounters
+
+
 def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     location = session.dungeon_state.location
     if location.dungeon_id is None or location.level_number is None:
@@ -216,7 +235,10 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     dungeon_id = location.dungeon_id
     level_number = location.level_number
     candidates = []
+    guarded = _guarded_here(session)
     for feature in _features_here(session):
+        if guarded and feature.kind == "treasure_cache":
+            continue
         ref = _feature_ref(session, feature)
         candidates.append(
             _ResolvedFeature(
@@ -228,7 +250,7 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
         )
     location_ref = _cell_ref(session)
     for cache_id, cache in session.dungeon_state.generated_caches.items():
-        if cache.cell_ref != location_ref or not _cache_available(session, cache):
+        if guarded or cache.cell_ref != location_ref or not _cache_available(session, cache):
             continue
         candidates.append(
             _ResolvedFeature(

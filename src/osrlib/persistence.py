@@ -484,6 +484,13 @@ def _open_state_problems(session: GameSession) -> list[str]:
                     problems.append(
                         f"encounter group {group.id!r} names {combatant_id!r}, which is no monster or NPC in the save"
                     )
+    for area_ref, groups in session.dungeon_state.keyed_groups.items():
+        for kept in groups:
+            for monster_id in kept.monster_ids:
+                if monster_id not in session.monsters:
+                    problems.append(
+                        f"keyed_groups entry {area_ref!r} names {monster_id!r}, which is no monster in the save"
+                    )
     if session.battle is not None:
         member_ids = {member.id for member in session.party.members}
         for member_id in session.battle.hiding:

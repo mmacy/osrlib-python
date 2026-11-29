@@ -390,6 +390,8 @@ def _relocate(
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
+    # A relocation is an entry into the area the party lands in, even the area it left.
+    state.entry_checked_area = None
     events: list[Event] = []
     dungeon_name = session.adventure.dungeon(dungeon_id).name.strip()
     if old_location.kind != "dungeon" or old_location.dungeon_id != dungeon_id:
@@ -438,63 +440,174 @@ def _relocate(
     return events
 
 
-def _keyed_encounter_check(session) -> list[Event]:
-    """Open the cell's keyed encounter on first entry.
+def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> list[Event]:
+    """Open the keyed encounter of the area the party has just entered.
+
+    The party enters an area when the area it stands in differs from
+    `DungeonState.entry_checked_area`, the area this check last ran for. The check sets that field
+    and, for an unresolved keyed area, opens the encounter. A step between two cells of one area
+    opens nothing. `entered_from` is the cell the party stepped in from, which the encounter keeps
+    so a party that evades can go back to it. Only a step passes one.
+
+    The first opening spawns the area's monsters and records their groups in
+    `DungeonState.keyed_groups`. A later opening spawns nothing: it brings back the recorded
+    survivors, healed for the days since the last encounter with them ended. When no survivor is
+    left, the area is resolved and no encounter opens.
 
     After a wipe earlier in the same command, like a chute that killed everyone on
     the way down, the engine spawns no monsters and opens no encounter for the
-    dead.
+    dead. An encounter already open leaves the check for a later arrival.
     """
-    from osrlib.crawl import encounter as encounter_module
-
     if session.encounter is not None or session.battle is not None:
         return []
     if not session.party.living_members():
         return []
     level = _level(session)
     area = level.area_at(_position(session))
-    if area is None or area.encounter is None:
+    state = session.dungeon_state
+    area_ref = None if area is None else _area_ref(session, area.id)
+    if area_ref == state.entry_checked_area:
         return []
-    area_ref = _area_ref(session, area.id)
-    if area_ref in session.dungeon_state.resolved_encounters:
+    state.entry_checked_area = area_ref
+    if area is None or area.encounter is None or area_ref is None:
         return []
+    if area_ref in state.resolved_encounters:
+        return []
+    events: list[Event] = []
+    if area_ref in state.keyed_groups:
+        healing, groups, carried = _keyed_survivors(session, area_ref)
+        if not groups:
+            del state.keyed_groups[area_ref]
+            state.resolved_encounters.append(area_ref)
+            return []
+        events.extend(healing)
+    else:
+        groups, carried = _spawn_keyed(session, area, area_ref, events)
+    events.extend(_open_keyed(session, area, area_ref, groups, entered_from))
+    _assign_carried(session, carried)
+    return events
+
+
+def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
+    """Spawn an area's monsters for its first opening, record their groups, and roll the lair hoard.
+
+    Returns the groups as `_open_encounter` takes them and the carried treasure for `_assign_carried`, and adds
+    the hoard's events to `events`.
+    """
+    from osrlib.crawl import encounter as encounter_module
+    from osrlib.crawl.dungeon import KeyedGroupState
     from osrlib.crawl.session import WANDERING_STREAM
 
+    encounter = area.encounter
+    assert encounter is not None, "the caller checks that the area has a keyed encounter"
     groups = []
     carried = []
     templates = []
-    for keyed in area.encounter.monsters:
+    for keyed in encounter.monsters:
         if keyed.count_fixed is not None:
             count = keyed.count_fixed
         else:
+            assert keyed.count_dice is not None, "a keyed line sets count_fixed or count_dice"
             count = max(1, roll(keyed.count_dice, session.streams.get(WANDERING_STREAM)).total)
         template = session.effective_monsters.get(keyed.template_id)
         templates.append(template)
-        instances = session.spawn(keyed.template_id, count, alignment=area.encounter.alignment)
+        instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment)
         groups.append((*encounter_module._group_labels(instances), instances))
         # Carried treasure is generated at spawn, one keyed line at a time in the order
         # the author listed them, and the lair hoard after that. Keep this order: it
         # fixes the draws on the treasure stream.
         carried.append(_generate_carried_treasure(session, instances))
+    session.dungeon_state.keyed_groups[area_ref] = [
+        KeyedGroupState(monster_ids=[instance.id for instance in instances]) for _, _, instances in groups
+    ]
     # A keyed encounter whose `hoard` is False gets no cache, as for a monster room the
     # stocking roll gave no treasure. The session rolls a lair's hoard once, so a party
     # that evades and comes back finds the same cache.
-    events: list[Event] = []
-    if area.encounter.hoard and area_ref not in session.dungeon_state.generated_lair_hoards:
+    if encounter.hoard and area_ref not in session.dungeon_state.generated_lair_hoards:
         session.dungeon_state.generated_lair_hoards.append(area_ref)
-        events = _generate_lair_hoard(session, area, templates)
-    events.extend(
-        encounter_module._open_encounter(
-            session,
-            groups=groups,
-            kind="keyed",
-            area_ref=area_ref,
-            monsters_aware=area.encounter.aware or area_ref in session.alerted_areas,
-            party_aware=area_ref in session.heard_areas,
-            pinned_stance=area.encounter.stance,
+        events.extend(_generate_lair_hoard(session, area, templates))
+    return groups, carried
+
+
+def _keyed_survivors(session, area_ref: str):
+    """Bring back a keyed area's recorded survivors for a later opening.
+
+    Each recorded group that still has a monster neither dead nor missing comes back in its order, with the
+    treasure the record kept. Each wounded survivor first recovers 1d3 hit points for each full day since the
+    encounter with it ended, as `natural_healing` heals a resting creature, and the rolls stop once it's at its
+    maximum, so a long absence costs at most one draw for each hit point it lacked. The record then lists the
+    survivors' ids with no treasure, because the encounter's groups hold it while the encounter is open.
+
+    Returns the referee's healing events (the players didn't see the wounds close), the groups as
+    `_open_encounter` takes them, and the carried treasure for `_assign_carried`.
+    """
+    from osrlib.core.clock import ROUNDS_PER_DAY
+    from osrlib.core.combat import natural_healing
+    from osrlib.core.effects import Condition, has_condition
+    from osrlib.core.events import Visibility
+    from osrlib.crawl import encounter as encounter_module
+    from osrlib.crawl.dungeon import KeyedGroupState
+
+    healing: list[Event] = []
+    groups = []
+    carried = []
+    kept = []
+    for record in session.dungeon_state.keyed_groups[area_ref]:
+        instances = [
+            monster
+            for monster in (session.monsters.get(monster_id) for monster_id in record.monster_ids)
+            if monster is not None and not has_condition(monster, Condition.DEAD)
+        ]
+        if not instances:
+            continue
+        if record.ended_round is not None:
+            days = max(0, session.clock.rounds - record.ended_round) // ROUNDS_PER_DAY
+            for monster in instances:
+                for _ in range(days):
+                    if monster.current_hp >= monster.max_hp:
+                        break
+                    healing.extend(
+                        event
+                        for event in natural_healing(
+                            monster, session.streams.get(EFFECTS_STREAM), ledger=session.ledger
+                        )
+                        if event.visibility is Visibility.REFEREE
+                    )
+        groups.append((*encounter_module._group_labels(instances), instances))
+        carried.append(
+            (
+                {
+                    monster.id: record.member_treasure[monster.id]
+                    for monster in instances
+                    if monster.id in record.member_treasure
+                },
+                record.group_treasure,
+            )
         )
+        kept.append(KeyedGroupState(monster_ids=[monster.id for monster in instances]))
+    session.dungeon_state.keyed_groups[area_ref] = kept
+    return healing, groups, carried
+
+
+def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Position | None) -> list[Event]:
+    """Open the encounter of a keyed area with `groups`, and record the cell the party came in from."""
+    from osrlib.crawl import encounter as encounter_module
+
+    encounter = area.encounter
+    assert encounter is not None, "the caller checks that the area has a keyed encounter"
+    events = encounter_module._open_encounter(
+        session,
+        groups=groups,
+        kind="keyed",
+        area_ref=area_ref,
+        monsters_aware=encounter.aware or area_ref in session.alerted_areas,
+        party_aware=area_ref in session.heard_areas,
+        pinned_stance=encounter.stance,
     )
-    _assign_carried(session, carried)
+    if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
+        # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
+        # after a `PlaceParty` or on a save from an older engine, records no cell.
+        session.encounter.entered_from = entered_from
     return events
 
 

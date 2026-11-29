@@ -39,13 +39,7 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     passage = level.passage_at(position, command.direction)
     if passage is not None:
         return _cross_passage(session, passage)
-    edge = level.edge(position, command.direction)
-    passable = edge.kind is EdgeKind.OPEN
-    if edge.kind is EdgeKind.DOOR:
-        state = _door_state(session, command.direction)
-        visible = edge.door.kind != "secret" or state.discovered
-        passable = visible and state.open
-    if not passable:
+    if not _step_passable(session, command.direction):
         return [Rejection(code="exploration.move.blocked", params={"direction": command.direction.value})], []
 
     target = step(position, command.direction)
@@ -69,9 +63,23 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
     events.extend(_room_trap_check(session))
-    events.extend(_keyed_encounter_check(session))
+    events.extend(_keyed_encounter_check(session, entered_from=position))
     events.extend(_accrue_movement(session, 10 if explored_before else 30))
     return [], events
+
+
+def _step_passable(session, direction: Direction) -> bool:
+    """Return whether the party can step from its cell through the edge on its `direction` side.
+
+    An open edge lets the party through, and a door does when the party can see it and it stands open. `MoveParty`
+    and the move back out of a keyed area after an evasion both ask this, so they agree on which edges pass.
+    """
+    edge = _level(session).edge(_position(session), direction)
+    if edge.kind is EdgeKind.DOOR:
+        state = _door_state(session, direction)
+        visible = edge.door.kind != "secret" or state.discovered
+        return visible and state.open
+    return edge.kind is EdgeKind.OPEN
 
 
 def _cross_passage(session, passage: TransitionSpec) -> tuple[list[Rejection], list[Event]]:
@@ -188,6 +196,7 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     events = _swing_shut_on_leave(session)
     session.mode = SessionMode.TOWN
     session.dungeon_state.location = PartyLocation(kind="town")
+    session.dungeon_state.entry_checked_area = None
     travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)
