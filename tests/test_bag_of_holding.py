@@ -37,12 +37,13 @@ from osrlib.crawl.commands import (
     LightSource,
     MoveParty,
     RemoveItem,
+    RemoveMember,
     SellTreasure,
     TakeTreasure,
     TravelToTown,
 )
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, ValuableSpec
-from osrlib.crawl.events import ItemIdentifiedEvent
+from osrlib.crawl.events import ItemIdentifiedEvent, player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import EncumbranceView
@@ -444,6 +445,62 @@ def test_a_new_party_with_a_filled_bag_identifies_it_at_the_first_command_and_ca
     assert session.execute(LightSource(character_id=session.party.members[0].id, item_id="torch")).accepted
     moved = session.execute(MoveParty(direction=Direction.EAST))
     assert moved.accepted, moved.rejections
+
+
+def test_removing_a_member_who_gives_their_coins_to_a_bags_carrier_identifies_the_bag():
+    session = game(BASIC, members=2)
+    first, second = (member.id for member in session.party.members)
+    bag = grant(session, first, "bag_of_holding")
+    coins(session, second, gp=900)
+    result = session.execute(RemoveMember(character_id=second, give_to=first))
+    assert result.accepted
+    assert identified(result) == [bag.instance_id]
+
+
+@pytest.mark.parametrize("ruleset", [BASIC, DETAILED, NONE], ids=["basic", "detailed", "none"])
+@pytest.mark.parametrize(
+    ("hoard", "before", "gear"),
+    [
+        (Coins(gp=300), (0, 0), ()),
+        (Coins(gp=500, sp=99), (590, 0), ()),
+        (Coins(gp=1234), (600, 1450), ()),
+        (Coins(gp=4000, cp=7), (450, 1590), ("plate_mail", "shield")),
+        (Coins(pp=601, gp=333), (200, 800), ("plate_mail",)),
+        (Coins(gp=20), (600, 1600), ("plate_mail", "plate_mail")),
+        (Coins(gp=600), (0, 1600), ()),
+        (Coins(gp=1100), (0, 1000), ()),
+        (Coins(gp=40), (550, 1590), ("plate_mail", "shield")),
+    ],
+)
+def test_a_haul_that_leaves_the_bag_unidentified_is_spread_as_without_it(ruleset, hoard, before, gear):
+    """The spreader counts unidentified bags, so a take that leaves the bag unidentified must match a look-alike's.
+
+    The bag's carrier holds at most 600 coins beforehand, so the bag is unidentified when the take starts.
+    """
+    results = []
+    for item_id in ("bag_of_holding", "bag_of_devouring", "crystal_ball"):
+        session = game(ruleset, members=2, cache_coins=hoard)
+        first, second = (member.id for member in session.party.members)
+        grant(session, first, item_id)
+        for gear_id in gear:
+            grant(session, first, gear_id)
+        for member_id, gp in zip((first, second), before, strict=True):
+            if gp:
+                coins(session, member_id, gp=gp)
+        assert session.execute(EnterDungeon(dungeon_id="crypt")).accepted
+        taken = session.execute(TakeTreasure(feature_id="hoard"))
+        copies = [player_copy(event) for event in taken.events]
+        results.append(
+            (
+                identified(taken),
+                [copy.model_dump(mode="json") for copy in copies if copy is not None],
+                session.view(Visibility.PLAYER).model_dump(mode="json"),
+            )
+        )
+    bag, devouring, crystal_ball = results
+    assert devouring == crystal_ball
+    if not bag[0]:
+        assert bag == devouring
 
 
 # ---------------------------------------------------------------------- the room left
