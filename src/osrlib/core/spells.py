@@ -1245,10 +1245,14 @@ class SpellTemplate(_Model):
                     and mode.effect.params.get("door_effect") == "hold_portal"
                 ):
                     fields = _resolved_duration(self, bool(form), 1, mode.effect.params)
+                    spec = self.duration_spec
+                    if form and self.reversed_form is not None and self.reversed_form.duration_spec is not None:
+                        spec = self.reversed_form.duration_spec
                     if "duration_dice" not in fields and "duration_amount" not in fields:
                         raise ValueError(
                             f"the {form}{mode.key} mode holds a door for the spell's duration, which must be a fixed"
-                            f" length in rounds, turns, or days, not {self.duration!r}"
+                            f" length in rounds, turns, or days, but its duration_spec has kind {spec.kind!r},"
+                            f" unit {spec.unit!r}, dice {spec.dice!r}, and amount {spec.amount!r}"
                         )
         return self
 

@@ -289,7 +289,8 @@ def test_hold_portal_holds_the_door_for_2d6_turns():
         ended.extend(event for event in rest.events if event.code == "exploration.door.hold_ended")
     (event,) = ended
     assert (event.visibility, event.x, event.y, event.direction) == ("player", 1, 1, "north")
-    assert format_message(event) == "The hold on the door north of (1, 1) ends."
+    assert (event.dungeon_id, event.level_number) == ("vault", 1)
+    assert format_message(event) == "The hold on the door north of (1, 1) on level 1 of vault ends."
     stale = door(session, Direction.NORTH)
     assert (stale.held_until_round, stale.hold_caster_level, stale.known_held) == (None, None, False)
     assert edge_view(session, NORTH_DOOR).door_held is False
@@ -390,9 +391,16 @@ def test_an_unknown_wizard_lock_reads_as_a_lock_and_a_pick_fails_without_a_roll(
     plain.execute(PickLock(character_id=tam, direction=Direction.EAST))
     result = wizard.execute(PickLock(character_id=tam, direction=Direction.EAST))
     assert result.accepted
-    assert codes(result)[0] == "exploration.door.pick_failed"
-    assert "exploration.detection.rolled" not in codes(result)
+    roll = result.events[0]
+    assert (roll.code, roll.visibility, roll.chance, roll.passed) == (
+        "exploration.detection.rolled",
+        "referee",
+        0,
+        False,
+    )
+    assert codes(result)[1] == "exploration.door.pick_failed"
     assert wizard.clock == plain.clock, "the attempt takes the time a pick takes"
+    assert wizard.streams.export_states() == plain.streams.export_states(), "the lock never moves a draw"
     again = wizard.execute(PickLock(character_id=tam, direction=Direction.EAST))
     assert [rejection.code for rejection in again.rejections] == ["exploration.lock.locked_out"]
 
@@ -610,7 +618,7 @@ def referee_hold(session: GameSession, direction: Direction = Direction.EAST, *,
 
 
 def test_an_unknown_hold_plays_as_a_stuck_door():
-    """A held door the party doesn't know of answers every command as a stuck door does, with no roll."""
+    """A held door the party doesn't know of answers every command as a stuck door does, and draws what it draws."""
     held, stuck = game(east=DoorSpec()), game(east=DoorSpec(stuck=True))
     referee_hold(held)
     tam = member(held, "Tam")
@@ -618,12 +626,12 @@ def test_an_unknown_hold_plays_as_a_stuck_door():
     for session in (held, stuck):
         refused = session.execute(OpenDoor(direction=Direction.EAST))
         assert [rejection.code for rejection in refused.rejections] == ["exploration.door.stuck"]
-    # Tam is level 3, far below the hold's caster. The held world's attempt fails without a roll.
-    draws = {key: state.model_dump(mode="json") for key, state in held.streams.export_states().items()}
+    # Tam is level 3, far below the hold's caster. The held world's attempt rolls as the stuck world's does and fails.
     forced = held.execute(ForceDoor(direction=Direction.EAST, character_id=tam))
+    stuck.execute(ForceDoor(direction=Direction.EAST, character_id=tam))
     assert forced.accepted
     assert [(event.code, event.character_id) for event in forced.events] == [("exploration.door.stuck", tam)]
-    assert {key: state.model_dump(mode="json") for key, state in held.streams.export_states().items()} == draws
+    assert held.streams.export_states() == stuck.streams.export_states()
     assert held.noise_since_check
 
 
@@ -695,7 +703,7 @@ def test_the_map_and_open_door_agree_at_a_knocked_wizard_lock():
     ]
     assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam] == ()
     result = session.execute(PickLock(character_id=tam, direction=Direction.NORTH))
-    assert codes(result)[0] == "exploration.door.pick_failed"
+    assert codes(result)[:2] == ["exploration.detection.rolled", "exploration.door.pick_failed"]
 
 
 # ---------------------------------------------------------------------- spells an adventure bundles
@@ -780,9 +788,8 @@ def test_a_party_lock_doesnt_take_over_a_stronger_one():
 def test_a_masked_pick_is_given_back_when_a_known_wizard_lock_is_lifted():
     session = game(east=DoorSpec(locked=True, wizard_lock_level=20))
     tam = member(session, "Tam")
-    assert (
-        codes(session.execute(PickLock(character_id=tam, direction=Direction.EAST)))[0]
-        == "exploration.door.pick_failed"
+    assert "exploration.door.pick_failed" in codes(
+        session.execute(PickLock(character_id=tam, direction=Direction.EAST))
     )
     # The party learns of the lock by casting its own over it, and the referee then lifts it.
     cast(session, "wizard_lock", Direction.EAST)
@@ -799,3 +806,95 @@ def test_a_masked_pick_stays_used_when_an_unknown_wizard_lock_is_lifted():
     lift = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.EAST, wizard_lock_level=0)
     assert session.execute(lift).accepted
     assert edge_view(session).pick_lock_rejections[tam][0].code == "exploration.lock.locked_out"
+
+
+# ---------------------------------------------------------------------- the second review
+
+
+def test_a_party_hold_keeps_a_stronger_hold_it_doesnt_know_of():
+    session = game(east=DoorSpec())
+    referee_hold(session, level=20, turns=50)
+    end = door(session, Direction.EAST).held_until_round
+    result = cast(session, "hold_portal", Direction.EAST)
+    assert [event.code for event in door_events(result)] == ["exploration.door.held"]
+    state = door(session, Direction.EAST)
+    assert (state.held_until_round, state.hold_caster_level, state.known_held) == (end, 20, True)
+    assert edge_view(session).door_held is True
+    refused = session.execute(ForceDoor(direction=Direction.EAST, character_id=member(session, "Hild")))
+    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.held"], "Hild can't break it"
+
+
+def test_a_party_hold_over_a_weaker_hold_takes_the_higher_level_and_the_later_end():
+    session = game(east=DoorSpec())
+    referee_hold(session, level=1, turns=1)
+    cast(session, "hold_portal", Direction.EAST)
+    state = door(session, Direction.EAST)
+    assert state.hold_caster_level == 4 and state.held_until_round > session.clock.rounds + 60
+
+
+def test_a_referee_hold_over_a_party_hold_replaces_it_and_stays_known():
+    for level, turns in ((20, 50), (1, 1)):
+        session = game(east=DoorSpec())
+        cast(session, "hold_portal", Direction.EAST)
+        referee_hold(session, level=level, turns=turns)
+        state = door(session, Direction.EAST)
+        assert state.hold_caster_level == level
+        assert state.known_held and edge_view(session).door_held is True
+
+
+def test_door_targets_and_a_scroll_read_in_an_encounter():
+    from osrlib.core.items import MagicItemInstance
+    from osrlib.crawl.commands import SpawnMonsters, UseItem
+
+    session = game(prepared=(), wizard_level=9)
+    wren = member(session, "Wren")
+    scroll = MagicItemInstance(
+        instance_id="magic-item-9101",
+        template_id="spell_scroll_1",
+        identified=True,
+        state={"spell_list": "magic_user", "spells": ("hold_portal",)},
+    )
+    session.member(wren).inventory.items.append(scroll)
+    assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=3, distance_feet=60)).accepted
+    view = session.view(Visibility.PLAYER)
+    assert isinstance(view, PlayerView)
+    assert [target.direction for target in view.door_targets] == ["north", "east"]
+    result = session.execute(
+        UseItem(character_id=wren, item_id=scroll.instance_id, mode="cast", targets=(view.door_targets[0].ref,))
+    )
+    assert result.accepted, result.rejections
+    assert door(session, Direction.NORTH).known_held
+
+
+def test_the_key_turner_is_a_member_who_can_act():
+    from osrlib.core.effects import Condition, grant_condition
+
+    session = game(north=DoorSpec(locked=True, key_item_id="iron_spikes"))
+    hild, tam = member(session, "Hild"), member(session, "Tam")
+    assert session.execute(GrantItem(character_id=hild, item_id="iron_spikes")).accepted
+    grant_condition(session.member(hild), Condition.PETRIFIED, None)
+    result = session.execute(OpenDoor(direction=Direction.NORTH))
+    assert result.accepted, result.rejections
+    assert result.events[0].code == "exploration.door.unlocked" and result.events[0].character_id == tam
+
+
+def test_holds_cost_nothing_where_no_door_is_held():
+    session = game()
+    assert session._held_door_refs == set()
+    cast(session, "hold_portal", Direction.NORTH)
+    assert len(session._held_door_refs) == 1
+    loaded = load_game(json.loads(json.dumps(save_game(session))))
+    assert loaded._held_door_refs == session._held_door_refs, "the set is rebuilt from the doors on load"
+    end = door(session, Direction.NORTH).held_until_round
+    while session.clock.rounds < end:
+        assert session.execute(Rest(kind="turn")).accepted
+    assert session._held_door_refs == set()
+
+
+def test_the_duration_refusal_quotes_the_spec():
+    from osrlib.core.spells import SpellTemplate
+
+    base = _bundled("hold_portal")
+    spec = {**base["duration_spec"], "kind": "instant", "dice": None, "unit": None, "amount": None}
+    with pytest.raises(ValidationError, match="duration_spec has kind 'instant'"):
+        SpellTemplate.model_validate({**base, "duration_spec": spec})

@@ -1958,8 +1958,9 @@ class SpellModeView(_Model):
     `magic.cast.target_must_be_door`, one at a door that isn't on a side of the party's cell, or that the party
     doesn't know of, with `magic.cast.unknown_target`, and one at an open door with `exploration.door.already_open`. A
     *knock* at a door whose gate the party doesn't meet gets `exploration.door.gate_refused`. A battle declaration
-    can't name a door, so these usages are cast outside a battle, with [`CastSpell`][osrlib.crawl.commands.CastSpell]
-    or a scroll read with [`UseItem`][osrlib.crawl.commands.UseItem]. Every refusal comes before the copy or the
+    can't name a door. Cast these usages from memory with [`CastSpell`][osrlib.crawl.commands.CastSpell] while
+    exploring, or read them from a scroll with [`UseItem`][osrlib.crawl.commands.UseItem] while exploring or in an
+    encounter. Every refusal comes before the copy or the
     scroll is spent. An automated usage whose `accepts_doors` is false refuses a door reference with
     `magic.cast.unknown_target`."""
     target_group: Literal["none", "optional", "required"] = "none"
@@ -2207,7 +2208,9 @@ class PlayerView(_Model):
     that the party knows of, in the order north, east, south, west. Offer them for a usage whose
     [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true, such as *knock*'s, and
     send the chosen door's `ref`. An undiscovered secret door isn't listed, because the view shows it as a wall. It's
-    empty unless the session is exploring, because a door spell is cast outside a battle in a dungeon. A `PlayerView`
+    filled while the session is exploring, when [`CastSpell`][osrlib.crawl.commands.CastSpell] casts the spell from
+    memory and [`UseItem`][osrlib.crawl.commands.UseItem] reads it from a scroll, and in an encounter, when only a
+    scroll read is legal. It's empty in a battle, whose declarations can't name a door, and in town. A `PlayerView`
     that osrlib 2.17.0 or earlier built validates with it empty."""
     features_here: tuple[str, ...] = ()
     """The handles that the feature commands accept in `feature_id` from where the party stands, in
@@ -3259,8 +3262,11 @@ class _SpellNames(NamedTuple):
 
 
 def _door_targets(session) -> tuple[DoorTargetView, ...]:
-    """The view's `door_targets`: the doors the party knows of on the sides of its cell, while exploring."""
-    if session.mode is not SessionMode.EXPLORING:
+    """The view's `door_targets`: the doors the party knows of on the sides of its cell.
+
+    The list is filled while exploring or in an encounter, the modes in which a door spell can be cast or read.
+    """
+    if session.mode not in (SessionMode.EXPLORING, SessionMode.ENCOUNTER):
         return ()
     return tuple(
         DoorTargetView(ref=ref, direction=direction.value, door_open=state.open)

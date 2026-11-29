@@ -323,7 +323,8 @@ def door_ref(dungeon_id: str, level_number: int, position: Position, direction: 
     reference from either side of the door. Send it in [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets]
     or [`UseItem.targets`][osrlib.crawl.commands.UseItem.targets] for a spell usage whose
     [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true. The session accepts a
-    door on a side of the party's cell that the party knows of, outside a battle, and
+    door on a side of the party's cell that the party knows of, in a `CastSpell` while exploring or a scroll read
+    while exploring or in an encounter, and
     [`PlayerView.door_targets`][osrlib.crawl.views.PlayerView.door_targets] lists the references of those doors, so a
     client needn't build one.
 
@@ -477,7 +478,8 @@ class DoorSpec(_Model):
     door's [`DoorState.unlocked`][osrlib.crawl.dungeon.DoorState.unlocked] becomes true, and a
     [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` comes before the door's other
     event. Its `character_id` is the member who turns the key: the first member in marching order who carries it,
-    or, when that member is dead, the first living member in marching order.
+    when that member can act, or else the first member in marching order who can. A dead, paralysed, petrified, or
+    sleeping member can't. While no member can act, the lock holds.
     Unlocking takes no extra time, and the party keeps the key. A `ForceDoor` that fails still unlocks the door,
     because the key turned before the member put a shoulder to it. A thief's
     [`PickLock`][osrlib.crawl.commands.PickLock] opens the lock whether or not the party has the key, and the gate in
@@ -2053,7 +2055,8 @@ class DoorState(_Model):
     A hold the party knows of refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
     `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
     `exploration.door.stuck`, and a `ForceDoor` is accepted and fails, with the noise and the
-    `exploration.door.stuck` event of a failed attempt and no roll. A member at least 3 levels above
+    `exploration.door.stuck` event of a failed attempt, after the roll a stuck door gets, whose result is ignored, so
+    the hold never moves a draw. A member at least 3 levels above
     `hold_caster_level` breaks either hold with `ForceDoor`. A save from osrlib 2.17.0 or earlier loads with it
     `None`."""
     hold_caster_level: int | None = Field(default=None, ge=1)

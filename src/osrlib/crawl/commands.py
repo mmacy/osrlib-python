@@ -910,7 +910,8 @@ class ForceDoor(Command):
           passes gets this code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
           least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
-          party doesn't know of, the attempt is accepted and fails as at a stuck door, with no roll.
+          party doesn't know of, the attempt is accepted and fails as at a stuck door, after the roll a stuck door
+          gets, whose result it ignores.
         - `exploration.door.not_stuck` - the door isn't stuck. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored

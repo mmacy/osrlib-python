@@ -446,6 +446,12 @@ class DoorEvent(Event):
     """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
     who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. `None`
     for the other codes, where the party acts as one or nobody acts."""
+    dungeon_id: str | None = None
+    """The id of the dungeon the door is in, on an event that can happen where the party isn't: a `.hold_ended` for a
+    hold that ran out. `None` on every other event, whose door is on the party's level, and on an event from a save
+    written before the field existed."""
+    level_number: int | None = None
+    """The number of the level the door is on, set and `None` as `dungeon_id` is."""
     narrative: str | None = None
     """The success text the author wrote on the door's gate, when opening the door passed one, on an `.opened`,
     `.forced`, `.knocked`, or `.hold_broken` event, or

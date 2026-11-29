@@ -1073,6 +1073,9 @@ class GameSession:
     def dungeon_state(self, state: DungeonState) -> None:
         state._start_doors_from(lambda ref: _doors._new_door_state(self.adventure, ref))
         self._dungeon_state = state
+        # The doors that a hold may end on, so an advance on levels with no held door reads no door. The set is
+        # rebuilt here, from a new or a loaded state, and the hold code adds to it.
+        self._held_door_refs = {ref for ref, door in state.doors.items() if door.held_until_round is not None}
 
     @property
     def metadata(self) -> dict[str, object]:
@@ -3280,10 +3283,14 @@ def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorStat
 
     events: list[Event] = []
     if command.held_turns:
-        # A hold the party knows of stays known, or its `door_held` would turn false with no event.
+        # A hold the party knows of stays known, or its `door_held` would turn false with no event. The referee's
+        # hold replaces the one on the door, stronger or weaker, because it's the referee's ruling.
         state.known_held = state.known_held and _doors._held(session, state)
         state.held_until_round = session.clock.rounds + command.held_turns * ROUNDS_PER_TURN
         state.hold_caster_level = command.hold_caster_level or 1
+        session._held_door_refs.add(
+            edge_ref(command.dungeon_id, command.level_number, (command.x, command.y), command.direction)
+        )
         events.append(event("exploration.door.held"))
     elif command.held_turns == 0 and _doors._held(session, state):
         _doors._end_hold(state)

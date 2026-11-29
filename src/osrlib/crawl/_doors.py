@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
+from osrlib.core.combat import incapacitated
 from osrlib.core.events import Event, Visibility
 from osrlib.core.items import _item_name_fields
 from osrlib.core.spells import caster_profile
@@ -146,11 +147,12 @@ def _lock_holder(session, edge, state: DoorState):
     """Whether the door's lock keeps it shut, and who turns its key: `(locked, turner)`.
 
     The key counts wherever it is in the party, as a gate's item does, in a dead member's pack too, so a key that
-    rides a corpse still opens its door. The lock keeps the door shut while the door is locked and not unlocked and
-    no member carries the key that [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] names. The
-    turner is the member who carries the key when that member is alive, and otherwise the first living member in
-    marching order. It's `None` when the lock is already open or the door has no key. The call reads only, so a
-    refusal after it changes nothing.
+    rides a corpse still opens its door. The lock keeps the door shut while the door is locked and not unlocked, and
+    either no member carries the key that [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] names
+    or no member can act to turn it. The turner is the member who carries the key when that member can act, and
+    otherwise the first member in marching order who can: a dead, paralysed, petrified, or sleeping member can't. It's
+    `None` when the lock is already open or the door has no key. The call reads only, so a refusal after it changes
+    nothing.
     """
     if not edge.door.locked or state.unlocked:
         return False, None
@@ -158,10 +160,9 @@ def _lock_holder(session, edge, state: DoorState):
     holder = None if key is None else first_holder(session.party.members, key)
     if holder is None:
         return True, None
-    living = session.party.living_members()
-    if holder not in living and living:
-        holder = living[0]
-    return False, holder
+    if incapacitated(holder):
+        holder = next((member for member in session.party.members if not incapacitated(member)), None)
+    return holder is None, holder
 
 
 def _turn_key(session, direction: Direction, holder) -> list[Event]:
@@ -185,11 +186,19 @@ def _end_hold(state: DoorState) -> None:
     state.known_held = False
 
 
-def _ref_event(ref: str, code: str, *, known: bool, at: tuple[tuple[int, int], Direction] | None = None) -> DoorEvent:
+def _ref_event(
+    ref: str,
+    code: str,
+    *,
+    known: bool,
+    at: tuple[tuple[int, int], Direction] | None = None,
+    located: bool = False,
+) -> DoorEvent:
     """A door event for the door at the edge reference `ref`: a player event when the party knew of what changed.
 
     The event names the door from `at`, a cell and the side of it the door is on, or else from the cell on the
-    door's south or east side, as a door that swings shut is named.
+    door's south or east side, as a door that swings shut is named. With `located`, it also names the door's dungeon
+    and level, for an event that can happen where the party isn't.
     """
     if at is None:
         _, _, cell, side = ref.rsplit(":", 3)
@@ -197,12 +206,15 @@ def _ref_event(ref: str, code: str, *, known: bool, at: tuple[tuple[int, int], D
         position, side_name = (int(x_text), int(y_text)), side
     else:
         position, side_name = at[0], at[1].value
+    dungeon_id, level_text, _, _ = ref.rsplit(":", 3)
     return DoorEvent(
         code=code,
         x=position[0],
         y=position[1],
         direction=side_name,
         visibility=Visibility.PLAYER if known else Visibility.REFEREE,
+        dungeon_id=dungeon_id if located else None,
+        level_number=int(level_text) if located else None,
     )
 
 
@@ -211,16 +223,27 @@ def _expire_holds(session) -> list[Event]:
 
     `GameSession.advance_rounds` calls this after every advance, wherever the party is, so a hold ends on time on
     another level or while the party is in town. The event is a player event when the party knew of the hold, and a
-    referee event otherwise. It reads the stored doors alone, because only a stored door can be held, so it draws
-    nothing and changes nothing when no door is held.
+    referee event otherwise, and it names the door's dungeon and level. The session keeps the references of the doors
+    that a hold may end on, so an advance where no door is held reads no door and draws nothing.
     """
+    held = session._held_door_refs
+    if not held:
+        return []
     events: list[Event] = []
+    # The stored doors give the order, so a loaded save, whose set is rebuilt from them, ends holds in the same order
+    # as the session that wrote it.
     for ref, state in session.dungeon_state.doors.items():
-        if state.held_until_round is None or session.clock.rounds < state.held_until_round:
+        if ref not in held:
+            continue
+        if state.held_until_round is None:
+            held.discard(ref)
+            continue
+        if session.clock.rounds < state.held_until_round:
             continue
         known = state.known_held
         _end_hold(state)
-        events.append(_ref_event(ref, "exploration.door.hold_ended", known=known))
+        held.discard(ref)
+        events.append(_ref_event(ref, "exploration.door.hold_ended", known=known, located=True))
     return events
 
 
@@ -452,10 +475,10 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     if breaks_hold:
         return [], events + _break_hold(session, command, edge, member)
     x, y = _position(session)
-    # A masked attempt rolls nothing, because no roll could open a held door.
-    passed = (
-        not masked and detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM)).passed
-    )
+    # A masked attempt rolls as any attempt does, so a hold the party doesn't know of never moves a draw, and its
+    # result is ignored, because no roll could open a held door.
+    check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
+    passed = check.passed and not masked
     if passed:
         events.extend(_pay_toll(session, edge.door.requires))
         stored = _materialize_door(session, command.direction)
@@ -732,20 +755,27 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     if _door_state(session, command.direction).wizard_lock_level is not None:
         # A thief can't pick a wizard lock: the OSE SRD's page lists the ways past one, and open locks isn't among
         # them. The party hasn't learned of the lock, or the check would have refused, so the attempt reads as any
-        # failed pick: it spends the turn and locks the thief out of this door until they gain a level. Nothing is
-        # rolled, because no roll could open it.
+        # failed pick: it spends the turn and locks the thief out of this door until they gain a level. The skill
+        # roll is made as for any pick, so the lock never moves a draw, and its result is ignored. The referee's
+        # event gives the chance as 0, which is the thief's chance against a wizard lock.
+        from osrlib.crawl.session import EXPLORATION_STREAM
+
+        result = thief_skill_check(
+            member, member.definition, "open_locks", stream=session.streams.get(EXPLORATION_STREAM)
+        )
         session.dungeon_state.lock_failures.setdefault(_edge_ref(session, command.direction), {})[member.id] = (
             member.level
         )
         _materialize_door(session, command.direction).wizard_lock_pick_failures[member.id] = member.level
         events: list[Event] = [
+            DetectionRolledEvent(character_id=member.id, kind="open_locks", chance=0, roll=result.roll, passed=False),
             DoorEvent(
                 code="exploration.door.pick_failed",
                 x=x,
                 y=y,
                 direction=command.direction.value,
                 character_id=member.id,
-            )
+            ),
         ]
         turn_events, _ = _spend_turn(session)
         events.extend(turn_events)
@@ -954,11 +984,18 @@ def _door_spell_outcome(
             length = roll(fields["duration_dice"], session.streams.get(EFFECTS_STREAM)).total
         else:
             length = int(fields["duration_amount"])
-        stored.held_until_round = (
-            session.clock.rounds + max(0, length) * _ROUNDS_PER_UNIT[TimeUnit(fields["duration_unit"])]
-        )
-        stored.hold_caster_level = caster_level
+        ends = session.clock.rounds + max(0, length) * _ROUNDS_PER_UNIT[TimeUnit(fields["duration_unit"])]
+        # A hold already on the door keeps the higher caster level and the later end, as a wizard lock keeps the
+        # stronger lock, so a party can't weaken a hold it doesn't know the strength of. The cast's events are the
+        # same either way, and the party knows of a hold, whichever it is.
+        if _held(session, stored) and stored.held_until_round is not None:
+            stored.held_until_round = max(stored.held_until_round, ends)
+            stored.hold_caster_level = max(stored.hold_caster_level or 1, caster_level)
+        else:
+            stored.held_until_round = ends
+            stored.hold_caster_level = caster_level
         stored.known_held = True
+        session._held_door_refs.add(_edge_ref(session, direction))
         code = "exploration.door.held"
     else:
         # A lock already on the door at the new caster's level or higher stays, with its caster, so a party can't

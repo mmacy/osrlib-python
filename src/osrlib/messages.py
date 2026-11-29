@@ -479,7 +479,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} forces the held door {event.direction} of ({event.x}, {event.y}) open."
     ),
     "exploration.door.hold_ended": lambda event: (
-        f"The hold on the door {event.direction} of ({event.x}, {event.y}) ends."
+        f"The hold on the door {event.direction} of ({event.x}, {event.y})"
+        + (
+            f" on level {event.level_number} of {event.dungeon_id}"
+            if event.dungeon_id is not None and event.level_number is not None
+            else ""
+        )
+        + " ends."
     ),
     "exploration.door.wizard_locked": lambda event: (
         (f"{event.character_id} locks" if event.character_id else "Magic locks")
