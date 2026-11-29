@@ -862,7 +862,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `PrepareSpells` | 6 turns |
 | Travel | The turns that the town's `travel_turns` lists for the dungeon |
 
-The odometer counts movement in thirds of a foot. An unexplored cell costs 30 units and an explored cell 10, which is exactly the SRD's rule that a party moves three times as fast through familiar areas. An action that costs a turn moves the clock on to the next turn boundary, which takes in any partial move. A referee's `AdvanceTime` isn't an action that costs a turn: it moves the clock by exactly the span it names, so one turn from round 61 ends at round 121. Locked by `test_exploration.py::TestTimeCostCensus`, `TestOdometer`, and `test_advance_time_span.py`.
+The odometer counts movement in thirds of a foot. An unexplored cell costs 30 units and an explored cell 10, which is exactly the SRD's rule that a party moves three times as fast through familiar areas. An action that costs a turn moves the clock on to the next turn boundary, which takes in any partial move. A referee's `AdvanceTime` isn't an action that costs a turn: it moves the clock by exactly the span it states, so one turn from round 61 ends at round 121. Locked by `test_exploration.py::TestTimeCostCensus`, `TestOdometer`, and `test_advance_time_span.py`.
 
 ### Rest, fatigue, sleep, and provisions
 
@@ -1066,12 +1066,12 @@ The player view shows the setting as `ExploredLevelView.light`, because the play
 
 ### A vampire in daylight
 
-The vampire's page says "Sunlight: Save versus death each round or be disintegrated." ([#554](https://github.com/mmacy/osrlib-python/issues/554)). The bullet is nested under "Destroying", and the compiler takes it out of manual as a `sunlight` ability of each vampire's template. osrlib plays it like this:
+The vampire's entry in the OSE SRD states "Sunlight: Save versus death each round or be disintegrated." ([#554](https://github.com/mmacy/osrlib-python/issues/554)). The bullet is nested under "Destroying", and the compiler takes it out of manual as a `sunlight` ability of each vampire's template. osrlib plays it like this:
 
 - The save falls once a round, at the end of the round, before the clock moves on, for each living vampire in an open encounter or battle while the party stands on a level lit by daylight. That's every round of a battle, the monsters' free round and the party's free round included, every encounter round, the round of a turning attempt, and every round of a pursuit. A vampire whose group takes no turn in the round, such as in the party's free round, still saves. A group that has left the encounter doesn't.
 - The save is versus death and draws from the combat stream, in the order of the encounter's groups and their members. Nothing draws on a dark level, at night on an `"open_sky"` level, or with no such vampire present. A referee's `AdvanceTime` isn't a round of the encounter, so it rolls no save.
-- A failed save destroys the vampire for good. A player `MonsterDisintegratedEvent` follows the save, and the death's events follow it, at `combat.death.permanent`. The "At 0hp: Change into gaseous form; flee to coffin." escape doesn't apply, because disintegration isn't the loss of hit points.
-- The vampire counts as slain. The Awarding XP page says "XP is awarded for monsters defeated (i.e. slain, outsmarted, captured, scared away, etc.)", so the party gets its experience when the encounter ends, as for any slain monster, and a keyed area doesn't keep it among its survivors. When sunlight destroys the last monster of an encounter outside a battle, the encounter ends at once with the outcome `"victory"`, and a battle ends in victory as it does when the party kills the last monster.
+- A failed save destroys the vampire for good. A player `MonsterDisintegratedEvent` comes right after the save, and the death's events, at `combat.death.permanent`, come after that. The "At 0hp: Change into gaseous form; flee to coffin." escape doesn't apply, because disintegration isn't the loss of hit points.
+- The vampire counts as slain. The Awarding XP page states "XP is awarded for monsters defeated (i.e. slain, outsmarted, captured, scared away, etc.)", so the party gets its experience when the encounter ends, as for any slain monster, and a keyed area doesn't keep it among its survivors. When sunlight destroys the last monster of an encounter outside a battle, the encounter ends at once with the outcome `"victory"`, and a battle ends in victory as it does when the party kills the last monster.
 - A vampire met in daylight outside a battle saves in the same way, each encounter round. The OSE SRD's other vampire rules, the coffins among them, stay manual.
 
 Locked by `test_vampire_sunlight.py`.

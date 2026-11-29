@@ -1906,8 +1906,8 @@ class LevelSpec(_Model):
     [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], as
     [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. When dawn or dusk comes while the
     party stands on an `"open_sky"` level, a [`LightEvent`][osrlib.crawl.events.LightEvent] at
-    `exploration.light.dawn` or `exploration.light.dusk` tells the players. At night an `"open_sky"` level plays as
-    a `"dark"` one.
+    `exploration.light.dawn` or `exploration.light.dusk` reports it to the players. At night an `"open_sky"` level
+    plays as a `"dark"` one.
 
     The OSE SRD's light rules assume the dark: "Characters will usually want to bring a source of light
     with them on underground expeditions." On a level lit by daylight the session reads them like this:

@@ -1199,7 +1199,7 @@ class ExploredLevelView(_Model):
     """How the level is lit, from [`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]: `"dark"` for a
     dungeon where the party sees by the light it carries, `"daylight"` for a place lit by daylight at every hour, or
     `"open_sky"` for a place open to the sky, lit by day and dark by night, as
-    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] says. The players can see the sky, so the view
+    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] reports. The players can see the sky, so the view
     shows it for every level on the map, and your game draws it however it likes. A darkness effect can still leave
     the party unlit on a daylight level, so ask
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] whether the party is lit."""

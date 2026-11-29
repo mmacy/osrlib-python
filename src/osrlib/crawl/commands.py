@@ -4321,7 +4321,7 @@ class GrantCoins(Command):
     party, or stops it moving, and then the session refuses
     [`MoveParty`][osrlib.crawl.commands.MoveParty] with `exploration.move.cannot_move`."""
     coins_dice: str | None = None
-    """How many coins of `denomination` to grant, as a dice expression like `"1d6x100"` or `"3d6"`, or `None` when
+    """How many coins of `denomination` to grant, as a dice expression such as `"1d6x100"` or `"3d6"`, or `None` when
     `coins` states them. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
     expression, and one that can roll more than 1,000,000, fails validation when the command is constructed. The
     players see the coins the roll gives, in the `ItemAcquiredEvent`, and not the expression."""
@@ -4390,11 +4390,11 @@ class GrantValuable(Command):
     """Whether the piece is a gem or jewellery. It picks the table a rolled value comes from and the weight a piece
     with no `weight_coins` has, and the players see it as the piece's name in `item_names`."""
     name: str = Field(default="", max_length=200)
-    """The name the players see, like `"Black pearl"`, at most 200 characters, or empty for a piece named only by its
+    """The name the players see, such as `"Black pearl"`, at most 200 characters, or empty for a piece named only by its
     kind, as a rolled one is. It works as [`ValuableSpec.name`][osrlib.crawl.dungeon.ValuableSpec.name] does, and the
     player view and the event show it."""
     phrase: str = Field(default="", max_length=200)
-    """What to call the piece in the middle of a sentence, like `"the hermit's pearl"`, at most 200 characters, or
+    """What to call the piece in the middle of a sentence, such as `"the hermit's pearl"`, at most 200 characters, or
     empty for the phrase osrlib makes from `name`. It works as
     [`ValuableSpec.phrase`][osrlib.crawl.dungeon.ValuableSpec.phrase] does, and the players see it."""
     value_gp: int | None = Field(default=None, ge=0, le=1_000_000)
@@ -4633,7 +4633,7 @@ class DamageMember(Command):
     """The damage, from 1 to 1,000 hit points, or `None` when `amount_dice` rolls it. A member whose hit points it
     takes to 0 dies. Set exactly one of `amount` and `amount_dice`."""
     amount_dice: str | None = None
-    """The damage as a dice expression, like `"1d6"` for a falling stone or `"2d6"`, or `None` when `amount` states
+    """The damage as a dice expression, such as `"1d6"` for a falling stone or `"2d6"`, or `None` when `amount` states
     it. The session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check
     has passed, and a roll below 1 counts as 1. A referee-visible
     [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the damage's events, and the
@@ -4704,7 +4704,7 @@ class HealMember(Command):
     """The hit points to restore, from 1 to 1,000, or `None` when `amount_dice` rolls them. Healing past the member's
     maximum stops at the maximum. Set exactly one of `amount` and `amount_dice`."""
     amount_dice: str | None = None
-    """The hit points to restore as a dice expression, like `"1d6+1"`, or `None` when `amount` states them. The
+    """The hit points to restore as a dice expression, such as `"1d6+1"`, or `None` when `amount` states them. The
     session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check has
     passed, so a refused healing draws nothing, and a roll below 1 counts as 1. A referee-visible
     [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the healing's events, and the

@@ -3724,7 +3724,7 @@ class HiddenStateSetEvent(Event):
 class MonsterDisintegratedEvent(Event):
     """Sunlight destroyed a monster, such as a vampire that failed its save versus death in daylight.
 
-    The vampire's page in the OSE SRD says "Sunlight: Save versus death each round or be disintegrated." Once each
+    The vampire's entry in the OSE SRD states "Sunlight: Save versus death each round or be disintegrated." Once each
     round that a monster with a non-manual `sunlight` ability spends in an open encounter or battle on a level lit by
     daylight, it saves versus death, at the end of the round, before the clock moves on. On a failed save this event
     comes after the save's [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], and the death's
