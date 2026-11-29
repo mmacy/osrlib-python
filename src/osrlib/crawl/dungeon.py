@@ -2048,8 +2048,7 @@ class DoorState(_Model):
     hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], a *dispel magic* at a cell beside the door, and a
     `SetDoorState` with `held_turns=0` end the hold and set it back to `None`, and so does the clock reaching it,
     which emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended`: a player event when
-    the party knew of the hold, and a referee event otherwise. A cast sets it for the spell's duration, which is 2d6
-    turns for the built-in spell.
+    the party knew of the hold, and a referee event otherwise.
 
     A hold the party knows of refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
     `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
