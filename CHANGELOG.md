@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-11-29
+
 ### Added
 
 - [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives, for each member, the rejections that a turning by that member would get now, so a client can offer the Turn choice only to the members who can turn and show the others why (#425). In the `encounter` mode it answers for a [`TurnUndead`][osrlib.crawl.commands.TurnUndead], with an entry for every member, the dead included. In a battle it answers for a `turn_undead` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration], with an entry for each declarer. The view calls the checks that the command and the round call, so the two can't disagree. The checks behind the map read the member and the state of the encounter, never the monsters, so the map is the same in front of skeletons as in front of goblins and never reveals which monsters are undead. Reading [`EncounterGroupView.categories`][osrlib.crawl.views.EncounterGroupView.categories] for `"undead"` stays the way to decide whether to offer a turning at all. In 2.16.0 no view said which members could turn, and an `EncounterView` that 2.16.0 built validates with the map empty.
@@ -990,7 +992,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.17.0...HEAD
+[2.17.0]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...v2.16.0
 [2.15.0]: https://github.com/mmacy/osrlib-python/compare/v2.14.1...v2.15.0
 [2.14.1]: https://github.com/mmacy/osrlib-python/compare/v2.14.0...v2.14.1
