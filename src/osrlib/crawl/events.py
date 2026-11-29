@@ -197,15 +197,23 @@ class PartyMovedEvent(Event):
     - A [`UseStairs`][osrlib.crawl.commands.UseStairs] to another cell of the same level
       emits it only when the gate on the stairs has success text. The event is for the
       landing cell, and its `narrative` contains the text.
+    - A [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to a cell of the level the party is on
+      emits it with the code `exploration.party.placed`, that cell, and the placement's facing. The
+      cell needn't be next to the one the party left, so don't animate it as a step. An authored
+      teleport is a `PlaceParty` in a trigger's consequences, so this event can follow a step's
+      `exploration.party.moved` in one `MoveParty` result.
 
     A step that a wall, a closed door, or the edge of the map blocks emits no event. The
     session refuses the command with the rejection code `exploration.move.blocked`, and
     nothing in the game changes.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.party.moved", "exploration.party.turned"})
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"exploration.party.moved", "exploration.party.turned", "exploration.party.placed"}
+    )
     """`exploration.party.moved` for a step into a new cell, `exploration.party.turned` for a
-    turn on the spot."""
+    turn on the spot, and `exploration.party.placed` for a referee's placement on the same level, which can put the
+    party on any cell of the level, not only one next to where it stood."""
 
     event_type: Literal["party_moved"] = "party_moved"
     """The event type, `party_moved`, which identifies this class in serialized form."""
@@ -295,7 +303,10 @@ class LocationEnteredEvent(Event):
       an area, and so does a `MoveParty` step into a different area.
     - [`TravelToTown`][osrlib.crawl.commands.TravelToTown] reports a town entry.
     - [`PlaceParty`][osrlib.crawl.commands.PlaceParty], when a referee puts the party
-      somewhere, reports a dungeon entry or a town entry.
+      somewhere, reports a dungeon entry when the party comes from town or another dungeon, a
+      level entry when it comes from another level of the same dungeon, and a town entry when it
+      comes from a dungeon. It also reports an area entry when it puts the party in an area the
+      party wasn't in.
 
     Which fields are filled depends on the scale, because an area id is unique only
     within its level. An area entry has the area, its level number, and its dungeon. A
@@ -1319,6 +1330,12 @@ class EncounterGroupJoinedEvent(Event):
     """How many creatures are in the group."""
     distance_feet: int
     """How far away the group is, in feet, when it joins."""
+    monster_ids: tuple[str, ...] = ()
+    """The ids of the group's members, the same ids as the group's
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members] in the player view and as
+    [`BattleStartedEvent.group_member_ids`][osrlib.crawl.events.BattleStartedEvent.group_member_ids] lists for the
+    first groups. A client that builds a battle board from the events adds the group with these members at
+    `distance_feet`. It's empty on an event that osrlib 2.16.0 or earlier wrote."""
 
     @field_validator("label_plural")
     @classmethod
@@ -3155,7 +3172,15 @@ class ItemsRemovedEvent(Event):
     """The coins removed, as their value in gold pieces. 0 for a removal of items."""
     coins: Coins = Coins()
     """The same coins by denomination, so a client can show the exact amount, and every
-    coin of a small amount that `coins_gp_value` rounds down to zero."""
+    coin of a small amount that `coins_gp_value` rounds down to zero. For a
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`, these are the coins that left the purse,
+    before the change in `change` came back."""
+    change: Coins = Coins()
+    """The change that came back into the purse, by denomination, for a
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`. The member paid the value of `coins` less the
+    value of `change`, so a payment of 5 sp from a purse of gold has 1 gp in `coins` and 1 ep here. It's empty for a
+    removal of items, for a removal of named coins, for a payment that needed no change, and on an event that
+    osrlib 2.16.0 or earlier wrote."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call one of each item in `item_ids`, keyed by the same id, such as
     `{"torch": "torch", "magic-item-0003": "potion"}`. Each name is the name that

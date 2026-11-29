@@ -195,6 +195,7 @@ from osrlib.core.combat import (
 from osrlib.core.creature import Caster, Creature
 from osrlib.core.dice import _MAX_MODIFIER, DiceExpression, _lowest_total, parse, roll
 from osrlib.core.effects import (
+    _NONMAGICAL_FEAR_PARAM,
     ActiveCondition,
     ActiveModifier,
     Condition,
@@ -3985,7 +3986,10 @@ def _resolve_cure(
             definition = active.definition
             if not _cure_releases(effect, definition):
                 continue
-            if "magical_fear_save" in params and definition.condition is Condition.AFRAID:
+            magical_fear = definition.condition is Condition.AFRAID and not _flag_param(
+                definition.params, _NONMAGICAL_FEAR_PARAM
+            )
+            if "magical_fear_save" in params and magical_fear:
                 # Against magical fear, *remove fear* lets the subject save with +1
                 # per caster level to shake it. After a failed save, the fear stays.
                 result = saving_throw(

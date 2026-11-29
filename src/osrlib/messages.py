@@ -300,6 +300,16 @@ def _tries(count: int) -> str:
     return f"{count} try" if count == 1 else f"{count} tries"
 
 
+def _change(event: Any) -> str:
+    """The change a payment by value gave back, such as `" and gets 1 ep back in change"`, or `""` for none."""
+    parts = [
+        f"{count} {denomination}"
+        for denomination in ("pp", "gp", "ep", "sp", "cp")
+        if (count := getattr(event.change, denomination))
+    ]
+    return f" and gets {_listed(parts)} back in change" if parts else ""
+
+
 def _xp_awarded(event: Any) -> str:
     """The award line, which says the rest was lost when the one-level limit cut the award."""
     gained = event.modified_award if event.gained is None else event.gained
@@ -425,6 +435,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "exploration.party.moved": lambda event: f"The party moves to ({event.x}, {event.y}), facing {event.facing}.",
     "exploration.party.turned": lambda event: f"The party turns to face {event.facing}.",
+    "exploration.party.placed": lambda event: f"The party is now at ({event.x}, {event.y}), facing {event.facing}.",
     "exploration.party.reordered": lambda event: f"The party's marching order is now {', '.join(event.order)}.",
     "exploration.party.columns_set": lambda event: (
         "The party now stands as many abreast as the space allows."
@@ -658,7 +669,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "session.quest.completed": lambda event: f"Quest complete: {event.name}.",
     "session.adventure.completed": lambda event: f"The adventure is over: {event.name or event.quest_id} is finished.",
-    "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + ".",
+    "session.items.removed": lambda event: f"{event.character_id} gives up " + _goods(event) + _change(event) + ".",
     "session.member.added": lambda event: (
         f"{event.name}, a level {event.level} {event.class_id}, joins the party as {event.character_id}."
     ),

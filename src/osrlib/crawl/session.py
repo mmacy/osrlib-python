@@ -115,7 +115,7 @@ from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectsLedger
+from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, Condition, EffectsLedger
 from osrlib.core.events import (
     ConditionGainedEvent,
     DamageDealtEvent,
@@ -160,13 +160,16 @@ from osrlib.crawl.commands import (
     AddMember,
     AdvanceTime,
     AwardXP,
+    ClearMemberCondition,
     Command,
     CommandResult,
     CompleteObjective,
     CompleteQuest,
+    DamageMember,
     EndEncounter,
     GrantCoins,
     GrantItem,
+    HealMember,
     IdentifyItem,
     MarkTriggerFired,
     PlaceParty,
@@ -180,6 +183,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetMemberCondition,
     SetTrapState,
     SpawnMonsters,
     SpawnNpcParty,
@@ -207,6 +211,7 @@ from osrlib.crawl.events import (
     NoteRecordedEvent,
     ObjectiveCompletedEvent,
     ObjectiveRevealedEvent,
+    PartyRanksChangedEvent,
     QuestActivatedEvent,
     QuestCompletedEvent,
     TimeAdvancedEvent,
@@ -1413,10 +1418,21 @@ class GameSession:
         handler = self._handler_table().get(type(command))
         if handler is None:
             raise ValueError(f"no handler for command type {command.command_type!r}")
+        # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
+        between_rounds = (
+            self.battle is not None and self.encounter is not None and command.command_type != "resolve_battle_round"
+        )
+        ranks_before = None
+        if between_rounds:
+            from osrlib.crawl import battle
+
+            ranks_before = battle._current_rank_fields(self)
         rejections, events = handler(self, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
         self.command_log.append(command)
+        if ranks_before is not None:
+            events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)
         events.extend(self._identify_filled_bags())
         self._record_deaths(events)
@@ -1459,6 +1475,35 @@ class GameSession:
             accumulated.extend(emitted)
             self.event_log.extend(emitted)
         return CommandResult(accepted=True, events=tuple(envelope))
+
+    def _between_rounds(self, events: Sequence[Event], ranks_before: dict) -> list[Event]:
+        """Carry out what a battle needs after a command sent between its rounds, and return the events.
+
+        A command other than [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] can change a battle:
+        a referee's damage or an [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] whose poison runs out can kill
+        a member, and a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] can add a nearer group. Damage above
+        0 to a hiding member ends their attempt to hide, as it does in a round. When the party's rows or a group's
+        front rank differ from `ranks_before`, the fields the battle had before the command, a
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new ones and the session
+        records them as stated, so the next round compares against them. A command that ended the battle, or left
+        nobody standing, gets no ranks event, because the battle is over. The call takes no draw.
+
+        Args:
+            events: The command's events.
+            ranks_before: The rank fields before the command, from `battle._current_rank_fields`.
+        """
+        from osrlib.crawl import battle
+
+        if self.battle is None or self.encounter is None:
+            return []
+        battle._note_damage(self, events)
+        if not _anyone_standing(self.party):
+            return []
+        ranks_after = battle._current_rank_fields(self)
+        if ranks_after == ranks_before:
+            return []
+        self._ranks_stated = (battle._rank_fingerprint(self), ranks_after)
+        return [PartyRanksChangedEvent(**ranks_after)]
 
     def _persist_sight(self) -> None:
         """Mark the cells the party's light shows right now as seen on the party's map.
@@ -2397,15 +2442,23 @@ class GameSession:
         later death in a session that has already ended changes nothing.
 
         Returns:
-            The ending event, or nothing when a member still stands.
+            The ending events, or nothing when a member still stands. When a battle was open, as when a referee's
+                damage or a poison that runs out between rounds fells the party, a
+                [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code `battle.ended.defeat` comes
+                before the `GameOverEvent`, as it does when the party falls in a round.
         """
         if self.mode.terminal or _anyone_standing(self.party):
             return []
         from osrlib.crawl import encounter as encounter_module
 
-        events = encounter_module._abandon_encounter(self)
+        # A wipe inside a round has already ended the battle. One between rounds, such as a referee's damage or a
+        # poison that runs out during AdvanceTime, ends it here, with the event a round would emit, before the
+        # monsters' effects end.
+        events: list[Event] = [BattleEndedEvent(code="battle.ended.defeat")] if self.battle is not None else []
+        events.extend(encounter_module._abandon_encounter(self))
         self.mode = SessionMode.GAME_OVER
-        return [*events, GameOverEvent(reason="the party has fallen")]
+        events.append(GameOverEvent(reason="the party has fallen"))
+        return events
 
     # ------------------------------------------------------------------ views
 
@@ -2643,9 +2696,23 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
     purse = member.inventory.purse
+    if command.value_cp is not None:
+        if purse.value_cp < command.value_cp:
+            return [
+                Rejection(
+                    code="items.coins.insufficient_value",
+                    params={"character": command.character_id, "value_cp": command.value_cp},
+                )
+            ], []
+        paid, change = purse._pay_cp(command.value_cp)
+        return [], [
+            ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=paid.value_gp, coins=paid, change=change)
+        ]
+    # The command's validator sets exactly one of the two fields.
+    coins = command.coins or Coins()
     denominations = ("pp", "gp", "ep", "sp", "cp")
     for denomination in denominations:
-        if getattr(command.coins, denomination) > getattr(purse, denomination):
+        if getattr(coins, denomination) > getattr(purse, denomination):
             # The purse pays in the coins named or not at all: no change is made from
             # another denomination.
             return [
@@ -2655,10 +2722,8 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
                 )
             ], []
     for denomination in denominations:
-        setattr(purse, denomination, getattr(purse, denomination) - getattr(command.coins, denomination))
-    return [], [
-        ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=command.coins.value_gp, coins=command.coins)
-    ]
+        setattr(purse, denomination, getattr(purse, denomination) - getattr(coins, denomination))
+    return [], [ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=coins.value_gp, coins=coins)]
 
 
 def _handle_set_carrying_treasure(
@@ -3262,47 +3327,38 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
 
 
 def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _arrival
+
     location = command.location
-    events: list[Event] = []
     if location.kind == "dungeon":
         dungeon_id, level_number, position = location.dungeon_id, location.level_number, location.position
-        if dungeon_id is None or level_number is None or position is None:
+        if dungeon_id is None or level_number is None or position is None or location.facing is None:
             # Unreachable: the location model validates that the dungeon fields are set together.
-            raise ValueError("a dungeon location carries dungeon_id, level_number, and position")
+            raise ValueError("a dungeon location carries dungeon_id, level_number, position, and facing")
         try:
             level = session.adventure.dungeon(dungeon_id).level(level_number)
         except ValueError:
             return [Rejection(code="session.command.unknown_location", params={"dungeon": dungeon_id})], []
         if not level.in_bounds(position):
             return [Rejection(code="session.command.out_of_bounds")], []
-        session.dungeon_state.location = location
-        session.dungeon_state.mark_explored(dungeon_id, level_number, position)
-        # A placement runs no arrival checks. It keeps the record of the area whose keyed encounter the party has
-        # met only when it puts the party back in that area, so the next step into an area from outside opens it.
-        from osrlib.crawl._party_location import _area_ref
-
-        placed_area = level.area_at(position)
-        if placed_area is None or _area_ref(session, placed_area.id) != session.dungeon_state.entry_checked_area:
-            session.dungeon_state.entry_checked_area = None
         session.mode = SessionMode.EXPLORING
-        events.append(
-            LocationEnteredEvent(
-                location_kind="dungeon",
-                location_id=dungeon_id,
-                display_name=session.adventure.dungeon(dungeon_id).name.strip(),
-                level_number=level_number,
-                via="placed",
-            )
+        # The placement reports what changed, as a walk would: a dungeon entry for another dungeon, a level entry
+        # for another level of this one, and a step for another cell of this level.
+        events = _arrival._relocate(
+            session, dungeon_id, level_number, position, location.facing, via="placed", placed=True
         )
-    else:
+        return [], events
+    events: list[Event] = []
+    if session.dungeon_state.location.kind == "dungeon":
+        events.extend(_arrival._swing_shut_on_leave(session))
         session.dungeon_state.location = location
         session.dungeon_state.entry_checked_area = None
-        session.mode = SessionMode.TOWN
         events.append(
             LocationEnteredEvent(
                 location_kind="town", location_id="town", display_name=session.adventure.town.name.strip()
             )
         )
+    session.mode = SessionMode.TOWN
     return [], events
 
 
@@ -3345,6 +3401,153 @@ def _handle_end_encounter(session: GameSession, command: EndEncounter) -> tuple[
     return [], events
 
 
+_REFEREE_CONDITION_PARAM = "referee"
+"""The param that marks a `SetMemberCondition` effect, so `ClearMemberCondition` releases only the referee's effects.
+
+The effect's kind is the condition's name, as the players see it in the view, so the param distinguishes it
+from an effect that a rule attached."""
+
+
+def _referee_condition_kind(condition: Condition) -> str:
+    """The kind of the effect `SetMemberCondition` attaches for `condition`: the condition's name.
+
+    `invisible` takes the kind of the *invisibility* spell and the ring, `invisibility`, so the rules that end that
+    kind, an attack or a cast by the invisible member, end the referee's invisibility too.
+    """
+    return "invisibility" if condition is Condition.INVISIBLE else condition.value
+
+
+def _referee_condition_params(condition: Condition) -> dict[str, bool]:
+    """The params of the effect `SetMemberCondition` attaches: the referee's marker, and for fear, that it's mundane.
+
+    A referee's `afraid` isn't magical fear, so *remove fear* calms it with no saving throw.
+    """
+    params = {_REFEREE_CONDITION_PARAM: True}
+    if condition is Condition.AFRAID:
+        params[_NONMAGICAL_FEAR_PARAM] = True
+    return params
+
+
+def _dead_member(member: Character) -> list[Rejection]:
+    return [Rejection(code="party.member.dead", params={"character": _member_id(member)})]
+
+
+def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.combat import DamageSource, deal_damage
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if Condition.DEAD in {record.condition for record in member.conditions}:
+        return _dead_member(member), []
+    source = DamageSource(
+        element=None if command.element is None else command.element.value,
+        kind="referee",
+        destructive=command.destructive,
+    )
+    events = deal_damage(
+        member,
+        command.amount,
+        source=source,
+        clock=session.clock,
+        ruleset=session.ruleset,
+        # A destructive source gets the referee's stream, so the magic item saves of a member it kills draw from it
+        # and the rules' streams draw as they would without the command. Asking for the stream adds it to the
+        # session's saved streams even when nothing draws, so a non-destructive source doesn't ask.
+        stream=session.streams.get(ADJUDICATION_STREAM) if command.destructive else None,
+    )
+    return [], events
+
+
+def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.combat import apply_healing
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    held = {record.condition for record in member.conditions}
+    if Condition.DEAD in held:
+        return _dead_member(member), []
+    # The blocks are apply_healing's own, checked first so that a blocked healing is a rejection and changes nothing.
+    reason = None
+    if Condition.WEAKENED in held:
+        reason = Condition.WEAKENED.value
+    elif command.source == "magical" and Condition.DISEASED in held:
+        reason = Condition.DISEASED.value
+    if reason is not None:
+        return [Rejection(code="party.heal.blocked", params={"character": _member_id(member), "reason": reason})], []
+    return [], apply_healing(member, command.amount, source=command.source)
+
+
+def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
+    return [
+        effect
+        for effect in session.ledger.active_on(_member_id(member), _referee_condition_kind(condition))
+        if effect.definition.condition is condition and _flag_param(effect.definition.params, _REFEREE_CONDITION_PARAM)
+    ]
+
+
+def _handle_set_member_condition(
+    session: GameSession, command: SetMemberCondition
+) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.core.effects import EffectDefinition
+
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if Condition.DEAD in {record.condition for record in member.conditions}:
+        return _dead_member(member), []
+    if _referee_condition_effects(session, member, command.condition):
+        return [
+            Rejection(
+                code="party.condition.already_set",
+                params={"character": _member_id(member), "condition": command.condition.value},
+            )
+        ], []
+    definition = EffectDefinition(
+        kind=_referee_condition_kind(command.condition),
+        condition=command.condition,
+        duration_unit=None if command.rounds is None else TimeUnit.ROUND,
+        duration_amount=command.rounds,
+        params=_referee_condition_params(command.condition),
+    )
+    _, events = session.ledger.attach(
+        definition, _member_id(member), clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+    return [], events
+
+
+def _handle_clear_member_condition(
+    session: GameSession, command: ClearMemberCondition
+) -> tuple[list[Rejection], list[Event]]:
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    effects = _referee_condition_effects(session, member, command.condition)
+    if not effects:
+        # A referee panel shows the two cases differently: nothing to clear, or a condition only a rule can end.
+        held = command.condition in {record.condition for record in member.conditions}
+        return [
+            Rejection(
+                code="party.condition.not_set",
+                params={
+                    "character": _member_id(member),
+                    "condition": command.condition.value,
+                    "reason": "other_cause" if held else "not_held",
+                },
+            )
+        ], []
+    events: list[Event] = []
+    registry = session.registry()
+    for effect in effects:
+        events.extend(session.ledger.release(effect.effect_id, registry))
+    return [], events
+
+
 _REFEREE_HANDLERS = {
     GrantItem: _handle_grant_item,
     GrantCoins: _handle_grant_coins,
@@ -3371,6 +3574,10 @@ _REFEREE_HANDLERS = {
     SetCarryingTreasure: _handle_set_carrying_treasure,
     AddMember: _handle_add_member,
     RemoveMember: _handle_remove_member,
+    DamageMember: _handle_damage_member,
+    HealMember: _handle_heal_member,
+    SetMemberCondition: _handle_set_member_condition,
+    ClearMemberCondition: _handle_clear_member_condition,
 }
 
 

@@ -721,6 +721,7 @@ _allow(
     "MonsterFledEvent.source_group_id",
     "MonsterFledEvent.monster_ids",
     "MonstersLeftBehindEvent.monster_ids",
+    "EncounterGroupJoinedEvent.monster_ids",
 )
 _allow(
     "a value from a fixed set that osrlib defines, like a direction, a kind, or an outcome",

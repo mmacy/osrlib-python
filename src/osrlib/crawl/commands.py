@@ -33,10 +33,10 @@ an item or spawning monsters.
 Game logic issues referee commands, not the players. The issuer can be a
 [`Listener`][osrlib.crawl.session.Listener] you write, the interpreter that runs an
 adventure's triggers, or an LLM referee. Referee commands grant and take away items and coins, award
-XP, add and remove party members, set flags, spawn monsters, end encounters, move the clock, record
-whether a member is carrying treasure, and record quest progress. Each one's summary starts with
-"Referee:". The session logs and replays them like any other command. Most referee commands are
-legal in every mode. These are the exceptions:
+XP, deal damage, heal, set conditions, add and remove party members, set flags, spawn monsters, end
+encounters, move the clock, record whether a member is carrying treasure, and record quest progress.
+Each one's summary starts with "Referee:". The session logs and replays them like any other command.
+Most referee commands are legal in every mode. These are the exceptions:
 
 - [`PlaceParty`][osrlib.crawl.commands.PlaceParty] is legal only in `town`, `exploring`, and
   `game_over`. It can't move the party out of an open encounter, and in `victory` it would
@@ -106,6 +106,10 @@ The commands, grouped by what the party is doing:
   [`RemoveItem`][osrlib.crawl.commands.RemoveItem],
   [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins],
   [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure],
+  [`DamageMember`][osrlib.crawl.commands.DamageMember],
+  [`HealMember`][osrlib.crawl.commands.HealMember],
+  [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition],
+  [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition],
   [`AddMember`][osrlib.crawl.commands.AddMember],
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember],
   [`AwardXP`][osrlib.crawl.commands.AwardXP],
@@ -189,9 +193,11 @@ from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.dice import parse
+from osrlib.core.effects import Condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins
+from osrlib.core.monsters import Element
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _spawn_count_dice
 from osrlib.core.validation import Rejection
@@ -209,6 +215,7 @@ __all__ = [
     "AwardXP",
     "BattleDeclaration",
     "CastSpell",
+    "ClearMemberCondition",
     "CloseDoor",
     "CoinExchangeTarget",
     "Command",
@@ -216,6 +223,7 @@ __all__ = [
     "CompleteObjective",
     "CompleteQuest",
     "ConsequenceCommand",
+    "DamageMember",
     "DropItems",
     "EndEncounter",
     "EngageBattle",
@@ -228,6 +236,7 @@ __all__ = [
     "GiveItems",
     "GrantCoins",
     "GrantItem",
+    "HealMember",
     "HealingService",
     "IdentifyItem",
     "InspectTreasure",
@@ -259,6 +268,7 @@ __all__ = [
     "SetDoorState",
     "SellTreasure",
     "SetFlag",
+    "SetMemberCondition",
     "SetPartyColumns",
     "SetTrapState",
     "SpawnMonsters",
@@ -4197,11 +4207,22 @@ class RemoveItem(Command):
 class RemoveCoins(Command):
     """Referee: take coins out of a member's purse, the inverse of [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
 
-    Use it to charge a price or a toll. The session takes exactly the coins you name. It
-    doesn't make change between denominations, so a member who has gold but no silver can't
-    pay a toll in silver. Convert the price to coins the member has before you send the
-    command. This command is legal in every mode, `game_over` and `victory` included. It makes no draws
-    and takes no time.
+    Use it to charge a price, a toll, or a bribe. Set exactly one of two fields:
+
+    - `coins` takes exactly the coins you name. It doesn't make change between denominations, so a member who has gold
+      but no silver can't pay 5 sp this way.
+    - `value_cp` takes a value in copper pieces from whatever coins the member carries, and makes change. The purse
+      pays with its smallest coins first and takes the change back as the fewest coins, as
+      [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend] does for a purchase. A member with 10 gp who pays
+      `value_cp=50`, the value of 5 sp, pays 1 gp and gets 1 ep back. Write a toll in an adventure document this
+      way, because you can't know which coins the party will carry.
+
+    Change can leave the member carrying more coins than before, because the fewest coins worth the change can
+    outnumber the coins paid. Each coin weighs 1, so a payment can add weight, and it can make a bag of holding take
+    treasure and identify it, as any command can that leaves more than 600 coins of treasure outside the member's
+    identified bags.
+
+    This command is legal in every mode, `game_over` and `victory` included. It makes no draws and takes no time.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4210,9 +4231,20 @@ class RemoveCoins(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than
           `coins` asks for.
+        - `items.coins.insufficient_value` - the purse is worth less than `value_cp`.
 
     Events:
-        [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins' value.
+        [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins that left the purse, and, for a
+        payment by `value_cp`, the change that came back.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RemoveCoins
+
+        toll = RemoveCoins(character_id="@first", value_cp=50)  # 5 sp, paid from any coins
+        print(toll.model_dump(mode="json", exclude={"source"}))
+        # {'command_type': 'remove_coins', 'character_id': '@first', 'coins': None, 'value_cp': 50}
+        ```
     """
 
     command_type: Literal["remove_coins"] = "remove_coins"
@@ -4224,9 +4256,19 @@ class RemoveCoins(Command):
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
     with member ids before it issues the command."""
-    coins: Coins
-    """The coins to take, by denomination. The purse must have at least this many coins of each
-    denomination."""
+    coins: Coins | None = None
+    """The coins to take, by denomination, or `None` when `value_cp` sets the price. The purse must have at least
+    this many coins of each denomination."""
+    value_cp: int | None = Field(default=None, ge=1, le=100_000_000)
+    """The price in copper pieces, from 1 to 100,000,000 (1,000,000 gp), or `None` when `coins` names the coins. A gold
+    piece is 100 cp, a silver piece 10 cp, and an electrum piece 50 cp. The purse must be worth at least this much,
+    and it makes change."""
+
+    @model_validator(mode="after")
+    def _coins_or_value(self) -> RemoveCoins:
+        if (self.coins is None) == (self.value_cp is None):
+            raise ValueError("set exactly one of coins or value_cp")
+        return self
 
 
 class SetCarryingTreasure(Command):
@@ -4263,6 +4305,281 @@ class SetCarryingTreasure(Command):
     """True when the member is carrying a significant amount of treasure, and false to clear the judgment.
     Read the current judgment from
     [`EncumbranceView.carrying_treasure`][osrlib.crawl.views.EncumbranceView.carrying_treasure]."""
+
+
+class DamageMember(Command):
+    """Referee: deal damage to a party member, for a ruling that osrlib doesn't model.
+
+    Use it for a fall into a pit that isn't an authored trap, a trap you roll by hand, a blow from something the game
+    doesn't simulate, or a penalty that the OSE SRD leaves "at the referee's discretion". Roll the damage first, with
+    [`RollDice`][osrlib.crawl.commands.RollDice], and send the total in `amount`.
+
+    The damage goes through [`deal_damage`][osrlib.core.combat.deal_damage], as a trap's or a spell's damage does, so
+    everything that follows damage follows from it: a member at 0 hit points dies, the session records the death
+    with the cause `damage`, a destructive source destroys what the dead member carried, and the session ends in
+    `game_over` when nobody is left standing. The member's damage reductions that count each die don't apply,
+    because the command has no dice, so apply a *resist fire* in your ruling. The command checks no immunity.
+
+    The players see the damage as they see any damage with no attacker, such as a trap's: a player-visible
+    [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] with `attacker_id` set to `None`. The events
+    don't identify the referee as the cause, and the command has no field for a reason. Read the command's `source`
+    from [`GameSession.command_log`][osrlib.crawl.session.GameSession.command_log] when you need to know.
+
+    In a battle, damage above 0 ends the member's attempt to hide, as it does in a round. A death can change the
+    party's ranks, and then a [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] states the new
+    ranks after the damage's events, as it does after any command sent between rounds that changes them. When the
+    damage leaves nobody standing, a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code
+    `battle.ended.defeat` comes before the [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
+
+    The command takes no time. It draws nothing, except that when a destructive source kills a member who carries
+    magic items and the ruleset's
+    [`magic_item_death_save`][osrlib.core.ruleset.Ruleset.magic_item_death_save] is on, each item's saving throw
+    draws from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so
+    the rules' streams draw as they would without the command. The items save versus death. The command is legal
+    in every mode, `game_over` and `victory` included.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `party.member.dead` - the member is already dead.
+
+    Events:
+        The events of [`deal_damage`][osrlib.core.combat.deal_damage]: a
+        [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] and a referee-visible
+        [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent], then the events of the death when the
+        damage kills, and an [`EquipmentDestroyedEvent`][osrlib.core.events.EquipmentDestroyedEvent] when a
+        destructive source killed a member who carried something. In a battle, a
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] follows when the ranks changed.
+
+    Examples:
+        ```python
+        from osrlib.core.monsters import Element
+        from osrlib.crawl.commands import DamageMember
+
+        fall = DamageMember(character_id="character-0001", amount=4)
+        brazier = DamageMember(character_id="character-0002", amount=3, element=Element.FIRE)
+        print(fall.amount, brazier.element)
+        # 4 fire
+        ```
+    """
+
+    command_type: Literal["damage_member"] = "damage_member"
+    character_id: str
+    """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    amount: int = Field(ge=1, le=1_000)
+    """The damage, from 1 to 1,000 hit points. A member whose hit points it takes to 0 dies."""
+    element: Element | None = None
+    """The damage's element, such as `fire` or `acid`, or `None` for physical damage. Fire and acid count against the
+    regeneration of a member who wears a ring of regeneration, so that ring can't heal the damage. The element is in
+    the `DamageDealtEvent`'s `keys`."""
+    destructive: bool = False
+    """True when a kill destroys what the member carried, as a dragon's breath does. The member's mundane items and
+    coins are destroyed, and each magic item saves versus death when the ruleset's `magic_item_death_save` is on. An
+    item that saves goes to the drop pile on the party's cell in a dungeon."""
+
+
+class HealMember(Command):
+    """Referee: restore a party member's hit points, for healing from a source outside the rules catalogue.
+
+    Use it for a healing spring, a blessing, or another ruling that gives back hit points. The healing goes through
+    [`apply_healing`][osrlib.core.combat.apply_healing], as a potion's or a cure spell's does, up to the member's
+    maximum. A member at full hit points heals 0, and the command is still accepted.
+
+    The conditions that block healing still apply, and the session refuses the command when one would block it, so
+    nothing changes. A dead member can't be healed this way. Bring the member back with *raise dead* or remove the
+    member. A `weakened` member, such as one just raised from the dead, heals nothing from any source, and a
+    `diseased` member heals nothing from a `magical` source.
+
+    The players see the healing as they see any healing: a player-visible
+    [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]. The events don't identify the referee as
+    the cause. The command draws nothing and takes no time, and it's legal in every mode, `game_over` and `victory`
+    included.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `party.member.dead` - the member is dead.
+        - `party.heal.blocked` - a condition blocks the healing. The `reason` param is `weakened`, or `diseased` for
+          `magical` healing.
+
+    Events:
+        A [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent] with the hit points restored, then a
+        referee-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
+    """
+
+    command_type: Literal["heal_member"] = "heal_member"
+    character_id: str
+    """The member who heals, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    amount: int = Field(ge=1, le=1_000)
+    """The hit points to restore, from 1 to 1,000. Healing past the member's maximum stops at the maximum."""
+    source: Literal["magical", "natural"] = "magical"
+    """The kind of healing: `"magical"`, the default, for anything instant, or `"natural"` for rest. A `diseased`
+    member heals nothing from `"magical"` healing, and a cursed scroll's slow healing halves it. The value is in the
+    `HealingAppliedEvent`."""
+
+
+_REFEREE_CONDITIONS: frozenset[Condition] = frozenset(
+    {
+        Condition.PARALYSED,
+        Condition.ASLEEP,
+        Condition.BLIND,
+        Condition.CHARMED,
+        Condition.PETRIFIED,
+        Condition.DISEASED,
+        Condition.LYCANTHROPY_INCUBATION,
+        Condition.POISONED,
+        Condition.SILENCED,
+        Condition.ENTANGLED,
+        Condition.AFRAID,
+        Condition.FEEBLEMINDED,
+        Condition.INVISIBLE,
+        Condition.WEAKENED,
+    }
+)
+"""The conditions a referee can set on a member with `SetMemberCondition` and clear with `ClearMemberCondition`."""
+
+
+def _settable_condition(value: Condition) -> Condition:
+    if value not in _REFEREE_CONDITIONS:
+        allowed = ", ".join(sorted(condition.value for condition in _REFEREE_CONDITIONS))
+        raise ValueError(f"a referee can't set {value.value!r} by hand; the conditions a referee sets are {allowed}")
+    return value
+
+
+class SetMemberCondition(Command):
+    """Referee: put a condition on a party member, for a ruling such as "paralysed until I say otherwise".
+
+    The session attaches an effect to the member in the
+    [`EffectsLedger`][osrlib.core.effects.EffectsLedger] that grants the condition, so the condition works as it
+    does from any other cause, and every rule that reads it reads it. Set `rounds` for a duration, after which the
+    effect expires and the condition goes, or leave it `None` and the condition lasts until
+    [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] or a cure ends it. A cure that ends the
+    condition, such as *cure disease* on a `diseased` member, ends the referee's effect too. *Dispel magic* doesn't.
+
+    These are the conditions a referee can set, and what each one does to a member:
+
+    - `paralysed` and `asleep`: the member can't attack, cast, or move, and a melee attack on them hits
+      automatically. A bladed hit kills a sleeper.
+    - `petrified`: the member is a statue, can't act, and their other effects stop running. A party with nobody
+      standing but statues has fallen, and the session ends in `game_over`.
+    - `blind`: the member can't attack, and a gaze doesn't affect them.
+    - `silenced` and `feebleminded`: the member can't cast.
+    - `weakened`: the member can't attack or cast, and no healing restores their hit points.
+    - `entangled`: the member can't move, and can still attack and cast.
+    - `invisible`: in a battle, the monsters can't pick the member as a target. The effect has the kind of the
+      *invisibility* spell, `invisibility`, so it ends when the member attacks or casts, as the spell's does.
+    - `diseased`: magical healing doesn't heal the member.
+    - `afraid`: no rule reads it for a party member, so it records your ruling for the players to see. The fear
+      isn't magical, so *remove fear* ends it with no saving throw.
+    - `charmed`, `poisoned`, and `lycanthropy_incubation`: no rule reads these for a party member, so they record
+      your ruling for the players to see, and a cure that lifts the condition, such as *neutralize poison*, ends it.
+
+    A referee can't set `dead`, because a death comes from damage: send
+    [`DamageMember`][osrlib.crawl.commands.DamageMember]. Nor `confused`, whose behaviour in a battle comes from an
+    effect's table that a referee's effect doesn't have, `exhausted`, whose penalties come from the pursuit's effect
+    rather than from the condition, `turned`, which a cleric's turning puts on an undead monster, or
+    `averted_eyes`, which a member chooses in a battle declaration. Constructing the command with one of those fails
+    validation.
+
+    The players see the condition as they see it from any other cause: a player-visible
+    [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent], and the effect in
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] with the condition's name as its
+    kind. The events and the views don't identify the referee as the cause. The command draws nothing and takes no
+    time, and it's legal in every mode, `game_over` and `victory` included.
+
+    Condition events are per effect. Each `ConditionGainedEvent` and
+    [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] has the `effect_id` of the effect that gave or
+    took back the condition, and a member has the condition while any effect gives it. So setting `paralysed` on a
+    member whom a ghoul already paralysed emits a `ConditionGainedEvent` for the referee's effect, and the member
+    stays paralysed when either effect ends. The events don't say whether the member still has the condition, so
+    read that from the member's `conditions` in the view after the command.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `party.member.dead` - the member is dead.
+        - `party.condition.already_set` - a referee's effect already gives the member this condition. Clear it first
+          to set a new duration.
+
+    Events:
+        A referee-visible [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent], then a
+        [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] with the referee's effect's `effect_id`,
+        whether or not the member already had the condition from another effect.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import Condition
+        from osrlib.crawl.commands import SetMemberCondition
+
+        held = SetMemberCondition(character_id="character-0001", condition=Condition.PARALYSED, rounds=6)
+        print(held.condition, held.rounds)
+        # paralysed 6
+        ```
+    """
+
+    command_type: Literal["set_member_condition"] = "set_member_condition"
+    character_id: str
+    """The member who gains the condition, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    condition: Condition
+    """The condition to set. The command's summary lists the conditions a referee can set, and constructing the
+    command with any other fails validation."""
+    rounds: int | None = Field(default=None, ge=1, le=241_920)
+    """How long the condition lasts, in rounds, from 1 to 241,920 (28 days), or `None`, the default, for as long as
+    the referee's effect runs. A turn is 60 rounds and a day 8,640."""
+
+    @field_validator("condition")
+    @classmethod
+    def _condition_a_referee_sets(cls, value: Condition) -> Condition:
+        return _settable_condition(value)
+
+
+class ClearMemberCondition(Command):
+    """Referee: end a condition that [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] put on a member.
+
+    The session releases the referee's effect that gives the member the condition. It releases nothing else: a
+    condition that a spell, a monster, a trap, or the engine gave the member stays, because a referee's ruling
+    shouldn't end a rule's effect. So the member can still have the condition afterwards. To end those, use the
+    rules' cures. The command draws nothing and takes no time, and it's legal in every mode, `game_over` and
+    `victory` included.
+
+    The players see the condition end as they see it end from any other cause: a player-visible
+    [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`. The
+    event is per effect, as every condition event is, so it comes even when another effect still gives the member
+    the condition, and the member still has it. Read the member's `conditions` in the view after the command to
+    know whether the condition is gone.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+        - `party.condition.not_set` - the member doesn't have this condition from an effect the referee set, because
+          the referee set none, or it expired, or a cure ended it. The `reason` param is `not_held` when the member
+          doesn't have the condition at all, and `other_cause` when another effect gives it, which this command
+          doesn't end.
+
+    Events:
+        A referee-visible [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent], then a
+        [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] with the referee's effect's `effect_id`.
+    """
+
+    command_type: Literal["clear_member_condition"] = "clear_member_condition"
+    character_id: str
+    """The member whose condition ends, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
+    condition: Condition
+    """The condition to end. It's one that `SetMemberCondition` can set, and constructing the command with any other
+    fails validation."""
+
+    @field_validator("condition")
+    @classmethod
+    def _condition_a_referee_sets(cls, value: Condition) -> Condition:
+        return _settable_condition(value)
 
 
 class AddMember(Command):
@@ -4895,8 +5212,16 @@ class PlaceParty(Command):
     with [`EndEncounter`][osrlib.crawl.commands.EndEncounter]. Placing the party in a dungeon
     marks the cell explored and switches the session to `exploring`. Placing it in town
     switches the session to `town`. The party arrives without the entry checks of a step, so
-    no treasure roll, room trap, or encounter happens on the destination cell, and no game
-    time passes.
+    no location effect, treasure roll, room trap, or encounter happens on the destination cell,
+    and no game time passes. The doors the party opened and left open swing shut behind it, as
+    they do after a step or when the party leaves a level.
+
+    The events say what changed, as they do for a walk. Triggers on
+    [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
+    [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern],
+    [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], and
+    [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern] fire on a placement only when
+    it crosses into the dungeon, level, area, or town they name.
 
     Because the switch restarts play, the command isn't legal in `victory`. It's legal in
     `game_over`, where it's the only way out: placing the dead party in town lets you buy
@@ -4913,9 +5238,19 @@ class PlaceParty(Command):
         - `session.command.out_of_bounds` - the position is off the level's grid.
 
     Events:
-        [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] for the
-        destination. A dungeon destination has `via` set to `"placed"`, so the log
-        shows that the referee moved the party rather than that it took the stairs.
+        - [`DoorEvent`][osrlib.crawl.events.DoorEvent]s with code `exploration.door.swung_shut` for the doors
+          that close behind the party.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"dungeon"`
+          when the party comes from town or from another dungeon, or `"level"` when it comes from another level
+          of the same dungeon. Either one has `via` set to `"placed"`, so the log shows that the referee moved the
+          party rather than that it took the stairs.
+        - [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] with the code `exploration.party.placed`, the
+          destination cell, and the facing, when the party stays on the level it was on.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"area"` when
+          the destination cell is in an area the party wasn't in.
+        - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
+          placement in town from a dungeon. A placement in town while the party is in town emits no event, and when
+          it comes out of `game_over`, it switches the session to `town` with no event.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
@@ -5420,6 +5755,10 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetTrapState,
     TakeItems,
     SetPartyColumns,
+    DamageMember,
+    HealMember,
+    SetMemberCondition,
+    ClearMemberCondition,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -5501,6 +5840,10 @@ The other referee commands are left out for these reasons:
   take the leaving member's goods, and no selector can name that member.
 - [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure] records a referee's judgment of what one
   member carries at the moment, which an adventure written before play can't make.
+- [`DamageMember`][osrlib.crawl.commands.DamageMember], [`HealMember`][osrlib.crawl.commands.HealMember],
+  [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition], and
+  [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] take a fixed amount or a member's state,
+  and an authored harm needs dice the interpreter would roll, which the union doesn't have yet.
 
 In an authored consequence, the `character_id` of a grant, a removal, or an award is a
 selector, never a member id, because the session assigns member ids when it starts. The

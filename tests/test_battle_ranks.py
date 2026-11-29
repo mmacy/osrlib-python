@@ -21,6 +21,7 @@ from osrlib.crawl.battle import BattleRoundPreview, preview_battle_round
 from osrlib.crawl.commands import EngageBattle, EnterDungeon, ResolveBattleRound, SessionMode, SpawnMonsters
 from osrlib.crawl.events import (
     BattleStartedEvent,
+    EncounterGroupJoinedEvent,
     GroupMovedEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
@@ -240,6 +241,10 @@ class Board:
             self.distance_feet = dict(event.group_distance_feet)
             self.members = {group: tuple(ids) for group, ids in event.group_member_ids.items()}
             self.ranks, self.front_rank, self.group_front_rank = (), (), {}
+            return
+        if isinstance(event, EncounterGroupJoinedEvent):
+            self.members[event.group_id] = tuple(event.monster_ids)
+            self.distance_feet[event.group_id] = event.distance_feet
             return
         split = isinstance(event, MonstersLeftBehindEvent) or (
             isinstance(event, MonsterFledEvent) and event.source_group_id is not None

@@ -175,8 +175,10 @@ class AreaEnteredPattern(_Model):
 class LevelEnteredPattern(_Model):
     """A pattern that matches the party arriving on a dungeon level.
 
-    It matches however the party got there, by a stair from another level or by entering
-    the dungeon from town. When one move enters both a dungeon and a level, the engine
+    It matches however the party got there, by a stair from another level, by entering
+    the dungeon from town, or by a referee's placement from another level or from outside the
+    dungeon. A placement on the level the party is already on doesn't match. When one move
+    enters both a dungeon and a level, the engine
     reports only the dungeon entry, and this pattern matches that report too.
 
     Examples:
@@ -231,7 +233,8 @@ class TownEnteredPattern(_Model):
     """A pattern that matches the party arriving in the adventure's town, however it got there.
 
     An adventure has one town, so the pattern has no fields. It matches when the party
-    travels back to town and when a referee command places the party there. Pair it with a
+    travels back to town and when a referee command places the party there from a dungeon. A
+    placement in town while the party is already there doesn't match. Pair it with a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] for an errand that is done only
     when the party comes home carrying an item.
 

@@ -276,6 +276,9 @@
       "group_id": "group-0002",
       "label": "goblin",
       "label_plural": "goblins",
+      "monster_ids": [
+        "monster-0003"
+      ],
       "visibility": "player"
     },
     {

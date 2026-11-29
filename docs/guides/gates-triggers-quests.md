@@ -83,6 +83,8 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches [`SetFlag`][osrlib.crawl.commands.SetFlag] for `key` (and `value`, or any value when `value=None`).
 
+A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
+
 Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`.
 
 ### Consequences, selectors, and visibility
@@ -100,6 +102,8 @@ Because character IDs are assigned per session, consequence commands that target
 - [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] (`"@party"`): expands to one command per living party member in marching order.
 - [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] (`"@first"`): targets the first living party member in marching order.
 - [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] (`"@carrier"`, valid only on `RemoveItem`): targets the first living member in marching order carrying that item.
+
+Write a toll or a bribe as a `RemoveCoins` with `value_cp`, the price in copper pieces, rather than with `coins`. You can't know which coins the party will carry, and `coins` takes exactly the denominations it names, so a member with only gold can't pay `coins=Coins(sp=5)`. `RemoveCoins(character_id="@first", value_cp=50)` takes 5 sp worth from the first living member's coins, smallest coins first, and gives the change back as the fewest coins. The session refuses it with `items.coins.insufficient_value` only when the member's whole purse is worth less.
 
 The two narrative beats target different audiences: `narrative.fired` attaches to `TriggerFiredEvent` (`Visibility.REFEREE`), whereas `narrative.journal` creates a player-visible journal entry exposed in [`PlayerView`][osrlib.crawl.views.PlayerView].
 

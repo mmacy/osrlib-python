@@ -359,6 +359,7 @@ def _relocate(
     via: str | None = None,
     transition_ref: str | None = None,
     walked: bool = False,
+    placed: bool = False,
 ) -> list[Event]:
     """Move the party to a cell (transitions, slides): explore, events, hooks.
 
@@ -399,7 +400,10 @@ def _relocate(
     state.location = PartyLocation(
         kind="dungeon", dungeon_id=dungeon_id, level_number=level_number, position=position, facing=facing
     )
-    # A relocation is an entry into the area the party lands in, even the area it left.
+    # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
+    # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
+    # the party back in that area, and the next step into an area from outside opens it.
+    met_area = state.entry_checked_area
     state.entry_checked_area = None
     events: list[Event] = []
     dungeon_name = session.adventure.dungeon(dungeon_id).name.strip()
@@ -432,16 +436,26 @@ def _relocate(
     # contains the gate's success text. The session emits that event for every passage, and for
     # stairs only when there is text to show.
     beat = narrative if same_level else None
-    if walked or beat:
+    if walked or beat or (placed and same_level):
         events.append(
             PartyMovedEvent(
-                code="exploration.party.moved", x=position[0], y=position[1], facing=facing.value, narrative=beat
+                # A placement isn't a step: the cell needn't be next to the one the party left.
+                code="exploration.party.placed" if placed else "exploration.party.moved",
+                x=position[0],
+                y=position[1],
+                facing=facing.value,
+                narrative=beat,
             )
         )
     state.mark_explored(dungeon_id, level_number, position)
     events.extend(_boundary_events(session, old_area, position))
-    if walked and same_level:
+    if (walked or placed) and same_level:
         events.extend(_swing_shut(session))
+    if placed:
+        area = _level(session).area_at(position)
+        if area is not None and _area_ref(session, area.id) == met_area:
+            state.entry_checked_area = met_area
+        return events
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
     events.extend(_room_trap_check(session))

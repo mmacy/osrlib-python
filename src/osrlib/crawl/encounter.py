@@ -887,6 +887,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
             label_plural=plural,
             count=len(group.monster_ids),
             distance_feet=distance_feet,
+            monster_ids=tuple(group.monster_ids),
         )
     )
     if session.battle is not None:

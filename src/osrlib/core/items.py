@@ -2309,19 +2309,33 @@ class CoinPurse(_Model):
         """
         if not self.can_afford(cost_gp):
             raise ValueError(f"insufficient funds: {cost_gp} gp costs more than the purse holds")
-        cost_cp = cost_gp * 100
+        self._pay_cp(cost_gp * 100)
+
+    def _pay_cp(self, cost_cp: int) -> tuple[Coins, Coins]:
+        """Pay `cost_cp` copper pieces out of the purse, smallest coins first, and take back the change.
+
+        This is [`spend`][osrlib.core.items.CoinPurse.spend] in copper, so a referee's
+        [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] with `value_cp` pays a price that isn't a whole number of
+        gold pieces by the same rule. The caller checks that the purse is worth at least `cost_cp`.
+
+        Returns:
+            The coins that left the purse, and the change that came back as the fewest coins.
+        """
         paid = 0
+        taken: dict[str, int] = {}
         for denomination in ("cp", "sp", "ep", "gp", "pp"):
             value = COIN_VALUES_CP[denomination]
             held = getattr(self, denomination)
             used = min(held, -(-max(cost_cp - paid, 0) // value))
             setattr(self, denomination, held - used)
+            taken[denomination] = used
             paid += used * value
             if paid >= cost_cp:
                 break
         change = _fewest_coins(paid - cost_cp)
         for denomination in ("pp", "gp", "ep", "sp", "cp"):
             setattr(self, denomination, getattr(self, denomination) + getattr(change, denomination))
+        return Coins(**taken), change
 
 
 def _fewest_coins(value_cp: int) -> Coins:
