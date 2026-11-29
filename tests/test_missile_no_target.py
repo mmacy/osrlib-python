@@ -111,3 +111,95 @@ def test_a_throw_at_a_group_that_ran_past_the_weapons_long_range_fizzles():
         assert attacks_by(events, nim) == []
         return
     raise AssertionError("precondition: no seed had the goblins act first")
+
+
+def _nims_shot_after_the_arrow(prepare):
+    """The first battle where Aelin's arrow kills the near goblin before Nim's shot, after `prepare(game, nim)`.
+
+    `prepare` returns the weapon id Nim shoots with, or None for the dagger. Returns the session, Nim's id, and the
+    round's events.
+    """
+    for game in battles(near=30, roster=(AELIN, NIM, HILD)):
+        nim = named(game, "Nim")
+        weapon = prepare(game, nim) or "dagger"
+        aelin = named(game, "Aelin")
+        goblin = weak_goblin(game)
+        arrow = declare(aelin, "attack", target_group_id=near_group(game), weapon_id="short_bow")
+        shot = declare(nim, "attack", target_group_id=near_group(game), weapon_id=weapon)
+        events = play(game, arrow, shot)
+        if monsters_first(game, events) or not dead(game, goblin):
+            continue
+        if not any(event.defender_id == goblin for event in attacks_by(events, aelin)):
+            continue
+        return game, nim, events
+    raise AssertionError("precondition: no seed had Aelin's arrow kill the goblin first")
+
+
+def _fizzles_of(events, actor: str) -> list[tuple[str, str]]:
+    return [
+        (event.code, event.reason)
+        for event in events
+        if isinstance(event, DeclarationFizzledEvent) and event.actor_id == actor
+    ]
+
+
+def test_a_magic_sling_whose_shot_fizzles_stays_unidentified(monkeypatch):
+    """The fizzled shot makes no attack roll, and only an attack roll identifies an enchanted weapon."""
+    import positions_fixtures
+    from osrlib.crawl.commands import GrantItem
+
+    monkeypatch.setitem(positions_fixtures.WEAPONS, "Nim", ("sling_plus_1",))
+
+    def stones(game, nim):
+        assert game.execute(GrantItem(character_id=nim, item_id="sling_stones", quantity=20)).accepted
+        sling = next(item for item in game.member(nim).inventory.wielded if getattr(item, "template_id", None))
+        assert sling.template_id == "sling_plus_1" and not sling.identified
+        return sling.instance_id
+
+    game, nim, events = _nims_shot_after_the_arrow(stones)
+
+    assert _fizzles_of(events, nim) == [(MISSILE_FIZZLED, NO_TARGET)]
+    assert not next(
+        item for item in game.member(nim).inventory.wielded if getattr(item, "template_id", None)
+    ).identified
+
+
+def test_a_fizzled_shot_ends_hiding_and_keeps_invisibility():
+    """As a melee fizzle does, the shot ends the thief's attempt to hide. It isn't an attack, so invisibility stays."""
+    from osrlib.core.effects import Condition, EffectDefinition, has_condition
+    from positions_fixtures import attach
+
+    invisible = EffectDefinition(kind="invisibility", condition=Condition.INVISIBLE, permanent=True)
+
+    def hidden_and_invisible(game, nim):
+        game.battle.hiding[nim] = True
+        attach(game, invisible, nim)
+
+    game, nim, events = _nims_shot_after_the_arrow(hidden_and_invisible)
+
+    assert _fizzles_of(events, nim) == [(MISSILE_FIZZLED, NO_TARGET)]
+    assert nim not in game.battle.hiding
+    assert has_condition(game.member(nim), Condition.INVISIBLE)
+
+
+def test_a_shot_at_a_group_that_ran_out_of_the_battle_fizzles_with_unknown_group():
+    """The near goblins run from 110' past 120', where a group leaves the battle, before Aelin's arrow comes up."""
+    for game in battles(near=110, roster=(AELIN, HILD)):
+        game.encounter.groups[0].fleeing = True
+        aelin = named(game, "Aelin")
+        arrow = declare(aelin, "attack", target_group_id=near_group(game), weapon_id="short_bow")
+        events = play(game, arrow)
+        if not monsters_first(game, events) or not game.encounter.groups[0].fled:
+            continue
+        fizzles = [event for event in events if isinstance(event, DeclarationFizzledEvent) and event.actor_id == aelin]
+        assert [(event.code, event.reason, event.group_id) for event in fizzles] == [
+            (MISSILE_FIZZLED, "battle.declaration.unknown_group", near_group(game))
+        ]
+        assert attacks_by(events, aelin) == []
+        return
+    raise AssertionError("precondition: no seed had the goblins run out of the battle first")
+
+
+# A slow shot can't fizzle for range in play. The crossbow is the only slow missile weapon, and its long range of 240'
+# is past the 120' at which a running group leaves the battle, so a group that runs out of the crossbow's range has
+# already left, and the shot fizzles with `battle.declaration.unknown_group` instead.
