@@ -8,6 +8,7 @@ Product Identity.
 
 import ast
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -23,6 +24,13 @@ _SRD_LAST_ENTRY = "Old-School Essentials System Reference Document © 2019 Gavin
 _OSRLIB_ENTRY = "osrlib System Reference Document data compilation © 2026 Marsh Macy."
 _IDENTIFICATION_START = "As section 8 of the Open Game License requires"
 _IDENTIFICATION_END = "\n\n## License text"
+
+# The SRD's former host now serves a rules reference that isn't Open Game Content. Only the archived copy may be
+# linked, and the live address appears only in the preamble sentence that says so and in the upstream license text.
+_LIVE_HOST = "oldschoolessentials." + "necroticgnome.com"
+_ARCHIVED_ADDRESS = re.compile(r"https://web\.archive\.org/web/\d+/https://" + re.escape(_LIVE_HOST) + r"\S*")
+_LIVE_ADDRESS_SENTENCE = f"The SRD's former address, `https://{_LIVE_HOST}/srd/`, now serves a 2026 rules reference."
+_PRODUCT_IDENTITY_SENTENCE = f"All text on the main page (<https://{_LIVE_HOST}/srd>) is product identity."
 
 # Product Identity that the SRD designates, plus the keyword form and abbreviation of the name.
 _PRODUCT_IDENTITY = re.compile(r"old-school essentials|old-school-essentials|necrotic gnome|\bOSE\b", re.IGNORECASE)
@@ -73,6 +81,34 @@ class TestLicenseCopies:
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         licensing = readme.split("## Licensing", 1)[1]
         assert identification in licensing, "the README's identification differs from the license file's"
+
+
+class TestLiveSrdAddress:
+    def test_the_live_address_appears_only_where_the_license_file_allows(self):
+        if not (REPO / ".git").exists():
+            pytest.skip("this check reads the tracked files of a git checkout")
+        tracked = subprocess.run(
+            ["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout.split("\0")
+        allowed = {
+            path.relative_to(REPO).as_posix(): (_LIVE_ADDRESS_SENTENCE, _PRODUCT_IDENTITY_SENTENCE)
+            for path in (ROOT_LICENSE, PACKAGED_LICENSE)
+        }
+        found = []
+        for name in tracked:
+            if not name or name.startswith("srd/") or name == "tests/test_licensing.py":
+                continue
+            try:
+                text = (REPO / name).read_text(encoding="utf-8")
+            except UnicodeDecodeError, FileNotFoundError:
+                continue
+            for line in text.splitlines():
+                if _LIVE_HOST not in _ARCHIVED_ADDRESS.sub("", line):
+                    continue
+                if any(sentence in line for sentence in allowed.get(name, ())):
+                    continue
+                found.append(f"{name}: {line[:120]}")
+        assert found == [], "link the archived license page instead of the live SRD address"
 
 
 class TestDiscoverySurfaces:
