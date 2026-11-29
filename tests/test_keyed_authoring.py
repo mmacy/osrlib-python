@@ -501,3 +501,69 @@ class TestFixedStance:
         enter_den(game)
         restored = load_game(json.loads(json.dumps(save_game(game))))
         assert self.parley(restored).events[0].code == "encounter.parley.unanswered"
+
+
+# ---------------------------------------------------------------------- #553: monsters that always attack
+
+
+class TestAlwaysAttacks:
+    def test_the_zombie_is_the_only_built_in_template_marked(self):
+        from osrlib.data import load_monsters
+
+        marked = sorted(template.id for template in load_monsters().monsters if template.always_attacks)
+        assert marked == ["zombie"]
+
+    def test_spawned_zombies_are_hostile_with_no_reaction_roll(self):
+        for seed in range(1, 9):
+            game = new_game(seed=seed)
+            walk_to(game, 3)
+            result = spawn(game, template_id="zombie", count_fixed=2, distance_feet=60)
+            assert "encounter.reaction.rolled" not in [event.code for event in result.events]
+            assert game.encounter.stance in ("hostile", "attacks") or game.mode.value == "battle"
+            assert game.encounter.stance_fixed
+
+    def test_a_parley_doesnt_move_them(self):
+        from osrlib.crawl.commands import Parley
+
+        game = new_game(seed=3)
+        walk_to(game, 3)
+        spawn(game, template_id="zombie", count_fixed=2, distance_feet=60, party_aware=True)
+        if game.mode.value == "encounter":
+            result = game.execute(Parley(character_id="character-0001"))
+            assert result.events[0].code == "encounter.parley.unanswered"
+
+    def test_an_authors_stance_wins(self):
+        from osrlib.crawl.commands import Parley
+
+        game = new_game(
+            KeyedEncounter(
+                monsters=(KeyedMonster(template_id="zombie", count_fixed=2),),
+                stance=ReactionResult.INDIFFERENT,
+                aware=True,
+            )
+        )
+        enter_den(game)
+        assert game.encounter.stance == "indifferent" and not game.encounter.stance_fixed
+        result = game.execute(Parley(character_id="character-0001"))
+        assert "encounter.reaction.rolled" in [event.code for event in result.events]
+
+    def test_a_mixed_group_rolls_its_reaction(self):
+        game = new_game(
+            KeyedEncounter(
+                monsters=(
+                    KeyedMonster(template_id="zombie", count_fixed=2),
+                    KeyedMonster(template_id="goblin", count_fixed=1),
+                ),
+                aware=True,
+            )
+        )
+        result = enter_den(game)
+        assert "encounter.reaction.rolled" in [event.code for event in result.events]
+
+    def test_a_template_saved_without_the_marker_loads_without_it(self):
+        from osrlib.core.monsters import MonsterTemplate
+        from osrlib.data import load_monsters
+
+        document = load_monsters().get("zombie").model_dump(mode="json")
+        document.pop("always_attacks")
+        assert MonsterTemplate.model_validate(document).always_attacks is False

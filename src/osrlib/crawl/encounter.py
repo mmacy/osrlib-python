@@ -745,6 +745,9 @@ def _open_encounter(
         raise ValueError("the party is not in a dungeon")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
+    if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
+        # Monsters whose SRD page says they always attack on sight roll no reaction, and a parley doesn't move them.
+        pinned_stance, stance_fixed = ReactionResult.HOSTILE, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
     # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".
@@ -867,6 +870,12 @@ def _open_encounter(
         # round begins with the monsters' free round.
         events.extend(_end_of_round(session, party_lost_beat=True))
     return events
+
+
+def _always_attacks(instance) -> bool:
+    """Return whether a monster's template says it always attacks; an NPC adventurer has no template and doesn't."""
+    template = getattr(instance, "template", None)
+    return bool(getattr(template, "always_attacks", False))
 
 
 def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Event]:

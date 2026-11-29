@@ -338,5 +338,10 @@
     "id": "wood_golem",
     "reason": "The SRD's Golem entry says of the wood golem 'Initiative: -1 penalty due to stiff movement.' The battle reads modifier -1 under individual initiative only, because the SRD's Combat page gives monsters an initiative modifier only under that optional rule.",
     "set": { "abilities.2.manual": false, "abilities.2.params": { "modifier": -1 } }
+  },
+  {
+    "id": "zombie",
+    "reason": "Reaction hand-curated: the stat block has no reaction row, and the zombie's SRD entry says 'Guardians: Always attack on sight.', so it always attacks.",
+    "set": { "always_attacks": true }
   }
 ]
