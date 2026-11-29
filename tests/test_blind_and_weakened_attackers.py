@@ -26,3 +26,26 @@ def test_a_goblin_that_can_see_still_attacks():
     game = battle(roster=(HILD,), distance=5)
 
     assert monster_attacks(game, play(game))
+
+
+def _breathers(events):
+    """The monsters whose breath weapon resolved: a breath makes every member it catches save versus breath."""
+    from osrlib.core.events import SavingThrowRolledEvent
+
+    return [event for event in events if isinstance(event, SavingThrowRolledEvent) and event.category == "breath"]
+
+
+@pytest.mark.parametrize("condition", [Condition.BLIND, Condition.WEAKENED, None], ids=["blind", "weakened", "control"])
+def test_a_blind_or_weakened_dragon_doesnt_breathe(condition):
+    """The *light* page says "A blind creature cannot attack", and the SRD calls breath an attack."""
+    game = battle(roster=(HILD,), template_id="red_dragon", count=1, distance=30)
+    dragon = game.combatant(game.encounter.groups[0].monster_ids[0])
+    if condition is not None:
+        attach(game, EffectDefinition(kind="test_state", condition=condition, permanent=True), dragon.id)
+
+    events = play(game)
+
+    if condition is None:
+        assert _breathers(events) and dragon.breath_uses_today == 1
+    else:
+        assert _breathers(events) == [] and dragon.breath_uses_today == 0

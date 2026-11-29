@@ -4,8 +4,7 @@
 resolves with. *Magic missile* takes one target per missile, and the OSE SRD's Magic Missile page says "Multiple
 missiles may be directed at a single target", so an NPC aims every missile at the member it picked. An NPC
 magic-user of 6th level or higher shoots three. A cast that a policy of your own declares and the rules refuse when
-it comes up fizzles, as a party member's does: the NPC loses the copy, and a `SpellDisruptedEvent` at
-`magic.cast.fizzled` says why.
+the round starts isn't declared, and the NPC keeps the copy (issue 468).
 """
 
 import pytest
@@ -88,7 +87,8 @@ def test_an_npc_out_of_range_of_its_only_spell_doesnt_declare_it():
     assert _copies(npc, "magic_missile") >= 1
 
 
-def test_a_cast_the_rules_refuse_when_it_comes_up_fizzles_and_spends_the_copy():
+def test_a_cast_past_range_when_the_round_starts_isnt_declared_and_keeps_the_copy():
+    """A policy of your own that declares a cast `validate_cast` refuses when the round starts gets no declaration."""
     game, npc = _missile_caster(200)
     target = game.party.members[0].id
     before = _copies(npc, "magic_missile")
@@ -109,12 +109,9 @@ def test_a_cast_the_rules_refuse_when_it_comes_up_fizzles_and_spends_the_copy():
 
     events = pf.play(game)
 
-    fizzles = [e for e in events if isinstance(e, SpellDisruptedEvent) and e.caster_id == npc.id]
-    assert [(e.code, e.spell_id, e.reason) for e in fizzles] == [
-        ("magic.cast.fizzled", "magic_missile", "magic.cast.out_of_range")
-    ]
-    assert not any(isinstance(e, SpellCastEvent) and e.caster_id == npc.id for e in events)
-    assert _copies(npc, "magic_missile") == before - 1
+    assert not any(isinstance(e, SpellDeclaredEvent) and e.caster_id == npc.id for e in events)
+    assert not any(isinstance(e, (SpellCastEvent, SpellDisruptedEvent)) and e.caster_id == npc.id for e in events)
+    assert _copies(npc, "magic_missile") == before
 
 
 @pytest.mark.parametrize(("kind", "distance"), [("basic", 30), ("expert", 30), ("expert", 200)])

@@ -1133,7 +1133,8 @@ class NpcPartyPolicy:
     the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, and one
     whose target has turned invisible gives `battle.declaration.invisible_target`, the codes a player character's cast
     fizzles with. The session skips a shot or a melee attack at a member who has turned invisible, and the skip takes no
-    draw. A policy of your own that declares a cast the rules refuse gets the same fizzle. NPCs choose all their actions
+    draw. The session declares a cast that a policy of your own chooses only when the rules allow it as the round
+    starts, so a cast the rules refuse then isn't declared, and the NPC keeps the copy. NPCs choose all their actions
     then, so an NPC whom the party puts to sleep, paralyses, or turns to stone before the NPCs act does nothing that
     round. Every random choice comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
@@ -5899,7 +5900,8 @@ def _ready(
       confused, turned, or afraid. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
-    - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
+    - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`), whose state
+      allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack.
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
       `_cannot_attack`). Its target isn't invisible, because an invisible combatant can't be targeted.
     - A `melee` has a `target_id` that's a living, visible party member in the group's reach (see
@@ -5933,7 +5935,9 @@ def _ready(
     if action.kind == "close":
         return None if moved or cannot_move(actor) else _Ready(actor)
     if action.kind == "breath":
-        return _Ready(actor) if monster and not validate_breath(actor) else None
+        if not monster or validate_breath(actor) or _cannot_attack(session, actor):
+            return None
+        return _Ready(actor)
     if action.kind == "melee":
         target = _visible_member(session, action.target_id)
         if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
@@ -6146,11 +6150,9 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
         if not _living_monsters(session, group) or group.fleeing or _group_all_shaken(session, group):
             continue
         actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
-        # An NPC declares a cast only when `_ready` accepts it and its target can be named now (see
-        # `_npc_target_rejection`), so a cast at a target already dead or invisible never posts. The rest of
-        # `validate_cast`, such as range and silence, is the policy's to check: a cast that a policy of your own
-        # declares and the rules refuse is declared and fizzles when it comes up. The monster block checks each
-        # declared cast again then, so a cast whose target dies or turns invisible after the declaration fizzles too.
+        # An NPC declares a cast only when the rules allow it as the round starts (see `_declarable`), as a party
+        # member's cast is refused before the round. The monster block checks each declared cast again when it comes
+        # up, so a cast that something later in the round makes illegal fizzles then.
         chosen[group.id] = [
             action for action in actions if action.kind != "npc_cast" or _declarable(session, group, action)
         ]
@@ -6164,11 +6166,17 @@ def _declare_npc_actions(session, state, pending_casters: dict, events: list[Eve
 def _declarable(session, group, action: MonsterAction) -> bool:
     """Whether an NPC adventurer's `npc_cast` is declared at the start of the round.
 
-    That's a cast `_ready` accepts at a target, if it has one, that `_npc_target_rejection` accepts. The call reads
-    state and takes no draw.
+    That's a cast `_ready` accepts and the rules allow where everything stands then, as `_npc_cast_rejections`
+    judges it: the target can be named, and `validate_cast` accepts the caster's state, its memorized copy, the
+    targets, and the range. So a cast by a weakened or silenced NPC, or at a target already dead, invisible, or out
+    of range, is never declared, and the NPC keeps the copy, as a party member's cast that the rules refuse is
+    refused before the round. `NpcPartyPolicy` picks only such casts, so the screen changes nothing it chooses. The
+    call reads state and takes no draw.
     """
     ready = _ready(session, group, action)
-    return ready is not None and _npc_target_rejection(session, ready.target) is None
+    if ready is None:
+        return False
+    return not _npc_cast_rejections(session, ready.actor, group, ready.spell, ready.mode, ready.target)
 
 
 def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreating: bool) -> list[Event]:
@@ -6315,9 +6323,9 @@ def _resolve_npc_cast(
     against. A touch spell's attack on a member in `retreating` gets the retreat's +2, as every attack on that member
     does.
 
-    The policy declared the cast only when `_npc_cast_rejections` accepted it, but something earlier in the round can
-    change what the checks read, such as a *silence 15' radius* on the NPC, a target member who stepped out of range,
-    died, or turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
+    The session declared the cast only when `_npc_cast_rejections` accepted it (see `_declarable`), but something
+    earlier in the round can change what the checks read, such as a target member who stepped out of range, died, or
+    turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
     magic phase: the NPC loses the memorized copy, and a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first
     rejection code in `reason`.
     """

@@ -309,9 +309,16 @@ def _one_caster(*, seed_from: int = 0):
     raise AssertionError("precondition: no seed fielded an arcane NPC")
 
 
-@pytest.mark.parametrize("condition", ["dead", "invisible"])
-def test_a_cast_at_a_target_already_dead_or_invisible_when_the_round_starts_isnt_declared(condition):
-    """A policy of your own that aims a cast at such a target gets no declaration, no fizzle, and no draw."""
+@pytest.mark.parametrize(
+    ("condition", "on_caster"),
+    [("dead", False), ("invisible", False), ("weakened", True), ("silenced", True)],
+    ids=["target_dead", "target_invisible", "caster_weakened", "caster_silenced"],
+)
+def test_a_cast_the_rules_refuse_when_the_round_starts_isnt_declared(condition, on_caster):
+    """A policy of your own that declares such a cast gets no declaration, no fizzle, and no draw, and the copy stays.
+
+    A party member's cast in the same state is refused before the round, and the member keeps the spell (#468).
+    """
     from osrlib.core.effects import Condition, grant_condition
 
     def build(cast: bool):
@@ -319,7 +326,7 @@ def test_a_cast_at_a_target_already_dead_or_invisible_when_the_round_starts_isnt
         hild = game.party.members[0]
         if condition == "dead":
             hild.current_hp = 0
-        grant_condition(hild, Condition(condition), None)
+        grant_condition(caster if on_caster else hild, Condition(condition), None)
         action = _cast(caster.id, hild.id) if cast else MonsterAction(monster_id=caster.id, kind="hold")
         game.action_policies[pf.group_id(game)] = Fixed(action)
         return game, caster
@@ -406,3 +413,30 @@ def test_an_invisible_wounded_cleric_doesnt_cure_itself_and_drinks():
     assert [(action.kind, action.item_id) for action in policy.chosen if action.monster_id == cleric.id] == [
         ("npc_drink", "magic-item-9002")
     ]
+
+
+def test_a_cast_at_a_member_who_steps_out_of_range_after_the_declaration_fizzles():
+    """A cast that was legal when it was declared and that the target's retreat takes out of range fizzles."""
+    for seed in pf.SEEDS:
+        game = pf.session(seed, roster=(pf.HILD, pf.WREN))
+        game.execute(SpawnNpcParty(party_kind="basic", distance_feet=140))
+        if game.mode is SessionMode.ENCOUNTER:
+            game.execute(EngageBattle())
+        if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != 140:
+            continue
+        npcs = [game.combatant(npc_id) for npc_id in game.encounter.groups[0].monster_ids]
+        caster = next((npc for npc in npcs if npc.class_id in ("magic_user", "elf")), None)
+        if caster is None:
+            continue
+        _memorize(caster, "magic_missile")  # 150' range
+        hild = pf.named(game, "Hild")
+        game.action_policies[pf.group_id(game)] = Fixed(_cast(caster.id, hild))
+        events = pf.play(game, pf.declare(hild, "move", move="retreat"))
+        if pf.monsters_first(game, events):
+            continue
+        assert caster.id in [event.caster_id for event in events if isinstance(event, SpellDeclaredEvent)]
+        assert _casts(events, caster.id) == []
+        assert _fizzles(events, caster.id) == [("magic.cast.fizzled", "magic_missile", "magic.cast.out_of_range")]
+        assert _copies(caster) == 0
+        return
+    raise AssertionError("precondition: no seed had the party act first")
