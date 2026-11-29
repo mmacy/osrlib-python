@@ -20,6 +20,7 @@ The stock party runs at 120' a round. Under detailed encumbrance, a member who c
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.effects import kill
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
@@ -42,6 +43,7 @@ from osrlib.crawl.events import EncounterEndedEvent, GroupMovedEvent, PursuitEve
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_monsters
 from osrlib.persistence import save_game
+from test_battle import battle_session
 from test_keyed_areas import enter_den, new_game, recorded_ids
 
 
@@ -309,3 +311,23 @@ def test_a_retreat_from_a_keyed_area_that_succeeds_at_once_goes_back_outside():
     assert game.dungeon_state.location.position == (5, 0)
     assert game.mode is SessionMode.EXPLORING
     assert len(recorded_ids(game)) == 3
+
+
+def test_an_npc_band_runs_at_its_slowest_living_members_rate():
+    """An NPC band with its slow members dead runs at the rate of the member left, and chases the party.
+
+    The band has three members at 60' and one at 120' (seed 1). With the three slow members dead, it runs at 120', as
+    fast as the party. In 2.17.0 the dead members still set the band's rate, so the party got away at once.
+    """
+    session = battle_session(npc=True, count=4, distance=100, seed=1, engage=False)
+    band = session.encounter.groups[0]
+    members = [session.combatant(monster_id) for monster_id in band.monster_ids]
+    assert sorted(member.movement_rate(session.ruleset) for member in members) == [60, 60, 60, 120], "precondition"
+    for member in members:
+        if member.movement_rate(session.ruleset) == 60:
+            kill(member)
+    session.encounter.stance = ReactionResult.HOSTILE.value
+
+    result = session.execute(Evade(drop="none"))
+
+    assert codes(result)[:2] == ["encounter.evasion.pursuit", "encounter.pursuit.round"]
