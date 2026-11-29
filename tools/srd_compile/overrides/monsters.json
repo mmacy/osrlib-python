@@ -281,8 +281,8 @@
   },
   {
     "id": "cave_locust",
-    "reason": "The OSE SRD's Cave Locust page says '- **Spit:** Used defensively. 10’ range.', so the spit reaches 10'.",
-    "set": { "attacks.2.attacks.0.range_feet": 10 }
+    "reason": "The OSE SRD's Cave Locust page says '- **Spit:** Used defensively. 10’ range. Target treated as AC 9 [10].', so the spit reaches 10' and is rolled against AC 9 whatever the target wears.",
+    "set": { "attacks.2.attacks.0.range_feet": 10, "attacks.2.attacks.0.target_ac": 9 }
   },
   {
     "id": "ape_white",

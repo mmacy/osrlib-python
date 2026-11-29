@@ -469,6 +469,17 @@ class MonsterAttack(_Model):
     boulder or a rock isn't, and neither is a spit. It needs a `range_feet`.
     """
 
+    target_ac: int | None = Field(default=None, ge=-10, le=9)
+    """The descending armour class the attack is rolled against whatever the target wears, from -10 to 9, or `None`
+    to roll against the target's own. The ascending value is 19 less this, as for every armour class in osrlib.
+
+    The OSE SRD's cave locust page says of its spit "Target treated as AC 9 [10]", so the spit has 9. The value
+    takes the place of everything that sets or improves the target's armour class: armour, a shield, a *shield*
+    spell, a ring of protection's aura, and the like. What changes the attack roll itself still applies, such as
+    cover the referee passes as a situational modifier, the +2 against a retreating target, or *bless*, because the
+    page sets the armour class and says nothing of the roll. The player view never shows it.
+    """
+
     supply: MissileSupply | None = None
     """How many of these missiles the monster carries, or `None` when the supply has no limit, as for a boulder.
 

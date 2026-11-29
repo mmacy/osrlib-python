@@ -6339,7 +6339,8 @@
                   "name": "bite",
                   "range_feet": null,
                   "small_missile": false,
-                  "supply": null
+                  "supply": null,
+                  "target_ac": null
                 }
               ],
               "use": "primary"

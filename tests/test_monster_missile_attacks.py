@@ -636,3 +636,50 @@ class TestAMonsterThatCanReachAMemberThisRoundClosesAndSwings:
         fire = load_monsters().get("fire_giant")
         no_boulder = fire.model_copy(update={"attacks": fire.attacks[:1]})
         assert play(None) == play(no_boulder)
+
+
+class TestTheLocustsSpitIsRolledAgainstAC9:
+    """The cave locust's page: "Target treated as AC 9 [10]" (#574)."""
+
+    def test_the_data_sets_the_armour_class_from_the_page(self):
+        text = (SRD / "Cave_Locust.md").read_text(encoding="utf-8")
+        match = re.search(r"Target treated as AC (\d+) \[(\d+)\]", text)
+        assert match is not None
+        spit = load_monsters().get("cave_locust").attacks[2].attacks[0]
+        assert spit.name == "spit"
+        assert spit.target_ac == int(match[1]) == 19 - int(match[2])
+        others = [
+            template.id
+            for template in load_monsters().monsters
+            for routine in template.attacks
+            for attack in routine.attacks
+            if attack.target_ac is not None and template.id != "cave_locust"
+        ]
+        assert others == []
+
+    def test_a_spit_at_a_shielded_member_rolls_against_ac_9_and_a_bite_against_the_shield(self):
+        shield = EffectDefinition(kind="test_shield", modifiers=(ModifierSpec(kind="ac_set", value=2),))
+        session = _shooting("cave_locust", distance=10, routine=2)
+        member = session.party.living_members()[0]
+        _attach(session, member.id, shield)
+
+        spits = [event for event in _monster_rolls(session, _hold(session)) if event.roll is not None]
+
+        assert spits and all(event.attack_name == "spit" and event.defender_ac == 9 for event in spits)
+
+        bite = _default("cave_locust", distance=5)
+        member = bite.party.living_members()[0]
+        _attach(bite, member.id, shield)
+        bite.action_policies[bite.encounter.groups[0].id] = MeleePolicy(0)
+        bites = [event for event in _monster_rolls(bite, _hold(bite)) if event.roll is not None]
+        assert bites and all(event.attack_name == "bite" and event.defender_ac <= 2 for event in bites)
+
+    @pytest.mark.parametrize("value", [-11, 10])
+    def test_an_armour_class_out_of_bounds_is_refused_at_load(self, value):
+        with pytest.raises(ValueError):
+            MonsterAttack(name="spit", target_ac=value)
+        locust = load_monsters().get("cave_locust")
+        data = locust.model_dump()
+        data["attacks"][2]["attacks"][0]["target_ac"] = value
+        with pytest.raises(ValueError):
+            locust.model_validate(data)

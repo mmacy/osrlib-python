@@ -1452,7 +1452,9 @@ def attack_roll(
     count against an attack from behind, or while the defender retreats, and a magic
     shield's enchantment doesn't count either. The context's
     `defender_ally_ac_bonus`, an armour class bonus that an ally gives the defender, does
-    count.
+    count. A monster attack with a
+    [`target_ac`][osrlib.core.monsters.MonsterAttack.target_ac], such as the cave locust's
+    spit, is rolled against that armour class instead, and none of these adjustments apply.
 
     A melee attack hits a paralysed, asleep, or petrified defender automatically, with no
     roll. So does any attack on a monster whose template has no armour class,
@@ -1562,7 +1564,11 @@ def attack_roll(
     )
     modifier += _item_modifier_total(defender, "attack_penalty_of_attackers", melee=not missile)
 
-    ac = _defender_descending_ac(defender, context, missile=missile)
+    if isinstance(attack, MonsterAttack) and attack.target_ac is not None:
+        # "Target treated as AC 9 [10]": the attack's own armour class replaces the defender's.
+        ac: int | None = attack.target_ac
+    else:
+        ac = _defender_descending_ac(defender, context, missile=missile)
     if ac is None:
         raise ValueError(f"{_entity_id(defender)} has no armour class to attack against")
     thac0 = attacker.thac0
