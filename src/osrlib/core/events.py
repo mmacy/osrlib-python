@@ -1383,8 +1383,9 @@ class DeclarationFizzledEvent(Event):
 
     target_id: str | None = None
     """On a `magic.potion.fizzled` or a `battle.give.fizzled` event, the id of the member the potion or the item
-    was for, the one id in the declaration's `targets`. It's `None` on the other codes, and on an event from a log
-    written before the field existed."""
+    was for, the one id in the declaration's `targets`. On a `battle.melee.fizzled` or a `battle.missile.fizzled`
+    event for an attack or a thrown flask that named a creature in `targets`, that creature's id. It's `None` on the
+    other codes and events, and on an event from a log written before the field existed."""
 
     group_id: str | None = None
     """On a `battle.melee.fizzled` or a `battle.missile.fizzled` event, the id of the group the attack was aimed at,

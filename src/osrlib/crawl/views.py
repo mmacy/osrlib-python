@@ -119,7 +119,7 @@ from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_va
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
 from osrlib.core.classes import level_title
-from osrlib.core.combat import TargetingMode, incapacitated
+from osrlib.core.combat import _HELPLESS, TargetingMode, incapacitated
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -1202,6 +1202,17 @@ class EncounterMemberView(_Model):
     """The creature's coarse status: `"defeated"` when dead, `"fled"` when alive in a group
     that has left the encounter, and `"alive"` otherwise. A creature that's running but hasn't
     left is still `"alive"`. This doesn't report whether the creature can act or is immune to a spell."""
+    helpless: bool = False
+    """True when the players can see that the creature is helpless: asleep, paralysed, or turned to stone.
+
+    These are the states in which a party member's melee blow hits without an attack roll, so a battle screen can
+    offer a sleeping goblin as a sure hit and an awake one as the threat. Name the creature in
+    [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] to strike it. The field is True
+    only in a battle, only for a living creature that isn't invisible, and only while a living member can see the
+    group, as [`EncounterGroupView.seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] says. It's False for
+    every other creature, so it never tells the players about a creature they can't see. A creature held in a web is
+    entangled, not helpless, because a blow at it still rolls to hit. A view that 2.16.0 built validates with the
+    field False."""
 
 
 class EncounterGroupView(_Model):
@@ -1403,8 +1414,9 @@ class EncounterGroupView(_Model):
     Each entry exposes only its session id and coarse status. Use an `"alive"` entry's id in
     [`BattleDeclaration.targets`][osrlib.crawl.commands.BattleDeclaration.targets] for a spell or
     scroll aimed at individual creatures. The spell's range, target count, and touch checks still
-    apply. Use a `"defeated"` entry's id there for an attack, a thrown flask, or a damage spell that
-    strikes a fallen creature's body. Every fallen creature can be struck, so its entry says nothing
+    apply. Use an `"alive"` entry's id there for an attack or a thrown flask to choose which creature it lands on,
+    and a `"defeated"` entry's id for an attack, a thrown flask, or a damage spell that strikes a fallen creature's
+    body. Every fallen creature can be struck, so its entry says nothing
     about whether it will get back up. The tuple defaults to empty when you parse a view written before rosters
     were available."""
 
@@ -4025,6 +4037,10 @@ def _encounter_view(session) -> EncounterView | None:
                         status=(
                             "defeated" if has_condition(member, Condition.DEAD) else "fled" if group.fled else "alive"
                         ),
+                        helpless=bool(seen_by)
+                        and not has_condition(member, Condition.DEAD)
+                        and not has_condition(member, Condition.INVISIBLE)
+                        and any(has_condition(member, condition) for condition in _HELPLESS),
                     )
                     for member in members
                 ),

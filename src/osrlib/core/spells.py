@@ -3389,10 +3389,21 @@ def _monster_hit_dice(target: Any) -> Any | None:
 
 
 def _eligible(target: Any, mode: SpellMode) -> bool:
-    """Resolve a mode's eligibility gates: resolution outcomes, never rejections."""
+    """Resolve a mode's eligibility gates: resolution outcomes, never rejections.
+
+    A mode that puts its target to sleep leaves out a creature that is already asleep.
+    """
     if isinstance(target, str):
         return True
     params = mode.effect.params if mode.effect is not None else {}
+    if (
+        mode.effect is not None
+        and mode.effect.condition is Condition.ASLEEP
+        and has_condition(target, Condition.ASLEEP)
+    ):
+        # *Sleep* "Causes creatures (except undead) to fall into a magical slumber", and a creature already in that
+        # slumber can't fall into it, so it takes none of the spell's Hit Dice.
+        return False
     if _flag_param(params, "excludes_undead") and _is_undead(target):
         return False
     if _flag_param(params, "undead_only") and not _is_undead(target):

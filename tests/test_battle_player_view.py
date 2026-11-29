@@ -203,7 +203,11 @@ def _fingerprint(session: GameSession, result: CommandResult) -> dict:
 
 
 def _rosters(session: GameSession) -> list[list[dict]]:
-    return [[member.model_dump(mode="json") for member in group.members] for group in _encounter(session).groups]
+    """Each group's roster by id and status. `test_attack_choice.py` tests each entry's `helpless` (#498)."""
+    return [
+        [member.model_dump(mode="json", exclude={"helpless"}) for member in group.members]
+        for group in _encounter(session).groups
+    ]
 
 
 class TestTheEncounterMemberRosterInThePlayerView:
@@ -222,13 +226,14 @@ class TestTheEncounterMemberRosterInThePlayerView:
         assert older.members == ()
         parsed = EncounterGroupView.model_validate({**payload, "members": [{"id": "monster-0001", "status": "alive"}]})
         assert isinstance(parsed.members[0], EncounterMemberView)
-        assert parsed.members[0].model_dump(mode="json") == {"id": "monster-0001", "status": "alive"}
+        # A view from 2.16.0 has no `helpless`, and it reads as False.
+        assert parsed.members[0].model_dump(mode="json") == {"id": "monster-0001", "status": "alive", "helpless": False}
         with pytest.raises(ValidationError):
             EncounterGroupView.model_validate({**payload, "members": [{"id": "monster-0001", "status": "wounded"}]})
         with pytest.raises(ValidationError, match="frozen"):
             parsed.members[0].status = "defeated"
 
-    def test_monster_members_keep_group_order_and_expose_only_id_and_status(self):
+    def test_monster_members_keep_group_order_and_expose_only_id_status_and_helplessness(self):
         session = _battle_three_goblins()
         group = session.encounter.groups[0]
 
@@ -375,7 +380,7 @@ class TestAnHdBudgetSpellAimedAtAGroup:
         view = session.view(Visibility.PLAYER)
         group = view.encounter.groups[0]
         goblin_ids = tuple(member.id for member in group.members)
-        assert all(set(member.model_dump()) == {"id", "status"} for member in group.members)
+        assert all(set(member.model_dump()) == {"id", "status", "helpless"} for member in group.members)
         assert not {"current_hp", "max_hp", "hit_dice", "morale", "treasure"} & group.model_dump().keys()
         assert group.count == 3 and group.visible_conditions == ()
 

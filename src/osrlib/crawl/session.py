@@ -801,6 +801,8 @@ class GameSession:
         # The monster groups' turns in the battle round being resolved, which `battle._MonsterTurns` keeps, or None
         # between rounds. A save doesn't include it.
         self._monster_turns: Any = None
+        # The members whose battle declaration this round names a living creature (see `battle._named_fizzle_reason`).
+        self._struck_alive: frozenset[str] = frozenset()
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See
