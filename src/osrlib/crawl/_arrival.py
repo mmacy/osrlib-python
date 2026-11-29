@@ -100,7 +100,7 @@ def _spring_check(
     area_handle: str | None = None,
     direction: Direction | None = None,
 ) -> tuple[list[Event], bool]:
-    """Roll one trap's 2-in-6 spring die and resolve the hit.
+    """Roll one trap's spring die against its `chance_in_six` and resolve the hit.
 
     The one mechanism behind every springing action, whether the party enters a
     trapped area, opens a door of one, or opens a trapped cache: the referee-only
@@ -110,13 +110,22 @@ def _spring_check(
     cache path's `exploration.trap.safe`). A cache's caller passes the cache's `feature:` handle as
     `feature_id`, a room's caller passes the area's `area:` handle as `area_handle`, and a door's caller
     passes the side of the door it opened as `direction`. The sprung event includes each one passed.
+    A trap that springs is recorded in `sprung_traps`, or in `reset_traps` when it resets, so it rolls
+    again at the next trigger and the player view still knows the party saw it go off.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
-    check = detection_check(2, stream=session.streams.get(EXPLORATION_STREAM))
-    events: list[Event] = [DetectionRolledEvent(kind="trap_spring", chance=2, roll=check.roll, passed=check.passed)]
+    chance = trap.chance_in_six
+    check = detection_check(chance, stream=session.streams.get(EXPLORATION_STREAM))
+    events: list[Event] = [
+        DetectionRolledEvent(kind="trap_spring", chance=chance, roll=check.roll, passed=check.passed)
+    ]
     if check.passed:
-        session.dungeon_state.sprung_traps.append(trap_ref)
+        state = session.dungeon_state
+        if not trap.resets:
+            state.sprung_traps.append(trap_ref)
+        elif trap_ref not in state.reset_traps:
+            state.reset_traps.append(trap_ref)
         events.append(
             TrapEvent(
                 code="exploration.trap.sprung",
@@ -158,7 +167,7 @@ def _areas_at_door(level, position: Position, direction: Direction) -> list[Area
 
 
 def _room_trap_check(session) -> list[Event]:
-    """The enter-trigger room trap: 2-in-6 to spring, and a found trap never springs.
+    """The enter-trigger room trap: its chance in six to spring, and a found trap never springs.
 
     A trap needs a living victim: the engine rolls no spring die for a party
     with no one left standing.
@@ -184,7 +193,7 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
     """The open-trigger room trap: opening a door of the trapped area springs it.
 
     A door belongs to an area when either adjoining cell lies inside it, so the
-    blade over the lintel drops on the way in and the way out alike. 2-in-6 to
+    blade over the lintel drops on the way in and the way out alike. The trap's chance in six to
     spring on each opening, like every triggering action. A found trap never
     springs, just as it doesn't when the party enters its area. The engine rolls for
     the far side first when a door joins two trapped areas. Each spring hits the opener,

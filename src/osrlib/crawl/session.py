@@ -3222,10 +3222,12 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
     state = session.dungeon_state
     ref = f"{command.dungeon_id}:{command.level_number}:{trap_id}"
     previous = _current_trap_state(state, ref)
-    if previous == command.state and not (command.state == "armed" and ref in state.found_traps):
+    seen_reset = ref in state.reset_traps
+    if previous == command.state and not (command.state == "armed" and (ref in state.found_traps or seen_reset)):
         return [], []
-    # The party knows of a trap once the player view shows it a state for the trap.
-    known = ref in state.found_traps or (previous != "armed" and ref not in state.unnoticed_traps)
+    # The party knows of a trap once the player view shows it a state for the trap. A trap that resets and has
+    # gone off in play reads as armed, and the party knows of it.
+    known = ref in state.found_traps or seen_reset or (previous != "armed" and ref not in state.unnoticed_traps)
     for records in (state.removed_traps, state.sprung_traps):
         if ref in records:
             records.remove(ref)
@@ -3236,17 +3238,20 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
             # The players saw this trap, so they see it reset: the party forgets it, and the attempts spent on it
             # come back. For a trap they never knew of, nothing they can see changes, because an attempt that came
             # back would tell them that the cell or the cache is trapped.
-            if ref in state.found_traps:
-                state.found_traps.remove(ref)
-            state.trap_doors.pop(ref, None)
             if area is not None:
-                for cell in _search._room_trap_search_cells(
+                # The refund reads `trap_doors`, so it runs before the party forgets where it met the trap.
+                for cell in _search._room_trap_refund_cells(
                     session, command.dungeon_id, command.level_number, level, area
                 ):
                     state.search_attempts.pop(
                         f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps", None
                     )
-            else:
+            if ref in state.found_traps:
+                state.found_traps.remove(ref)
+            if seen_reset:
+                state.reset_traps.remove(ref)
+            state.trap_doors.pop(ref, None)
+            if area is None:
                 state.inspect_attempts.pop(ref, None)
                 state.removal_attempts.pop(ref, None)
     else:

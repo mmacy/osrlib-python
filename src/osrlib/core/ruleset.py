@@ -309,7 +309,7 @@ class Ruleset(_Model):
     a failure does. Turn the flag off and a failed
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] leaves the trap armed.
     The party still knows where it is. That thief can't try again, another thief in the
-    party can, and the trap still gets its 2-in-6 chance to spring when someone takes the
+    party can, and the trap still gets its chance to spring when someone takes the
     treasure.
     """
 

@@ -748,8 +748,9 @@ class OpenDoor(Command):
     [`PickLock`][osrlib.crawl.commands.PickLock] first.
 
     A room trap that triggers on `open` belongs to the area on either side of the door.
-    Opening the door gives each such trap a 2-in-6 chance to spring on the first living
-    member in marching order, unless the party has already found the trap.
+    Opening the door gives each such trap its chance to spring, 2 in 6 unless the trap's
+    [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, on the
+    first living member in marching order, unless the party has already found the trap.
 
     Modes:
         `exploring`
@@ -874,8 +875,9 @@ class ForceDoor(Command):
     check follows and the session records no noise. A failed attempt also alerts the
     area beyond the door, so its monsters can't be surprised when the party meets them
     there. A door that gives way counts as opened: each room trap that triggers on `open`
-    in the area on either side gets its 2-in-6 chance to spring, unless the party has found
-    it. The trap springs on the member who forced the door, or on the next member standing
+    in the area on either side gets its chance to spring, 2 in 6 unless the trap's
+    [`TrapSpec.chance_in_six`][osrlib.crawl.dungeon.TrapSpec.chance_in_six] says otherwise, unless the
+    party has found it. The trap springs on the member who forced the door, or on the next member standing
     if an earlier spring killed them.
 
     Modes:
@@ -1064,6 +1066,15 @@ class Search(Command):
     A `room_traps` search also covers the cell's known doors. A room trap that triggers on
     `open`, in the area beyond a known door, can be found from this side of the door.
 
+    A `room_traps` search also covers the threshold: each cell next to the party's cell that the
+    party can see into, across an open side or through a door that stands open when the member
+    searches. A room trap that triggers on `enter`, in another area, can be found on that cell
+    before the party steps onto it. A shut door hides the floor beyond it, so open the door before
+    you search. A member who searched the cell while the door was shut has used that cell's
+    `room_traps` attempt, and opening the door doesn't give it back, because a second search of the
+    cell would also be a second chance at the trap of the cell's own area. Another member can
+    search, or the same member can search from another cell beside the threshold.
+
     An undiscovered secret door hides any trap behind it from the cells on both sides. So
     when a member discovers a secret door, every member gets their `room_traps` attempt back
     on both cells the door joins, and can search again for the trap behind it. The referee's
@@ -1088,10 +1099,10 @@ class Search(Command):
         roll, a [`TrapEvent`][osrlib.crawl.events.TrapEvent] for each room trap
         found, with the searcher's id in its `character_id`, then
         [`SearchCompletedEvent`][osrlib.crawl.events.SearchCompletedEvent] listing
-        what turned up. For a trap found through a door, the events record that door
-        twice: in the trap event's `direction`, and as a third part of the token in
-        `found`, `"room_trap:<area id>:<direction>"`. For a trap found inside the
-        party's area, they record no door. One turn passes, with the turn's usual events.
+        what turned up. For a trap found through a door or on the threshold, the events
+        record that side of the party's cell twice: in the trap event's `direction`, and as
+        a third part of the token in `found`, `"room_trap:<area id>:<direction>"`. For a
+        trap found inside the party's area, they record no side. One turn passes, with the turn's usual events.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -1104,8 +1115,9 @@ class Search(Command):
     class has 1 in 6 for secret doors and room traps, and no chance at construction tricks."""
     kind: Literal["secret_doors", "room_traps", "construction"]
     """Which kind of hidden feature to look for. `secret_doors` checks the four sides of the
-    party's cell. `room_traps` checks the cell's area and the areas behind its known doors,
-    so a trap that springs when a door opens can be found from the corridor first.
+    party's cell. `room_traps` checks the cell's area, the areas behind its known doors, and the
+    cells next to it that the party can see into, so a trap that springs when a door opens, or
+    one that springs when the party walks in, can be found from the corridor first.
     `construction` checks the cell for authored construction tricks, like a sliding wall or a
     false floor. Each member gets one attempt for each kind on each cell, so a party covers a
     cell by sending different members, or by sending one member once for each kind."""
@@ -4802,8 +4814,10 @@ class SetTrapState(Command):
       area or opens one of its doors, and a treasure trap no longer rolls when the party opens its
       cache. A disarmed treasure trap is in the state a thief's
       [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] leaves it in.
-    - `"sprung"`: the trap has gone off and never springs again. It's in the state the trap is in
-      after its spring roll succeeds, but no effect resolves and no one is hit.
+    - `"sprung"`: the trap has gone off and never springs again. It's in the state a trap that doesn't
+      reset is in after its spring roll succeeds, but no effect resolves and no one is hit. A room trap
+      with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set stays sprung too, until this
+      command arms it, so a referee can rule that a resetting trap has jammed.
     - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
       [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
@@ -4815,7 +4829,9 @@ class SetTrapState(Command):
     - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
     - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
       rolls again. The attempts the members spent on it come back: each member's `room_traps`
-      [`Search`][osrlib.crawl.commands.Search] on the cells where a search can find the room trap,
+      [`Search`][osrlib.crawl.commands.Search] on the cells the party knows lie at the room trap,
+      which are the area's walked cells, the cells of each edge where the party found the trap from
+      outside or a door sprang it, and their neighbours across an open side or a known door,
       and each thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and
       `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
 
@@ -4825,8 +4841,9 @@ class SetTrapState(Command):
     secret, because the players see the reset.
 
     Setting the state the trap already has changes nothing and emits no event. The exception is
-    `"armed"` on an armed trap that the party has found: the party forgets it, the attempts come
-    back, and the command emits its event.
+    `"armed"` on an armed trap that the party knows of: one it has found, or one that resets and has
+    sprung in play, which armed itself again. The party forgets it, the attempts come back, and the
+    command emits its event.
 
     An adventure document can contain this command as an authored consequence, so a trigger can
     set a trap's state when a flag is set.

@@ -750,9 +750,10 @@ class TrapSpec(_Model):
     models accepts only one kind of trap.
 
     A trap doesn't always spring. Each time the party does the thing that springs it, the session
-    rolls a d6, and the trap springs on a 1 or 2, the OSE SRD's 2-in-6 rule. A trap that has sprung
-    never springs again, unless a referee arms it again with
-    [`SetTrapState`][osrlib.crawl.commands.SetTrapState]. The party can find a trap before it springs:
+    rolls a d6, and the trap springs on a roll equal to or under its `chance_in_six`. The default, 2, is
+    the OSE SRD's 2-in-6 rule. A trap that has sprung never springs again, unless it `resets` or a
+    referee arms it again with [`SetTrapState`][osrlib.crawl.commands.SetTrapState]. The party can find a
+    trap before it springs:
     a room trap with a [`Search`][osrlib.crawl.commands.Search] for room traps, and a treasure trap with a thief's
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. A room trap that the party has found
     no longer springs, so the party walks around it. For a treasure trap that the party has found,
@@ -767,9 +768,12 @@ class TrapSpec(_Model):
         trigger: The action that springs it.
         effect: What it does when it springs.
         affects: Whom it hits.
+        chance_in_six: The chance, in six, that it springs each time the party triggers it.
+        resets: Whether a room trap arms itself again after it springs.
 
     Raises:
-        ValueError: If `kind` is `"treasure"` and `trigger` is not `"open"`.
+        ValueError: If `kind` is `"treasure"` and `trigger` is not `"open"`, or if `kind` is `"treasure"`
+            and `resets` is true.
 
     Examples:
         ```python
@@ -789,6 +793,11 @@ class TrapSpec(_Model):
         # A needle in the lock of a chest.
         needle = TrapSpec(kind="treasure", trigger="open", effect=TrapEffect(damage_dice="1d4"))
         chest = FeatureSpec(id="chest", kind="treasure_cache", trap=needle)
+
+        # A pressure plate that drops a stone block on whoever steps on it, every time, on a 1 in 6.
+        stone = TrapEffect(damage_dice="1d6")
+        block = TrapSpec(kind="room", trigger="enter", chance_in_six=1, resets=True, effect=stone)
+        landing = AreaSpec(id="landing", cells=((4, 0),), trap=block)
 
         try:
             AreaSpec(id="vault", cells=((3, 0),), trap=needle)
@@ -824,11 +833,34 @@ class TrapSpec(_Model):
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor] or [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure]
     that sprang it, the thief whose [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]
     failed, or otherwise the first living member in marching order."""
+    chance_in_six: int = Field(default=2, ge=1, le=6)
+    """The chance, in six, that the trap springs each time the party does the thing that triggers it. The
+    session rolls a d6, and the trap springs on a roll equal to or under this number. The default, 2, is the
+    OSE SRD's rule: "there is a 2-in-6 chance of the trap being sprung". Write the adventure's own odds
+    here, like 1 for a trap that springs on a 1 in 6, or 6 for one that always springs. The session
+    throws the die at every chance, 6 included. The referee's
+    [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] for the spring roll carries this
+    number as its `chance`. The player view and the player events never show it."""
+    resets: bool = False
+    """Whether a room trap arms itself again after it springs, like a pit whose lid swings shut or a
+    blade that swings back into its slot. A trap that resets rolls again the next time the party
+    triggers it, and every time after, until the party finds it with a
+    [`Search`][osrlib.crawl.commands.Search] or a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState]
+    disarms or springs it. Once it has gone off, the party knows it is there, so the player view shows its
+    `trap_state` as `"sprung"`, as it does for a trap that doesn't reset. The party can still search for it,
+    and a found room trap never springs, whether or not it resets. The default, `False`, is a trap that
+    springs once.
+
+    Only a room trap can reset. The party empties a cache the first time it opens it, so a treasure trap
+    has no next opening to spring on, and a treasure trap with `resets` set is refused. The player view
+    and the player events never show this field."""
 
     @model_validator(mode="after")
     def _treasure_traps_spring_on_open(self) -> TrapSpec:
         if self.kind == "treasure" and self.trigger != "open":
             raise ValueError("a treasure trap springs on open; a cache has nothing to enter")
+        if self.kind == "treasure" and self.resets:
+            raise ValueError("only a room trap can reset; a treasure trap guards one opening of its cache")
         return self
 
 
@@ -2098,8 +2130,9 @@ class DungeonState(_Model):
         sprung_traps: Traps that have gone off.
         removed_traps: Treasure traps a thief has taken out.
         found_traps: Traps the party has found.
-        trap_doors: The doors at which the party learned of a room trap.
+        trap_doors: The edges at which the party learned of a room trap from outside its area.
         unnoticed_traps: Traps a referee disarmed or sprang before the party knew of them.
+        reset_traps: Room traps that sprang in play and armed themselves again.
         found_tricks: Construction tricks the party has found.
         emptied_caches: Authored caches the party has emptied.
         piles: What is lying on the floor, by cell.
@@ -2141,7 +2174,9 @@ class DungeonState(_Model):
     [`door`][osrlib.crawl.dungeon.DungeonState.door]."""
     sprung_traps: list[str] = []
     """The traps that have sprung, as area or feature references. A sprung trap never springs
-    again, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms it."""
+    again, until a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] arms it. A room trap
+    with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set goes in `reset_traps` instead when
+    it springs in play."""
     removed_traps: list[str] = []
     """The disarmed traps, as area or feature references: treasure traps a thief has taken out with
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap], and room traps and treasure traps
@@ -2154,11 +2189,14 @@ class DungeonState(_Model):
     treasure trap here can still spring when the party opens the cache, and it has to be here before
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] can take it out."""
     trap_doors: dict[str, list[str]] = {}
-    """The doors at which the party learned of an open-trigger room trap, as lists of
-    [`edge_ref`][osrlib.crawl.dungeon.edge_ref] values keyed by the trap's area reference. A
-    [`Search`][osrlib.crawl.commands.Search] that finds the trap through a door adds that door, and
-    opening a door that springs the trap adds that door. The player view reads it for
-    [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A save from osrlib 2.11.0 has
+    """The edges at which the party learned of a room trap from outside its area, as lists of
+    [`edge_ref`][osrlib.crawl.dungeon.edge_ref] values keyed by the trap's area reference. For a trap
+    whose [`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] is `"open"`, each edge is a door: a
+    [`Search`][osrlib.crawl.commands.Search] that finds the trap through a door adds that door, and opening
+    a door that springs the trap adds that door. For a trap whose trigger is `"enter"`, each edge is the
+    open side or the open door a `Search` found the trap across, and the cell beyond it is the cell of the
+    trapped area that the party knows holds the trap. The area's trigger tells the two apart. The player
+    view reads it for [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A save from osrlib 2.11.0 has
     none, so a trap that such a save found or sprung at a door shows on that door only once the party
     walks the trapped area's cell beside it."""
     unnoticed_traps: list[str] = []
@@ -2167,6 +2205,15 @@ class DungeonState(_Model):
     trap once it has found it, seen it spring, or removed it. The player view shows no trap state for
     a trap here, so the players don't learn of a trap they never met. Each one is also in
     `removed_traps` or `sprung_traps`. Arming the trap again with `SetTrapState` takes it off this list."""
+    reset_traps: list[str] = []
+    """The room traps with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set that have sprung in
+    play, as area references. A trap here armed itself again when it sprang, so springing it in play doesn't put
+    it in `sprung_traps`. This list records only that the party saw the trap go off. Whether the trap rolls comes
+    from the other records, which can hold it at the same time: `found_traps` once a
+    [`Search`][osrlib.crawl.commands.Search] finds it, and `sprung_traps` or `removed_traps` once a referee's
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] springs or disarms it. A trap here and in none of those
+    still rolls when the party triggers it, and the player view shows it as `"sprung"`. A `SetTrapState` that
+    arms a trap the party knows of takes it off this list. A save from osrlib 2.16.0 or earlier has none."""
     found_tricks: list[str] = []
     """The construction tricks the party has found with a
     [`Search`][osrlib.crawl.commands.Search] for construction, as feature references."""
@@ -2235,8 +2282,9 @@ class DungeonState(_Model):
     [`Search`][osrlib.crawl.commands.Search], like `"cell:crypt:1:2,3:secret_doors"`. Each character
     gets one try for each kind on each cell. Discovering a secret door gives back the `room_traps` tries on both
     cells it joins, and arming a room trap the party knew of with
-    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells where a search
-    can find that trap."""
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells the party
+    knows lie at that trap: the area's walked cells, the cells of the edges where the party met it from outside, and
+    their neighbours across an open side or a known door."""
     inspect_attempts: dict[str, list[str]] = {}
     """Which characters have inspected each cache for traps, as lists of character ids keyed by
     feature reference. Each character gets one try at each cache, until a referee's
