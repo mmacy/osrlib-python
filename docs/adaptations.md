@@ -190,9 +190,11 @@ Locked by `test_monster_data.py::TestCombatTables` and `test_combat.py::TestAtta
 
 ### Initiative ties re-roll
 
-Tied sides re-roll initiative until they differ, and so do tied individuals among themselves. They re-roll in stable order, and each re-roll consumes draws.
+Tied sides re-roll initiative until they differ. They re-roll in the order they were passed, each re-roll consumes a draw, and the new roll is the side's total.
 
-RAW offers "re-roll or resolve simultaneously". Resolving at the same time would need a different combat model, which the engine doesn't attempt, so osrlib always re-rolls. Locked by `test_combat.py::TestInitiative`.
+Under individual initiative, a tie is settled by a roll-off among the tied. Each combatant rolls once and keeps that total. Combatants with the same total and the same slow flag each roll 1d6 again, with no modifier, and the roll-off orders only them, within the place their shared total gives them. A combatant with a slow weapon and one without never roll off against each other, because the slow one acts later whatever the dice say. Any who tie again roll again among themselves, until every tie is settled. The acting order sorts by slow weapon, then total, then each roll-off roll in turn. A d6 gives at most six different totals for one modifier, so re-rolling until every total differs, as osrlib did through 2.16.0, never ended with seven or more combatants. The roll-off ends for any number of combatants, and it doesn't favour whoever was passed first.
+
+RAW offers "re-roll or resolve simultaneously". Resolving at the same time would need a different combat model, which the engine doesn't attempt, so osrlib always re-rolls. Locked by `test_combat.py::TestInitiative` and `test_initiative_roll_off.py`.
 
 ### Slow actors act after all non-slow actors
 

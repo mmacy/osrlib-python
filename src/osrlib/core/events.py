@@ -242,17 +242,24 @@ class InitiativeRoll(_Model):
     initiative."""
 
     rolls: tuple[int, ...]
-    """Every d6 rolled for this side or combatant, in the order rolled. `roll_initiative` re-rolls a tie, so more
-    than one entry means there was a tie, and the later entries are the rolls that broke it. The last entry is the
-    one that counts."""
+    """Every d6 rolled for this side or combatant, in the order rolled. More than one entry means there was a tie,
+    and the later entries are the rolls that broke it.
+
+    Under side initiative, a tied side rolls again, and the last entry is the one its total comes from. Under
+    individual initiative, the first entry is the one the total comes from, and the later entries are the
+    combatant's rolls in a roll-off among the combatants it tied with, which order only them."""
 
     modifier: int = 0
-    """The modifier added to the last roll. It's 0 under side initiative. Under individual initiative, a
-    character's comes from its DEX and class, through
-    [`participant_modifier`][osrlib.core.combat.participant_modifier], and a monster's is the one you chose."""
+    """The modifier added to the roll the total comes from. It's 0 under side initiative. Under individual
+    initiative, a character's comes from its DEX and class, through
+    [`participant_modifier`][osrlib.core.combat.participant_modifier], and a monster's is the one you chose. A
+    roll-off roll has no modifier."""
 
     total: int
-    """The last roll plus the modifier. `roll_initiative` sorts the acting order on this total."""
+    """The roll plus the modifier: the last roll under side initiative, and the first roll under individual
+    initiative. `roll_initiative` sorts the acting order on this total, highest first. Under individual
+    initiative, two combatants can have the same total, and the roll-off in `rolls` decided which acts first, as
+    the event's `order` shows."""
 
 
 class InitiativeRolledEvent(Event):
@@ -280,7 +287,8 @@ class InitiativeRolledEvent(Event):
 
     entries: tuple[InitiativeRoll, ...]
     """One [`InitiativeRoll`][osrlib.core.events.InitiativeRoll] for each side, or for each combatant under
-    individual initiative. They're in the order `roll_initiative` received them, not the order they act."""
+    individual initiative. They're in the order `roll_initiative` received them, not the order they act. Under
+    individual initiative, two entries can have the same total, and `order` says which acted first."""
 
     order: tuple[str, ...]
     """Every combatant's key, usually its entity id, in the order they act this round, first to last."""
