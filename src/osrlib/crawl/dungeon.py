@@ -471,11 +471,13 @@ class DoorSpec(_Model):
     the equipment catalog (built-in items plus the adventure's bundled ones) and the magic-item catalog, as it checks
     a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], and matches carried items the same way.
 
-    While any living member carries the key, [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
-    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check. When the command is accepted, the door's
-    [`DoorState.unlocked`][osrlib.crawl.dungeon.DoorState.unlocked] becomes true, and a
-    [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id comes
-    before the door's other event. The holder is the first living member in marching order who carries the key.
+    While any member carries the key, [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check. The key counts in a dead member's pack too,
+    as a gate's item does, so a key that rides a corpse still opens its door. When the command is accepted, the
+    door's [`DoorState.unlocked`][osrlib.crawl.dungeon.DoorState.unlocked] becomes true, and a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` comes before the door's other
+    event. Its `character_id` is the member who turns the key: the first member in marching order who carries it,
+    or, when that member is dead, the first living member in marching order.
     Unlocking takes no extra time, and the party keeps the key. A `ForceDoor` that fails still unlocks the door,
     because the key turned before the member put a shoulder to it. A thief's
     [`PickLock`][osrlib.crawl.commands.PickLock] opens the lock whether or not the party has the key, and the gate in

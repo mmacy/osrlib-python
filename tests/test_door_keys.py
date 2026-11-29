@@ -1,6 +1,6 @@
 """A key that opens a door's lock (issue #490).
 
-`DoorSpec.key_item_id` names the item that opens the lock. While a living member carries it, `OpenDoor` and `ForceDoor`
+`DoorSpec.key_item_id` names the item that opens the lock. While any member carries it, the dead included, `OpenDoor` and `ForceDoor`
 pass the lock check, and the accepted command unlocks the door with an `exploration.door.unlocked` event that names the
 key holder, before the door's own event. The SRD has no keys, so this is an authoring fact. The tests play in the vault
 of `attempt_fixtures`, whose hall has a north door with no lock and an east door with a lock.
@@ -93,17 +93,24 @@ def test_the_holder_is_the_first_living_member_carrying_the_key():
     assert result.events[0].character_id == FIGHTER
 
 
-def test_without_a_living_key_holder_the_lock_holds():
+def test_without_the_key_the_lock_holds():
     session = session_with(key_to=None)
+    before = save_game(session)
     refused = session.execute(OpenDoor(direction=Direction.EAST))
     assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
+    assert save_game(session) == before
 
-    dead = session_with(key_to=FIGHTER)
-    grant_condition(dead.member(FIGHTER), Condition.DEAD, None)
-    before = save_game(dead)
-    refused = dead.execute(OpenDoor(direction=Direction.EAST))
-    assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
-    assert save_game(dead) == before
+
+def test_a_key_on_a_corpse_still_opens_the_door_and_a_living_member_turns_it():
+    """The key counts in a dead member's pack, as a gate's item does, so a door with both opens once the holder dies."""
+    gate = GateSpec(condition=HasItemCondition(item_id=KEY))
+    session = session_with(DoorSpec(locked=True, key_item_id=KEY, requires=gate), key_to=FIGHTER)
+    grant_condition(session.member(FIGHTER), Condition.DEAD, None)
+    result = session.execute(OpenDoor(direction=Direction.EAST))
+    assert result.accepted, result.rejections
+    unlocked = result.events[0]
+    assert unlocked.code == "exploration.door.unlocked"
+    assert unlocked.character_id == THIEF, "the first living member turns the key"
 
 
 def test_force_door_with_the_key_unlocks_before_the_attempt_whether_or_not_it_gives():

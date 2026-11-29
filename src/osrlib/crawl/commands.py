@@ -770,7 +770,7 @@ class OpenDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is still locked, and no living member carries its key. Pick the lock
+        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
           with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
           code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door. A hold the party doesn't
@@ -783,8 +783,8 @@ class OpenDoor(Command):
           the gate after every other check, so this code means the gate is the only obstacle.
 
     Events:
-        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id
-        first when a member's key opens the lock (see
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
+        who turns the key first when a member's key opens the lock (see
         [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]), then
         [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] when
         the gate takes an item as a toll, then
@@ -905,7 +905,7 @@ class ForceDoor(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is locked, no living member carries its key, and forcing doesn't open
+        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
           a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
           passes gets this code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
@@ -919,8 +919,8 @@ class ForceDoor(Command):
           makes no noise, alerts nobody, and costs no roll.
 
     Events:
-        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id
-        first when a member's key opens the lock (see
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
+        who turns the key first when a member's key opens the lock (see
         [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]). The key turns before the attempt, so the
         door stays unlocked whether or not it gives. Then
         [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] on success when

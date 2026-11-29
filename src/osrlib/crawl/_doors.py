@@ -144,18 +144,25 @@ def _learn_not_locked(edge, stored: DoorState) -> None:
 
 
 def _lock_holder(session, edge, state: DoorState):
-    """Whether the door's lock keeps it shut, and who carries its key: `(locked, holder)`.
+    """Whether the door's lock keeps it shut, and who turns its key: `(locked, turner)`.
 
-    The lock keeps the door shut while the door is locked and not unlocked and no living member carries the key that
-    [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] names. The holder is the first living member
-    in marching order who carries the key, and `None` when the lock is already open, the door has no key, or nobody
-    living carries it. The call reads only, so a refusal after it changes nothing.
+    The key counts wherever it is in the party, as a gate's item does, in a dead member's pack too, so a key that
+    rides a corpse still opens its door. The lock keeps the door shut while the door is locked and not unlocked and
+    no member carries the key that [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] names. The
+    turner is the member who carries the key when that member is alive, and otherwise the first living member in
+    marching order. It's `None` when the lock is already open or the door has no key. The call reads only, so a
+    refusal after it changes nothing.
     """
     if not edge.door.locked or state.unlocked:
         return False, None
     key = edge.door.key_item_id
-    holder = None if key is None else first_holder(session.party.living_members(), key)
-    return holder is None, holder
+    holder = None if key is None else first_holder(session.party.members, key)
+    if holder is None:
+        return True, None
+    living = session.party.living_members()
+    if holder not in living and living:
+        holder = living[0]
+    return False, holder
 
 
 def _turn_key(session, direction: Direction, holder) -> list[Event]:
@@ -230,7 +237,7 @@ def _wizard_lock_passer(session, state: DoorState):
 def _lock_refusal(session, edge, state: DoorState):
     """The lock checks of `OpenDoor` and `ForceDoor`: `(refused, key_holder, passer)`.
 
-    The door's lock refuses while it's locked and no living member carries its key, and its *wizard lock* refuses
+    The door's lock refuses while it's locked and no member carries its key, and its *wizard lock* refuses
     while no living member passes it. Both refuse with `exploration.door.locked`, so the party can't tell a wizard lock
     from a lock by trying the door. The call reads only.
     """
