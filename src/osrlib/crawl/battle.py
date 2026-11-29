@@ -4026,9 +4026,10 @@ def _living_target_rejection(session, member, creature, group, *, missile: bool)
     the party's melee reaches. A missile reaches any member of the group, at the group's range, which
     `validate_attack` checks. The refusals have the code `battle.declaration.unknown_target`, with the member's id as
     `character`, the creature's id as `target`, and a `reason`: `"invisible"` when the creature is invisible, and
-    `"out_of_reach"` for a melee blow at a creature behind its group's front rank. The player view shows which members
-    of a group are invisible, in `visible_conditions` and `condition_counts`, and the order of its `members`, so a
-    refusal reveals nothing the view hides. The call reads state and takes no draw.
+    `"out_of_reach"` for a melee blow at a creature behind its group's front rank. The player view shows that a group
+    has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal names which one, as a
+    spell's refusal of an invisible target does. The front rank follows the order of the view's `members`. The call
+    reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
     if has_condition(creature, Condition.INVISIBLE):
