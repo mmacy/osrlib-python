@@ -3165,7 +3165,10 @@ class BattleDeclaration(_Model):
       staves of power, striking, and wizardry strike the group in `target_group_id` for a
       charge, and a strike is a melee attack, so only a member in the group's `front_rank` can
       strike with one. A staff is slow, so the strike comes after both sides' blocks, as an
-      `attack` with the staff does, and it spends the charge then. A use of the staff of power
+      `attack` with the staff does, and it spends the charge then. A strike can name a living monster
+      of the group's front rank in `targets`, on the terms of an `attack` that names one, and a
+      strike that names a fallen creature is refused with `battle.declaration.unknown_target` and the
+      reason `"fallen"`. A use of the staff of power
       or wizardry with no `target_group_id` is one of their other powers instead, like the cone
       of cold: it spends a charge, and its `ItemUsedEvent` has the staff's text in `manual` for
       the referee to rule on. The staff of

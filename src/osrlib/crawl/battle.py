@@ -4096,8 +4096,10 @@ def _named_or_default(session, member_id: str, named, group, *, missile: bool):
 
     The default is the group's first living, visible monster of the reachable rank, as an unnamed blow takes.
     """
-    if named is not None and member_id in session._struck_alive and _named_still_there(
-        session, named, group, missile=missile
+    if (
+        named is not None
+        and member_id in session._struck_alive
+        and _named_still_there(session, named, group, missile=missile)
     ):
         return named
     pool = _monster_pool(session, group)
@@ -4692,12 +4694,32 @@ def _validate_magic_item_declaration(
                 out_of_place = _melee_rejection(member.id, group, placement)
                 if out_of_place is not None:
                     return [out_of_place]
+                if declaration.targets:
+                    return _strike_target_rejections(session, declaration, member, group)
                 if not _monster_pool(session, group):
                     return [Rejection(code="battle.declaration.no_target", params={"group": group.id})]
         if effect_spec is not None and effect_spec.kind == "healing":
             return _healing_touch(session, declaration, member, instance, placement)[1]
         return []
     return [Rejection(code="battle.declaration.item_unusable", params={"item": instance.instance_id})]
+
+
+def _strike_target_rejections(session, declaration: BattleDeclaration, member, group) -> list[Rejection]:
+    """Judge the monster a staff's charged strike names in `targets`, by the melee rules an `attack` takes.
+
+    The checks are `_named_target`'s and `_living_target_rejection`'s for a melee blow. A fallen creature gets
+    `battle.declaration.unknown_target` with the reason `"fallen"`, because a charged strike is a blow at a living
+    foe, and a body can be struck with an `attack` instead. The call reads state and takes no draw.
+    """
+    named_creature, refused = _named_target(session, declaration, member, group)
+    if refused is None and has_condition(named_creature, Condition.DEAD):
+        refused = Rejection(
+            code="battle.declaration.unknown_target",
+            params={"character": member.id, "target": named_creature.id, "reason": "fallen"},
+        )
+    if refused is None:
+        refused = _living_target_rejection(session, member, named_creature, group, missile=False)
+    return [] if refused is None else [refused]
 
 
 def _drinker(session, declaration: BattleDeclaration, carrier, instance, placement: _Placement):
@@ -5057,7 +5079,8 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     against a group that's fleeing, counts as melee with the monster it hits or misses for *protection from evil*,
     and breaks a protection ward that bars that monster. A strike at a target under *mirror image* destroys one image
     with no attack roll and deals no damage, and it still spends the charge, as a miss does. A member who no longer
-    carries the staff makes no strike, and nothing is spent.
+    carries the staff makes no strike, and nothing is spent. A strike that names a monster in `targets` lands on it
+    while it can take the blow, as an `attack` that names one does (see `_named_or_default`).
     """
     from osrlib.core.combat import DamageSource, attack_roll, deal_damage
     from osrlib.crawl import _magic_items
@@ -5067,10 +5090,11 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     group = _group_by_id(session, declaration.target_group_id)
     if instance is None or group is None or group.fled:
         return []
-    pool = _monster_pool(session, group)
-    if not pool:
+    named_creature = _declared_target(session, declaration) if declaration.targets else None
+    # The named monster while it can take the strike, and otherwise the first living, visible one of the front rank.
+    target = _named_or_default(session, member.id, named_creature, group, missile=False)
+    if target is None:
         return []
-    target = pool[0]
     template = magic_item_template(instance)
     events = list(_magic_items._identify_item_events(session, member, instance))
     events.append(
