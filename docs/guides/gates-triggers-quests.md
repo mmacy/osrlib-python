@@ -34,6 +34,7 @@ When a gate condition fails, `execute` rejects the command with `exploration.doo
 Locks and gates operate independently on a door:
 
 - On a door that is both locked and gated, the engine checks the lock first (`exploration.door.locked`). Picking the lock with [`PickLock`][osrlib.crawl.commands.PickLock] clears only the lock, leaving the gate check active.
+- A `has_item` gate on a locked door isn't a key. To write a key that opens the lock, set [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] on the locked door. While a living member carries that item, `OpenDoor` and [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check: the accepted command unlocks the door and emits `exploration.door.unlocked` with the key holder's id before the door's other event. The key takes no extra time and isn't consumed, and the door stays unlocked after it shuts. A thief's pick opens the lock without the key, and the gate still applies after the key has turned. The player view never names the key, so the party learns which door it opens by trying it.
 - Gates are checked only while a door is closed. Opening a gated door with [`SetDoorState`][osrlib.crawl.commands.SetDoorState] lets the party pass freely until the door closes again. To unlock a portcullis permanently when a lever flag changes, fire a [trigger](#scripting-the-dungeon-with-triggers) with a `SetDoorState` consequence.
 
 ### Gate narrative beats and narrator lookup

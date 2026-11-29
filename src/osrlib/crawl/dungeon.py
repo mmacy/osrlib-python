@@ -375,6 +375,10 @@ class DoorSpec(_Model):
         locked: Whether the party has to unlock the door before it opens.
         starts_open: Whether the door stands open at the start of the game.
         requires: A condition the party has to meet to open the door.
+        key_item_id: The item that opens the door's lock.
+
+    Raises:
+        ValueError: If `key_item_id` is set on a door that isn't `locked`.
 
     Examples:
         ```python
@@ -383,6 +387,10 @@ class DoorSpec(_Model):
         vault = Edge(kind=EdgeKind.DOOR, door=DoorSpec(locked=True))
         print(vault.door.locked, vault.door.kind)
         # True normal
+
+        cell = DoorSpec(locked=True, key_item_id="brass_key")
+        print(cell.key_item_id)
+        # brass_key
         ```
     """
 
@@ -401,7 +409,7 @@ class DoorSpec(_Model):
     locked: bool = False
     """Whether the door is locked. The session refuses both [`OpenDoor`][osrlib.crawl.commands.OpenDoor]
     and [`ForceDoor`][osrlib.crawl.commands.ForceDoor] on a locked door until it is unlocked, by a
-    thief's [`PickLock`][osrlib.crawl.commands.PickLock] or by a referee's
+    thief's [`PickLock`][osrlib.crawl.commands.PickLock], by the key that `key_item_id` names, or by a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. A door that is both locked and stuck has to
     be unlocked and then forced."""
     starts_open: bool = False
@@ -417,7 +425,34 @@ class DoorSpec(_Model):
     with the lock, and [`SetDoorState`][osrlib.crawl.commands.SetDoorState] changes the door without
     checking the gate. The gate guards opening the door, not passing through it, so the party walks
     through a door that stands open without a check. Once the door is closed again, the gate applies
-    to the next opening."""
+    to the next opening. A `has_item` gate on a locked door isn't a key, so the party still has to unlock the door.
+    To write a key that opens the lock, set `key_item_id`."""
+    key_item_id: str | None = Field(default=None, min_length=1)
+    """The catalog id of the item that opens the door's lock, or `None` for a lock that has no key. Set it only on a
+    door whose `locked` is true. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks it against
+    the equipment catalog (built-in items plus the adventure's bundled ones) and the magic-item catalog, as it checks
+    a [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition], and matches carried items the same way.
+
+    While any living member carries the key, [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] pass the lock check. When the command is accepted, the door's
+    [`DoorState.unlocked`][osrlib.crawl.dungeon.DoorState.unlocked] becomes true, and a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id comes
+    before the door's other event. The holder is the first living member in marching order who carries the key.
+    Unlocking takes no extra time, and the party keeps the key. A `ForceDoor` that fails still unlocks the door,
+    because the key turned before the member put a shoulder to it. A thief's
+    [`PickLock`][osrlib.crawl.commands.PickLock] opens the lock whether or not the party has the key, and the gate in
+    `requires` still applies after the key has turned.
+
+    The player view and the player events never name the key. Until the party tries the door, the view of a locked
+    door is the same whether or not the party carries its key, and a `PickLock` there rolls as at any locked door. A
+    member who leaves the party with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] can't take the key, as
+    with an item a gate names."""
+
+    @model_validator(mode="after")
+    def _key_needs_a_lock(self) -> Self:
+        if self.key_item_id is not None and not self.locked:
+            raise ValueError(f"key_item_id {self.key_item_id!r} is set on a door that isn't locked")
+        return self
 
 
 class Edge(_Model):
@@ -1923,7 +1958,8 @@ class DoorState(_Model):
     door."""
     unlocked: bool = False
     """Whether a locked door has been unlocked, by a thief's
-    [`PickLock`][osrlib.crawl.commands.PickLock] or by a referee's
+    [`PickLock`][osrlib.crawl.commands.PickLock], by a member's key (see
+    [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]), or by a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState]. Closing the door doesn't lock it again. Only a
     `SetDoorState` can."""
     opened_by_party: bool = False

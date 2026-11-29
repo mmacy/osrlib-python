@@ -2825,12 +2825,13 @@ def _quest_item_ids(session: GameSession) -> set[str]:
 
     An item counts when a `HasItemCondition` or an `ItemAcquiredPattern` names it in a door or
     transition gate, in a trigger that can still fire, or in any clause of a quest that isn't
-    completed. A trigger that has fired and isn't repeatable can't matter again, and neither can
-    a completed quest. A gate always counts, because the party can come back to it.
+    completed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't matter
+    again, and neither can a completed quest. A gate and a key always count, because the party can come back to them.
     """
     adventure = session.adventure
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
     conditions: list[ConditionSpec] = []
+    keys: list[str] = []
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             conditions.extend(
@@ -2840,6 +2841,11 @@ def _quest_item_ids(session: GameSession) -> set[str]:
             )
             conditions.extend(
                 transition.requires.condition for transition in level.transitions if transition.requires is not None
+            )
+            keys.extend(
+                edge.door.key_item_id
+                for edge in level.edges.values()
+                if edge.door is not None and edge.door.key_item_id is not None
             )
     for trigger in adventure.triggers:
         if trigger.repeatable or trigger.id not in session.fired_triggers:
@@ -2853,7 +2859,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
             clauses.append((objective.when.pattern, objective.when.conditions))
             if objective.reveal_when is not None:
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
-    item_ids: set[str] = set()
+    item_ids: set[str] = set(keys)
     for pattern, clause_conditions in clauses:
         if isinstance(pattern, ItemAcquiredPattern):
             item_ids.add(pattern.item_id)

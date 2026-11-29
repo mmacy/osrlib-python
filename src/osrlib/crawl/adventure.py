@@ -1146,7 +1146,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
       cell is on the grid, outside every area, and walled on its other three sides.
     - No passage leads to the cell it stands on, or to any passage's far cell.
     - No two passages share a cell and side.
-    - The item id of each `has_item` gate on a door or a transition resolves.
+    - The item id of each `has_item` gate on a door or a transition resolves, and so does each door's
+      `key_item_id`.
 
     It checks traps:
 
@@ -1301,6 +1302,14 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: edge key {key!r} is not the edge_key of a side of a cell on the grid")
                 if edge.door is not None:
                     _validate_gate(edge.door.requires, owner, f"door {key}", effective_items, magic, errors)
+                    if (
+                        edge.door.key_item_id is not None
+                        and _dangling_condition_item(
+                            HasItemCondition(item_id=edge.door.key_item_id), effective_items, magic
+                        )
+                        is not None
+                    ):
+                        errors.append(f"{owner}: door {key} key references unknown item {edge.door.key_item_id!r}")
             passage_sides: set[tuple[Position, Direction]] = set()
             doubled_sides: set[tuple[Position, Direction]] = set()
             for transition in level.transitions:

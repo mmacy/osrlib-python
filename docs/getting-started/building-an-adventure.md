@@ -25,7 +25,7 @@ corridor_edges = {
 level = LevelSpec(number=1, width=4, height=1, entrance=(0, 0), edges=corridor_edges)
 ```
 
-Set [`Edge.kind`][osrlib.crawl.dungeon.Edge.kind] to `EdgeKind.OPEN`, `EdgeKind.WALL`, or `EdgeKind.DOOR`. When `kind` is `EdgeKind.DOOR`, pass a [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] to configure whether the door is `"normal"` or `"secret"`, `stuck`, `locked`, `starts_open`, or guarded by a `requires` gate (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)).
+Set [`Edge.kind`][osrlib.crawl.dungeon.Edge.kind] to `EdgeKind.OPEN`, `EdgeKind.WALL`, or `EdgeKind.DOOR`. When `kind` is `EdgeKind.DOOR`, pass a [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] to configure whether the door is `"normal"` or `"secret"`, `stuck`, `locked` (with a `key_item_id` for a key that opens the lock), `starts_open`, or guarded by a `requires` gate (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)).
 
 ## Keyed areas
 

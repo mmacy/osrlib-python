@@ -770,8 +770,8 @@ class OpenDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is still locked. Pick the lock with
-          [`PickLock`][osrlib.crawl.commands.PickLock] first.
+        - `exploration.door.locked` - the door is still locked, and no living member carries its key. Pick the lock
+          with [`PickLock`][osrlib.crawl.commands.PickLock] first.
         - `exploration.door.stuck` - the door is stuck. Force it with
           [`ForceDoor`][osrlib.crawl.commands.ForceDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -780,7 +780,10 @@ class OpenDoor(Command):
           the gate after every other check, so this code means the gate is the only obstacle.
 
     Events:
-        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] first when
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id
+        first when a member's key opens the lock (see
+        [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]), then
+        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] when
         the gate takes an item as a toll, then
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
         `exploration.door.opened`, which includes the gate's success text when its author
@@ -899,8 +902,8 @@ class ForceDoor(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is locked, and forcing doesn't open a
-          lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first.
+        - `exploration.door.locked` - the door is locked, no living member carries its key, and forcing doesn't open
+          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first.
         - `exploration.door.not_stuck` - the door isn't stuck. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -909,7 +912,11 @@ class ForceDoor(Command):
           makes no noise, alerts nobody, and costs no roll.
 
     Events:
-        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] first when
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the key holder's id
+        first when a member's key opens the lock (see
+        [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]). The key turns before the attempt, so the
+        door stays unlocked whether or not it gives. Then
+        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] on success when
         the gate takes an item as a toll, then
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
         `exploration.door.forced` on success, which includes the gate's success text
@@ -4684,7 +4691,8 @@ class RemoveMember(Command):
     depends on an item when its catalog id appears in a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or an
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] anywhere in the adventure.
-    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. The
+    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. A door's
+    [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
     session matches ids the way a `HasItemCondition` does. Mundane items, magic items, and the
     adventure's own items all count, equipped or not. An item counts even when another member
     carries the same item too. When the session refuses, send the command again and name a
@@ -4694,8 +4702,8 @@ class RemoveMember(Command):
     that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed`
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
-    the items in all its clauses, even an objective that is already complete. A gate always
-    protects its item, because the party can come back to it.
+    the items in all its clauses, even an objective that is already complete. A gate and a door's
+    key always protect their item, because the party can come back to the door.
 
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they

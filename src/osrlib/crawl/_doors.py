@@ -20,6 +20,7 @@ from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import CloseDoor, ForceDoor, ListenAtDoor, OpenDoor, PickLock, WedgeDoor
 from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, step
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, ItemConsumedEvent, ListenedEvent
+from osrlib.crawl.gates import first_holder
 
 
 def _seed(edge, state: DoorState) -> DoorState:
@@ -137,6 +138,30 @@ def _learn_not_locked(edge, stored: DoorState) -> None:
         stored.known_not_locked = True
 
 
+def _lock_holder(session, edge, state: DoorState):
+    """Whether the door's lock keeps it shut, and who carries its key: `(locked, holder)`.
+
+    The lock keeps the door shut while the door is locked and not unlocked and no living member carries the key that
+    [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] names. The holder is the first living member
+    in marching order who carries the key, and `None` when the lock is already open, the door has no key, or nobody
+    living carries it. The call reads only, so a refusal after it changes nothing.
+    """
+    if not edge.door.locked or state.unlocked:
+        return False, None
+    key = edge.door.key_item_id
+    holder = None if key is None else first_holder(session.party.living_members(), key)
+    return holder is None, holder
+
+
+def _turn_key(session, direction: Direction, holder) -> list[Event]:
+    """Unlock the door with the key `holder` carries, and return the `exploration.door.unlocked` event."""
+    if holder is None:
+        return []
+    _materialize_door(session, direction).unlocked = True
+    x, y = _position(session)
+    return [DoorEvent(code="exploration.door.unlocked", x=x, y=y, direction=direction.value, character_id=holder.id)]
+
+
 def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list[Event]]:
     known = _known_door(session, command.direction)
     if known is None:
@@ -144,7 +169,8 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    if edge.door.locked and not state.unlocked:
+    locked, holder = _lock_holder(session, edge, state)
+    if locked:
         return [Rejection(code="exploration.door.locked")], []
     if edge.door.stuck:
         return [Rejection(code="exploration.door.stuck")], []
@@ -154,8 +180,9 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
         if refusal:
             params["refusal"] = refusal
         return [Rejection(code="exploration.door.gate_refused", params=params)], []
-    # The toll is paid at the threshold: its event comes before the door's event.
-    events: list[Event] = _pay_toll(session, edge.door.requires)
+    # The key turns first, and the toll is paid at the threshold: both events come before the door's event.
+    events: list[Event] = _turn_key(session, command.direction, holder)
+    events.extend(_pay_toll(session, edge.door.requires))
     stored = _materialize_door(session, command.direction)
     stored.open = True
     stored.opened_by_party = True
@@ -198,7 +225,8 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    if edge.door.locked and not state.unlocked:
+    locked, holder = _lock_holder(session, edge, state)
+    if locked:
         return [Rejection(code="exploration.door.locked")], []
     if not edge.door.stuck:
         return [Rejection(code="exploration.door.not_stuck")], []
@@ -219,10 +247,12 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     if _level(session).wandering.enabled:
         session.noise_since_check = True
     _learn_not_locked(edge, _materialize_door(session, command.direction))
+    # The key turns before the member puts a shoulder to the door, so a failed attempt leaves the door unlocked.
+    events: list[Event] = _turn_key(session, command.direction, holder)
     check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     x, y = _position(session)
     if check.passed:
-        events: list[Event] = _pay_toll(session, edge.door.requires)
+        events.extend(_pay_toll(session, edge.door.requires))
         stored = _materialize_door(session, command.direction)
         stored.open = True
         stored.opened_by_party = True
@@ -245,9 +275,10 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         ref = _area_ref(session, area.id)
         if ref not in session.alerted_areas:
             session.alerted_areas.append(ref)
-    return [], [
+    events.append(
         DoorEvent(code="exploration.door.stuck", x=x, y=y, direction=command.direction.value, character_id=member.id)
-    ]
+    )
+    return [], events
 
 
 def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], list[Event]]:
