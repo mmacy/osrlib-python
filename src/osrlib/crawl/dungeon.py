@@ -323,9 +323,14 @@ def door_ref(dungeon_id: str, level_number: int, position: Position, direction: 
     reference from either side of the door. Send it in [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets]
     or [`UseItem.targets`][osrlib.crawl.commands.UseItem.targets] for a spell usage whose
     [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true. The session accepts a
-    door on a side of the party's cell that the party knows of, outside a battle.
+    door on a side of the party's cell that the party knows of, outside a battle, and
+    [`PlayerView.door_targets`][osrlib.crawl.views.PlayerView.door_targets] lists the references of those doors, so a
+    client needn't build one.
 
-    The format is `"door:{dungeon}:{level}:{x},{y}:{side}"`, like `"door:crypt:1:1,0:west"`.
+    The format is `"door:{dungeon}:{level}:{x},{y}:{side}"`, like `"door:crypt:1:1,0:west"`, with the level and the
+    coordinates as plain whole numbers. This function names the door from the cell on its east or south side, as
+    [`edge_key`][osrlib.crawl.dungeon.edge_key] does, but a target can name it from either cell beside it:
+    `"door:crypt:1:0,0:east"` names the same door.
 
     Args:
         dungeon_id: The dungeon's id.

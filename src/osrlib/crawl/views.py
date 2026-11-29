@@ -154,7 +154,7 @@ from osrlib.core.spells import (
     minimum_caster_level,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl._doors import _door_reading, _held, _listen_rejections, _pick_lock_rejections
+from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _area_handle,
     _authored_feature_id,
@@ -226,6 +226,7 @@ from osrlib.crawl.session import (
 )
 
 __all__ = [
+    "DoorTargetView",
     "DungeonNameView",
     "EdgeView",
     "EncumbranceBandView",
@@ -1948,9 +1949,10 @@ class SpellModeView(_Model):
     [`door_ref`][osrlib.crawl.dungeon.door_ref] builds. It's true for *knock*, *hold portal*, and *wizard lock*, which
     act on the door's state, and false for every other usage.
 
-    Offer the closed doors on the sides of the party's cell that the player view shows, in
-    [`ExploredLevelView.edges`][osrlib.crawl.views.ExploredLevelView.edges], and send the chosen one as the only
-    target. The session refuses a cast with no target with `magic.cast.target_count`, one at a creature or a cell with
+    Offer the doors in [`PlayerView.door_targets`][osrlib.crawl.views.PlayerView.door_targets] that stand closed, and
+    send the chosen door's `ref` as the only target. A door reference is `door:` followed by a dungeon id, a level
+    number, a cell's `x,y`, and the side of that cell the door is on, and either cell beside the door can name it.
+    The session refuses a cast with no target with `magic.cast.target_count`, one at a creature or a cell with
     `magic.cast.target_must_be_door`, one at a door that isn't on a side of the party's cell, or that the party
     doesn't know of, with `magic.cast.unknown_target`, and one at an open door with `exploration.door.already_open`. A
     *knock* at a door whose gate the party doesn't meet gets `exploration.door.gate_refused`. A battle declaration
@@ -1975,6 +1977,29 @@ class SpellModeView(_Model):
 
     Outside a battle, [`CastSpell`][osrlib.crawl.commands.CastSpell] names targets alone, because the party can act
     on no monster there."""
+
+
+class DoorTargetView(_Model):
+    """One door that a spell usage whose `accepts_doors` is true can name from where the party stands.
+
+    You get these from [`PlayerView.door_targets`][osrlib.crawl.views.PlayerView.door_targets]. Send `ref` as the one
+    entry of [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets] or
+    [`UseItem.targets`][osrlib.crawl.commands.UseItem.targets], and label the choice with `direction`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    ref: str
+    """The door reference to send, such as `"door:vault:1:2,1:west"`. A door reference is `door:` followed by a
+    dungeon id, a level number, a cell's `x,y`, and the side of that cell the door is on, and either cell beside the
+    door can name it. This is the form that [`door_ref`][osrlib.crawl.dungeon.door_ref] builds, which names the door
+    from the cell on its east or south side, so it can differ from the party's own cell and `direction`."""
+    direction: str
+    """Which side of the party's cell the door is on, as a lowercase
+    [`Direction`][osrlib.crawl.dungeon.Direction] value, such as `"east"`. Show it to the player."""
+    door_open: bool
+    """Whether the door stands open now. Each of *knock*, *hold portal*, and *wizard lock* refuses an open door with
+    `exploration.door.already_open`, so offer only the closed doors."""
 
 
 class PlayerView(_Model):
@@ -2175,6 +2200,13 @@ class PlayerView(_Model):
     can_travel_to_town: bool = False
     """Whether the exploring party can use
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position."""
+    door_targets: tuple[DoorTargetView, ...] = ()
+    """The doors that a spell can name from where the party stands, one for each door on a side of the party's cell
+    that the party knows of, in the order north, east, south, west. Offer them for a usage whose
+    [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true, such as *knock*'s, and
+    send the chosen door's `ref`. An undiscovered secret door isn't listed, because the view shows it as a wall. It's
+    empty unless the session is exploring, because a door spell is cast outside a battle in a dungeon. A `PlayerView`
+    that osrlib 2.16.0 or earlier built validates with it empty."""
     features_here: tuple[str, ...] = ()
     """The handles that the feature commands accept in `feature_id` from where the party stands, in
     the order the current level's [`features`][osrlib.crawl.views.ExploredLevelView.features] lists
@@ -2909,6 +2941,7 @@ def build_player_view(session) -> PlayerView:
         dungeons=tuple(_entered_dungeons(session)),
         can_travel_to_town=_can_travel_to_town(session),
         features_here=features_here,
+        door_targets=_door_targets(session),
         search_rejections=attempts.searches,
         piles=piles,
         emptied_caches=tuple(session.dungeon_state.emptied_caches),
@@ -3221,6 +3254,16 @@ class _SpellNames(NamedTuple):
     reversed_ranges: dict[str, RangeSpec]
     range_texts: dict[str, str]
     reversed_range_texts: dict[str, str]
+
+
+def _door_targets(session) -> tuple[DoorTargetView, ...]:
+    """The view's `door_targets`: the doors the party knows of on the sides of its cell, while exploring."""
+    if session.mode is not SessionMode.EXPLORING:
+        return ()
+    return tuple(
+        DoorTargetView(ref=ref, direction=direction.value, door_open=state.open)
+        for direction, ref, state in _known_doors_here(session)
+    )
 
 
 def _missile_mode(mode: SpellMode) -> bool:

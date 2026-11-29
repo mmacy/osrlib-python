@@ -518,3 +518,67 @@ def test_knock_honours_the_gate_and_pays_its_toll():
     result = cast(session, "knock", Direction.EAST)
     assert result.accepted, result.rejections
     assert codes(result)[1:3] == ["exploration.item.consumed", "exploration.door.knocked"]
+
+
+# ---------------------------------------------------------------------- naming a door
+
+
+def test_either_cell_beside_the_door_names_it_and_the_event_records_one_reference():
+    session = game()
+    from_hall = "door:vault:1:1,1:east"
+    assert from_hall != ref(Direction.EAST), "precondition: door_ref names the door from its west cell"
+    result = cast(session, "knock", targets=(from_hall,))
+    assert result.accepted, result.rejections
+    cast_event = next(event for event in result.events if isinstance(event, SpellCastEvent))
+    assert cast_event.target_ids == (ref(Direction.EAST),)
+    assert door(session, Direction.EAST).open
+
+
+@pytest.mark.parametrize("malformed", ["door:vault:1:+1,1:east", "door:vault:01:1,1:east", "door:vault:1:1,1:up"])
+def test_a_malformed_door_reference_is_unknown(malformed):
+    session = game()
+    result = cast(session, "knock", targets=(malformed,))
+    assert [rejection.code for rejection in result.rejections] == ["magic.cast.unknown_target"]
+
+
+def test_the_view_lists_the_doors_a_spell_can_name():
+    session = game()
+    view = session.view(Visibility.PLAYER)
+    assert isinstance(view, PlayerView)
+    listed = [(target.direction, target.ref, target.door_open) for target in view.door_targets]
+    assert listed == [("north", ref(Direction.NORTH), False), ("east", ref(Direction.EAST), False)]
+    for target in view.door_targets:
+        assert cast(game(), "knock", targets=(target.ref,)).accepted, target.ref
+    assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
+    view = session.view(Visibility.PLAYER)
+    assert isinstance(view, PlayerView)
+    assert view.door_targets[0].door_open is True
+
+
+def test_the_list_leaves_out_an_undiscovered_secret_door_as_a_pair_of_worlds():
+    """A hall with an undiscovered secret door and one with blank wall give the same list and the same view."""
+
+    def world(secret: bool) -> GameSession:
+        session = GameSession.new(party(), vault_adventure(secret_door=secret), seed=5)
+        tam = member(session, "Tam")
+        for item in ("torch", "tinder_box"):
+            assert session.execute(GrantItem(character_id=tam, item_id=item)).accepted
+        assert session.execute(EnterDungeon(dungeon_id="vault")).accepted
+        return session
+
+    hidden, wall = world(True), world(False)
+    assert hidden.view(Visibility.PLAYER) == wall.view(Visibility.PLAYER)
+    assert [target.direction for target in hidden.view(Visibility.PLAYER).door_targets] == ["north", "east"]
+    found = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.SOUTH, discovered=True)
+    assert hidden.execute(found).accepted
+    assert [target.direction for target in hidden.view(Visibility.PLAYER).door_targets] == ["north", "east", "south"]
+
+
+def test_the_list_is_empty_in_town():
+    session = game()
+    from osrlib.crawl.commands import TravelToTown
+
+    assert session.execute(TravelToTown()).accepted
+    view = session.view(Visibility.PLAYER)
+    assert isinstance(view, PlayerView)
+    assert view.door_targets == ()

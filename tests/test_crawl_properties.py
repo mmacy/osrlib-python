@@ -591,6 +591,7 @@ PLAYER_VIEW_KEYS = {
     "dungeons",
     "can_travel_to_town",
     "features_here",
+    "door_targets",
     "search_rejections",
     "piles",
     "emptied_caches",

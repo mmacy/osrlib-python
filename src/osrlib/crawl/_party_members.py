@@ -100,11 +100,11 @@ def _named_spell_target(
 ) -> tuple[Any, Any, Rejection | None]:
     """Resolve one target a spell or a scroll names, as a `(target, group, rejection)` triple.
 
-    A `door:` reference resolves to itself outside a battle when `_doors._spell_door` finds the door it names on a side
-    of the party's cell. A `cell:` reference resolves to itself when `_spell_cell` accepts it, and any other id to the
-    creature
-    `_spell_target` returns, with its encounter group. A reference or id that neither accepts gets
-    `magic.cast.unknown_target`. A creature with the `invisible` condition can be refused too:
+    A `door:` reference resolves outside a battle, to the canonical reference of the door it names, when
+    `_doors._spell_door` finds that door on a side of the party's cell. A `cell:` reference resolves to itself when
+    `_spell_cell` accepts it, and any other id to the creature `_spell_target` returns, with its encounter group. A
+    reference or id that neither accepts gets `magic.cast.unknown_target`. A creature with the `invisible` condition
+    can be refused too:
 
     - With `in_battle`, for a battle's `cast` and scroll declarations, an invisible creature other than the caster
       gets `battle.declaration.invisible_target`: a monster, an NPC adventurer, or another member. The caster, whose
@@ -124,9 +124,10 @@ def _named_spell_target(
         from osrlib.crawl._doors import _spell_door
 
         # A battle names creatures and groups, so a door is a target only outside one.
-        if in_battle or _spell_door(session, target_ref) is None:
+        found = None if in_battle else _spell_door(session, target_ref)
+        if found is None:
             return None, None, Rejection(code="magic.cast.unknown_target", params={"target": target_ref})
-        return target_ref, None, None
+        return found[1], None, None
     if target_ref.startswith("cell:"):
         if _spell_cell(session, target_ref) is None:
             return None, None, Rejection(code="magic.cast.unknown_target", params={"target": target_ref})

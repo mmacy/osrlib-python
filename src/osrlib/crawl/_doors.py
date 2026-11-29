@@ -664,22 +664,63 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     return [], events
 
 
-def _spell_door(session, target_ref: str) -> Direction | None:
-    """The side of the party's cell that a spell's door reference names, or `None` when it names no door there.
+def _parse_door_ref(target_ref: str):
+    """Split a door reference into `(dungeon_id, level_number, position, side)`, or return `None` when it isn't one.
 
-    A reference names a door when it's the [`door_ref`][osrlib.crawl.dungeon.door_ref] of a door on a side of the
-    party's cell that the party knows of, so an undiscovered secret door gets the answer that blank wall gets. The
-    reach is the party's cell, as for the door commands, which keeps *hold portal* and *wizard lock* within their 10'
-    and *knock* within its 60'. The call reads only.
+    The form is `door:{dungeon}:{level}:{x},{y}:{side}`, with the level and the coordinates written as plain whole
+    numbers. The cell can be either cell beside the door, named with the side of that cell the door is on, so
+    `door:vault:1:1,1:east` and `door:vault:1:2,1:west` name the same door.
+    """
+    if not target_ref.startswith("door:"):
+        return None
+    try:
+        dungeon_id, level_text, cell_text, side = target_ref.removeprefix("door:").rsplit(":", 3)
+        x_text, y_text = cell_text.split(",", 1)
+        level_number, x, y = int(level_text), int(x_text), int(y_text)
+        direction = Direction(side)
+    except ValueError:
+        return None
+    if (str(level_number), str(x), str(y)) != (level_text, x_text, y_text):
+        return None
+    return dungeon_id, level_number, (x, y), direction
+
+
+def _known_doors_here(session) -> list[tuple[Direction, str, DoorState]]:
+    """The doors the party knows of on the sides of its cell: each side, its canonical door reference, and its state.
+
+    The sides come in the order of `Direction`, and an undiscovered secret door is left out, as the view shows it as
+    a wall. Outside a dungeon the list is empty. The call reads only.
     """
     location = session.dungeon_state.location
     if location.kind != "dungeon" or location.dungeon_id is None or location.level_number is None:
-        return None
+        return []
     position = _position(session)
+    doors = []
     for direction in Direction:
-        if door_ref(location.dungeon_id, location.level_number, position, direction) != target_ref:
-            continue
-        return direction if _known_door(session, direction) is not None else None
+        known = _known_door(session, direction)
+        if known is not None:
+            doors.append(
+                (direction, door_ref(location.dungeon_id, location.level_number, position, direction), known[1])
+            )
+    return doors
+
+
+def _spell_door(session, target_ref: str) -> tuple[Direction, str] | None:
+    """The side of the party's cell that a spell's door reference names, and the canonical reference, or `None`.
+
+    A reference names a door when it parses (see `_parse_door_ref`) and the door it names is on a side of the party's
+    cell and known to the party, so an undiscovered secret door gets the answer that blank wall gets. Either cell
+    beside the door can name it. The canonical reference is the one [`door_ref`][osrlib.crawl.dungeon.door_ref]
+    builds, which the cast's event records. The reach is the party's cell, as for the door commands, which keeps
+    *hold portal* and *wizard lock* within their 10' and *knock* within its 60'. The call reads only.
+    """
+    parsed = _parse_door_ref(target_ref)
+    if parsed is None:
+        return None
+    named = door_ref(*parsed)
+    for direction, ref, _ in _known_doors_here(session):
+        if ref == named:
+            return direction, ref
     return None
 
 
@@ -704,9 +745,10 @@ def _door_spell_rejections(session, spell_mode, targets) -> list[Rejection]:
         ]
     rejections: list[Rejection] = []
     for target in targets:
-        direction = _spell_door(session, target)
-        if direction is None:  # unreachable: `_named_spell_target` resolved it
+        found = _spell_door(session, target)
+        if found is None:  # unreachable: `_named_spell_target` resolved it
             continue
+        direction = found[0]
         edge, state = _known_door(session, direction) or (None, None)
         if edge is None or state is None:
             continue
@@ -736,9 +778,10 @@ def _door_spell_outcome(session, door_effect: str, caster_id: str, caster_level:
       durations.
     - *Wizard lock* locks the door by magic for good, with the caster's id and level.
     """
-    direction = _spell_door(session, target_ref)
-    if direction is None:  # unreachable: `_door_spell_rejections` passed the target
+    found = _spell_door(session, target_ref)
+    if found is None:  # unreachable: `_door_spell_rejections` passed the target
         return []
+    direction = found[0]
     edge = _level(session).edge(_position(session), direction)
     stored = _materialize_door(session, direction)
     x, y = _position(session)
