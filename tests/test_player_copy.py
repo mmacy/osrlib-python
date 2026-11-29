@@ -867,6 +867,10 @@ _allow(
     "LocationEnteredEvent.transition_ref",
 )
 _allow(
+    "the dungeon of a door whose hold the party cast, which the player view lists among its explored levels",
+    "DoorEvent.dungeon_id",
+)
+_allow(
     "text the adventure's author wrote for the players to read at that moment",
     "PartyMovedEvent.narrative",
     "LocationEnteredEvent.narrative",

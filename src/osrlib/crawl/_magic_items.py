@@ -31,9 +31,10 @@ from osrlib.core.spells import (
     validate_scroll_cast,
 )
 from osrlib.core.validation import Rejection
+from osrlib.crawl._doors import _door_spell_rejections
 from osrlib.crawl._light import _requires_light
 from osrlib.crawl._party_members import _actable_target, _member_able, _named_spell_target, _remove_instance
-from osrlib.crawl._spells import _cast_context, _cast_outcomes, _drain_character
+from osrlib.crawl._spells import _cast_context, _cast_events, _drain_character
 from osrlib.crawl.commands import SessionMode, UseItem
 from osrlib.crawl.events import CurseRevealedEvent, ItemIdentifiedEvent, ItemUsedEvent, LightEvent
 from osrlib.crawl.party import _stands
@@ -519,6 +520,9 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
         )
         if cast_rejections:
             return cast_rejections, []
+        door_rejections = _door_spell_rejections(session, spell.mode(mode), targets)
+        if door_rejections:
+            return door_rejections, []
         # Ask for the stream only now, because the first `get` adds it to the session's saved RNG state, and a
         # refused read must change no state.
         stream = session.streams.get(MAGIC_STREAM)
@@ -560,8 +564,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
             stream=stream,
             effects_stream=session.streams.get(EFFECTS_STREAM),
         )
-        events.extend(result.events)
-        events.extend(_cast_outcomes(session, spell, result, targets))
+        events.extend(_cast_events(session, spell, result, targets, caster_level=minimum_caster_level(spell)))
         return [], events
     # The engine resolves no other scroll, like protection from magic or a treasure
     # map. Reading one is allowed, and the event includes its `manual` text for the

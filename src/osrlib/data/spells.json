@@ -3104,19 +3104,36 @@
       "modes": [
         {
           "display_name": "Cast",
-          "effect": null,
+          "effect": {
+            "condition": null,
+            "cures_conditions": [],
+            "cures_effect_kinds": [],
+            "kind": "door",
+            "modifiers": [],
+            "params": {
+              "door_effect": "hold_portal"
+            }
+          },
           "key": "cast",
-          "manual": true,
-          "manual_target": "object_or_place",
+          "manual": false,
+          "manual_target": null,
           "prose": "Magically prevents a portal (e.g. door, gate, etc.) from being opened.\nOpening by magic: A knock spell opens the held portal instantly.\nOpening by force: Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort.",
           "save": null,
-          "targeting": null
+          "targeting": {
+            "count": null,
+            "count_dice": null,
+            "creatures_only": false,
+            "dimensions": {},
+            "hd_budget_dice": null,
+            "hd_cap": null,
+            "hd_min": null,
+            "mode": "single",
+            "shape": null
+          }
         }
       ],
       "name": "Hold Portal",
-      "overrides_applied": [
-        "modes.0.manual_target"
-      ],
+      "overrides_applied": [],
       "range": "10’",
       "range_spec": {
         "feet": 10,
@@ -3409,19 +3426,36 @@
       "modes": [
         {
           "display_name": "Cast",
-          "effect": null,
+          "effect": {
+            "condition": null,
+            "cures_conditions": [],
+            "cures_effect_kinds": [],
+            "kind": "door",
+            "modifiers": [],
+            "params": {
+              "door_effect": "knock"
+            }
+          },
           "key": "cast",
-          "manual": true,
-          "manual_target": "object_or_place",
+          "manual": false,
+          "manual_target": null,
           "prose": "Causes locked, barred, secured, or stuck doors, gates, chests, and so forth to open.\nMagically held doors: Are affected (e.g. hold portal, wizard lock).\nSecret doors: May be opened, but they must be known to the caster.",
           "save": null,
-          "targeting": null
+          "targeting": {
+            "count": null,
+            "count_dice": null,
+            "creatures_only": false,
+            "dimensions": {},
+            "hd_budget_dice": null,
+            "hd_cap": null,
+            "hd_min": null,
+            "mode": "single",
+            "shape": null
+          }
         }
       ],
       "name": "Knock",
-      "overrides_applied": [
-        "modes.0.manual_target"
-      ],
+      "overrides_applied": [],
       "range": "60’",
       "range_spec": {
         "feet": 60,
@@ -7091,19 +7125,36 @@
       "modes": [
         {
           "display_name": "Cast",
-          "effect": null,
+          "effect": {
+            "condition": null,
+            "cures_conditions": [],
+            "cures_effect_kinds": [],
+            "kind": "door",
+            "modifiers": [],
+            "params": {
+              "door_effect": "wizard_lock"
+            }
+          },
           "key": "cast",
-          "manual": true,
-          "manual_target": "object_or_place",
+          "manual": false,
+          "manual_target": null,
           "prose": "A wizard lock spell magically locks a door, gate, similar portal, or any item that has a lock. The magical lock is permanent but may be bypassed as follows:\nThe caster: Can freely pass through any portals locked by their own spell.\nA knock spell: Allows passage.\nHigher level casters: Magic-using characters 3 or more levels higher than the caster of wizard lock may pass.\nTemporary: Bypassing does not destroy a wizard lock.",
           "save": null,
-          "targeting": null
+          "targeting": {
+            "count": null,
+            "count_dice": null,
+            "creatures_only": false,
+            "dimensions": {},
+            "hd_budget_dice": null,
+            "hd_cap": null,
+            "hd_min": null,
+            "mode": "single",
+            "shape": null
+          }
         }
       ],
       "name": "Wizard Lock",
-      "overrides_applied": [
-        "modes.0.manual_target"
-      ],
+      "overrides_applied": [],
       "range": "10’",
       "range_spec": {
         "feet": 10,

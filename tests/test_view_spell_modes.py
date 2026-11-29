@@ -431,7 +431,9 @@ def test_every_usage_takes_a_cell_exactly_when_the_view_says_so():
     """Each usage of each form in the catalog, cast at a cell by a caster with nothing memorized.
 
     The session refuses the cast with `magic.cast.not_memorized`, and it still makes its target checks, so it also
-    refuses the cell with `magic.cast.target_must_be_creature` exactly when the view's `accepts_cells` is false.
+    refuses the cell with `magic.cast.target_must_be_creature`, or with `magic.cast.target_must_be_door` for a usage
+    that acts on a door, exactly when the view's `accepts_cells` is false, and with the second exactly when its
+    `accepts_doors` is true.
     """
     game, casters, here = _casters_at_a_cell()
     view = _player_view(game)
@@ -445,8 +447,11 @@ def test_every_usage_takes_a_cell_exactly_when_the_view_says_so():
             for usage in usages:
                 codes = _cell_codes(game, casters[spell.spell_list], spell.id, usage.key, here, reversed=reversed)
                 assert "magic.cast.not_memorized" in codes
-                refused_cell = "magic.cast.target_must_be_creature" in codes
+                refused_cell = (
+                    "magic.cast.target_must_be_creature" in codes or "magic.cast.target_must_be_door" in codes
+                )
                 assert usage.accepts_cells is not refused_cell, (spell.id, reversed, usage.key)
+                assert usage.accepts_doors is ("magic.cast.target_must_be_door" in codes), (spell.id, usage.key)
                 checked += 1
     assert checked == sum(
         len(spell.modes) + (len(spell.reversed_form.modes) if spell.reversed_form else 0)

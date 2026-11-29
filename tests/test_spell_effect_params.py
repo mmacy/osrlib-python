@@ -30,6 +30,7 @@ from osrlib.core.frozen import FrozenMap
 from osrlib.core.spells import MemorizedSpell, SpellMode, SpellTemplate, TargetingMode
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.commands import CastSpell, Direction, MoveParty, Rest, SessionMode
+from osrlib.crawl.dungeon import door_ref
 from osrlib.crawl.session import DARKNESS_EFFECT_KINDS, LIGHT_EFFECT_KINDS, GameSession
 from osrlib.data import load_spells
 from osrlib.errors import ContentValidationError
@@ -96,6 +97,7 @@ READ_KEYS: dict[str, tuple[str, ...]] = {
     "kill": ("permanent", "destroy_equipment"),
     "dispel": ("survival_pct_per_level",),
     "restore_life": ("days_per_level_above", "weakness_days"),
+    "door": ("door_effect",),
 }
 """Every spell effect param that play reads, by effect kind, from the audit of the readers in `osrlib`. The
 `attach` entry stands for the `condition`, `modifiers`, and `attach_only` kinds. Every kind also reads
@@ -108,6 +110,7 @@ REQUIRED = {
     ("attach", "duration_unit"),
     ("attach", "escape_dice"),
     ("attach", "escape_unit"),
+    ("door", "door_effect"),
 }
 """The params whose reader can't do without them, by kind. The sweep also removes these."""
 
@@ -260,11 +263,21 @@ def _spell_document(spell: SpellTemplate, reversed: bool, key: str, patch: dict[
     return document
 
 
-def _adventure(spell_document: dict) -> Adventure:
-    """The corridor with no wandering monsters, so a rest runs its whole length, and the spell."""
+def _adventure(spell_document: dict, *, door: bool = False) -> Adventure:
+    """The corridor with no wandering monsters, so a rest runs its whole length, and the spell.
+
+    With `door`, a door stands between the corridor's two cells, for a spell that acts on a door.
+    """
     document = pf.corridor().model_dump(mode="json")
     document["dungeons"][0]["levels"][0]["wandering"] = {"chance_in_six": 0}
+    if door:
+        document["dungeons"][0]["levels"][0]["edges"]["1,0:west"] = {"kind": "door", "door": {}}
     return Adventure.model_validate({**document, "spells": [spell_document]})
+
+
+def _acts_on_a_door(mode: SpellMode) -> bool:
+    """Whether the mode's effect acts on a door, which a battle can't name, so the sweep casts it outside one."""
+    return mode.effect is not None and mode.effect.kind == "door"
 
 
 def _attached_kind(spell: SpellTemplate, mode: SpellMode) -> str:
@@ -459,6 +472,8 @@ def _cast_exploring(spell: SpellTemplate, reversed: bool, mode: SpellMode, adven
     if swept.effect.kind == "restore_life" or "revives_poison_dead" in params:
         _die_of_poison(game, hild)
     targets = () if swept.targeting.mode is TargetingMode.SELF else (hild,)
+    if _acts_on_a_door(swept):
+        targets = (door_ref("crypt", 1, game.dungeon_state.location.position, Direction.EAST),)
     game.execute(CastSpell(character_id=caster, spell_id=swept_id, mode=mode.key, reversed=reversed, targets=targets))
     _views(game)
     if "escape_dice" in params:
@@ -478,11 +493,12 @@ def _cast_exploring(spell: SpellTemplate, reversed: bool, mode: SpellMode, adven
 def _play_spell(spell: SpellTemplate, reversed: bool, mode: SpellMode, document: dict) -> bool:
     """Load the adventure and play the mode. Return False when the adventure is refused at load."""
     try:
-        adventure = _adventure(document)
+        adventure = _adventure(document, door=_acts_on_a_door(mode))
     except ValidationError:
         return False
     dark = _attached_kind(spell, mode) == "infravision"
-    _cast_in_battle(spell, reversed, mode, adventure, light=not dark)
+    if not _acts_on_a_door(mode):
+        _cast_in_battle(spell, reversed, mode, adventure, light=not dark)
     _cast_exploring(spell, reversed, mode, adventure, light=not dark)
     return True
 
@@ -556,7 +572,8 @@ def test_the_sweep_reaches_the_reader_of_each_built_in_param():
             CAST_LOG.clear()
             with recorded_reads() as reads:
                 assert _play_spell(spell, reversed, mode, _spell_document(spell, reversed, mode.key, {}))
-            assert CAST_LOG == [True], f"the sweep's battle cast of {spell.id}/{mode.key} was refused"
+            expected = [] if _acts_on_a_door(mode) else [True]
+            assert CAST_LOG == expected, f"the sweep's battle cast of {spell.id}/{mode.key} was refused"
             read = {key for key, _ in reads}
             unread.extend(f"{spell.id}/{mode.key}: {key}" for key in keys if key not in read)
     assert unread == []

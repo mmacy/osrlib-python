@@ -132,6 +132,13 @@ class TestMilestoneBeats:
             "discovered": False,
             "opened_by_party": True,
             "known_not_locked": False,
+            "held_until_round": None,
+            "hold_caster_level": None,
+            "known_held": False,
+            "wizard_lock_level": None,
+            "wizard_lock_caster_id": None,
+            "known_wizard_locked": False,
+            "wizard_lock_pick_failures": {},
         }
 
     def test_a_referee_opened_door_admits_passage_until_it_closes(self, golden):

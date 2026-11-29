@@ -185,7 +185,7 @@ assert parse_command({"command_type": "fly_party"}) is None
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Union
+from typing import Annotated, ClassVar, Literal, Self, Union
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
@@ -770,8 +770,11 @@ class OpenDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is still locked. Pick the lock with
-          [`PickLock`][osrlib.crawl.commands.PickLock] first.
+        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
+          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
+          code too.
+        - `exploration.door.held` - a *hold portal* that the party knows of holds the door. A hold the party doesn't
+          know of gets `exploration.door.stuck` instead.
         - `exploration.door.stuck` - the door is stuck. Force it with
           [`ForceDoor`][osrlib.crawl.commands.ForceDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -780,7 +783,10 @@ class OpenDoor(Command):
           the gate after every other check, so this code means the gate is the only obstacle.
 
     Events:
-        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] first when
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
+        who turns the key first when a member's key opens the lock (see
+        [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]), then
+        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] when
         the gate takes an item as a toll, then
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
         `exploration.door.opened`, which includes the gate's success text when its author
@@ -899,8 +905,13 @@ class ForceDoor(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is locked, and forcing doesn't open a
-          lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first.
+        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
+          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
+          passes gets this code too.
+        - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
+          least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
+          party doesn't know of, the attempt is accepted and fails as at a stuck door, after the roll a stuck door
+          gets, whose result it ignores.
         - `exploration.door.not_stuck` - the door isn't stuck. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -909,13 +920,19 @@ class ForceDoor(Command):
           makes no noise, alerts nobody, and costs no roll.
 
     Events:
-        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] first when
+        A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
+        who turns the key first when a member's key opens the lock (see
+        [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id]). The key turns before the attempt, so the
+        door stays unlocked whether or not it gives. Then
+        [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] on success when
         the gate takes an item as a toll, then
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
         `exploration.door.forced` on success, which includes the gate's success text
         when its author wrote one, or `exploration.door.stuck` on failure. A door that
         gives way is followed by the trap events of each door trap's spring check, as
-        for [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
+        for [`OpenDoor`][osrlib.crawl.commands.OpenDoor]. A member who breaks a *hold portal* gets a `DoorEvent` with
+        code `exploration.door.hold_broken` instead of `exploration.door.forced`, then the trap events and the
+        events of the round the effort takes.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -1040,8 +1057,9 @@ class PickLock(Command):
 
     Events:
         [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] with the
-        skill roll and, on success, a [`DoorEvent`][osrlib.crawl.events.DoorEvent]
-        with code `exploration.door.unlocked`. The attempt costs one turn, and the events of
+        skill roll, then a player-visible [`DoorEvent`][osrlib.crawl.events.DoorEvent] with the thief's id: code
+        `exploration.door.unlocked` on a success, or `exploration.door.pick_failed` when the lock holds. The roll is
+        the referee's, but the thief knows whether the lock opened. The attempt costs one turn, and the events of
         that turn follow: light burning down, the fatigue rule, and the wandering-monster
         check, each with its usual events.
 
@@ -4683,7 +4701,8 @@ class RemoveMember(Command):
     depends on an item when its catalog id appears in a
     [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition] or an
     [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern] anywhere in the adventure.
-    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. The
+    That means the gate of a door, a stair, or a passage, a trigger, or any clause of a quest. A door's
+    [`DoorSpec.key_item_id`][osrlib.crawl.dungeon.DoorSpec.key_item_id] counts too. The
     session matches ids the way a `HasItemCondition` does. Mundane items, magic items, and the
     adventure's own items all count, equipped or not. An item counts even when another member
     carries the same item too. When the session refuses, send the command again and name a
@@ -4693,8 +4712,8 @@ class RemoveMember(Command):
     that [`GameSession.quests`][osrlib.crawl.session.GameSession.quests] shows as `completed`
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
-    the items in all its clauses, even an objective that is already complete. A gate always
-    protects its item, because the party can come back to it.
+    the items in all its clauses, even an objective that is already complete. A gate and a door's
+    key always protect their item, because the party can come back to the door.
 
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
@@ -5062,10 +5081,10 @@ class SetDoorState(Command):
     """Referee: change the state of a door on any level of any dungeon.
 
     Use it when your game logic opens, closes, reveals, or unlocks a door, like a
-    lever that opens a portcullis. The door in the adventure document never changes. What
-    changes is its state in play: whether it stands open, is wedged, has been found, and has
-    been unlocked. A field you leave `None` leaves the current value unchanged. The door doesn't have
-    to be next to the party. This command is legal in every mode, `game_over` and
+    lever that opens a portcullis, or holds it or locks it by magic. The door in the adventure document never changes.
+    What changes is its state in play: whether it stands open, is wedged, has been found, has
+    been unlocked, and is held or wizard-locked. A field you leave `None` leaves the current value unchanged. The door
+    doesn't have to be next to the party. This command is legal in every mode, `game_over` and
     `victory` included.
 
     Modes:
@@ -5079,7 +5098,7 @@ class SetDoorState(Command):
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at referee visibility when the
-        door opens or closes, and otherwise none.
+        door opens or closes, and one for each hold or wizard lock it places or removes, and otherwise none.
     """
 
     command_type: Literal["set_door_state"] = "set_door_state"
@@ -5113,6 +5132,30 @@ class SetDoorState(Command):
     """Whether the lock has been undone. `None` leaves it as it is. Setting it to `True` lets
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] open a locked door without a thief picking the
     lock."""
+    held_turns: int | None = Field(default=None, ge=0, le=100_000)
+    """Hold the door shut for this many turns from now, as *hold portal* does, or `0` to end a hold. `None` leaves it
+    as it is. The party doesn't know of a hold you set on a door that isn't held already, so the door plays as a
+    stuck door, as [`DoorState.held_until_round`][osrlib.crawl.dungeon.DoorState.held_until_round] describes, and the
+    player view doesn't show the hold. A hold you set over one the party knows of stays known. A member at least 3
+    levels above `hold_caster_level` breaks the hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor]. A new hold
+    emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.held`, and ending
+    one emits `exploration.door.hold_ended`, both at referee visibility."""
+    hold_caster_level: int | None = Field(default=None, ge=1, le=36)
+    """The caster level of the hold that `held_turns` sets, from 1 to 36. `None` with a positive `held_turns` reads as
+    level 1. The session refuses it without a positive `held_turns`."""
+    wizard_lock_level: int | None = Field(default=None, ge=0, le=36)
+    """Lock the door by magic, as *wizard lock* does, with a caster of this level, or `0` to lift a wizard lock. `None`
+    leaves it as it is. A lock you set has no caster in the party, so only a magic-using member at least 3 levels
+    above this level passes it, and the party doesn't know of it until a member passes it. Setting a lock emits a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.wizard_locked`, and lifting one emits
+    `exploration.door.wizard_lock_lifted`, both at referee visibility. You can lift the lock an adventure wrote in
+    [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level]."""
+
+    @model_validator(mode="after")
+    def _hold_level_needs_a_hold(self) -> Self:
+        if self.hold_caster_level is not None and not self.held_turns:
+            raise ValueError("hold_caster_level needs a positive held_turns")
+        return self
 
 
 class SetTrapState(Command):

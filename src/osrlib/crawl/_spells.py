@@ -1,8 +1,9 @@
 """The spell commands outside battle: `PrepareSpells`, `LearnSpell`, and `CastSpell`.
 
-The crawl adds two results to a cast that the spell kernel in `osrlib.core.spells` doesn't handle: a *silence 15'
-radius* whose target saves anchors to the party's cell, and *remove curse* lifts the curses on its target's items.
-`_cast_outcomes` adds both, and every cast in a session calls it once the kernel has resolved the cast: `CastSpell`,
+The crawl adds results to a cast that the spell kernel in `osrlib.core.spells` doesn't handle: a *silence 15'
+radius* whose target saves anchors to the party's cell, *remove curse* lifts the curses on its target's items, a
+*dispel magic* at a cell ends the holds and wizard locks on its doors, and the door spells act on their door.
+`_cast_outcomes` adds them, and every cast in a session calls it once the kernel has resolved the cast: `CastSpell`,
 a scroll read outside a battle, a `cast` declaration and a scroll read in a battle, an NPC adventurer's cast, and the
 temple's services. The temple's healing and scroll reading also use `_cast_context`. Every level drain in a session
 runs through `_drain_character`, because a drain looks up each memorized spell.
@@ -10,12 +11,13 @@ runs through `_drain_character`, because a drain looks up each memorized spell.
 
 from collections.abc import Callable, Sequence
 
+from osrlib.core._params import _whole_number_param
 from osrlib.core.character import Character
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.creature import Creature
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
-from osrlib.core.events import Event, SavingThrowRolledEvent
+from osrlib.core.events import Event, SavingThrowRolledEvent, SpellCastEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -35,9 +37,11 @@ from osrlib.core.spells import (
     validate_cast,
 )
 from osrlib.core.validation import Rejection
+from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_rejections
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
+from osrlib.crawl.events import DoorEvent
 
 
 def _handle_prepare_spells(session, command: PrepareSpells) -> tuple[list[Rejection], list[Event]]:
@@ -221,6 +225,9 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
     )
     if cast_rejections:
         return cast_rejections, []
+    door_rejections = _door_spell_rejections(session, spell.mode(command.mode, reversed=command.reversed), targets)
+    if door_rejections:
+        return door_rejections, []
     result = cast_spell(
         member,
         spell,
@@ -237,10 +244,34 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
         stream=session.streams.get(MAGIC_STREAM),
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
-    events = list(result.events)
-    events.extend(_cast_outcomes(session, spell, result, targets))
+    events = _cast_events(session, spell, result, targets)
     events.extend(session.advance_rounds(1))
     return [], events
+
+
+_DISPELLED_DOOR_CODES = frozenset({"exploration.door.hold_ended", "exploration.door.wizard_lock_dispelled"})
+
+
+def _cast_events(session, spell: SpellTemplate, result: CastResult, targets, *, caster_level: int | None = None):
+    """The kernel's events for a cast outside a battle followed by `_cast_outcomes`' events.
+
+    A *dispel magic* that the kernel found nothing to end in the ledger reports `magic.cast.no_effect`. When it ends a
+    hold or a wizard lock on a door that the party knew of, the players see that, so the cast reports
+    `magic.cast.cast` instead. One that ends only a hold or a lock the party didn't know of keeps `no_effect`, the
+    report of a cast that ended nothing, so the code tells the players nothing they don't see.
+    """
+    outcomes = _cast_outcomes(session, spell, result, targets, caster_level=caster_level)
+    worked = any(
+        isinstance(event, DoorEvent) and event.code in _DISPELLED_DOOR_CODES and event.visibility is Visibility.PLAYER
+        for event in outcomes
+    )
+    events: list[Event] = []
+    for event in result.events:
+        if worked and isinstance(event, SpellCastEvent) and event.code == "magic.cast.no_effect":
+            event = event.model_copy(update={"code": "magic.cast.cast"})
+        events.append(event)
+    events.extend(outcomes)
+    return events
 
 
 def _cast_context(session, targets, *, in_combat: bool, distance_feet: int | None = None) -> CastContext:
@@ -274,7 +305,9 @@ with.
 """
 
 
-def _cast_outcomes(session, spell: SpellTemplate, result: CastResult, targets) -> list[Event]:
+def _cast_outcomes(
+    session, spell: SpellTemplate, result: CastResult, targets, *, caster_level: int | None = None
+) -> list[Event]:
     """Add to a resolved cast what the session does and the spell kernel doesn't, and return the events.
 
     Every cast in a session calls this once the kernel has resolved it, from memory or from a scroll, in a battle or
@@ -285,18 +318,51 @@ def _cast_outcomes(session, spell: SpellTemplate, result: CastResult, targets) -
       `_stationary_silence`).
     - *Remove curse* frees each member it targets from the cursed items they carry (see `_lift_curses`). The reversed
       spell, *curse*, frees nothing. `result.reversed` says which form the kernel cast.
+    - A *dispel magic* at a cell ends the holds and wizard locks on the doors on that cell's sides, with the
+      survival roll a ledger effect gets (see `_doors._dispel_doors`). Only a cell target reaches a door, and a
+      cell is a target only of `CastSpell` and a scroll read with `UseItem`, so a cast in a battle reaches none.
+    - A `door` effect, as *knock*'s, *hold portal*'s, and *wizard lock*'s, acts on each door it targets (see
+      `_doors._door_spell_outcome`). The session knows the effect by its data, the `door_effect` param, so a spell an
+      adventure bundles with the same effect does the same. A door is a target only outside a battle, so only
+      `CastSpell` and a scroll read with `UseItem` reach this.
 
     Args:
         session: The session the cast happened in.
         spell: The spell that was cast.
         result: The kernel's result for the cast.
-        targets: The targets the cast was given, creatures and cell references.
+        targets: The targets the cast was given, creatures, cell references, and door references.
+        caster_level: The level the cast resolved at, for a scroll's spell, which resolves at the lowest level that
+            could cast it. `None` reads the caster's own level.
     """
     events = _stationary_silence(session, spell, result, targets)
     if spell.id in _REMOVE_CURSE_SPELL_IDS and not result.reversed:
         for target in targets:
             if getattr(target, "definition", None) is not None:
                 events.extend(_lift_curses(session, target))
+    effect = None if result.manual else spell.mode(result.mode, reversed=result.reversed).effect
+    cells = [target for target in targets if isinstance(target, str) and target.startswith("cell:")]
+    if effect is not None and effect.kind == "dispel" and cells:
+        caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
+        level = caster_level if caster_level is not None else session.member(caster_id).level
+        pct = _whole_number_param(effect.params, "survival_pct_per_level", 5)
+        for cell in cells:
+            events.extend(_dispel_doors(session, cell, level, pct))
+    if effect is not None and effect.kind == "door":
+        caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
+        level = caster_level if caster_level is not None else session.member(caster_id).level
+        for target in targets:
+            if isinstance(target, str):
+                events.extend(
+                    _door_spell_outcome(
+                        session,
+                        spell,
+                        effect,
+                        reversed=result.reversed,
+                        caster_id=caster_id,
+                        caster_level=level,
+                        target_ref=target,
+                    )
+                )
     return events
 
 

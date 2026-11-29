@@ -188,7 +188,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
+from osrlib.crawl.dungeon import DoorState, DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -1073,6 +1073,9 @@ class GameSession:
     def dungeon_state(self, state: DungeonState) -> None:
         state._start_doors_from(lambda ref: _doors._new_door_state(self.adventure, ref))
         self._dungeon_state = state
+        # The doors that a hold may end on, so an advance on levels with no held door reads no door. The set is
+        # rebuilt here, from a new or a loaded state, and the hold code adds to it.
+        self._held_door_refs = {ref for ref, door in state.doors.items() if door.held_until_round is not None}
 
     @property
     def metadata(self) -> dict[str, object]:
@@ -1882,8 +1885,9 @@ class GameSession:
             n: How many rounds to advance.
 
         Returns:
-            The ledger's events, each expired light's event followed by its `LightEvent`, and then
-                the food and water events for each new day.
+            The ledger's events, each expired light's event followed by its `LightEvent`, a
+                [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each
+                *hold portal* that ended, and then the food and water events for each new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
@@ -1914,6 +1918,7 @@ class GameSession:
                         source=source,
                     )
                 )
+        out.extend(_doors._expire_holds(self))
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
@@ -2825,12 +2830,13 @@ def _quest_item_ids(session: GameSession) -> set[str]:
 
     An item counts when a `HasItemCondition` or an `ItemAcquiredPattern` names it in a door or
     transition gate, in a trigger that can still fire, or in any clause of a quest that isn't
-    completed. A trigger that has fired and isn't repeatable can't matter again, and neither can
-    a completed quest. A gate always counts, because the party can come back to it.
+    completed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't matter
+    again, and neither can a completed quest. A gate and a key always count, because the party can come back to them.
     """
     adventure = session.adventure
     clauses: list[tuple[TriggerPattern, tuple[ConditionSpec, ...]]] = []
     conditions: list[ConditionSpec] = []
+    keys: list[str] = []
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             conditions.extend(
@@ -2840,6 +2846,11 @@ def _quest_item_ids(session: GameSession) -> set[str]:
             )
             conditions.extend(
                 transition.requires.condition for transition in level.transitions if transition.requires is not None
+            )
+            keys.extend(
+                edge.door.key_item_id
+                for edge in level.edges.values()
+                if edge.door is not None and edge.door.key_item_id is not None
             )
     for trigger in adventure.triggers:
         if trigger.repeatable or trigger.id not in session.fired_triggers:
@@ -2853,7 +2864,7 @@ def _quest_item_ids(session: GameSession) -> set[str]:
             clauses.append((objective.when.pattern, objective.when.conditions))
             if objective.reveal_when is not None:
                 clauses.append((objective.reveal_when.pattern, objective.reveal_when.conditions))
-    item_ids: set[str] = set()
+    item_ids: set[str] = set(keys)
     for pattern, clause_conditions in clauses:
         if isinstance(pattern, ItemAcquiredPattern):
             item_ids.add(pattern.item_id)
@@ -3219,7 +3230,10 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     edge = level.edge((command.x, command.y), command.direction)
     if edge.kind is not EdgeKind.DOOR:
         return [Rejection(code="session.command.no_door", params={"x": command.x, "y": command.y})], []
-    if command.open is command.wedged is command.discovered is command.unlocked is None:
+    if (
+        command.open is command.wedged is command.discovered is command.unlocked is None
+        and command.held_turns is command.wizard_lock_level is None
+    ):
         # A write with nothing to write is legal and does nothing at all: it must
         # not leave an overlay entry behind for an untouched door.
         return [], []
@@ -3250,7 +3264,48 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
             )
     if command.unlocked is not None:
         state.unlocked = command.unlocked
+    events.extend(_set_door_magic(session, command, state))
     return [], events
+
+
+def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorState) -> list[Event]:
+    """Apply a `SetDoorState`'s hold and wizard lock, and return the referee events for each one placed or removed.
+
+    A hold or a lock the referee places on a door with none isn't known to the party. One that replaces a hold or a
+    lock the party knows of stays known, so the player view doesn't change without an event. Removing one clears what
+    the party knew of it.
+    """
+
+    def event(code: str) -> DoorEvent:
+        return DoorEvent(
+            code=code, x=command.x, y=command.y, direction=command.direction.value, visibility=Visibility.REFEREE
+        )
+
+    events: list[Event] = []
+    if command.held_turns:
+        # A hold the party knows of stays known, or its `door_held` would turn false with no event. The referee's
+        # hold replaces the one on the door, stronger or weaker, because it's the referee's ruling.
+        state.known_held = state.known_held and _doors._held(session, state)
+        state.held_until_round = session.clock.rounds + command.held_turns * ROUNDS_PER_TURN
+        state.hold_caster_level = command.hold_caster_level or 1
+        session._held_door_refs.add(
+            edge_ref(command.dungeon_id, command.level_number, (command.x, command.y), command.direction)
+        )
+        events.append(event("exploration.door.held"))
+    elif command.held_turns == 0 and _doors._held(session, state):
+        _doors._end_hold(state)
+        events.append(event("exploration.door.hold_ended"))
+    if command.wizard_lock_level:
+        # A lock the party knows of stays known, for the reason above.
+        state.known_wizard_locked = state.known_wizard_locked and state.wizard_lock_level is not None
+        state.wizard_lock_level = command.wizard_lock_level
+        state.wizard_lock_caster_id = None
+        events.append(event("exploration.door.wizard_locked"))
+    elif command.wizard_lock_level == 0 and state.wizard_lock_level is not None:
+        ref = edge_ref(command.dungeon_id, command.level_number, (command.x, command.y), command.direction)
+        _doors._lift_wizard_lock(session, ref, state)
+        events.append(event("exploration.door.wizard_lock_lifted"))
+    return events
 
 
 def _current_trap_state(dungeon_state: DungeonState, ref: str) -> Literal["armed", "disarmed", "sprung"]:
