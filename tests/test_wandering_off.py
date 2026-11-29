@@ -9,6 +9,8 @@ at the check interval instead of following the party to the next level.
 import json
 from pathlib import Path
 
+import pytest
+
 import positions_fixtures as pf
 from osrlib.core.events import Visibility
 from osrlib.crawl import exploration
@@ -28,6 +30,9 @@ from osrlib.crawl.events import WanderingCheckEvent
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import WANDERING_STREAM, GameSession
 from osrlib.persistence import load_game, save_game
+
+OLD_SAVE = Path(__file__).parent / "saves" / "level_settings_2.16.0.json"
+"""A save written by osrlib 2.16.0: a fighter and a thief on a one-level site at 0 in 6, just after a forced door."""
 
 STUCK_DOOR = {"1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec(stuck=True))}
 """A stuck door east of the entrance, so `ForceDoor` makes noise there."""
@@ -88,18 +93,15 @@ def test_a_forced_door_on_a_level_with_checks_off_brings_no_check_and_no_draw():
         assert _wandering_state(session) == before, "the level's checks take no draw"
 
 
-def test_the_noise_ends_at_the_check_interval():
+def test_forcing_a_door_on_a_level_with_checks_off_makes_no_noise():
     session = _session(_off_level())
     forced = session.execute(ForceDoor(character_id=pf.named(session, "Hild"), direction=Direction.EAST))
     assert forced.accepted
-    assert _noise(session), "the attempt made noise"
-    session.execute(Rest(kind="turn"))
-    session.execute(Rest(kind="turn"))
-    assert session.wandering_counter == 0, "two turns reached the level's check interval"
-    assert not _noise(session), "the interval clears the noise as a check would"
+    assert not _noise(session), "no check follows, so the session records no noise"
 
 
-def test_the_noise_of_a_forced_door_does_not_raise_the_next_levels_chance():
+@pytest.mark.parametrize("turns_before_the_stairs", [0, 2])
+def test_the_noise_of_a_forced_door_does_not_raise_the_next_levels_chance(turns_before_the_stairs):
     stairs = TransitionSpec(
         kind="stairs_down", position=(0, 0), to_dungeon_id="site", to_level_number=2, to_position=(0, 0),
         to_facing=Direction.NORTH,
@@ -116,13 +118,26 @@ def test_the_noise_of_a_forced_door_does_not_raise_the_next_levels_chance():
     lower = LevelSpec(number=2, width=1, height=1, wandering=WanderingSpec(chance_in_six=0))
     session = _session(upper, lower)
     session.execute(ForceDoor(character_id=pf.named(session, "Hild"), direction=Direction.EAST))
-    session.execute(Rest(kind="turn"))
-    session.execute(Rest(kind="turn"))
+    for _ in range(turns_before_the_stairs):
+        session.execute(Rest(kind="turn"))
     assert session.execute(UseStairs()).accepted
     events = []
     for _ in range(2):
         events.extend(session.execute(Rest(kind="turn")).events)
     assert [(check.chance, check.roll) for check in _checks(events)] == [(0, None)]
+
+
+def test_an_edited_save_with_noise_on_a_level_with_checks_off_clears_it_at_the_interval():
+    document = json.loads(OLD_SAVE.read_text())
+    level = document["payload"]["adventure"]["dungeons"][0]["levels"][0]
+    level["wandering"]["enabled"] = False
+    session = load_game(document)
+    assert session.noise_since_check, "precondition: the save holds the noise of a forced door"
+    events = []
+    for _ in range(2):
+        events.extend(session.execute(Rest(kind="turn")).events)
+    assert _checks(events) == []
+    assert not _noise(session)
 
 
 def test_a_direct_call_reports_a_chance_of_zero_and_draws_nothing():
@@ -162,10 +177,6 @@ def test_checks_on_a_level_with_the_field_set_true_match_the_default():
         return document
 
     assert play(WanderingSpec()) == play(WanderingSpec(enabled=True))
-
-
-OLD_SAVE = Path(__file__).parent / "saves" / "level_settings_2.16.0.json"
-"""A save written by osrlib 2.16.0: a fighter and a thief on a one-level site at 0 in 6, just after a forced door."""
 
 
 def test_a_2_16_0_save_loads_with_checks_on_and_its_noise_counts():

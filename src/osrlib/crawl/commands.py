@@ -774,7 +774,9 @@ class ForceDoor(Command):
 
     The party must be exploring a dungeon (see
     [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon]). Every attempt makes noise, so
-    the next wandering-monster check gets the noise bonus. A failed attempt also alerts the
+    the next wandering-monster check gets the noise bonus, except on a level whose
+    [`WanderingSpec.enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] is `False`, where no
+    check follows and the session records no noise. A failed attempt also alerts the
     area beyond the door, so its monsters can't be surprised when the party meets them
     there. A door that gives way counts as opened: each room trap that triggers on `open`
     in the area on either side gets its 2-in-6 chance to spring, unless the party has found

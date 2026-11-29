@@ -2343,7 +2343,7 @@ class ExplorationCounters(_Model):
     noise_since_check: bool
     """Whether the party has made noise since the last wandering check. Every attempt to force a door
     makes noise, whether or not the door opens. Noise raises the next check's chance by 1 in 6, and
-    the check clears it. On a level that runs no checks, the check interval clears it."""
+    the check clears it. On a level that runs no checks, forcing a door doesn't set it."""
     sleep_count: int
     """How many nights or days the party has slept through. Preparing spells needs a sleep the caster
     has not already prepared from."""

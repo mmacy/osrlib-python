@@ -1439,9 +1439,9 @@ class WanderingSpec(_Model):
     no check applies, such as a site that the adventure text gives no wandering monsters.
 
     With `False`, the session rolls nothing and emits no
-    [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] on the level, whatever the noise,
-    light, or chance. It still counts the turns and clears the noise of a forced door at each check
-    interval, so that noise doesn't raise the chance on the next level the party enters. A direct call
+    [`WanderingCheckEvent`][osrlib.crawl.events.WanderingCheckEvent] on the level, whatever the light or
+    chance. Forcing a door there makes no noise for a later check, so the party carries none to the next
+    level it enters, however soon it leaves. A direct call
     to [`wandering_check`][osrlib.crawl.exploration.wandering_check] on the level returns a check with a
     chance of 0 and no roll. The player view and the player events never show this field."""
 

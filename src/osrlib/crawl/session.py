@@ -1985,8 +1985,9 @@ class GameSession:
                 if self.wandering_counter >= exploration.wandering_interval(self):
                     self.wandering_counter = 0
                     if not _party_location._level(self).wandering.enabled:
-                        # The level runs no checks, so the session rolls nothing and reports nothing. The noise
-                        # still ends here, as it would after a check, and doesn't follow the party to another level.
+                        # The level runs no checks, so the session rolls nothing and reports nothing. A forced door
+                        # here makes no noise, but a save whose adventure document was edited to turn this level's
+                        # checks off can still hold the flag set, so the interval clears it, as a check would.
                         self.noise_since_check = False
                         continue
                     check_events, encountered = exploration.wandering_check(self, resting=hidden)

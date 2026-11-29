@@ -859,7 +859,7 @@ Locked by `test_exploration.py::TestRestAndFatigue` and `TestProvisions`, and by
 
 Doors follow these rules:
 
-- Any attempt to force a door makes noise for the next wandering-monster check, because the banging is the same either way. Only a *failed* attempt denies the party surprise against the room beyond, exactly as RAW is written.
+- Any attempt to force a door makes noise for the next wandering-monster check, because the banging is the same either way. On a level whose checks are off, no check follows, so the session records no noise. Only a *failed* attempt denies the party surprise against the room beyond, exactly as RAW is written.
 - A door the party opened swings shut once the party is in neither cell beside it, unless it's wedged. RAW's "likely to swing shut" becomes always, so a party that wants a door to stay open behind it has to wedge it.
 - A stuck door that was forced is stuck again once it shuts.
 - A failed attempt to pick a lock locks that thief out of that lock until the thief's next level.
@@ -984,7 +984,7 @@ The decrease is for hiding, not for resting, because the SRD ties it to an out-o
 - On a level with the printed 1-in-6 chance, a hidden rest brings the chance to zero, so the session rolls no check. On a level with a higher chance, or with noise or bright light, it still rolls.
 - In town, the session accepts `hidden`, and it changes nothing there, because no checks run in town.
 
-A level can turn its checks off with `WanderingSpec.enabled` set to `False` ([#494](https://github.com/mmacy/osrlib-python/issues/494)). The Dungeon Adventuring page says "The referee makes checks as applicable." and "A check is typically rolled once every two turns in the dungeon.", so a level where no check applies is the referee's call, and the author makes it for the level. On such a level the session makes no roll and emits no `WanderingCheckEvent`, whatever the noise or light. The noise of a forced door still ends at each check interval, as it would after a check, so it doesn't raise the chance on the next level the party enters. A `chance_in_six` of 0 keeps its meaning: a level with wandering monsters only after noise or under bright light. Locked by `test_wandering_off.py`.
+A level can turn its checks off with `WanderingSpec.enabled` set to `False` ([#494](https://github.com/mmacy/osrlib-python/issues/494)). The Dungeon Adventuring page says "The referee makes checks as applicable." and "A check is typically rolled once every two turns in the dungeon.", so a level where no check applies is the referee's call, and the author makes it for the level. On such a level the session makes no roll and emits no `WanderingCheckEvent`, whatever the light. Forcing a door there makes no noise for a later check, because no check follows, so the party carries no noise to the next level it enters, however soon it leaves. A `chance_in_six` of 0 keeps its meaning: a level with wandering monsters only after noise or under bright light. Locked by `test_wandering_off.py`.
 
 The checks stop during encounters and battles, and start again after. Wandering monsters are never surprised, because they come "moving in the direction of the party", but the party may be. Locked by `test_exploration.py::TestWandering` and `test_rest_hiding.py`.
 
