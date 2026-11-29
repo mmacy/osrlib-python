@@ -18,7 +18,9 @@ REPO = Path(__file__).resolve().parent.parent
 ROOT_LICENSE = REPO / "LICENSE-OGL.md"
 PACKAGED_LICENSE = REPO / "src" / "osrlib" / "data" / "LICENSE-OGL.md"
 
-_BODY_START = "DESIGNATION OF PRODUCT IDENTITY"
+# The heading on a line of its own. The preamble also quotes the heading in a sentence, and that mention is not
+# the start of the license text.
+_BODY_START = re.compile(r"^DESIGNATION OF PRODUCT IDENTITY$", re.MULTILINE)
 _BODY_END = "END OF LICENSE"
 _SRD_LAST_ENTRY = "Old-School Essentials System Reference Document © 2019 Gavin Norman. Author Gavin Norman."
 _OSRLIB_ENTRY = "osrlib System Reference Document data compilation © 2026 Marsh Macy."
@@ -36,8 +38,14 @@ _PRODUCT_IDENTITY_SENTENCE = f"All text on the main page (<https://{_LIVE_HOST}/
 _PRODUCT_IDENTITY = re.compile(r"old-school essentials|old-school-essentials|necrotic gnome|\bOSE\b", re.IGNORECASE)
 
 
+def _body_start(text: str) -> int:
+    heading = _BODY_START.search(text)
+    assert heading is not None, "the license file has no DESIGNATION OF PRODUCT IDENTITY heading line"
+    return heading.start()
+
+
 def _body(text: str) -> str:
-    start = text.index(_BODY_START)
+    start = _body_start(text)
     end = text.index(_BODY_END, start) + len(_BODY_END)
     return text[start:end]
 
@@ -59,6 +67,11 @@ def _site_description() -> str:
 
 
 class TestLicenseCopies:
+    def test_the_body_starts_at_the_heading_line_not_at_the_preambles_mention(self):
+        text = ROOT_LICENSE.read_text(encoding="utf-8")
+        assert '"DESIGNATION OF PRODUCT IDENTITY"' in text[: _body_start(text)], "the preamble no longer quotes it"
+        assert _body(text).startswith("DESIGNATION OF PRODUCT IDENTITY\n")
+
     def test_the_root_and_packaged_copies_are_identical(self):
         root = ROOT_LICENSE.read_text(encoding="utf-8")
         packaged = PACKAGED_LICENSE.read_text(encoding="utf-8")
@@ -72,7 +85,7 @@ class TestLicenseCopies:
 
     def test_the_preamble_links_the_archived_license_page_not_the_live_site(self):
         text = ROOT_LICENSE.read_text(encoding="utf-8")
-        preamble = text[: text.index(_BODY_START)]
+        preamble = text[: _body_start(text)]
         assert "https://web.archive.org/web/20260611045813/" in preamble
         assert "](https://oldschoolessentials.necroticgnome.com" not in preamble
 
