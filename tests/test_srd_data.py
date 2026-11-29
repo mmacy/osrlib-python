@@ -1,6 +1,7 @@
 """Tests for the SRD data pipeline: determinism, validation, counts, and spot checks."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from osrlib.core.items import Material, WeaponQuality
-from osrlib.data import load_ability_tables, load_classes, load_equipment, load_languages
+from osrlib.data import load_ability_tables, load_classes, load_equipment, load_languages, load_monsters
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "src" / "osrlib" / "data"
@@ -91,6 +92,46 @@ class TestPipelineDeterminism:
             if "](/srd/" in text
         ]
         assert linked == []
+        linked_tags = [
+            path
+            for data_file in data_files
+            for path, text in strings(json.loads(data_file.read_text(encoding="utf-8")), data_file.name)
+            if path.endswith(".tag") and "srd_index_php" in text
+        ]
+        assert linked_tags == []
+
+    def test_linked_ability_labels_compile_to_their_link_text(self):
+        # The SRD links the word in these labels to another page, and the name and the tag come from the link text.
+        monsters = {monster.id: monster for monster in load_monsters().monsters}
+        expected = (
+            ("gnome", "infravision", "Infravision"),
+            ("gnome", "hate_kobolds", "Hate kobolds"),
+            ("red_dragon", "language_and_spells", "Language and spells"),
+            ("efreeti_lesser", "hate_djinn", "Hate djinn"),
+        )
+        for monster_id, tag, name in expected:
+            ability = monsters[monster_id].ability(tag)
+            assert ability is not None, (monster_id, tag)
+            assert ability.name == name
+
+    def test_compiler_refuses_a_link_it_cannot_strip(self, tmp_path: Path):
+        # A link target with parentheses two levels deep is beyond the link pattern, and the compile fails
+        # instead of writing the markup into a name.
+        srd = tmp_path / "srd"
+        shutil.copytree(REPO_ROOT / "srd", srd)
+        gnome = srd / "Gnome.md"
+        text = gnome.read_text(encoding="utf-8")
+        printed = '[Infravision](/srd/index.php/Hazards_and_Challenges#Infravision "Hazards and Challenges")'
+        assert printed in text
+        gnome.write_text(text.replace(printed, "[Infravision](/srd/index.php/Sight_(Dark_(Infra)))"), encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-m", "tools.srd_compile", "--srd-dir", str(srd), "--out-dir", str(tmp_path / "out")],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode != 0
+        assert "link markup survives" in result.stderr
 
 
 class TestLoaders:
