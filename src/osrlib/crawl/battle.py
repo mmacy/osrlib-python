@@ -593,6 +593,12 @@ class BattleState(_Model):
     battle, so a group that checked when the side's first monster died doesn't check again for the same
     reason. A group that splits off another starts with that group's list, and a group that a spawn adds
     to the battle starts with the triggers that already held on the side."""
+    fought_in_melee: list[str] = []
+    """The ids of the monsters and NPC adventurers whose melee action has come up in this battle, in that order.
+
+    A morale alternate whose condition is `"in melee"`, the driver ant's, reads it with
+    `melee_engagements`: a group is engaged in melee once one of its own members has made a melee attack, or a party
+    member has made one on it. A save from osrlib 2.17.0 or earlier loads with it empty."""
     attack_rounds: dict[str, int] = {}
     """The number of rounds in which each group attacked, keyed by group id. A group with no entry hasn't attacked.
 
@@ -7021,6 +7027,7 @@ def _monster_block(
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
     events = _split_off_shaken(session)
+    state_fought = session.battle.fought_in_melee if session.battle is not None else []
     checked = 0
     for group in list(session.encounter.groups):
         # A change of ranks that the previous group's turn caused comes right after that turn's events.
@@ -7079,6 +7086,8 @@ def _monster_block(
                 events.extend(_resolve_breath(session, actor, group))
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "melee":
+                if actor.id not in state_fought:
+                    state_fought.append(actor.id)
                 exposed = ready.target.id in retreating
                 _stop_hiding(session, ready.target.id)
                 events.extend(
@@ -7557,10 +7566,13 @@ def _engaged_in_melee(session, group) -> bool:
     """Whether a group counts as engaged in melee, for a morale alternate whose condition is `"in melee"`.
 
     The driver ant's entry says "Attack relentlessly, once they are engaged in melee (morale 12)." A group is engaged
-    once a party member has made a melee attack on one of its monsters in this battle, which
-    `BattleState.melee_engagements` records, or while it stands within 5' of a living member.
+    once one of its monsters has made a melee attack in this battle (`BattleState.fought_in_melee`), once a party
+    member has made a melee attack on one of its monsters (`BattleState.melee_engagements`), or while it stands
+    within 5' of a living member. The records are by monster, so a group that splits off keeps them.
     """
     members = set(group.monster_ids)
+    if members.intersection(session.battle.fought_in_melee):
+        return True
     if any(members.intersection(fought) for fought in session.battle.melee_engagements.values()):
         return True
     return _nearest_member_distance(session, group) <= MELEE_RANGE_FEET

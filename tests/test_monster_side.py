@@ -403,6 +403,23 @@ class TestTheDriverAntsInMelee:
 
         assert checks and {event.score for event in checks} == {12}
 
+    def test_ants_that_bit_a_member_who_then_fell_back_stay_engaged(self):
+        session = _battle([("driver_ant", 3)], distance=5, seed=2)
+        (ants,) = session.encounter.groups
+        events = _round(session)
+        assert any(
+            event.code.startswith("combat.attack.") and event.attacker_id in ants.monster_ids for event in events
+        )
+        assert session.battle is not None and session.battle.melee_engagements == {}
+        assert set(session.battle.fought_in_melee) & set(ants.monster_ids)
+        # The ants now stand well out of reach, as after the member they bit falls back.
+        ants.distance_feet = 60
+        kill(session.combatant(ants.monster_ids[0]))
+
+        checks = [event for event in _round(session) if event.code.startswith("combat.morale.")]
+
+        assert checks and {event.score for event in checks} == {12}
+
     def test_ants_that_have_not_met_the_party_check_at_7(self):
         session = _battle([("driver_ant", 3)], distance=60)
         (ants,) = session.encounter.groups
