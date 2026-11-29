@@ -2280,8 +2280,9 @@ class DungeonState(_Model):
     [`Search`][osrlib.crawl.commands.Search], like `"cell:crypt:1:2,3:secret_doors"`. Each character
     gets one try for each kind on each cell. Discovering a secret door gives back the `room_traps` tries on both
     cells it joins, and arming a room trap the party knew of with
-    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells where a search
-    can find that trap."""
+    [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells the party
+    knows lie at that trap: the area's walked cells, the cells of the edges where the party met it from outside, and
+    their neighbours across an open side or a known door."""
     inspect_attempts: dict[str, list[str]] = {}
     """Which characters have inspected each cache for traps, as lists of character ids keyed by
     feature reference. Each character gets one try at each cache, until a referee's

@@ -26,7 +26,7 @@ from osrlib.crawl._party_location import (
 )
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
-from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, cell_ref, edge_ref, step
+from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, _edge_ref_parts, cell_ref, edge_ref, step
 from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, SearchFind, TrapEvent
 
 
@@ -150,8 +150,8 @@ def _room_trap_candidates(
     a door that stands open now. An enter-trigger trap of another area on that cell is findable, and a shut door
     hides it. An undiscovered secret door stays blank wall, since finding the trap would leak the door. The walk
     shares `_areas_at_door` with the spring path, so a door trap is findable from exactly the cells it can spring
-    from. `_reveal` searches with it, and `_room_trap_search_cells` gives back searches with it, so the two can't
-    disagree. It reads the traps' authored specs and the doors' state, never whether a trap is found or sprung.
+    from. `_reveal` searches with it. It reads the traps' authored specs and the doors' state, never whether a trap
+    is found or sprung.
     """
     candidates: list[tuple[AreaSpec, Direction | None]] = []
     own = level.area_at(position)
@@ -184,28 +184,36 @@ def _room_trap_candidates(
     return candidates
 
 
-def _room_trap_search_cells(session, dungeon_id: str, level_number: int, level, area: AreaSpec) -> list[Position]:
-    """The cells, in `(x, y)` order, where a `room_traps` search can find `area`'s trap now.
+def _room_trap_refund_cells(session, dungeon_id: str, level_number: int, level, area: AreaSpec) -> list[Position]:
+    """The cells, in `(x, y)` order, whose `room_traps` attempts come back when a referee arms `area`'s known trap.
 
-    A search finds the trap of the area its cell belongs to, an open-trigger trap through a known door of its
-    cell, and an enter-trigger trap on the threshold it can see into, so the cells are among the area's own cells
-    and their neighbours. `_room_trap_candidates` decides each one, as it does for a search, so the doors are read
-    as they stand now.
+    The cells come from what the players know of the trap, never from the area's authored extent, so the refund
+    can't show how far the room reaches. The known cells are the area's walked cells and both cells of each edge
+    that `DungeonState.trap_doors` records for the trap, where the party found it from outside or a door sprang it.
+    The refund covers those cells and each neighbour across an open side or a door the party knows of, so an
+    undiscovered secret door counts as wall. It doesn't read whether a door is open. Call it before the arming
+    clears `trap_doors`.
     """
-    owned = [cell for cell in area.cells if level.area_at(cell) is area]
-    cells = set(owned)
-    for cell in owned:
+    key = f"{dungeon_id}:{level_number}"
+    walked = set(session.dungeon_state.explored.get(key, ()))
+    known = {cell for cell in area.cells if cell in walked and level.area_at(cell) is area}
+    for ref in session.dungeon_state.trap_doors.get(f"{key}:{area.id}", ()):
+        _, _, position, side = _edge_ref_parts(ref)
+        known.update((position, step(position, Direction(side))))
+    cells = set(known)
+    for cell in known:
         for direction in Direction:
             beyond = step(cell, direction)
-            if level.in_bounds(beyond):
+            if not level.in_bounds(beyond):
+                continue
+            edge = level.edge(cell, direction)
+            if edge.kind is EdgeKind.OPEN:
                 cells.add(beyond)
-    return sorted(
-        cell
-        for cell in cells
-        if any(
-            candidate is area for candidate, _ in _room_trap_candidates(session, dungeon_id, level_number, level, cell)
-        )
-    )
+            elif edge.kind is EdgeKind.DOOR:
+                ref = edge_ref(dungeon_id, level_number, cell, direction)
+                if edge.door.kind != "secret" or _read_door_state(session, edge, ref).discovered:
+                    cells.add(beyond)
+    return sorted(cell for cell in cells if level.in_bounds(cell))
 
 
 def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str], list[str], list[SearchFind]]:

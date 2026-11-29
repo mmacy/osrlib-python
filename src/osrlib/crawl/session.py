@@ -3238,19 +3238,20 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
             # The players saw this trap, so they see it reset: the party forgets it, and the attempts spent on it
             # come back. For a trap they never knew of, nothing they can see changes, because an attempt that came
             # back would tell them that the cell or the cache is trapped.
-            if ref in state.found_traps:
-                state.found_traps.remove(ref)
-            if seen_reset:
-                state.reset_traps.remove(ref)
-            state.trap_doors.pop(ref, None)
             if area is not None:
-                for cell in _search._room_trap_search_cells(
+                # The refund reads `trap_doors`, so it runs before the party forgets where it met the trap.
+                for cell in _search._room_trap_refund_cells(
                     session, command.dungeon_id, command.level_number, level, area
                 ):
                     state.search_attempts.pop(
                         f"{cell_ref(command.dungeon_id, command.level_number, cell)}:room_traps", None
                     )
-            else:
+            if ref in state.found_traps:
+                state.found_traps.remove(ref)
+            if seen_reset:
+                state.reset_traps.remove(ref)
+            state.trap_doors.pop(ref, None)
+            if area is None:
                 state.inspect_attempts.pop(ref, None)
                 state.removal_attempts.pop(ref, None)
     else:

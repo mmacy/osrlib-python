@@ -459,8 +459,11 @@ def test_a_trap_the_referee_springs_unnoticed_shows_on_no_edge():
     assert session.view(Visibility.PLAYER) == bare.view(Visibility.PLAYER)
 
 
-def _room_level(*, area_cells, open_sides=(), doors=(), entrance=(0, 0), width=3, height=3) -> Adventure:
-    """A level with one enter-trapped area over `area_cells`, open between the `open_sides` pairs."""
+def _room_level(*, area_cells, open_sides=(), doors=(), entrance=(0, 0), width=3, height=3, trap=None) -> Adventure:
+    """A level with one trapped area over `area_cells`, open between the `open_sides` pairs.
+
+    The trap is `trap`, or an enter-trigger trap with the default chance.
+    """
     edges: dict[str, Edge] = {}
     for position, direction in open_sides:
         edges[edge_key(position, direction)] = Edge(kind=EdgeKind.OPEN)
@@ -471,7 +474,7 @@ def _room_level(*, area_cells, open_sides=(), doors=(), entrance=(0, 0), width=3
         width=width,
         height=height,
         edges=edges,
-        areas=(AreaSpec(id="room", name="Room", cells=area_cells, trap=_trap()),),
+        areas=(AreaSpec(id="room", name="Room", cells=area_cells, trap=trap or _trap()),),
         entrance=entrance,
         wandering=WanderingSpec(chance_in_six=0),
     )
@@ -632,8 +635,8 @@ def test_arming_a_threshold_trap_gives_back_the_searches_of_the_cells_that_see_i
     assert all(result.accepted for result in search_all(session))
 
 
-def test_the_arming_refund_reads_the_doors_as_they_stand_when_the_trap_is_armed():
-    """A threshold searched through an open door that has since shut gets no refund when the trap is armed."""
+def test_the_arming_refund_gives_back_the_threshold_searched_through_a_door_that_has_since_shut():
+    """The refund reads where the party met the trap, not whether the door is open when the trap is armed."""
     for seed in range(80):
         session = hall_session(seed, cellar=_trap())
         place(session, (1, 0))
@@ -646,5 +649,78 @@ def test_the_arming_refund_reads_the_doors_as_they_stand_when_the_trap_is_armed(
     assert session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
     assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="cellar", state="armed")).events
     assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
-    codes = {rejection.code for result in search_all(session) for rejection in result.rejections}
-    assert codes == {"exploration.search.already_tried"}
+    assert all(result.accepted for result in search_all(session))
+
+
+def _arm(session):
+    arm = session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="room", state="armed"))
+    assert arm.accepted and arm.events
+    return arm
+
+
+def test_the_arming_refund_never_shows_how_far_an_entry_trap_room_reaches():
+    """A searched cell beside the room's unwalked second cell gets the same refund in both worlds.
+
+    The party searches from (2,1), beside (1,1), and finds nothing. It then walks into (1,0) and the trap springs.
+    The referee arms the trap, and the party stands on (2,1) again. In the second world (1,1) is part of the room.
+    """
+    pit = _trap(chance_in_six=6)
+    one = _room_level(area_cells=((1, 0),), open_sides=_OPEN_GRID, width=3, height=2, trap=pit)
+    two = _room_level(area_cells=((1, 0), (1, 1)), open_sides=_OPEN_GRID, width=3, height=2, trap=pit)
+    for seed in range(80):
+        sessions = [_room_start(adventure, seed, (2, 1)) for adventure in (one, two)]
+        for session in sessions:
+            search_all(session)
+        if not any("hall:1:room" in state(session).found_traps for session in sessions):
+            break
+    else:
+        raise AssertionError("no seed finds nothing from (2,1) in both worlds")
+    for session in sessions:
+        place(session, (0, 0))
+        assert sprang(session.execute(MoveParty(direction=Direction.EAST)))
+        place(session, (0, 0))
+    events = [
+        [event.model_dump(mode="json") for event in _arm(session).events if event.visibility == Visibility.PLAYER]
+        for session in sessions
+    ]
+    assert events[0] == events[1]
+    for session in sessions:
+        place(session, (2, 1))
+        relight(session)
+    first, second = sessions
+    assert first.view(Visibility.PLAYER) == second.view(Visibility.PLAYER)
+
+
+def test_the_arming_refund_never_shows_how_far_a_door_trap_room_reaches():
+    """The #579 level: a door trap room of one cell against the same room with a second cell behind another door.
+
+    Doors join (0,0) to (1,0) and (1,1) to (2,1), and open sides join (1,0) to (1,1) and (2,0) to (2,1). The party
+    searches from (2,1) and finds nothing, finds the trap from inside (1,0), the referee arms it, and the party
+    stands on (2,1) again.
+    """
+    open_sides = [((1, 0), Direction.SOUTH), ((2, 0), Direction.SOUTH)]
+    doors = [((0, 0), Direction.EAST, DoorSpec()), ((1, 1), Direction.EAST, DoorSpec())]
+    blade = _trap("open")
+    worlds = [
+        _room_level(area_cells=cells, open_sides=open_sides, doors=doors, width=3, height=2, trap=blade)
+        for cells in (((1, 0),), ((1, 0), (1, 1)))
+    ]
+    for seed in range(200):
+        sessions = [_room_start(adventure, seed, (2, 1)) for adventure in worlds]
+        for session in sessions:
+            search_all(session)
+        if any("hall:1:room" in state(session).found_traps for session in sessions):
+            continue
+        for session in sessions:
+            place(session, (1, 0))
+            search_all(session)
+        if all("hall:1:room" in state(session).found_traps for session in sessions):
+            break
+    else:
+        raise AssertionError("no seed finds nothing from (2,1) and then the trap from (1,0) in both worlds")
+    for session in sessions:
+        _arm(session)
+        place(session, (2, 1))
+        relight(session)
+    first, second = sessions
+    assert first.view(Visibility.PLAYER) == second.view(Visibility.PLAYER)

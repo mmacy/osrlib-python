@@ -4829,7 +4829,9 @@ class SetTrapState(Command):
     - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
     - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
       rolls again. The attempts the members spent on it come back: each member's `room_traps`
-      [`Search`][osrlib.crawl.commands.Search] on the cells where a search can find the room trap,
+      [`Search`][osrlib.crawl.commands.Search] on the cells the party knows lie at the room trap,
+      which are the area's walked cells, the cells of each edge where the party found the trap from
+      outside or a door sprang it, and their neighbours across an open side or a known door,
       and each thief's [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] and
       `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
 
