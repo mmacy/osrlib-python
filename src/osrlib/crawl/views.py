@@ -1536,7 +1536,7 @@ class EncounterView(_Model):
 
     Read it to offer a Turn choice only to the members who can turn, and to show the reason to the others. Each value is
     a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that the turning
-    gets. An empty tuple means that the session accepts it. The map answers for the way a turning is sent in the
+    gets. An empty tuple means that the session accepts it. The entries are for the way a turning is sent in the
     current mode:
 
     - In the `encounter` mode, a [`TurnUndead`][osrlib.crawl.commands.TurnUndead] command. Every member has an entry,
@@ -1557,11 +1557,11 @@ class EncounterView(_Model):
       turns undead who can act but is weakened, as *raise dead* leaves a character.
     - `battle.declaration.no_target`, in a battle, when no living monster is left in a group that hasn't fled.
 
-    The map reads the member and the moment, and never the monsters. A turning reaches every living monster in a group
-    that hasn't fled, undead or not, and the roll then affects only the undead, so the session accepts a turning in
-    front of goblins, and it turns nothing. The map is the same in front of skeletons as in front of goblins, so it
-    never tells the players which monsters are undead. To decide whether to offer the choice at all, read each group's
-    [`categories`][osrlib.crawl.views.EncounterGroupView.categories] for `"undead"`.
+    The checks behind the map read the member and the state of the encounter, never the monsters. A turning reaches
+    every living monster in a group that hasn't fled, undead or not, and the roll then affects only the undead, so the
+    session accepts a turning in front of goblins, and it turns nothing. The map is the same in front of skeletons as
+    in front of goblins, so it never reveals which monsters are undead. To decide whether to offer the choice at all,
+    read each group's [`categories`][osrlib.crawl.views.EncounterGroupView.categories] for `"undead"`.
 
     The map is empty in every other mode, such as once play has ended. Outside an encounter, the player view has no
     `EncounterView`, and the session refuses a `TurnUndead` with `session.command.wrong_mode`. An `EncounterView` that
