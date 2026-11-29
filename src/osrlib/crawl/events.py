@@ -3160,7 +3160,15 @@ class ItemsRemovedEvent(Event):
     """The coins removed, as their value in gold pieces. 0 for a removal of items."""
     coins: Coins = Coins()
     """The same coins by denomination, so a client can show the exact amount, and every
-    coin of a small amount that `coins_gp_value` rounds down to zero."""
+    coin of a small amount that `coins_gp_value` rounds down to zero. For a
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`, these are the coins that left the purse,
+    before the change in `change` came back."""
+    change: Coins = Coins()
+    """The change that came back into the purse, by denomination, for a
+    [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins] by `value_cp`. The member paid the value of `coins` less the
+    value of `change`, so a payment of 5 sp from a purse of gold has 1 gp in `coins` and 1 ep here. It's empty for a
+    removal of items, for a removal of named coins, for a payment that needed no change, and on an event that
+    osrlib 2.16.0 or earlier wrote."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
     """What to call one of each item in `item_ids`, keyed by the same id, such as
     `{"torch": "torch", "magic-item-0003": "potion"}`. Each name is the name that

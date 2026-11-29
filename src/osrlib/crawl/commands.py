@@ -4197,11 +4197,22 @@ class RemoveItem(Command):
 class RemoveCoins(Command):
     """Referee: take coins out of a member's purse, the inverse of [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
 
-    Use it to charge a price or a toll. The session takes exactly the coins you name. It
-    doesn't make change between denominations, so a member who has gold but no silver can't
-    pay a toll in silver. Convert the price to coins the member has before you send the
-    command. This command is legal in every mode, `game_over` and `victory` included. It makes no draws
-    and takes no time.
+    Use it to charge a price, a toll, or a bribe. Set exactly one of two fields:
+
+    - `coins` takes exactly the coins you name. It doesn't make change between denominations, so a member who has gold
+      but no silver can't pay 5 sp this way.
+    - `value_cp` takes a value in copper pieces from whatever coins the member carries, and makes change. The purse
+      pays with its smallest coins first and takes the change back as the fewest coins, as
+      [`CoinPurse.spend`][osrlib.core.items.CoinPurse.spend] does for a purchase. A member with 10 gp who pays
+      `value_cp=50`, the value of 5 sp, pays 1 gp and gets 1 ep back. Write a toll in an adventure document this
+      way, because you can't know which coins the party will carry.
+
+    Change can leave the member carrying more coins than before, because the fewest coins worth the change can
+    outnumber the coins paid. Each coin weighs 1, so a payment can add weight, and it can make a bag of holding take
+    treasure and identify it, as any command can that leaves more than 600 coins of treasure outside the member's
+    identified bags.
+
+    This command is legal in every mode, `game_over` and `victory` included. It makes no draws and takes no time.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4210,9 +4221,20 @@ class RemoveCoins(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than
           `coins` asks for.
+        - `items.coins.insufficient_value` - the purse is worth less than `value_cp`.
 
     Events:
-        [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins' value.
+        [`ItemsRemovedEvent`][osrlib.crawl.events.ItemsRemovedEvent] with the coins that left the purse, and, for a
+        payment by `value_cp`, the change that came back.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import RemoveCoins
+
+        toll = RemoveCoins(character_id="@first", value_cp=50)  # 5 sp, paid from any coins
+        print(toll.model_dump(mode="json", exclude={"source"}))
+        # {'command_type': 'remove_coins', 'character_id': '@first', 'coins': None, 'value_cp': 50}
+        ```
     """
 
     command_type: Literal["remove_coins"] = "remove_coins"
@@ -4224,9 +4246,19 @@ class RemoveCoins(Command):
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
     with member ids before it issues the command."""
-    coins: Coins
-    """The coins to take, by denomination. The purse must have at least this many coins of each
-    denomination."""
+    coins: Coins | None = None
+    """The coins to take, by denomination, or `None` when `value_cp` sets the price. The purse must have at least
+    this many coins of each denomination."""
+    value_cp: int | None = Field(default=None, ge=1, le=100_000_000)
+    """The price in copper pieces, from 1 to 100,000,000 (1,000,000 gp), or `None` when `coins` names the coins. A gold
+    piece is 100 cp, a silver piece 10 cp, and an electrum piece 50 cp. The purse must be worth at least this much,
+    and it makes change."""
+
+    @model_validator(mode="after")
+    def _coins_or_value(self) -> RemoveCoins:
+        if (self.coins is None) == (self.value_cp is None):
+            raise ValueError("set exactly one of coins or value_cp")
+        return self
 
 
 class SetCarryingTreasure(Command):

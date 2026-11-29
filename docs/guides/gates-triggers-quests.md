@@ -103,6 +103,8 @@ Because character IDs are assigned per session, consequence commands that target
 - [`FIRST_LIVING_SELECTOR`][osrlib.crawl.triggers.FIRST_LIVING_SELECTOR] (`"@first"`): targets the first living party member in marching order.
 - [`CARRIER_SELECTOR`][osrlib.crawl.triggers.CARRIER_SELECTOR] (`"@carrier"`, valid only on `RemoveItem`): targets the first living member in marching order carrying that item.
 
+Write a toll or a bribe as a `RemoveCoins` with `value_cp`, the price in copper pieces, rather than with `coins`. You can't know which coins the party will carry, and `coins` takes exactly the denominations it names, so a member with only gold can't pay `coins=Coins(sp=5)`. `RemoveCoins(character_id="@first", value_cp=50)` takes 5 sp worth from the first living member's coins, smallest coins first, and gives the change back as the fewest coins. The session refuses it with `items.coins.insufficient_value` only when the member's whole purse is worth less.
+
 The two narrative beats target different audiences: `narrative.fired` attaches to `TriggerFiredEvent` (`Visibility.REFEREE`), whereas `narrative.journal` creates a player-visible journal entry exposed in [`PlayerView`][osrlib.crawl.views.PlayerView].
 
 ### When a consequence fails

@@ -2643,9 +2643,23 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
     purse = member.inventory.purse
+    if command.value_cp is not None:
+        if purse.value_cp < command.value_cp:
+            return [
+                Rejection(
+                    code="items.coins.insufficient_value",
+                    params={"character": command.character_id, "value_cp": command.value_cp},
+                )
+            ], []
+        paid, change = purse._pay_cp(command.value_cp)
+        return [], [
+            ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=paid.value_gp, coins=paid, change=change)
+        ]
+    # The command's validator sets exactly one of the two fields.
+    coins = command.coins or Coins()
     denominations = ("pp", "gp", "ep", "sp", "cp")
     for denomination in denominations:
-        if getattr(command.coins, denomination) > getattr(purse, denomination):
+        if getattr(coins, denomination) > getattr(purse, denomination):
             # The purse pays in the coins named or not at all: no change is made from
             # another denomination.
             return [
@@ -2655,10 +2669,8 @@ def _handle_remove_coins(session: GameSession, command: RemoveCoins) -> tuple[li
                 )
             ], []
     for denomination in denominations:
-        setattr(purse, denomination, getattr(purse, denomination) - getattr(command.coins, denomination))
-    return [], [
-        ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=command.coins.value_gp, coins=command.coins)
-    ]
+        setattr(purse, denomination, getattr(purse, denomination) - getattr(coins, denomination))
+    return [], [ItemsRemovedEvent(character_id=_member_id(member), coins_gp_value=coins.value_gp, coins=coins)]
 
 
 def _handle_set_carrying_treasure(
