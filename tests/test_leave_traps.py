@@ -13,6 +13,7 @@ south side of (2, 0) both lead to level 2, a single cell whose stairs come back 
 """
 
 import json
+import random
 
 import pytest
 from pydantic import ValidationError
@@ -52,6 +53,7 @@ from osrlib.crawl.dungeon import (
 from osrlib.crawl.events import PartyMovedEvent, TrapEvent, player_copy
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import load_game, save_game
+from world_pairs import run_pair
 
 EAST, WEST, SOUTH = Direction.EAST, Direction.WEST, Direction.SOUTH
 HALL = "keep:1:hall"
@@ -376,3 +378,32 @@ def test_a_level_without_a_leave_trap_rolls_nothing_on_the_way_out():
     session = keep_session(TrapSpec(kind="room", trigger="enter", chance_in_six=6, effect=TrapEffect()))
     place(session, 2)
     assert not spring_rolls(session.execute(MoveParty(direction=EAST)))
+
+
+# Pairs of worlds: a hall with a leave trap and one without.
+
+
+def _met(*results) -> bool:
+    """A command met the trap when either world rolled its spring die or reported it."""
+    return any(
+        isinstance(event, TrapEvent) or getattr(event, "kind", None) == "trap_spring"
+        for result in results
+        for event in result.events
+    )
+
+
+@pytest.mark.parametrize("trap", [leave_trap(chance_in_six=2), leave_trap(chance_in_six=2, resets=True)])
+def test_a_leave_trap_shows_the_players_nothing_until_the_party_meets_it(trap):
+    pool = [
+        MoveParty(direction=EAST),
+        MoveParty(direction=WEST),
+        *(Search(character_id=f"character-000{n}", kind="room_traps") for n in range(1, 5)),
+    ]
+    stops: dict[str, int] = {}
+    for seed in range(1, 31):
+        first, second = keep_session(trap, seed=seed), keep_session(None, seed=seed)
+        rng = random.Random(seed)
+        outcome = run_pair(first, second, [rng.choice(pool) for _ in range(16)], meets=_met, check_reload=seed % 6 == 0)
+        key = outcome.stopped_at or "identical to the end"
+        stops[key] = stops.get(key, 0) + 1
+    assert all(key == "identical to the end" or key.startswith("MoveParty") or "Search" in key for key in stops)

@@ -1,0 +1,1071 @@
+{
+ "engine_version": "2.17.0",
+ "kind": "save",
+ "payload": {
+  "adventure": {
+   "description": "A yard of traps.",
+   "dungeons": [
+    {
+     "id": "yard",
+     "levels": [
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           2,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [],
+         "id": "pit",
+         "name": "Pit",
+         "trap": {
+          "affects": "triggerer",
+          "chance_in_six": 6,
+          "effect": {
+           "condition": null,
+           "condition_duration_amount": null,
+           "condition_duration_dice": null,
+           "condition_duration_unit": null,
+           "damage_dice": "1d2",
+           "fall_feet": null,
+           "kills": false,
+           "manual": null,
+           "poison": false,
+           "save": null,
+           "transition": null,
+           "volley_dice": null
+          },
+          "kind": "room",
+          "resets": false,
+          "trigger": "enter"
+         },
+         "treasure": null
+        },
+        {
+         "cells": [
+          [
+           4,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [],
+         "id": "vault",
+         "name": "Vault",
+         "trap": null,
+         "treasure": null
+        },
+        {
+         "cells": [
+          [
+           1,
+           1
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [
+          {
+           "cell": [
+            1,
+            1
+           ],
+           "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 0,
+            "pp": 0,
+            "sp": 0
+           },
+           "description": "A chest.",
+           "guarded": true,
+           "hidden": false,
+           "id": "chest",
+           "item_ids": [],
+           "kind": "treasure_cache",
+           "magic_item_ids": [],
+           "magic_items": [],
+           "referee_notes": "",
+           "trap": null,
+           "valuables": []
+          }
+         ],
+         "id": "store",
+         "name": "Store",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "1,1:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "4,0:west": {
+         "door": {
+          "key_item_id": null,
+          "kind": "normal",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false,
+          "wizard_lock_level": null
+         },
+         "kind": "door"
+        }
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "features": [],
+       "guidance": "",
+       "height": 2,
+       "light": "dark",
+       "number": 1,
+       "transitions": [],
+       "wandering": {
+        "chance_in_six": 0,
+        "enabled": true,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 5
+      }
+     ],
+     "name": "Yard"
+    }
+   ],
+   "hooks": [],
+   "items": [],
+   "monsters": [],
+   "name": "The Yard",
+   "party": null,
+   "quests": [],
+   "spells": [],
+   "town": {
+    "description": "",
+    "healing_prices": {},
+    "name": "Startingdale",
+    "services": [],
+    "travel_turns": {
+     "yard": 1
+    }
+   },
+   "triggers": []
+  },
+  "allocator": {
+   "counters": {
+    "character": 4,
+    "effect": 2
+   }
+  },
+  "battle": null,
+  "clock_rounds": 300,
+  "command_log": [
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "torch",
+    "quantity": 40,
+    "source": null,
+    "spell_ids": []
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "tinder_box",
+    "quantity": 40,
+    "source": null,
+    "spell_ids": []
+   },
+   {
+    "command_type": "enter_dungeon",
+    "dungeon_id": "yard",
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "light_source",
+    "item_id": "torch",
+    "source": null,
+    "until_lit": false
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "light_source",
+    "item_id": "torch",
+    "source": null,
+    "until_lit": false
+   },
+   {
+    "command_type": "place_party",
+    "location": {
+     "dungeon_id": "yard",
+     "facing": "east",
+     "kind": "dungeon",
+     "level_number": 1,
+     "position": [
+      1,
+      0
+     ]
+    },
+    "source": null
+   },
+   {
+    "command_type": "move_party",
+    "direction": "east",
+    "source": null
+   },
+   {
+    "command_type": "move_party",
+    "direction": "west",
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "light_source",
+    "item_id": "torch",
+    "source": null,
+    "until_lit": false
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "search",
+    "kind": "room_traps",
+    "source": null
+   },
+   {
+    "character_id": "character-0002",
+    "command_type": "search",
+    "kind": "room_traps",
+    "source": null
+   },
+   {
+    "character_id": "character-0003",
+    "command_type": "search",
+    "kind": "room_traps",
+    "source": null
+   },
+   {
+    "character_id": "character-0004",
+    "command_type": "search",
+    "kind": "room_traps",
+    "source": null
+   }
+  ],
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "dungeon_state": {
+   "doors": {},
+   "emptied_caches": [],
+   "entry_checked_area": null,
+   "entry_found_away": null,
+   "explored": {
+    "yard:1": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      2,
+      0
+     ]
+    ]
+   },
+   "found_caches": [],
+   "found_transitions": [],
+   "found_traps": [],
+   "found_tricks": [],
+   "generated_caches": {},
+   "generated_lair_hoards": [],
+   "generated_treasure_areas": [],
+   "inspect_attempts": {},
+   "keyed_groups": {},
+   "listen_attempts": {},
+   "location": {
+    "dungeon_id": "yard",
+    "facing": "west",
+    "kind": "dungeon",
+    "level_number": 1,
+    "position": [
+     1,
+     0
+    ]
+   },
+   "lock_failures": {},
+   "piles": {},
+   "removal_attempts": {},
+   "removed_traps": [],
+   "reset_traps": [],
+   "resolved_encounters": [],
+   "search_attempts": {
+    "cell:yard:1:1,0:room_traps": [
+     "character-0001",
+     "character-0002",
+     "character-0003",
+     "character-0004"
+    ]
+   },
+   "seen": {
+    "yard:1": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      0
+     ],
+     [
+      3,
+      0
+     ]
+    ]
+   },
+   "sprung_traps": [
+    "yard:1:pit"
+   ],
+   "trap_doors": {},
+   "unnoticed_traps": []
+  },
+  "encounter": null,
+  "event_log": [
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch"
+    ],
+    "item_names": {
+     "torch": "torch"
+    },
+    "item_names_plural": {
+     "torch": "torches"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box",
+     "tinder_box"
+    ],
+    "item_names": {
+     "tinder_box": "tinder box"
+    },
+    "item_names_plural": {
+     "tinder_box": "tinder boxes"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "code": "exploration.location.entered",
+    "display_name": "Yard",
+    "dungeon_id": null,
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "yard",
+    "location_kind": "dungeon",
+    "narrative": null,
+    "transition_ref": null,
+    "via": "entrance",
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.light.failed",
+    "event_type": "light",
+    "rounds": null,
+    "source": "torch",
+    "stopped_by": null,
+    "tries": null,
+    "visibility": "player"
+   },
+   {
+    "code": "effects.effect.attached",
+    "effect_id": "effect-0001",
+    "event_type": "effect_attached",
+    "expires_round": 421,
+    "kind": "light",
+    "target_ref": "character-0001",
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.light.lit",
+    "event_type": "light",
+    "rounds": null,
+    "source": "torch",
+    "stopped_by": null,
+    "tries": null,
+    "visibility": "player"
+   },
+   {
+    "code": "exploration.party.placed",
+    "event_type": "party_moved",
+    "facing": "east",
+    "narrative": null,
+    "visibility": "player",
+    "x": 1,
+    "y": 0
+   },
+   {
+    "code": "exploration.party.moved",
+    "event_type": "party_moved",
+    "facing": "east",
+    "narrative": null,
+    "visibility": "player",
+    "x": 2,
+    "y": 0
+   },
+   {
+    "code": "exploration.location.entered",
+    "display_name": "",
+    "dungeon_id": "yard",
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "pit",
+    "location_kind": "area",
+    "narrative": null,
+    "transition_ref": null,
+    "via": null,
+    "visibility": "player"
+   },
+   {
+    "chance": 6,
+    "character_id": null,
+    "code": "exploration.detection.rolled",
+    "event_type": "detection_rolled",
+    "kind": "trap_spring",
+    "passed": true,
+    "roll": 1,
+    "visibility": "referee"
+   },
+   {
+    "area_handle": "area:f29021507c20daefb5e9003fb19d65bd0142294632c84cc828803b47bc0f8321",
+    "character_id": "character-0001",
+    "code": "exploration.trap.sprung",
+    "direction": null,
+    "event_type": "trap",
+    "feature_id": null,
+    "trap_ref": "yard:1:pit",
+    "visibility": "player"
+   },
+   {
+    "amount": 1,
+    "attacker_id": null,
+    "code": "combat.damage.dealt",
+    "event_type": "damage_dealt",
+    "keys": [],
+    "non_regenerable": false,
+    "rolls": [
+     1
+    ],
+    "target_id": "character-0001",
+    "visibility": "player"
+   },
+   {
+    "code": "combat.state.hit_points",
+    "current_hp": 5,
+    "event_type": "hit_points_reported",
+    "max_hp": 6,
+    "target_id": "character-0001",
+    "visibility": "referee"
+   },
+   {
+    "code": "exploration.party.moved",
+    "event_type": "party_moved",
+    "facing": "west",
+    "narrative": null,
+    "visibility": "player",
+    "x": 1,
+    "y": 0
+   },
+   {
+    "code": "effects.effect.attached",
+    "effect_id": "effect-0002",
+    "event_type": "effect_attached",
+    "expires_round": 422,
+    "kind": "light",
+    "target_ref": "character-0001",
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.light.lit",
+    "event_type": "light",
+    "rounds": null,
+    "source": "torch",
+    "stopped_by": null,
+    "tries": null,
+    "visibility": "player"
+   },
+   {
+    "chance": 1,
+    "character_id": "character-0001",
+    "code": "exploration.detection.rolled",
+    "event_type": "detection_rolled",
+    "kind": "room_traps",
+    "passed": false,
+    "roll": 5,
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.search.nothing",
+    "event_type": "search_completed",
+    "feature_ids": [],
+    "finds": [],
+    "found": [],
+    "kind": "room_traps",
+    "visibility": "player"
+   },
+   {
+    "chance": 1,
+    "character_id": "character-0002",
+    "code": "exploration.detection.rolled",
+    "event_type": "detection_rolled",
+    "kind": "room_traps",
+    "passed": false,
+    "roll": 4,
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0002",
+    "code": "exploration.search.nothing",
+    "event_type": "search_completed",
+    "feature_ids": [],
+    "finds": [],
+    "found": [],
+    "kind": "room_traps",
+    "visibility": "player"
+   },
+   {
+    "chance": 0,
+    "code": "exploration.wandering.checked",
+    "encounter": false,
+    "event_type": "wandering_check",
+    "roll": null,
+    "visibility": "referee"
+   },
+   {
+    "chance": 1,
+    "character_id": "character-0003",
+    "code": "exploration.detection.rolled",
+    "event_type": "detection_rolled",
+    "kind": "room_traps",
+    "passed": false,
+    "roll": 3,
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0003",
+    "code": "exploration.search.nothing",
+    "event_type": "search_completed",
+    "feature_ids": [],
+    "finds": [],
+    "found": [],
+    "kind": "room_traps",
+    "visibility": "player"
+   },
+   {
+    "chance": 1,
+    "character_id": "character-0004",
+    "code": "exploration.detection.rolled",
+    "event_type": "detection_rolled",
+    "kind": "room_traps",
+    "passed": false,
+    "roll": 6,
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0004",
+    "code": "exploration.search.nothing",
+    "event_type": "search_completed",
+    "feature_ids": [],
+    "finds": [],
+    "found": [],
+    "kind": "room_traps",
+    "visibility": "player"
+   },
+   {
+    "chance": 0,
+    "code": "exploration.wandering.checked",
+    "encounter": false,
+    "event_type": "wandering_check",
+    "roll": null,
+    "visibility": "referee"
+   }
+  ],
+  "exploration": {
+   "alerted_areas": [],
+   "heard_areas": [],
+   "last_prepared_sleep": {},
+   "noise_since_check": false,
+   "odometer_thirds": 0,
+   "provisions_day": 0,
+   "sleep_count": 0,
+   "turns_since_rest": 4,
+   "wandering_counter": 0
+  },
+  "fired_triggers": [],
+  "flags": {},
+  "journal": [],
+  "ledger": {
+   "effects": [
+    {
+     "attached_round": 61,
+     "caster_level": null,
+     "definition": {
+      "condition": null,
+      "dispellable": false,
+      "duration_amount": 6,
+      "duration_dice": null,
+      "duration_unit": "turn",
+      "expiry": null,
+      "kind": "light",
+      "modifiers": [],
+      "params": {
+       "brightness": "flame",
+       "light_radius_feet": 30,
+       "source": "torch"
+      },
+      "permanent": false,
+      "stacking": "stack",
+      "tick": null,
+      "tick_interval_rounds": 1
+     },
+     "effect_id": "effect-0001",
+     "expires_round": 421,
+     "state": {},
+     "target_ref": "character-0001"
+    },
+    {
+     "attached_round": 62,
+     "caster_level": null,
+     "definition": {
+      "condition": null,
+      "dispellable": false,
+      "duration_amount": 6,
+      "duration_dice": null,
+      "duration_unit": "turn",
+      "expiry": null,
+      "kind": "light",
+      "modifiers": [],
+      "params": {
+       "brightness": "flame",
+       "light_radius_feet": 30,
+       "source": "torch"
+      },
+      "permanent": false,
+      "stacking": "stack",
+      "tick": null,
+      "tick_interval_rounds": 1
+     },
+     "effect_id": "effect-0002",
+     "expires_round": 422,
+     "state": {},
+     "target_ref": "character-0001"
+    }
+   ]
+  },
+  "listener_state": {},
+  "master_seed": 3,
+  "mode": "exploring",
+  "monsters": [],
+  "npcs": [],
+  "party": {
+   "columns": null,
+   "members": [
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "fighter",
+     "conditions": [],
+     "current_hp": 5,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0001",
+     "inventory": {
+      "items": [
+       {
+        "instance_type": "item",
+        "quantity": 38,
+        "template": {
+         "capacity_coins": null,
+         "combat": {
+          "damage": "1d4",
+          "missile_ranges": null,
+          "qualities": [
+           "melee"
+          ]
+         },
+         "cost_gp": 1,
+         "display_name": "torch",
+         "display_name_plural": "torches",
+         "id": "torch",
+         "item_type": "gear",
+         "lot_size": 6,
+         "name": "Torches (6)",
+         "overrides_applied": [
+          "display_name",
+          "display_name_plural"
+         ],
+         "params": {
+          "brightness": "flame",
+          "burn_turns": 6,
+          "light_radius_feet": 30
+         }
+        }
+       },
+       {
+        "instance_type": "item",
+        "quantity": 40,
+        "template": {
+         "capacity_coins": null,
+         "combat": null,
+         "cost_gp": 3,
+         "display_name": "tinder box",
+         "display_name_plural": "tinder boxes",
+         "id": "tinder_box",
+         "item_type": "gear",
+         "lot_size": 1,
+         "name": "Tinder box (flint & steel)",
+         "overrides_applied": [],
+         "params": {
+          "light_chance_in_six": 2
+         }
+        }
+       }
+      ],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Brakk",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "thief",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0002",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Sable",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "cleric",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0003",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Wynn",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 13
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "magic_user",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0004",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Elara",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [
+      "sleep"
+     ],
+     "stat_modifiers": [],
+     "xp": 0
+    }
+   ]
+  },
+  "quests": {},
+  "rng_streams": {
+   "effects": {
+    "inc": 196147710229597655513458976217172179173,
+    "state": 248976358720910864848364700491886267593
+   },
+   "exploration": {
+    "inc": 335221549996428375625695780305058904151,
+    "state": 205302065253193427200202870533291462900
+   },
+   "wandering": {
+    "inc": 283497735405658998986713913489944345971,
+    "state": 210194919797396748385011098003295108577
+   }
+  },
+  "ruleset": {
+   "ability_score_method": "3d6",
+   "aoe_friendly_fire": true,
+   "back_stab_needs_both_skills": true,
+   "deprivation_penalties": false,
+   "encumbrance": "basic",
+   "failed_trap_removal_springs": true,
+   "formation_width_limit": true,
+   "hd5_counts_as_magical": false,
+   "hp_reroll_at_first_level": false,
+   "individual_initiative": false,
+   "magic_item_death_save": true,
+   "max_hp_at_first_level": false,
+   "thac0_arithmetic": false,
+   "variable_weapon_damage": true,
+   "weapon_reload": false,
+   "xp_award_timing": "on_return"
+  },
+  "treasure_snapshot_cp": 0
+ },
+ "schema_version": 4
+}

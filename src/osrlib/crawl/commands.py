@@ -5595,10 +5595,11 @@ class SetTrapState(Command):
     - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
       [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    The player view shows the current state of every trap the party knows of, for all three states,
-    and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has
-    found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap
-    the party knows of changes what the players see at once:
+    The player view shows, for each trap the party knows of, the state the party last learned, from a
+    spring, a find, a removal, or a referee ruling it witnessed, and it shows nothing about a trap the
+    party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or
+    removed it. So a ruling on a trap the party knows of that the party witnesses, which is the
+    default, changes what the players see at once:
 
     - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
     - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
@@ -5610,14 +5611,27 @@ class SetTrapState(Command):
       `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
 
     A ruling on a trap the party doesn't know of changes nothing the players can see, and no
-    attempt comes back. A search or an inspection can't find a trap this command disarmed or sprang,
-    as neither can find a trap that has sprung. The command isn't a way to reset a known trap in
-    secret, because the players see the reset.
+    attempt comes back, whether or not the party witnesses it. A search or an inspection can't find a
+    trap this command disarmed or sprang, as neither can find a trap that has sprung.
 
-    Setting the state the trap already has changes nothing and emits no event. The exception is
-    `"armed"` on an armed trap that the party knows of: one it has found, or one that resets and has
-    sprung in play, which armed itself again. The party forgets it, the attempts come back, and the
-    command emits its event.
+    To change a known trap in secret, such as keepers who reset a pit the party sprang, set `witnessed`
+    to `False`. The trap's true state changes, and play resolves from it: a re-armed pit rolls when the
+    party next walks in. Nothing the players see changes. The player view and the refusals of
+    `RemoveTreasureTrap` go on answering from what the party last learned, which
+    [`DungeonState.trap_beliefs`][osrlib.crawl.dungeon.DungeonState.trap_beliefs] keeps, no attempt comes
+    back, and the party keeps where it found the trap. The party learns the true state when it meets
+    the trap: the trap springs, a member who hasn't tried finds it with a `Search` or an
+    `InspectTreasure`, a thief's `RemoveTreasureTrap` reaches it, or a witnessed `SetTrapState` rules on
+    it. A pass over the trap that doesn't spring teaches nothing, because the spring roll is the
+    referee's. Arming a trap the party has found, without the party seeing it, changes nothing, because
+    the trap is armed already and the party still knows where it is.
+
+    Setting the state the trap already has changes nothing and emits no event. There are two
+    exceptions. `"armed"` on an armed trap that the party knows of, one it has found or one that resets
+    and has sprung in play, which armed itself again: the party forgets it, the attempts come back,
+    and the command emits its event. And a witnessed ruling on a trap whose state changed without the
+    party seeing it: the party learns the trap's true state, an arming gives back the attempts as
+    above, and the command emits its event.
 
     An adventure document can contain this command as an authored consequence, so a trigger can
     set a trap's state when a flag is set.
@@ -5652,6 +5666,12 @@ class SetTrapState(Command):
     instead. It's the authored id, not the `feature:` handle that the player view shows."""
     state: Literal["armed", "disarmed", "sprung"]
     """The state to put the trap in: `"armed"`, `"disarmed"`, or `"sprung"`. It has no default."""
+    witnessed: bool = True
+    """Whether the party sees the change. Leave it `True` for a ruling the table watches, such as a party wedging a
+    pressure plate: the player view shows the trap's new state at once. Set it `False` for a change made out of the
+    party's sight, such as keepers who reset a pit the party sprang: the player view and the refusals go on showing
+    what the party last learned until the party meets the trap again. It matters only for a trap the party knows of,
+    because a ruling on a trap the party doesn't know of shows the players nothing either way."""
 
     @model_validator(mode="after")
     def _area_or_feature(self) -> SetTrapState:

@@ -27,6 +27,7 @@ from osrlib.crawl.dungeon import (
     Position,
     TrapSpec,
     _edge_ref_parts,
+    _learn_trap,
     edge_ref,
     step,
 )
@@ -116,7 +117,8 @@ def _spring_check(
     `feature_id`, a room's caller passes the area's `area:` handle as `area_handle`, and a door's caller
     passes the side of the door it opened as `direction`. The sprung event includes each one passed.
     A trap that springs is recorded in `sprung_traps`, or in `reset_traps` when it resets, so it rolls
-    again at the next trigger and the player view still knows the party saw it go off.
+    again at the next trigger and the player view still knows the party saw it go off. The players see it spring, so
+    what they believed about it gives way to what it is.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -127,6 +129,7 @@ def _spring_check(
     ]
     if check.passed:
         state = session.dungeon_state
+        _learn_trap(state, trap_ref)
         if not trap.resets:
             state.sprung_traps.append(trap_ref)
         elif trap_ref not in state.reset_traps:

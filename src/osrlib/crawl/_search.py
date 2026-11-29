@@ -28,7 +28,18 @@ from osrlib.crawl._party_location import (
 from osrlib.crawl._party_members import _weakened_rejection
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import InspectTreasure, RemoveTreasureTrap, Search
-from osrlib.crawl.dungeon import AreaSpec, Direction, EdgeKind, Position, _edge_ref_parts, cell_ref, edge_ref, step
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    EdgeKind,
+    Position,
+    _edge_ref_parts,
+    _known_trap_state,
+    _learn_trap,
+    cell_ref,
+    edge_ref,
+    step,
+)
 from osrlib.crawl.events import DetectionRolledEvent, SearchCompletedEvent, SearchFind, TrapEvent
 
 
@@ -276,6 +287,7 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
             trap_ref = _area_ref(session, candidate.id)
             if trap_ref not in (*state.found_traps, *state.sprung_traps, *state.removed_traps):
                 state.found_traps.append(trap_ref)
+                _learn_trap(state, trap_ref)
                 if direction_found is not None:
                     # A door trap is recorded at its door. A threshold trap is recorded at the side it was found
                     # across, which tells the view the cell beyond holds the trap.
@@ -440,6 +452,7 @@ def _handle_inspect_treasure(session, command: InspectTreasure) -> tuple[list[Re
     )
     if result.passed and trapped and ref not in state.found_traps:
         state.found_traps.append(ref)
+        _learn_trap(state, ref)
         events.append(
             TrapEvent(code="exploration.trap.found", trap_ref=ref, character_id=member.id, feature_id=target.public_id)
         )
@@ -473,7 +486,9 @@ def _remove_trap_place(readings: _Readings, feature_id: str) -> tuple[Any, tuple
         or target.ref not in state.found_traps
     ):
         return None, unknown, ()
-    if target.ref in state.removed_traps or target.ref in state.sprung_traps:
+    # The party's belief answers, not the trap's true state, so a trap that changed while the party wasn't looking
+    # reads as the party last saw it.
+    if _known_trap_state(state, target.ref) in ("removed", "sprung"):
         return target, (Rejection(code="exploration.trap.already_resolved", params={"feature": feature_id}),), ()
     return target, (), state.removal_attempts.get(target.ref, ())
 
@@ -537,7 +552,16 @@ def _handle_remove_treasure_trap(session, command: RemoveTreasureTrap) -> tuple[
             character_id=member.id, kind="treasure_traps", chance=result.chance, roll=result.roll, passed=result.passed
         )
     ]
-    if result.passed:
+    if ref in state.removed_traps or ref in state.sprung_traps:
+        # The party believes the trap is there, but it changed while the party wasn't looking. The roll stands as for
+        # any attempt, so the change never moves a draw, and its result is ignored: the thief finds no trap to take
+        # out, and the players now know it's gone.
+        _learn_trap(state, ref)
+        events.append(
+            SearchCompletedEvent(code="exploration.search.nothing", character_id=member.id, kind="treasure_traps")
+        )
+    elif result.passed:
+        _learn_trap(state, ref)
         state.removed_traps.append(ref)
         events.append(
             TrapEvent(
@@ -545,6 +569,7 @@ def _handle_remove_treasure_trap(session, command: RemoveTreasureTrap) -> tuple[
             )
         )
     elif not session.ruleset.failed_trap_removal_springs:
+        _learn_trap(state, ref)
         # RAW says only "attempted once per trap". With failed_trap_removal_springs off, a
         # failure leaves the trap armed and found, and only this thief is barred from retrying.
         events.append(
@@ -558,6 +583,7 @@ def _handle_remove_treasure_trap(session, command: RemoveTreasureTrap) -> tuple[
     else:
         # With failed_trap_removal_springs on (the default), a failed removal springs the trap
         # on the thief, the classic reading. RAW says only "attempted once per trap".
+        _learn_trap(state, ref)
         state.sprung_traps.append(ref)
         events.append(
             TrapEvent(code="exploration.trap.sprung", trap_ref=ref, character_id=member.id, feature_id=target.public_id)

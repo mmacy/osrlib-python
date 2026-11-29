@@ -2478,6 +2478,45 @@ def _pile_goods(
     return goods
 
 
+def _records_trap_state(state: DungeonState, ref: str) -> Literal["found", "sprung", "removed"] | None:
+    """The `trap_state` that a trap's records show, before any belief: what the party would see if it had seen it all.
+
+    A trap that a referee disarmed or sprang before the party knew of it shows nothing. A removed trap shows
+    `"removed"`, a sprung one `"sprung"`, a found one `"found"`, and a resetting trap the party saw go off `"sprung"`.
+    """
+    if ref in state.unnoticed_traps:
+        return None
+    if ref in state.removed_traps:
+        return "removed"
+    if ref in state.sprung_traps:
+        return "sprung"
+    if ref in state.found_traps:
+        return "found"
+    if ref in state.reset_traps:
+        # A trap that resets armed itself again, but the party saw it go off.
+        return "sprung"
+    return None
+
+
+def _known_trap_state(state: DungeonState, ref: str) -> Literal["found", "sprung", "removed"] | None:
+    """The state of a trap as the party last learned it, or `None` for a trap the party doesn't know of.
+
+    It's the one answer to what the players have been told about a trap: the player view's `trap_state` on an area,
+    an edge, and a feature reads it, and so do the refusals of `RemoveTreasureTrap`. An entry in
+    `DungeonState.trap_beliefs` is what the party last learned about a trap that changed while it wasn't looking, and
+    it comes first. Without one, the records show it.
+    """
+    belief = state.trap_beliefs.get(ref)
+    if belief is not None:
+        return belief
+    return _records_trap_state(state, ref)
+
+
+def _learn_trap(state: DungeonState, ref: str) -> None:
+    """Drop the party's belief about a trap once the players see its true state: it sprang, or the party found it."""
+    state.trap_beliefs.pop(ref, None)
+
+
 class DungeonState(_Model):
     """Everything that play has changed in the dungeons: the overlay the session keeps beside the content.
 
@@ -2522,6 +2561,7 @@ class DungeonState(_Model):
         trap_doors: The edges at which the party learned of a room trap from outside its area.
         unnoticed_traps: Traps a referee disarmed or sprang before the party knew of them.
         reset_traps: Room traps that sprang in play and armed themselves again.
+        trap_beliefs: What the party last learned about each trap whose state changed while it wasn't looking.
         found_tricks: Construction tricks the party has found.
         found_caches: Hidden caches the party has found.
         found_transitions: Hidden transitions the party has found.
@@ -2606,6 +2646,19 @@ class DungeonState(_Model):
     [`SetTrapState`][osrlib.crawl.commands.SetTrapState] springs or disarms it. A trap here and in none of those
     still rolls when the party triggers it, and the player view shows it as `"sprung"`. A `SetTrapState` that
     arms a trap the party knows of takes it off this list. A save from osrlib 2.16.0 or earlier has none."""
+    trap_beliefs: dict[str, Literal["found", "sprung", "removed"]] = {}
+    """What the party last learned about each trap whose true state has changed since without the party seeing it,
+    as `trap_state` values keyed by the trap's area or feature reference.
+
+    A referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] with `witnessed=False` changes a trap the party
+    knows of without the players seeing it, like keepers who reset a pit the party sprang. The true state goes in the
+    other records, which play reads, and the state the player view showed before the change goes here, which the
+    player view and the refusals of [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] read. A trap
+    has an entry only while the two differ. The entry goes when the party meets the trap again and the players see
+    what it is now: it springs, a [`Search`][osrlib.crawl.commands.Search] or an
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] finds it, a thief's `RemoveTreasureTrap` reaches it,
+    the party sees a found trap on a cache fail to fire when it opens the cache, or a `SetTrapState` that the party
+    witnesses rules on it. A save from osrlib 2.18.0 or earlier has none."""
     found_tricks: list[str] = []
     """The construction tricks the party has found with a
     [`Search`][osrlib.crawl.commands.Search] for construction, as feature references."""
