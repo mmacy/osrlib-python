@@ -2584,7 +2584,7 @@ class BattleCandidate(_Model):
     - A spell is a `cast` with `spell_id`, `spell_mode`, and `reversed`. Use `target_group_id` for a
       spell aimed at a group, and `targets` for one aimed at a member, a monster, or an NPC. Judge an
       area spell both ways: at group ids in `target_group_id`, and at member ids in `targets` for the
-      area centred on that member. So the judgements say on which side the session accepts the spell.
+      area centred on that member. The judgements then show on which side the session accepts the spell.
     - A potion given to another member, or a touch with an item such as a staff of healing, is a
       `use_item` with `item_id`, at member ids in `targets`.
     - Handing over an item is a `give_item` with `item_id`, at member ids in `targets`.
