@@ -611,6 +611,12 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     before a session's first accepted command whose party came in with such a bag, and that save loads with the
     bag identified.
 
+    Up to 2.18.0, a lantern's light stayed on the member a lantern left, so a save from 2.18.0 or before can hold a
+    lantern light on a member who carries no lantern for it. The call marks each such light as it loads. A marked
+    light burns on its holder until it runs out and lights the party as before, but it never moves with another
+    item, never goes out with one, and never counts against a lantern the member carries, so that lantern can still
+    be lit.
+
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
     but not its code. The next save writes the dict back out unchanged, so the log loses no

@@ -427,7 +427,7 @@ def _lanterns_carried(member) -> int:
 _NO_LANTERN = "no_lantern"
 """The key in a lantern light's effect state that marks a light with no lantern under it.
 
-Only a save from osrlib 2.17.0 or earlier can hold such a light, because those versions left a lantern's light on the
+Only a save from osrlib 2.18.0 or earlier can hold such a light, because those versions left a lantern's light on the
 member a lantern left. [`load_game`][osrlib.persistence.load_game] marks it, through `_mark_lights_without_lanterns`.
 A marked light keeps burning on its holder until it runs out, lights the party as any light does, and never moves,
 goes out with a lantern, or counts against a lantern the member carries."""
@@ -445,7 +445,7 @@ def _held_lanterns(session, member) -> list:
 def _mark_lights_without_lanterns(session) -> None:
     """Mark each lantern light that no lantern of its holder holds, the newest first, in a session just loaded.
 
-    A save from osrlib 2.17.0 or earlier can hold more lantern lights on a member than the lanterns they carry. Each
+    A save from osrlib 2.18.0 or earlier can hold more lantern lights on a member than the lanterns they carry. Each
     light beyond the member's lanterns gets `_NO_LANTERN` in its state, so a lantern the member carries, or picks up
     later, can still be lit. The call draws nothing and adds no event.
     """
