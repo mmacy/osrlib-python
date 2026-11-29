@@ -1,6 +1,6 @@
 """Negated conditions, counted flags, and the defeat outcome a trigger can require (#485).
 
-Before 2.17.0 an authored condition tested only equality or presence, a `monster_defeated` pattern matched a
+Before this change, an authored condition tested only equality or presence, a `monster_defeated` pattern matched a
 monster that fled or was turned as well as one that was killed, and the only way to count was a chain of once-only
 triggers listed in reverse order. These tests pin the additions that replace that chain:
 
@@ -29,6 +29,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     IncrementFlag,
     OpenDoor,
+    RemoveMember,
     ResolveBattleRound,
     SetFlag,
     SpawnMonsters,
@@ -138,6 +139,22 @@ class TestNegatedGate:
         assert opened.accepted, [rejection.code for rejection in opened.rejections]
 
 
+class TestNegatedItemIsNoQuestItem:
+    def test_a_member_carrying_the_item_a_negated_gate_refuses_can_leave_with_it(self):
+        session = GameSession.new(build_party(), gated_by_absence(), seed=7)
+        session.execute(GrantItem(character_id="character-0002", item_id="holy_water"))
+        assert session.execute(RemoveMember(character_id="character-0002")).accepted
+
+    def test_the_same_item_in_a_gate_that_wants_it_keeps_the_member(self):
+        wanted = gated_by_absence().model_dump(mode="json")
+        edge = wanted["dungeons"][0]["levels"][0]["edges"]["1,0:west"]
+        edge["door"]["requires"]["condition"]["negate"] = False
+        session = GameSession.new(build_party(), Adventure.model_validate(wanted), seed=7)
+        session.execute(GrantItem(character_id="character-0002", item_id="holy_water"))
+        refused = session.execute(RemoveMember(character_id="character-0002"))
+        assert [rejection.code for rejection in refused.rejections] == ["party.remove.carries_quest_item"]
+
+
 class TestFlagAtLeast:
     def test_it_holds_for_a_stored_whole_number_at_least_its_value(self):
         eight = FlagAtLeastCondition(key="skeletons", value=8)
@@ -190,6 +207,29 @@ class TestIncrementFlag:
             ("session.command.flag_not_a_count", {"key": "lever"})
         ]
         assert save_game(session) == before
+
+    def test_an_increment_past_the_largest_count_a_condition_can_test_is_refused_at_no_cost(self):
+        session = self.session()
+        session.execute(IncrementFlag(key="skeletons", by=1_000_000))
+        before = save_game(session)
+        refused = session.execute(IncrementFlag(key="skeletons"))
+        assert [(rejection.code, rejection.params) for rejection in refused.rejections] == [
+            ("session.command.flag_count_limit", {"key": "skeletons", "limit": 1_000_000})
+        ]
+        assert save_game(session) == before
+
+    def test_a_counter_trigger_past_the_limit_is_dropped_with_a_note(self):
+        counter = TriggerSpec(
+            id="count", when=FlagSetPattern(key="go"), consequences=(IncrementFlag(key="n", by=1_000_000),) * 2
+        )
+        adventure = build_adventure(wandering_chance=0).model_copy(update={"triggers": (counter,)})
+        session = GameSession.new(build_party(), adventure, seed=11)
+        session.register_listener(Interpreter(session))
+        result = session.execute(SetFlag(key="go", value=True))
+        assert [event.text for event in result.events if isinstance(event, NoteRecordedEvent)] == [
+            "trigger count: consequence 1 (increment_flag) dropped (session.command.flag_count_limit)"
+        ]
+        assert session.flags["n"] == 1_000_000
 
     @pytest.mark.parametrize("by", [0, -1, True, "1", 1_000_001])
     def test_by_is_a_whole_number_from_one_to_a_million(self, by):

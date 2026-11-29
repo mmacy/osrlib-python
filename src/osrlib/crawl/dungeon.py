@@ -1203,8 +1203,7 @@ class MagicItemSpec(_Model):
     [`FeatureSpec.magic_item_ids`][osrlib.crawl.dungeon.FeatureSpec.magic_item_ids].
 
     The item arrives unidentified, and the player view hides a stated scroll's spells until the scroll is
-    identified, exactly as it hides rolled ones. Added in osrlib 2.17.0. An older release ignores a cache's
-    `magic_items`, so the cache holds none of these items there.
+    identified, exactly as it hides rolled ones.
 
     Examples:
         ```python
@@ -1359,8 +1358,7 @@ class FeatureSpec(_Model):
     magic_items: tuple[MagicItemSpec, ...] = ()
     """Magic items in the cache with details the author states, like the spells on a scroll. See
     [`MagicItemSpec`][osrlib.crawl.dungeon.MagicItemSpec]. The party takes them after the items in
-    `magic_item_ids`, in the order you list them. The player view never shows a cache's contents. Added in
-    osrlib 2.17.0. An older release ignores the field, so the cache holds none of these items there."""
+    `magic_item_ids`, in the order you list them. The player view never shows a cache's contents."""
     coins: Coins = Coins()
     """Coins in the cache, by denomination."""
     valuables: tuple[ValuableSpec, ...] = ()

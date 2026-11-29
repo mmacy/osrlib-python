@@ -203,6 +203,7 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _spawn_count_dice
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -4197,8 +4198,7 @@ class GrantItem(Command):
     refuses it in a consequence or a reward. With `quantity` above 1, every scroll gets these spells.
 
     The scroll arrives unidentified, and the player view hides its spells until it's identified,
-    exactly as it hides rolled ones. Added in osrlib 2.17.0. An older release ignores the field and
-    rolls the spells."""
+    exactly as it hides rolled ones."""
 
 
 class GrantCoins(Command):
@@ -4921,12 +4921,11 @@ class IncrementFlag(Command):
     events one at a time, and test the count with a
     [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]. The guide
     [Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/)
-    shows a quest objective that completes when the party has destroyed every skeleton in a crypt.
+    shows two triggers that count the skeletons the party destroys in a crypt and react when the
+    count reaches eight.
 
     The command is legal in every mode, `game_over` and `victory` included, as
-    [`SetFlag`][osrlib.crawl.commands.SetFlag] is. Added in osrlib 2.17.0. An older release refuses a
-    document whose consequences contain this command when it loads, because the `increment_flag`
-    command type is unknown there.
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] is.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4934,6 +4933,9 @@ class IncrementFlag(Command):
     Rejections:
         - `session.command.flag_not_a_count` - the flag holds a string or a `bool`, not a whole
           number. The rejection includes the flag's key.
+        - `session.command.flag_count_limit` - the new count would be more than 1,000,000, the
+          largest count a `FlagAtLeastCondition` can test. The rejection includes the flag's
+          key and the limit, and the flag keeps its count.
 
     Events:
         [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and the new count, so a
@@ -4977,7 +4979,7 @@ class IncrementFlag(Command):
     command_type: Literal["increment_flag"] = "increment_flag"
     key: str = Field(min_length=1)
     """The flag's name. The flag has to be unset or hold an `int`."""
-    by: StrictInt = Field(default=1, ge=1, le=1_000_000)
+    by: StrictInt = Field(default=1, ge=1, le=_FLAG_COUNT_LIMIT)
     """How much to add, from 1 to 1,000,000. It has to be an `int`: a `bool` or a string fails
     validation. The default is 1."""
 
@@ -5652,7 +5654,7 @@ class MarkTriggerFired(Command):
     one. The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies the trigger's
     [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here, and the
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
-    validation. Added in osrlib 2.17.0. An older release ignores the field."""
+    validation."""
 
 
 class AddJournalEntry(Command):
@@ -5689,7 +5691,7 @@ class AddJournalEntry(Command):
     [`JournalEntry`][osrlib.crawl.session.JournalEntry] include it. The
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies a trigger's
     [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here with its `journal`
-    line. An empty string fails validation. Added in osrlib 2.17.0. An older release ignores the field."""
+    line. An empty string fails validation."""
 
 
 class RecordNote(Command):
@@ -5930,14 +5932,21 @@ class CompleteQuest(Command):
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] completes a quest, it issues the
     quest's rewards afterwards as separate commands. When you rule a quest done yourself,
     because the party earned it in a way no objective watches, set `grant_rewards=True` and
-    the session pays the quest's authored rewards as part of this command. It pays them
-    exactly as the interpreter does: in the order the quest lists them, with the party
-    selectors replaced by the living members they select, each reward accepted or dropped on
-    its own, and a [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each
-    reward it drops, such as `quest the-idol: reward 0 (spawn_monsters) dropped
-    (session.command.wrong_mode)`. The rewards' events follow the completion's events in the
-    result. The rewards aren't separate commands in the log, because this command in the log
-    stands for them, and a replay of it pays them again with the same draws.
+    the session pays the quest's authored rewards as part of this command. It pays them in
+    the order the interpreter does, with the party selectors replaced by the living members
+    they select, each reward accepted or dropped on its own, and the interpreter's
+    [`NoteRecordedEvent`][osrlib.crawl.events.NoteRecordedEvent] for each reward it drops,
+    such as `quest the-idol: reward 0 (spawn_monsters) dropped (session.command.wrong_mode)`.
+    The rewards' events follow the completion's events in the result, and a bag of holding
+    that a reward fills is identified right after that reward. The rewards aren't separate
+    commands in the log, because this command in the log stands for them, and a replay of it
+    pays them again with the same draws.
+
+    One thing differs from the interpreter's completion. The listeners, the interpreter
+    included, see the rewards' events only after the last reward is paid, so a trigger that
+    reacts to a reward fires after all the rewards. After the interpreter's completion, such
+    a trigger fires right after that reward, before the next one, and when it draws dice it
+    can draw different results.
 
     A quest's rewards are paid only by the command that completes it, so they're never paid
     twice. A quest that's already completed, by the interpreter or by you, refuses this
@@ -5982,8 +5991,7 @@ class CompleteQuest(Command):
     """Whether the session also pays the quest's authored
     [`QuestSpec.rewards`][osrlib.crawl.quests.QuestSpec.rewards], as the interpreter does after
     a completion it decides. `False`, the default, completes the quest with no rewards. The
-    interpreter never sets it, because it issues the rewards as commands of their own. Added in
-    osrlib 2.17.0. An older release ignores the field and pays no rewards."""
+    interpreter never sets it, because it issues the rewards as commands of their own."""
 
 
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (

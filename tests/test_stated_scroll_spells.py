@@ -1,8 +1,8 @@
 """The spells an adventure or a referee states for a spell scroll (#491).
 
-The OSE SRD's page on scrolls says "The referee may choose the spells or may roll for them randomly." Before 2.17.0
-osrlib always rolled them, and a `spell_ids` on `GrantItem` or a `magic_items` on a cache loaded and was dropped as an
-unknown field. These tests pin the two ways to state them:
+The OSE SRD's page on scrolls says "The referee may choose the spells or may roll for them randomly." Before this
+change, osrlib always rolled them, and a `spell_ids` on `GrantItem` or a `magic_items` on a cache loaded and was
+dropped as an unknown field. These tests pin the two ways to state them:
 
 - `GrantItem.spell_ids`, which a referee sends and a trigger consequence or quest reward can carry.
 - `FeatureSpec.magic_items`, a cache's placed items, each a `MagicItemSpec` with a `template_id` and `spell_ids`.

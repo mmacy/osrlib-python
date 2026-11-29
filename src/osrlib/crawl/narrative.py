@@ -141,7 +141,10 @@ class NarrativeBlock(_Model):
     [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent],
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], and
     [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent]. The journal entry the
-    beat adds has it too. osrlib doesn't read it on a gate."""
+    beat adds has it too. osrlib doesn't read it on a gate.
+
+    A trigger's speaker is shown to the players with the trigger's `journal` line, as well as on the
+    referee-only `TriggerFiredEvent`, so don't put a name there that only the referee may know."""
 
 
 def _speaker(narrative: NarrativeBlock | None) -> str:

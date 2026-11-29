@@ -326,8 +326,7 @@ class MonsterDefeatedPattern(_Model):
     outcome: Literal["slain", "routed"] | None = None
     """The defeat to match, as the `outcome` of the
     [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]: `"slain"`, `"routed"`, or
-    `None` for either. Added in osrlib 2.17.0. An older release ignores the field and matches
-    either outcome."""
+    `None` for either."""
 
 
 class FlagSetPattern(_Model):
@@ -454,7 +453,8 @@ class TriggerSpec(_Model):
     narrative: NarrativeBlock | None = None
     """The trigger's authored text. osrlib reads two fields of the block. `fired` goes on the
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], which only the referee
-    sees. `journal` becomes a journal entry that the players see."""
+    sees. `journal` becomes a journal entry that the players see. `speaker` goes on both, so the
+    players see it beside the `journal` line."""
 
     @model_validator(mode="after")
     def _conditions_never_consume(self) -> TriggerSpec:

@@ -196,3 +196,70 @@ class TestOlderSave:
         assert save_game(replayed)["payload"]["party"] == save_game(session)["payload"]["party"]
         assert session.execute(IncrementFlag(key="lever")).accepted, "a flag 2.16.0 stored as 1 counts on"
         assert session.flags["lever"] == 2
+
+
+class TestWhereThePathsDiffer:
+    """The referee's paid completion against the interpreter's, event by event."""
+
+    def interpreter_and_referee(self, rewards, triggers=()):
+        by_interpreter = quest_session(rewards=rewards, triggers=triggers)
+        by_interpreter.execute(CompleteObjective(quest_id=QUEST_ID, objective_id=QUEST_RETURN))
+        authored = by_interpreter.execute(GrantItem(character_id="character-0004", item_id="holy_water"))
+        by_referee = quest_session(rewards=rewards, triggers=triggers)
+        by_referee.execute(GrantItem(character_id="character-0004", item_id="holy_water"))
+        ruled = by_referee.execute(CompleteQuest(quest_id=QUEST_ID, grant_rewards=True))
+
+        def after_completion(result):
+            codes = [event.code for event in result.events]
+            return codes[codes.index("session.quest.completed") :]
+
+        return after_completion(authored), after_completion(ruled)
+
+    def test_a_bag_of_holding_a_reward_fills_is_identified_right_after_that_reward_on_both_paths(self):
+        rewards = (
+            GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins(gp=700)),
+            AwardXP(character_id=PARTY_SELECTOR, amount=10),
+        )
+        by_interpreter = quest_session(rewards=rewards)
+        by_referee = quest_session(rewards=rewards)
+        for session in (by_interpreter, by_referee):
+            session.execute(GrantItem(character_id="character-0001", item_id="bag_of_holding"))
+        by_interpreter.execute(CompleteObjective(quest_id=QUEST_ID, objective_id=QUEST_RETURN))
+        authored = by_interpreter.execute(GrantItem(character_id="character-0004", item_id="holy_water"))
+        by_referee.execute(GrantItem(character_id="character-0004", item_id="holy_water"))
+        ruled = by_referee.execute(CompleteQuest(quest_id=QUEST_ID, grant_rewards=True))
+        tails = []
+        for result in (authored, ruled):
+            codes = [event.code for event in result.events]
+            tails.append(codes[codes.index("session.quest.completed") :])
+        expected = ["session.quest.completed", "exploration.item.acquired", "items.item.identified"]
+        assert tails[0][:3] == tails[1][:3] == expected
+        assert tails[0] == tails[1]
+
+    def test_a_trigger_that_reacts_to_a_reward_fires_after_that_reward_for_the_interpreter_and_after_all_of_them_here(
+        self,
+    ):
+        watcher = TriggerSpec(
+            id="torch-noticed",
+            when=ItemAcquiredPattern(item_id="torch"),
+            consequences=(SetFlag(key="torch.noticed", value=True),),
+        )
+        rewards = (
+            GrantItem(character_id=FIRST_LIVING_SELECTOR, item_id="torch"),
+            GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins=Coins(gp=25)),
+        )
+        authored, ruled = self.interpreter_and_referee(rewards, triggers=(watcher,))
+        assert authored == [
+            "session.quest.completed",
+            "exploration.item.acquired",
+            "session.trigger.fired",
+            "session.flag.set",
+            "exploration.item.acquired",
+        ]
+        assert ruled == [
+            "session.quest.completed",
+            "exploration.item.acquired",
+            "exploration.item.acquired",
+            "session.trigger.fired",
+            "session.flag.set",
+        ]

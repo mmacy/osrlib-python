@@ -76,6 +76,10 @@ from osrlib.core.effects import EffectsLedger
 from osrlib.core.frozen import _Model
 from osrlib.crawl.narrative import NarrativeBlock
 
+_FLAG_COUNT_LIMIT = 1_000_000
+"""The largest count a [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] can test, and the largest
+value [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] stores."""
+
 __all__ = [
     "ConditionSpec",
     "EffectActiveCondition",
@@ -136,8 +140,7 @@ class HasItemCondition(_Model):
     negate: bool = False
     """Whether the condition holds when no member carries the item, instead of when one does.
     `True` together with `consumes=True` fails validation with a pydantic `ValidationError`,
-    because the party can't pay a toll with an item it doesn't carry. Added in osrlib 2.17.0.
-    An older release ignores the field and tests for the item."""
+    because the party can't pay a toll with an item it doesn't carry."""
 
     @model_validator(mode="after")
     def _a_negated_condition_takes_no_toll(self) -> HasItemCondition:
@@ -184,8 +187,7 @@ class FlagEqualsCondition(_Model):
     the same type that the [`SetFlag`][osrlib.crawl.commands.SetFlag] for this flag writes."""
     negate: bool = False
     """Whether the condition holds when the flag doesn't equal `value`, an unwritten flag included,
-    instead of when it does. Added in osrlib 2.17.0. An older release ignores the field and tests
-    for equality."""
+    instead of when it does."""
 
 
 class EffectActiveCondition(_Model):
@@ -219,7 +221,7 @@ class EffectActiveCondition(_Model):
     catalog. A misspelled kind never matches."""
     negate: bool = False
     """Whether the condition holds when no member has an active effect of `kind`, instead of when
-    one does. Added in osrlib 2.17.0. An older release ignores the field and tests for the effect."""
+    one does."""
 
 
 class FlagAtLeastCondition(_Model):
@@ -235,9 +237,6 @@ class FlagAtLeastCondition(_Model):
 
     With `negate=True`, the condition holds when the flag holds fewer than `value`, or holds no whole
     number at all.
-
-    Added in osrlib 2.17.0. An older release refuses a document that contains this condition when
-    it loads, because the `flag_at_least` condition type is unknown there.
 
     Examples:
         ```python
@@ -259,7 +258,7 @@ class FlagAtLeastCondition(_Model):
     includes this condition, and you never set it yourself."""
     key: str = Field(min_length=1)
     """The name of the flag to read, as it appears in `session.flags`."""
-    value: StrictInt = Field(ge=1, le=1_000_000)
+    value: StrictInt = Field(ge=1, le=_FLAG_COUNT_LIMIT)
     """The smallest count that satisfies the condition, from 1 to 1,000,000. It has to be an
     `int`: a `bool` or a string fails validation."""
     negate: bool = False

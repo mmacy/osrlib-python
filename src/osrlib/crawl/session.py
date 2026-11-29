@@ -222,7 +222,7 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.gates import ConditionSpec, HasItemCondition
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
@@ -373,9 +373,9 @@ class JournalEntry(_Model):
     rounds: int = Field(ge=0)
     """Where the clock stood when the entry was appended, in rounds since the session began."""
     speaker: str | None = Field(default=None, min_length=1)
-    """Who speaks the line, such as `"Sister Halda"`, or `None`. A quest's line has the speaker of the
-    quest's or the objective's narrative block, and a trigger's line has the trigger's. The players read
-    it beside the text. Added in osrlib 2.17.0, so it's `None` on an entry loaded from an older save."""
+    """Who speaks the line, such as `"Sister Halda"`, or `None`. A quest's line has the speaker of the quest's or the
+    objective's narrative block, and a trigger's line has the trigger's. The players read it beside the text. It's also
+    `None` on an entry loaded from a save written before the field existed."""
 
 
 class ObjectiveState(_Model):
@@ -1428,16 +1428,8 @@ class GameSession:
             # False session.command.wrong_mode
             ```
         """
-        if self.mode not in type(command).allowed_modes:
-            return CommandResult(
-                accepted=False,
-                rejections=(
-                    Rejection(
-                        code="session.command.wrong_mode",
-                        params={"command": command.command_type, "mode": self.mode.value},
-                    ),
-                ),
-            )
+        if (refused := _wrong_mode(self, command)) is not None:
+            return refused
         handler = self._handler_table().get(type(command))
         if handler is None:
             raise ValueError(f"no handler for command type {command.command_type!r}")
@@ -2861,7 +2853,7 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
 def _quest_item_ids(session: GameSession) -> set[str]:
     """Return the catalog id of every item the adventure still depends on.
 
-    An item counts when a `HasItemCondition` or an `ItemAcquiredPattern` names it in a door or
+    An item counts when a `HasItemCondition` that isn't negated or an `ItemAcquiredPattern` names it in a door or
     transition gate, in a trigger that can still fire, or in any clause of a quest that isn't
     completed, and when it is the key of a door's lock. A trigger that has fired and isn't repeatable can't matter
     again, and neither can a completed quest. A gate and a key always count, because the party can come back to them.
@@ -2902,7 +2894,12 @@ def _quest_item_ids(session: GameSession) -> set[str]:
         if isinstance(pattern, ItemAcquiredPattern):
             item_ids.add(pattern.item_id)
         conditions.extend(clause_conditions)
-    item_ids.update(condition.item_id for condition in conditions if isinstance(condition, HasItemCondition))
+    # A negated condition wants the party not to carry the item, so the adventure doesn't depend on keeping it.
+    item_ids.update(
+        condition.item_id
+        for condition in conditions
+        if isinstance(condition, HasItemCondition) and not condition.negate
+    )
     return item_ids
 
 
@@ -2993,6 +2990,10 @@ def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tupl
     stored = session.flags.get(command.key, 0)
     if isinstance(stored, bool) or not isinstance(stored, int):
         return [Rejection(code="session.command.flag_not_a_count", params={"key": command.key})], []
+    if stored + command.by > _FLAG_COUNT_LIMIT:
+        return [
+            Rejection(code="session.command.flag_count_limit", params={"key": command.key, "limit": _FLAG_COUNT_LIMIT})
+        ], []
     session.flags[command.key] = stored + command.by
     return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
 
@@ -3217,30 +3218,48 @@ def _note_drop(label: str, site: str, command: Command, reason: str, issue: Call
     issue(RecordNote(text=f"{label}: {site} ({command.command_type}) dropped ({reason})"))
 
 
+def _wrong_mode(session: GameSession, command: Command) -> CommandResult | None:
+    """The refusal of a command the session's mode doesn't allow, or `None` when the mode allows it.
+
+    [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] and a reward paid inside a referee's
+    `CompleteQuest` both refuse through this function, so the two refusals can't differ.
+    """
+    if session.mode in type(command).allowed_modes:
+        return None
+    return CommandResult(
+        accepted=False,
+        rejections=(
+            Rejection(
+                code="session.command.wrong_mode",
+                params={"command": command.command_type, "mode": session.mode.value},
+            ),
+        ),
+    )
+
+
 def _pay_rewards_inline(session: GameSession, spec: QuestSpec) -> list[Event]:
     """Apply a quest's rewards inside the command that completed it, and return their events.
 
     Each reward goes through the mode check and the handler that `execute` would run for it, without being logged as
     a command of its own, because the completion in the log already stands for it. A replay runs the completion
     again and pays the same rewards with the same draws. A reward the session refuses is dropped with the note the
-    interpreter records.
+    interpreter records. After each accepted reward, the session marks what the party sees and identifies a bag of
+    holding that the reward filled, as `execute` does after a command, so the bag's event follows that reward.
+
+    The listeners run once, on the events of the whole completion, after the last reward, and not after each reward
+    as they do for the commands the interpreter issues. Running them inside the handler would put their commands in
+    the log before this `CompleteQuest`, and a replay would then run them twice.
     """
     events: list[Event] = []
 
     def apply(command: Command) -> CommandResult:
-        if session.mode not in type(command).allowed_modes:
-            return CommandResult(
-                accepted=False,
-                rejections=(
-                    Rejection(
-                        code="session.command.wrong_mode",
-                        params={"command": command.command_type, "mode": session.mode.value},
-                    ),
-                ),
-            )
+        if (refused := _wrong_mode(session, command)) is not None:
+            return refused
         rejections, applied = session._handler_table()[type(command)](session, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
+        applied.extend(session._identify_filled_bags())
+        session._persist_sight()
         events.extend(applied)
         return CommandResult(accepted=True, events=tuple(applied))
 
