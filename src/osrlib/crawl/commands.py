@@ -1482,7 +1482,8 @@ class LightSource(Command):
 
     A command makes one strike unless it sets `until_lit`. With `until_lit`, the member keeps
     striking, a round for each strike, until the source lights, until a round passes with an
-    event, or until the strikes reach one turn of rounds,
+    event the players see or a change in what the command needs, or until the strikes reach one
+    turn of rounds,
     [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN]. The strikes, the draws, the clock,
     and the state afterwards are the ones that sending the command once for each strike, and
     stopping at the same strike, would give.
@@ -1545,9 +1546,17 @@ class LightSource(Command):
     Each strike takes a round, and the member stops at the first of these:
 
     - The source lights. The `exploration.light.lit` event has the strikes in `tries`.
-    - A round passes with an event, such as a light elsewhere burning out, an effect expiring, or the day's food and
-      water. The `exploration.light.failed` event has `stopped_by="interrupted"`, and the round's events follow it,
-      so you can show what happened before you offer the command again.
+    - A round passes with an event that the players see, one for which
+      [`player_copy`][osrlib.crawl.events.player_copy] returns a copy, such as a light elsewhere burning out, a
+      condition ending, or the day's food and water. The `exploration.light.failed` event has
+      `stopped_by="interrupted"`, and the round's events follow it, so you can show what happened before you offer
+      the command again. A wounded member who wears a ring of regeneration heals every round, which the players see,
+      so while that lasts the run stops after each strike.
+    - A round changes what the command needs, with events only the referee sees: the party's light changes, as when
+      a *darkness* ends, or the command's checks would now refuse it or would light the source with no strike. The
+      run stops with `stopped_by="interrupted"` here too, and the player view shows the change.
+    - The events of a round that only the referee sees, such as an effect expiring with nothing else to show for it,
+      don't stop the run. They stay in the result in the order the rounds made them, before the closing event.
     - The strikes reach one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN], with no
       flame. The `exploration.light.failed` event has `stopped_by="limit"`. The chance of that is (4/6) to the
       power of the turn's rounds.

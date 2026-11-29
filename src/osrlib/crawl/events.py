@@ -1048,7 +1048,8 @@ class LightEvent(Event):
     """Why a `LightSource` with `until_lit` stopped with no flame, on its closing `exploration.light.failed` event:
 
     - `"limit"`: the strikes reached one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN].
-    - `"interrupted"`: the last strike's round passed with events, which follow this event in the result.
+    - `"interrupted"`: the last strike's round passed with an event that the players see, which follows this event in
+      the result, or it changed the party's light or what the command needs, which the player view shows.
 
     It's `None` on every other event."""
 

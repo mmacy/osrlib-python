@@ -14,11 +14,13 @@ import positions_fixtures as pf
 from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.effects import kill
 from osrlib.core.events import Event
+from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.tables import ReactionResult
-from osrlib.crawl.commands import AdvanceTime, GrantItem, LightSource, parse_command
+from osrlib.crawl.commands import AdvanceTime, CastSpell, EquipItem, GrantItem, LightSource, parse_command
 from osrlib.crawl.encounter import start_encounter
-from osrlib.crawl.events import LightEvent
+from osrlib.crawl.events import LightEvent, player_copy
 from osrlib.crawl.session import GameSession
+from osrlib.data import load_classes, load_spells
 from osrlib.messages import format_message
 from osrlib.persistence import save_game
 
@@ -26,16 +28,40 @@ SEEDS = range(40)
 _RUN_FIELDS = ("tries", "rounds", "stopped_by")
 
 
-def unlit(seed: int, *, dying_torch_rounds: int | None = None) -> GameSession:
+def unlit(
+    seed: int, *, dying_torch_rounds: int | None = None, weakening: bool = False, darkness_rounds: int | None = None
+) -> GameSession:
     """The party in the dungeon with no light, Hild with torches and a tinder box.
 
     With `dying_torch_rounds`, Wren lit a torch and died, and the torch has that many rounds left: it burns out
-    during Hild's run, and the run must stop at that round.
+    during Hild's run, and the run must stop at that round. With `weakening`, Wren has just put on a ring of
+    weakness, whose onset ends six rounds later with events only the referee sees. With `darkness_rounds`, Wren's
+    *light* is put out by a *darkness* on Hild that ends in that many rounds, with an event only the referee sees,
+    and the party's light comes back.
     """
     game = pf.session(seed)
     hild, wren = pf.named(game, "Hild"), pf.named(game, "Wren")
     assert game.execute(GrantItem(character_id=hild, item_id="torch", quantity=3)).accepted
     assert game.execute(GrantItem(character_id=hild, item_id="tinder_box")).accepted
+    if weakening:
+        assert game.execute(GrantItem(character_id=wren, item_id="ring_of_weakness")).accepted
+        ring = game.member(wren).inventory.items[-1].instance_id
+        assert game.execute(EquipItem(character_id=wren, item_id=ring)).accepted
+    if darkness_rounds is not None:
+        caster = game.member(wren)
+        caster.spell_book = ("light_mu",)
+        prepared = [MemorizedSpell(spell_id="light_mu", reversed=True), MemorizedSpell(spell_id="light_mu")]
+        memorize_spells(caster, load_classes().get("magic_user"), load_spells(), prepared)
+        dark = CastSpell(character_id=wren, spell_id="light_mu", mode="darken", reversed=True, targets=(hild,))
+        assert game.execute(dark).accepted
+        assert game.execute(
+            CastSpell(character_id=wren, spell_id="light_mu", mode="illuminate", targets=(wren,))
+        ).accepted
+        (effect,) = [effect for effect in game.ledger.effects if effect.definition.kind == "darkness"]
+        assert game.execute(
+            AdvanceTime(n=effect.expires_round - game.clock.rounds - darkness_rounds, unit=TimeUnit.ROUND)
+        ).accepted
+        assert not game.party_light()[0]
     if dying_torch_rounds is not None:
         assert game.execute(GrantItem(character_id=wren, item_id="torch")).accepted
         assert game.execute(GrantItem(character_id=wren, item_id="tinder_box")).accepted
@@ -56,15 +82,19 @@ def strike(game: GameSession, **fields) -> list[Event]:
 
 
 def one_at_a_time(game: GameSession) -> tuple[list[Event], int]:
-    """Strike one command at a time, as a player would, until the torch lights or a round brings other news."""
+    """Strike one command at a time until the torch lights, a round brings player news, or the light changes."""
     events: list[Event] = []
     for sent in range(1, ROUNDS_PER_TURN + 1):
+        light_before = game.party_light()
         these = strike(game)
         lit = any(event.code == "exploration.light.lit" for event in these)
         news = [
-            event for event in these if not isinstance(event, LightEvent) or event.code != "exploration.light.failed"
+            event
+            for event in these
+            if player_copy(event) is not None
+            and not (isinstance(event, LightEvent) and event.code == "exploration.light.failed")
         ]
-        if lit or news or sent == ROUNDS_PER_TURN:
+        if lit or news or game.party_light() != light_before or sent == ROUNDS_PER_TURN:
             return [*events, *these], sent
         events.extend(these)
     raise AssertionError("unreachable")
@@ -124,6 +154,33 @@ def test_a_light_that_burns_out_during_the_run_stops_it_at_that_round():
         if closing.code == "exploration.light.failed":
             assert closing.stopped_by == "interrupted"
             assert closing.tries == 2
+            stopped += 1
+    assert stopped, "precondition: some seed fails its first two strikes"
+
+
+def test_rounds_with_only_referee_events_are_kept_and_do_not_stop_the_run():
+    """The ring of weakness's onset ends with an expiry and a new effect that only the referee sees."""
+    passed = 0
+    for seed in SEEDS:
+        run = unlit(seed, weakening=True)
+        closing = assert_same_as_one_at_a_time(unlit(seed, weakening=True), run)
+        if closing.tries > 6:
+            assert closing.code == "exploration.light.lit" and closing.stopped_by is None
+            codes = [event.code for event in run.event_log[-closing.tries * 3 :]]
+            assert "effects.effect.expired" in codes and "effects.effect.attached" in codes
+            passed += 1
+    assert passed, "precondition: some seed strikes more than six times"
+
+
+def test_a_darkness_ending_stops_the_run_because_the_party_can_see_again():
+    """Only the referee sees the *darkness* end, but the party has light again, so the run stops there."""
+    stopped = 0
+    for seed in SEEDS:
+        run = unlit(seed, darkness_rounds=2)
+        closing = assert_same_as_one_at_a_time(unlit(seed, darkness_rounds=2), run)
+        if closing.code == "exploration.light.failed":
+            assert (closing.tries, closing.stopped_by) == (2, "interrupted")
+            assert run.party_light()[0]
             stopped += 1
     assert stopped, "precondition: some seed fails its first two strikes"
 
