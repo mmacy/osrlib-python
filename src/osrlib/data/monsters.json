@@ -4521,7 +4521,7 @@
           "tag": "keen_sight_and_smell"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Boulder throwing",
           "params": {},
           "prose": "Up to 200’.",
@@ -5174,7 +5174,7 @@
           "tag": "attack_penalty"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Rock throwing",
           "params": {},
           "prose": "Up to 200’.",
@@ -8386,7 +8386,7 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Boulder throwing",
           "params": {},
           "prose": "Up to 200’.",
@@ -8871,7 +8871,7 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Boulder throwing",
           "params": {},
           "prose": "Up to 200’.",
@@ -17665,7 +17665,7 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Tail spikes",
           "params": {},
           "prose": "180’ range. 24 in total; 2 regrow each day.",
@@ -26685,7 +26685,7 @@
           "tag": "weapons"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Boulder throwing",
           "params": {},
           "prose": "Up to 300’.",

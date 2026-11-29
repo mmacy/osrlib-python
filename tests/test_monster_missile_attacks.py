@@ -21,6 +21,7 @@ from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.battle import MonsterAction, group_front_rank
 from osrlib.crawl.commands import AdvanceTime, ResolveBattleRound, SessionMode
+from osrlib.crawl.events import GroupMovedEvent
 from osrlib.data import load_monsters
 from osrlib.persistence import load_game, save_game
 from test_battle import battle_session, hold_all
@@ -354,3 +355,112 @@ class TestTheKernel:
             stream=RngStreams(4).get(COMBAT_STREAM),
         )
         assert rolled.modifier == 0
+
+
+# ---------------------------------------------------------------------- the default policy
+
+
+def _default(template_id: str, *, count: int = 1, distance: int = 60, seed: int = 5):
+    session = battle_session(template_id, count=count, distance=distance, seed=seed)
+    assert session.mode is SessionMode.BATTLE
+    for member in session.party.members:
+        member.max_hp = member.current_hp = 400
+    return session
+
+
+def _moves(events) -> list[GroupMovedEvent]:
+    return [event for event in events if isinstance(event, GroupMovedEvent)]
+
+
+class TestTheDefaultPolicyShoots:
+    @pytest.mark.parametrize(
+        ("template_id", "names"),
+        [
+            ("cloud_giant", ["boulder"]),
+            ("fire_giant", ["boulder"]),
+            ("frost_giant", ["boulder"]),
+            ("stone_giant", ["boulder"]),
+            ("cyclops", ["rock"]),
+            ("manticore", ["tail spike"] * 6),
+        ],
+    )
+    def test_a_monster_with_a_ranged_routine_shoots_from_where_it_stands(self, template_id, names):
+        session = _default(template_id)
+
+        events = _hold(session)
+
+        assert [event.attack_name for event in _monster_rolls(session, events)] == names
+        assert _moves(events) == []
+        assert session.encounter.groups[0].distance_feet == 60
+
+    def test_every_monster_of_the_group_shoots_at_the_first_row(self):
+        session = _default("frost_giant", count=4, distance=100)
+        front = {member.id for member in session.party.members[:2]}
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert len({event.attacker_id for event in rolls}) == 4
+        assert {event.defender_id for event in rolls} <= front, "the members in front screen the members behind"
+
+    def test_an_invisible_first_row_member_is_passed_over(self):
+        session = _default("stone_giant", count=4, distance=100)
+        first, second = session.party.members[:2]
+        _attach(session, first.id, EffectDefinition(kind="test_invisible", condition=Condition.INVISIBLE))
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert rolls and {event.defender_id for event in rolls} == {second.id}
+
+    def test_a_giant_within_reach_swings_its_weapon(self):
+        session = _default("stone_giant", distance=5)
+
+        names = {event.attack_name for event in _monster_rolls(session, _hold(session))}
+
+        assert names == {"weapon"}
+
+    def test_a_group_out_of_range_closes(self):
+        session = _default("cyclops", distance=240)
+
+        events = _hold(session)
+
+        assert _monster_rolls(session, events) == []
+        assert _moves(events), "the cyclops closes"
+
+    def test_a_manticore_out_of_spikes_closes(self):
+        session = _default("manticore", distance=120)
+        for _ in range(4):
+            assert len(_monster_rolls(session, _hold(session))) == 6
+
+        events = _hold(session)
+
+        assert _monster_rolls(session, events) == []
+        assert _moves(events), "the manticore closes"
+
+    def test_a_blind_giant_closes(self):
+        session = _default("cloud_giant")
+        giant = _group_monsters(session)[0]
+        _attach(session, giant.id, EffectDefinition(kind="test_blind", condition=Condition.BLIND))
+
+        assert _moves(_hold(session))
+
+    def test_the_cave_locust_spits_from_10_feet_and_the_cobra_closes(self):
+        locust = _default("cave_locust", distance=10)
+        assert [event.attack_name for event in _monster_rolls(locust, _hold(locust))] == ["spit"]
+
+        cobra = _default("spitting_cobra", distance=10)
+        events = _hold(cobra)
+        assert _moves(events), "the cobra's spit reaches 6', so it closes from 10'"
+
+    def test_a_manticore_from_a_2_16_0_save_closes(self):
+        game = load_game(json.loads(SAVE_2_16_0.read_text(encoding="utf-8")))
+
+        events = _hold(game)
+
+        assert _moves(events), "its template has no range, so it closes as it did in 2.16.0"
+
+    def test_the_draws_come_from_the_monster_action_stream_and_replay(self):
+        def play():
+            session = _default("frost_giant", count=3, distance=100, seed=9)
+            return [event.model_dump(mode="json") for _ in range(3) for event in _hold(session)]
+
+        assert play() == play()

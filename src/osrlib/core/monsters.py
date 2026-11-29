@@ -510,7 +510,8 @@ class RoutineUse(_StrEnum):
     chooses what each monster does in a round. It reads this value to decide whether it may pick
     the routine for a round of melee. The default policy,
     [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy], picks with equal chance among a
-    monster's `PRIMARY` and `ALTERNATIVE` routines. A policy of your own can pick any routine by
+    monster's `PRIMARY` and `ALTERNATIVE` routines for a melee, and shoots with a routine whose attacks have a
+    range, whatever its label. A policy of your own can pick any routine by
     its index in [`MonsterAction.routine`][osrlib.crawl.battle.MonsterAction.routine].
     """
 
@@ -525,12 +526,14 @@ class RoutineUse(_StrEnum):
     """
 
     SITUATIONAL = "situational"
-    """A routine the SRD ties to a situation osrlib doesn't model. The default policy never picks it.
+    """A routine the SRD ties to a situation osrlib doesn't model. The default policy never picks it for a melee.
 
     The situation can be a range, a charge, a chance to trample, water, a ship, a form, or what the
     monster carries. Examples are an elephant's trample, a giant's thrown boulder, and a sperm
     whale's ram against a ship. A policy of your own can name the routine when your game decides the
-    situation applies. Battle then rolls its attacks as melee attacks.
+    situation applies. Battle then rolls its attacks as melee attacks. A routine whose attacks all have a
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like the giant's boulder, is the exception: the
+    default policy shoots with it from where the group stands, in a `"shoot"` action.
     """
 
     SPECIAL = "special"

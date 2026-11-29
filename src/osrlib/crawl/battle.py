@@ -185,9 +185,9 @@ During a round, the session also applies these rules without a command for them:
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
   chose, so at most as many monsters of a group as the formation width attack in melee in a
   round. The session skips a `melee` by any other monster, and a confused monster behind the front
-  rank doesn't attack the party. A monster's missile attack counts as melee, because the session
-  resolves it at 5'. Any monster or NPC adventurer of the group can breathe, gaze, shoot, cast, or
-  drink a potion, as the party's back ranks can shoot and cast.
+  rank doesn't attack the party. Any monster or NPC adventurer of the group can breathe, gaze, shoot, cast, or
+  drink a potion, as the party's back ranks can shoot and cast. A monster shoots with an attack routine whose
+  attacks have a range, like a giant's boulder, at a member of the first row toward its group.
 - A monster or NPC adventurer that can't act when its action comes up doesn't act, whatever its
   policy chose. That happens to an NPC adventurer put to sleep after the NPCs chose their actions
   at the start of the round.
@@ -753,7 +753,8 @@ class MonsterAction(_Model):
     - `ALTERNATIVE` is a routine the monster can use in place of the first in any round, like a
       mule's bite in place of its kick. The session rolls its attacks.
     - `SITUATIONAL` is a routine for a situation osrlib doesn't model, like an elephant's trample.
-      The session rolls its attacks as melee attacks.
+      The session rolls its attacks as melee attacks. A routine whose attacks have a range, like a giant's
+      boulder, is rolled at 5' in a `"melee"` and at the target's distance in a `"shoot"`.
     - `SPECIAL` is a breath, a gaze, or a spell. The session rolls nothing for it, so the monster
       does nothing that round.
 
@@ -932,11 +933,17 @@ class ScriptedPolicy:
       that chance each round.
 
     Otherwise, while every member the group can see is farther than
-    [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] from it, each monster takes a
-    `close` action. When the group's move will bring a member within reach, each monster also takes a
-    `melee` action in the same round, aimed at a member of the front rank the move will produce. Once
-    the group is within reach, each monster picks a target at random from the group's front rank, the
-    members [`group_front_rank`][osrlib.crawl.battle.group_front_rank] lists. It leaves out invisible
+    [`MELEE_RANGE_FEET`][osrlib.crawl.battle.MELEE_RANGE_FEET] from it, a monster with a ranged attack routine
+    shoots from where the group stands, as an NPC archer does. A ranged routine is one whose every attack has a
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], like a giant's boulder, a cyclops's rock, or a
+    manticore's tail spikes, whatever its `use`. The monster picks its target with equal chance from the first row
+    of the party's ranks toward the group, leaving out invisible members and members beyond the routine's range,
+    and takes a `shoot` action. Any monster of the group can shoot, not only its front rank. It doesn't shoot while
+    it's weakened or blind, or when it has no missile left, like a manticore that has thrown all its spikes. A
+    monster that doesn't shoot takes a `close` action. When the group's move will bring a member within reach, each
+    monster that closes also takes a `melee` action in the same round, aimed at a member of the front rank the
+    move will produce. Once the group is within reach, each monster picks a target at random from the group's
+    front rank, the members [`group_front_rank`][osrlib.crawl.battle.group_front_rank] lists. It leaves out invisible
     members, and members whose *protection from evil* bars that monster. It passes over a thief whose
     hide in shadows roll passed, as [`BattleState.hiding`][osrlib.crawl.battle.BattleState.hiding]
     records, while a target that isn't stone is left, and finds the thief when every other target is stone or
@@ -964,13 +971,15 @@ class ScriptedPolicy:
     the routines whose [`use`][osrlib.core.monsters.AttackRoutine.use] is `PRIMARY` or
     `ALTERNATIVE`, and puts the choice in
     [`MonsterAction.routine`][osrlib.crawl.battle.MonsterAction.routine]. For example, a thoul
-    claws or swings a weapon, and a mule kicks or bites. The policy never picks a `SITUATIONAL` or
-    `SPECIAL` routine, like an elephant's trample or a vampire's gaze. For a monster with only one
-    routine to pick from, the policy makes no random roll.
+    claws or swings a weapon, and a mule kicks or bites. For a melee, the policy never picks a `SITUATIONAL` or
+    `SPECIAL` routine, like an elephant's trample or a vampire's gaze. A situational routine with a range, like a
+    giant's boulder, is one it uses only to shoot. For a monster with only one routine to pick from, the policy
+    makes no random roll.
 
-    The monster data has no ranges for monsters' missile attacks, so osrlib treats them like melee:
-    the monster closes first, then attacks. This is one of the entries in the
-    [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/). Monsters under this
+    The OSE SRD gives a monster's missile attack one range and no bands, so a shot takes no range bonus or
+    penalty. This is one of the entries in the
+    [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/). Once the group is within reach,
+    a monster with a ranged routine fights in melee like any other, so a giant swings its weapon. Monsters under this
     policy never cast spells, because the monster data doesn't cover monster
     spellcasting, which is the referee's call.
 
@@ -1073,6 +1082,7 @@ class ScriptedPolicy:
         placement = _placement(session)
         nearest = _nearest_seen_distance(session, group, placement)
         pool = _seen(session, _reachable_front_rank(group, placement))
+        first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
         for monster in _living_monsters(session, group):
             if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
@@ -1098,6 +1108,10 @@ class ScriptedPolicy:
                         actions.append(MonsterAction(monster_id=monster.id, kind="breath"))
                         continue
             if nearest > MELEE_RANGE_FEET:
+                shot = _monster_shot(session, monster, group, first_row, stream)
+                if shot is not None:
+                    actions.append(shot)
+                    continue
                 actions.append(MonsterAction(monster_id=monster.id, kind="close"))
                 if arrival is None and not cannot_move(monster):
                     # The session moves the group by the first close of a monster that can move.
@@ -1341,6 +1355,34 @@ class NpcPartyPolicy:
                 target = targets[stream.randbelow(len(targets))]
                 actions.append(MonsterAction(monster_id=npc.id, kind="melee", target_id=target.id))
         return actions
+
+
+def _monster_shot(session, monster, group, first_row: list, stream) -> MonsterAction | None:
+    """Return the default policy's `shoot` for a monster with a ranged routine, or None when it makes no shot.
+
+    The routines it can shoot are the ones `_ranged_routine` accepts that aren't `SPECIAL`, whatever their `use`.
+    The target is a member of `first_row` at whom one of them passes `_shot_rejected`, picked with equal chance, and
+    then the routine is one of those that reach that member, with equal chance when there's more than one. A monster
+    with no ranged routine returns None before any check, so it draws nothing here.
+    """
+    routines = [
+        index
+        for index, routine in enumerate(monster.template.attacks)
+        if routine.use is not RoutineUse.SPECIAL and _ranged_routine(routine)
+    ]
+    if not routines:
+        return None
+    reaching = {
+        member.id: [index for index in routines if not _shot_rejected(session, monster, member, group, index)]
+        for member in first_row
+    }
+    targets = [member for member in first_row if reaching[member.id]]
+    if not targets:
+        return None
+    target = targets[stream.randbelow(len(targets))]
+    options = reaching[target.id]
+    routine = options[0] if len(options) == 1 else options[stream.randbelow(len(options))]
+    return MonsterAction(monster_id=monster.id, kind="shoot", target_id=target.id, routine=routine)
 
 
 def _memorized_spell(catalog: SpellCatalog, spell_id: str) -> SpellTemplate | None:
