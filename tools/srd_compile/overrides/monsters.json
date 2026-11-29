@@ -271,8 +271,8 @@
   },
   {
     "id": "manticore",
-    "reason": "The OSE SRD's Manticore page says '- **Tail spikes:** 180’ range. 24 in total; 2 regrow each day.' The range is one limit, so the spikes reach 180' with no range bonus or penalty. A spike is a small missile, which protection from normal missiles blocks, unlike the 'hurled boulders' that spell's page names.",
-    "set": { "attacks.1.attacks.0.range_feet": 180, "attacks.1.attacks.0.small_missile": true }
+    "reason": "The OSE SRD's Manticore page says '- **Tail spikes:** 180’ range. 24 in total; 2 regrow each day.' The range is one limit, so the spikes reach 180' with no range bonus or penalty, and the manticore has a supply of 24 spikes that regains 2 each day. A spike is a small missile, which protection from normal missiles blocks, unlike the 'hurled boulders' that spell's page names.",
+    "set": { "attacks.1.attacks.0.range_feet": 180, "attacks.1.attacks.0.small_missile": true, "attacks.1.attacks.0.supply": {"total": 24, "regrows_per_day": 2} }
   },
   {
     "id": "spitting_cobra",

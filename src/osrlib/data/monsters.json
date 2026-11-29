@@ -182,7 +182,8 @@
               "fixed_damage_options": [],
               "name": "mace",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -314,7 +315,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -448,7 +450,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -582,7 +585,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -730,7 +734,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -742,7 +747,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -864,7 +870,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -881,7 +888,8 @@
               "fixed_damage_options": [],
               "name": "thrown rock",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -1005,7 +1013,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1154,7 +1163,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -1168,7 +1178,8 @@
               "fixed_damage_options": [],
               "name": "gaze",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1286,7 +1297,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1413,7 +1425,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -1425,7 +1438,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1607,7 +1621,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -1619,7 +1634,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1636,7 +1652,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -1783,7 +1800,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -1907,7 +1925,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2035,7 +2054,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2219,7 +2239,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -2231,7 +2252,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2248,7 +2270,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -2359,7 +2382,8 @@
               "fixed_damage_options": [],
               "name": "tusk",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2508,7 +2532,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2525,7 +2550,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -2699,7 +2725,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -2847,7 +2874,8 @@
               "fixed_damage_options": [],
               "name": "fist",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3014,7 +3042,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3125,7 +3154,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3250,7 +3280,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3269,7 +3300,8 @@
               "fixed_damage_options": [],
               "name": "ram",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -3376,7 +3408,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3513,7 +3546,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -3525,7 +3559,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3644,7 +3679,8 @@
               "fixed_damage_options": [],
               "name": "tentacle",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3760,7 +3796,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -3772,7 +3809,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3909,7 +3947,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -3926,7 +3965,8 @@
               "fixed_damage_options": [],
               "name": "jump",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -3945,7 +3985,8 @@
               "fixed_damage_options": [],
               "name": "spit",
               "range_feet": 10,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -4075,7 +4116,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": true,
@@ -4087,7 +4129,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4198,7 +4241,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4329,7 +4373,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -4341,7 +4386,8 @@
               "fixed_damage_options": [],
               "name": "goat: gore",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -4353,7 +4399,8 @@
               "fixed_damage_options": [],
               "name": "lion: bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -4365,7 +4412,8 @@
               "fixed_damage_options": [],
               "name": "dragon: bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4382,7 +4430,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -4524,7 +4573,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4541,7 +4591,8 @@
               "fixed_damage_options": [],
               "name": "boulder",
               "range_feet": 200,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -4656,7 +4707,8 @@
               "fixed_damage_options": [],
               "name": "beak",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4770,7 +4822,8 @@
               "fixed_damage_options": [],
               "name": "pincer",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -4907,7 +4960,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5030,7 +5084,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5164,7 +5219,8 @@
               "fixed_damage_options": [],
               "name": "club",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5181,7 +5237,8 @@
               "fixed_damage_options": [],
               "name": "rock",
               "range_feet": 200,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -5333,7 +5390,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5534,7 +5592,8 @@
               "fixed_damage_options": [],
               "name": "gore",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5551,7 +5610,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -5570,7 +5630,8 @@
               "fixed_damage_options": [],
               "name": "magic",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -5694,7 +5755,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5822,7 +5884,8 @@
               "fixed_damage_options": [],
               "name": "fists",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -5834,7 +5897,8 @@
               "fixed_damage_options": [],
               "name": "magic",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -5974,7 +6038,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6080,7 +6145,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6328,7 +6394,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -6340,7 +6407,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6357,7 +6425,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -6485,7 +6554,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6629,7 +6699,8 @@
               "fixed_damage_options": [],
               "name": "magic",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6748,7 +6819,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -6885,7 +6957,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7019,7 +7092,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7153,7 +7227,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7301,7 +7376,8 @@
               "fixed_damage_options": [],
               "name": "fists",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -7313,7 +7389,8 @@
               "fixed_damage_options": [],
               "name": "magic",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7446,7 +7523,8 @@
               "fixed_damage_options": [],
               "name": "tusk",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7463,7 +7541,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -7579,7 +7658,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7695,7 +7775,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7802,7 +7883,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -7937,7 +8019,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8078,7 +8161,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8219,7 +8303,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8360,7 +8445,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8377,7 +8463,8 @@
               "fixed_damage_options": [],
               "name": "boulder",
               "range_feet": 200,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -8521,7 +8608,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -8533,7 +8621,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -8545,7 +8634,8 @@
               "fixed_damage_options": [],
               "name": "heat aura",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8684,7 +8774,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8703,7 +8794,8 @@
               "fixed_damage_options": [],
               "name": "spray",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -8831,7 +8923,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -8848,7 +8941,8 @@
               "fixed_damage_options": [],
               "name": "boulder",
               "range_feet": 200,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -8985,7 +9079,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -8997,7 +9092,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -9009,7 +9105,8 @@
               "fixed_damage_options": [],
               "name": "cold aura",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9146,7 +9243,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -9158,7 +9256,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -9170,7 +9269,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9293,7 +9393,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9428,7 +9529,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9563,7 +9665,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -9577,7 +9680,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9684,7 +9788,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9791,7 +9896,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -9895,7 +10001,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -9907,7 +10014,8 @@
               "fixed_damage_options": [],
               "name": "feeler",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10014,7 +10122,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10140,7 +10249,8 @@
               "fixed_damage_options": [],
               "name": "talons or beak",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10254,7 +10364,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10377,7 +10488,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10511,7 +10623,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10641,7 +10754,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -10653,7 +10767,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10790,7 +10905,8 @@
               "fixed_damage_options": [],
               "name": "spine",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -10897,7 +11013,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11020,7 +11137,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11132,7 +11250,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11284,7 +11403,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11448,7 +11568,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11664,7 +11785,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -11676,7 +11798,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11693,7 +11816,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -11825,7 +11949,8 @@
               "fixed_damage_options": [],
               "name": "gore",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -11844,7 +11969,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -11960,7 +12086,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12141,7 +12268,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -12153,7 +12281,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12170,7 +12299,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -12319,7 +12449,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12443,7 +12574,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12573,7 +12705,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -12585,7 +12718,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12699,7 +12833,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -12711,7 +12846,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12827,7 +12963,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -12952,7 +13089,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": true,
@@ -12964,7 +13102,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -12978,7 +13117,8 @@
               "fixed_damage_options": [],
               "name": "song",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13127,7 +13267,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13144,7 +13285,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -13295,7 +13437,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13312,7 +13455,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -13463,7 +13607,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13480,7 +13625,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -13631,7 +13777,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13648,7 +13795,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -13799,7 +13947,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -13816,7 +13965,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -13932,7 +14082,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14055,7 +14206,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -14067,7 +14219,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14179,7 +14332,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14318,7 +14472,8 @@
               "fixed_damage_options": [],
               "name": "tongue/bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -14330,7 +14485,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -14344,7 +14500,8 @@
               "fixed_damage_options": [],
               "name": "tail",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14467,7 +14624,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14590,7 +14748,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14713,7 +14872,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14836,7 +14996,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -14959,7 +15120,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15082,7 +15244,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15205,7 +15368,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15328,7 +15492,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15489,7 +15654,8 @@
               ],
               "name": "swarm",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15656,7 +15822,8 @@
               ],
               "name": "swarm",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15823,7 +15990,8 @@
               ],
               "name": "swarm",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -15952,7 +16120,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16085,7 +16254,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16245,7 +16415,8 @@
               "fixed_damage_options": [],
               "name": "sting",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16363,7 +16534,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16500,7 +16672,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16627,7 +16800,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16753,7 +16927,8 @@
               "fixed_damage_options": [],
               "name": "butt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -16881,7 +17056,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -16893,7 +17069,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17028,7 +17205,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17149,7 +17327,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -17161,7 +17340,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17277,7 +17457,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17407,7 +17588,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17521,7 +17703,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -17533,7 +17716,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17550,7 +17734,11 @@
               "fixed_damage_options": [],
               "name": "tail spike",
               "range_feet": 180,
-              "small_missile": true
+              "small_missile": true,
+              "supply": {
+                "regrows_per_day": 2,
+                "total": 24
+              }
             }
           ],
           "use": "situational"
@@ -17606,7 +17794,8 @@
       },
       "overrides_applied": [
         "attacks.1.attacks.0.range_feet",
-        "attacks.1.attacks.0.small_missile"
+        "attacks.1.attacks.0.small_missile",
+        "attacks.1.attacks.0.supply"
       ],
       "page": "Manticore.md",
       "saves": {
@@ -17681,7 +17870,8 @@
               "fixed_damage_options": [],
               "name": "tusk",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17698,7 +17888,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -17816,7 +18007,8 @@
               "fixed_damage_options": [],
               "name": "dagger",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -17833,7 +18025,8 @@
               "fixed_damage_options": [],
               "name": "spell",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -17958,7 +18151,8 @@
               "fixed_damage_options": [],
               "name": "butt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18108,7 +18302,8 @@
               "fixed_damage_options": [],
               "name": "snakebites",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18266,7 +18461,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18398,7 +18594,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18525,7 +18722,8 @@
               "fixed_damage_options": [],
               "name": "gore",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -18537,7 +18735,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18554,7 +18753,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "alternative"
@@ -18679,7 +18879,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -18691,7 +18892,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18814,7 +19016,8 @@
               "fixed_damage_options": [],
               "name": "kick",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -18831,7 +19034,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "alternative"
@@ -18963,7 +19167,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19086,7 +19291,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -19098,7 +19304,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19230,7 +19437,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19369,7 +19577,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19388,7 +19597,8 @@
               "fixed_damage_options": [],
               "name": "group spell",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -19508,7 +19718,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19676,7 +19887,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19810,7 +20022,8 @@
               "fixed_damage_options": [],
               "name": "swarm",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -19922,7 +20135,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20041,7 +20255,8 @@
               "fixed_damage_options": [],
               "name": "talons or beak",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20150,7 +20365,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20291,7 +20507,8 @@
               "fixed_damage_options": [],
               "name": "bite per pack",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20412,7 +20629,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20429,7 +20647,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -20543,7 +20762,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20676,7 +20896,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20802,7 +21023,8 @@
               "fixed_damage_options": [],
               "name": "tentacle",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -20814,7 +21036,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -20928,7 +21151,8 @@
               "fixed_damage_options": [],
               "name": "club",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21039,7 +21263,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -21053,7 +21278,8 @@
               "fixed_damage_options": [],
               "name": "oil spray",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21209,7 +21435,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21334,7 +21561,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -21346,7 +21574,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21469,7 +21698,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -21481,7 +21711,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21604,7 +21835,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21771,7 +22003,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -21900,7 +22133,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22021,7 +22255,8 @@
               "fixed_damage_options": [],
               "name": "dagger",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22152,7 +22387,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -22164,7 +22400,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22265,7 +22502,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22366,7 +22604,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22489,7 +22728,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -22503,7 +22743,8 @@
               "fixed_damage_options": [],
               "name": "sting",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22693,7 +22934,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -22705,7 +22947,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22722,7 +22965,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -22857,7 +23101,8 @@
               "fixed_damage_options": [],
               "name": "sucker",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -22869,7 +23114,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -22985,7 +23231,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23106,7 +23353,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23220,7 +23468,8 @@
               "fixed_damage_options": [],
               "name": "club",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -23232,7 +23481,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23348,7 +23598,8 @@
               "fixed_damage_options": [],
               "name": "magma jet",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23463,7 +23714,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23581,7 +23833,8 @@
               "fixed_damage_options": [],
               "name": "feeler",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23702,7 +23955,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -23714,7 +23968,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23844,7 +24099,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -23863,7 +24119,8 @@
               "fixed_damage_options": [],
               "name": "spray",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -23986,7 +24243,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -24000,7 +24258,8 @@
               "fixed_damage_options": [],
               "name": "sting",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24189,7 +24448,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24206,7 +24466,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -24334,7 +24595,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24353,7 +24615,8 @@
               "fixed_damage_options": [],
               "name": "squeeze",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -24478,7 +24741,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24608,7 +24872,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24752,7 +25017,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -24948,7 +25214,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25075,7 +25342,8 @@
               "fixed_damage_options": [],
               "name": "butt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25196,7 +25464,8 @@
               "fixed_damage_options": [],
               "name": "butt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25324,7 +25593,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -25336,7 +25606,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25474,7 +25745,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25603,7 +25875,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25622,7 +25895,8 @@
               "fixed_damage_options": [],
               "name": "ram",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -25744,7 +26018,8 @@
               "fixed_damage_options": [],
               "name": "spit",
               "range_feet": 6,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -25763,7 +26038,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "alternative"
@@ -25881,7 +26157,8 @@
               "fixed_damage_options": [],
               "name": "spell",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26034,7 +26311,8 @@
               "fixed_damage_options": [],
               "name": "small tentacle",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -26049,7 +26327,8 @@
               "fixed_damage_options": [],
               "name": "large tentacle",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -26063,7 +26342,8 @@
               "fixed_damage_options": [],
               "name": "beak",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26172,7 +26452,8 @@
               "fixed_damage_options": [],
               "name": "tail",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26189,7 +26470,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -26312,7 +26594,8 @@
               "fixed_damage_options": [],
               "name": "beak",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26440,7 +26723,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26457,7 +26741,8 @@
               "fixed_damage_options": [],
               "name": "boulder",
               "range_feet": 300,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -26596,7 +26881,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -26608,7 +26894,8 @@
               "fixed_damage_options": [],
               "name": "lightning bolt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26743,7 +27030,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -26762,7 +27050,8 @@
               "fixed_damage_options": [],
               "name": "spray",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -26885,7 +27174,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27015,7 +27305,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27032,7 +27323,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "alternative"
@@ -27162,7 +27454,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -27174,7 +27467,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27275,7 +27569,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27391,7 +27686,8 @@
               "fixed_damage_options": [],
               "name": "butt",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27408,7 +27704,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -27529,7 +27826,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27645,7 +27943,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27771,7 +28070,8 @@
               "fixed_damage_options": [],
               "name": "fist",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27894,7 +28194,8 @@
               "fixed_damage_options": [],
               "name": "gore",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -27911,7 +28212,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -28032,7 +28334,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -28044,7 +28347,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28186,7 +28490,8 @@
               "fixed_damage_options": [],
               "name": "talon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -28198,7 +28503,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28314,7 +28620,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -28326,7 +28633,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28435,7 +28743,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28551,7 +28860,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -28563,7 +28873,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28749,7 +29060,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28768,7 +29080,8 @@
               "fixed_damage_options": [],
               "name": "gaze",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -28964,7 +29277,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -28983,7 +29297,8 @@
               "fixed_damage_options": [],
               "name": "gaze",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -29179,7 +29494,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29198,7 +29514,8 @@
               "fixed_damage_options": [],
               "name": "gaze",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -29317,7 +29634,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29430,7 +29748,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29543,7 +29862,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29675,7 +29995,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29796,7 +30117,8 @@
               "fixed_damage_options": [],
               "name": "tentacle",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -29926,7 +30248,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30065,7 +30388,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30204,7 +30528,8 @@
               "fixed_damage_options": [],
               "name": "blow",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30352,7 +30677,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30537,7 +30863,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -30549,7 +30876,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30732,7 +31060,8 @@
               "fixed_damage_options": [],
               "name": "tusk/bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30920,7 +31249,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -30937,7 +31267,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "alternative"
@@ -31120,7 +31451,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -31132,7 +31464,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -31313,7 +31646,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -31504,7 +31838,8 @@
               "fixed_damage_options": [],
               "name": "claw",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -31516,7 +31851,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -31533,7 +31869,8 @@
               "fixed_damage_options": [],
               "name": "breath",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "special"
@@ -31671,7 +32008,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -31796,7 +32134,8 @@
               "fixed_damage_options": [],
               "name": "hoof",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -31938,7 +32277,8 @@
               "fixed_damage_options": [],
               "name": "fist",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -32067,7 +32407,8 @@
               "fixed_damage_options": [],
               "name": "horn",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -32084,7 +32425,8 @@
               "fixed_damage_options": [],
               "name": "trample",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "situational"
@@ -32217,7 +32559,8 @@
               "fixed_damage_options": [],
               "name": "touch",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -32349,7 +32692,8 @@
               "fixed_damage_options": [],
               "name": "bite",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             },
             {
               "by_weapon": false,
@@ -32363,7 +32707,8 @@
               "fixed_damage_options": [],
               "name": "sting",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -32507,7 +32852,8 @@
               "fixed_damage_options": [],
               "name": "spores",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"
@@ -32630,7 +32976,8 @@
               "fixed_damage_options": [],
               "name": "weapon",
               "range_feet": null,
-              "small_missile": false
+              "small_missile": false,
+              "supply": null
             }
           ],
           "use": "primary"

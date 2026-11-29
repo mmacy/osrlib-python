@@ -6,15 +6,20 @@ such as "Boulder throwing: Up to 200’", and no short, medium, and long bands. 
 up to the limit, with no range bonus or penalty.
 """
 
+import json
 import re
 from pathlib import Path
 
 import pytest
 
-from osrlib.core.monsters import MonsterAttack
+from osrlib.core.monsters import MissileSupply, MonsterAttack, spawn_monster
+from osrlib.core.rng import RngStreams
 from osrlib.data import load_monsters
+from osrlib.persistence import load_game
 
 SRD = Path(__file__).resolve().parents[1] / "srd"
+SAVE_2_16_0 = Path(__file__).parent / "saves" / "manticore_battle_2.16.0.json"
+"""A battle against two manticores at 60', saved by osrlib 2.16.0 before the first round."""
 
 # Template id, routine index, the SRD page, and the line of that page that gives the attack's range.
 RANGED = [
@@ -82,3 +87,53 @@ class TestTheData:
     def test_a_small_missile_needs_a_range(self):
         with pytest.raises(ValueError):
             MonsterAttack(name="spike", damage="1d6", small_missile=True)
+
+
+class TestTheSupply:
+    def test_the_manticores_spikes_have_the_supply_its_entry_gives(self):
+        text = (SRD / "Manticore.md").read_text(encoding="utf-8")
+        match = re.search(r"(\d+) in total; (\d+) regrow each day", text)
+        assert match is not None
+        supply = load_monsters().get("manticore").attacks[1].attacks[0].supply
+        assert supply == MissileSupply(total=int(match[1]), regrows_per_day=int(match[2]))
+
+    def test_no_other_attack_has_a_supply(self):
+        supplied = [
+            template.id
+            for template in load_monsters().monsters
+            for routine in template.attacks
+            for attack in routine.attacks
+            if attack.supply is not None
+        ]
+        assert supplied == ["manticore"]
+
+    def test_a_supply_needs_a_range(self):
+        with pytest.raises(ValueError):
+            MonsterAttack(name="spike", damage="1d6", supply=MissileSupply(total=4))
+
+    def test_a_template_gives_a_supply_to_one_attack_at_most(self):
+        manticore = load_monsters().get("manticore")
+        spikes = manticore.attacks[1]
+        with pytest.raises(ValueError):
+            manticore.model_validate({**manticore.model_dump(), "attacks": [spikes.model_dump(), spikes.model_dump()]})
+
+    def test_a_spawned_manticore_has_spent_nothing(self):
+        manticore = spawn_monster(load_monsters().get("manticore"), id="m-1", stream=RngStreams(1).get("spawn"))
+        assert (manticore.missiles_spent, manticore.missiles_day) == (0, 0)
+
+    def test_spending_more_than_the_supply_is_refused(self):
+        manticore = spawn_monster(load_monsters().get("manticore"), id="m-1", stream=RngStreams(1).get("spawn"))
+        with pytest.raises(ValueError):
+            manticore.missiles_spent = 25
+        goblin = spawn_monster(load_monsters().get("goblin"), id="g-1", stream=RngStreams(1).get("spawn"))
+        with pytest.raises(ValueError):
+            goblin.missiles_spent = 1
+
+    def test_a_save_from_2_16_0_loads_with_nothing_spent(self):
+        game = load_game(json.loads(SAVE_2_16_0.read_text(encoding="utf-8")))
+        manticores = [monster for monster in game.monsters.values() if monster.template.id == "manticore"]
+        assert manticores
+        for manticore in manticores:
+            assert (manticore.missiles_spent, manticore.missiles_day) == (0, 0)
+            # The save carries the template it was spawned from, so the 2.16.0 manticore keeps its spikes unranged.
+            assert manticore.template.attacks[1].attacks[0].range_feet is None

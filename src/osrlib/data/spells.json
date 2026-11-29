@@ -6338,7 +6338,8 @@
                   "fixed_damage_options": [],
                   "name": "bite",
                   "range_feet": null,
-                  "small_missile": false
+                  "small_missile": false,
+                  "supply": null
                 }
               ],
               "use": "primary"

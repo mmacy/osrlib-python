@@ -125,6 +125,7 @@ __all__ = [
     "Element",
     "EnergyDefense",
     "IdAllocator",
+    "MissileSupply",
     "MonsterAbility",
     "MonsterAttack",
     "MonsterCatalog",
@@ -376,6 +377,27 @@ class MonsterHitDice(_Model):
         return self
 
 
+class MissileSupply(_Model):
+    """How many missiles a monster carries for an attack, and how many it regains each day.
+
+    Read it from [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply]. The manticore's entry in the
+    OSE SRD says "24 in total; 2 regrow each day", so its tail spike has a total of 24 and regrows 2 a day. Each
+    missile the monster throws or shoots in battle spends one, as
+    [`MonsterInstance.missiles_spent`][osrlib.core.monsters.MonsterInstance.missiles_spent] counts. Frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    total: int = Field(ge=1, le=1000)
+    """How many missiles the monster has when it's spawned, and the most it can have, from 1 to 1,000."""
+
+    regrows_per_day: int = Field(default=0, ge=0, le=1000)
+    """How many spent missiles the monster regains each time the session's clock starts a new day, from 0 to 1,000.
+
+    The day turns over when [`GameClock.days`][osrlib.core.clock.GameClock.days] goes up, every 8,640 rounds, the
+    same moment at which the party eats a day's rations."""
+
+
 class MonsterAttack(_Model):
     """One attack a monster makes: its name, how often it's made, how much it hurts, and what else it does.
 
@@ -447,6 +469,15 @@ class MonsterAttack(_Model):
     boulder or a rock isn't, and neither is a spit. It needs a `range_feet`.
     """
 
+    supply: MissileSupply | None = None
+    """How many of these missiles the monster carries, or `None` when the supply has no limit, as for a boulder.
+
+    In the built-in catalog only the manticore's tail spikes have one (see
+    [`MissileSupply`][osrlib.core.monsters.MissileSupply]). A battle spends one for each spike the monster throws,
+    and a monster with none left doesn't use the routine. It needs a `range_feet`, and a template can give a supply
+    to one attack at most. The player view never shows it.
+    """
+
     @field_validator("damage")
     @classmethod
     def _damage_must_parse(cls, value: str | None) -> str | None:
@@ -458,6 +489,8 @@ class MonsterAttack(_Model):
     def _small_missile_has_a_range(self) -> MonsterAttack:
         if self.small_missile and self.range_feet is None:
             raise ValueError(f"the {self.name!r} attack is a small missile but has no range_feet")
+        if self.supply is not None and self.range_feet is None:
+            raise ValueError(f"the {self.name!r} attack has a supply of missiles but no range_feet")
         return self
 
 
@@ -874,6 +907,42 @@ def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility |
     [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
     """
     return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
+
+
+def _missile_supply(template: MonsterTemplate) -> MissileSupply | None:
+    """Return the supply of the template's one attack that has one, or None when no attack has a supply."""
+    return next(
+        (attack.supply for routine in template.attacks for attack in routine.attacks if attack.supply is not None),
+        None,
+    )
+
+
+def _missiles_left(monster: MonsterInstance, day: int) -> int | None:
+    """Return how many missiles the monster has on the clock's `day`, or None when its template has no supply.
+
+    Every day after `missiles_day` gives back the supply's `regrows_per_day`, up to what was spent. It reads state
+    and changes nothing.
+    """
+    supply = _missile_supply(monster.template)
+    if supply is None:
+        return None
+    regrown = supply.regrows_per_day * max(0, day - monster.missiles_day)
+    return supply.total - max(0, monster.missiles_spent - regrown)
+
+
+def _spend_missile(monster: MonsterInstance, day: int) -> None:
+    """Spend one of the monster's missiles on the clock's `day`, counting what has regrown since `missiles_day` first.
+
+    Raises:
+        ValueError: If the template has no supply, or the monster has none left on `day`.
+    """
+    left = _missiles_left(monster, day)
+    if left is None or left < 1:
+        raise ValueError(f"{monster.id} has no missile to spend")
+    supply = _missile_supply(monster.template)
+    assert supply is not None
+    monster.missiles_spent = supply.total - left + 1
+    monster.missiles_day = max(day, monster.missiles_day)
 
 
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
@@ -1313,6 +1382,13 @@ class MonsterTemplate(_Model):
         return value or info.data.get("id", "")
 
     @model_validator(mode="after")
+    def _one_missile_supply_at_most(self) -> MonsterTemplate:
+        supplied = [attack.name for routine in self.attacks for attack in routine.attacks if attack.supply is not None]
+        if len(supplied) > 1:
+            raise ValueError(f"{self.id} gives a supply of missiles to more than one attack: {supplied}")
+        return self
+
+    @model_validator(mode="after")
     def _ac_present_when_rolled_against(self) -> MonsterTemplate:
         has_ac = self.ac is not None and self.ac_ascending is not None
         if self.attack_roll_required and not has_ac:
@@ -1542,6 +1618,20 @@ class MonsterInstance(_Model):
     which is 3 for a dragon. A breath weapon with no `uses_per_day` has no daily limit.
     """
 
+    missiles_spent: int = Field(default=0, ge=0)
+    """How many missiles of its template's supply it had spent on `missiles_day`, for a monster whose attack has a
+    [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply], like the manticore's tail spikes. 0 for every
+    other monster.
+
+    A battle adds 1 for each missile the monster throws or shoots. Each day the session's clock starts after
+    `missiles_day` gives back the supply's `regrows_per_day`, so the monster has `total` less what it spent and hasn't
+    regrown. A save from before osrlib had the field loads with nothing spent.
+    """
+
+    missiles_day: int = Field(default=0, ge=0)
+    """The day of the session's clock, as [`GameClock.days`][osrlib.core.clock.GameClock.days] counts it, on which
+    `missiles_spent` was last counted. A battle sets it when the monster throws or shoots."""
+
     drained_hd: int = Field(default=0, ge=0)
     """How many Hit Dice have been drained from it, which [`drain_monster_hd`][osrlib.core.combat.drain_monster_hd]
     adds to. Its THAC0, attack bonus, and saving throws follow the Hit Dice it has left.
@@ -1554,6 +1644,12 @@ class MonsterInstance(_Model):
     def _hit_points_within_maximum(self) -> MonsterInstance:
         if self.current_hp > self.max_hp:
             raise ValueError(f"current hp {self.current_hp} exceeds max hp {self.max_hp}")
+        supply = _missile_supply(self.template)
+        if self.missiles_spent and (supply is None or self.missiles_spent > supply.total):
+            raise ValueError(
+                f"missiles_spent {self.missiles_spent} is more than the template's supply of "
+                f"{supply.total if supply is not None else 0}"
+            )
         if self.drained_hd and self.drained_hd >= self.template.hit_dice.count:
             raise ValueError(
                 f"drained_hd {self.drained_hd} leaves no Hit Die of the template's {self.template.hit_dice.count}"
