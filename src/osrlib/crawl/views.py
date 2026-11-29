@@ -1280,13 +1280,19 @@ class EncounterGroupView(_Model):
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
     the same condition on six goblins appears once. `condition_counts` says how many members have
-    each one."""
+    each one.
+
+    In a battle it's empty while no living member can see the group, as
+    [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, for example a group in the dark beyond
+    every member's infravision, because the players can't see what such a group is doing. Outside a battle the view
+    has no sight model, and the field lists the conditions of every living member."""
     condition_counts: dict[str, int] = {}
     """How many living members of the group have each visible condition, keyed by the condition's
     serialized value. Its keys are the values in `visible_conditions`, in the same order.
 
     When *sleep* takes 4 of 11 orcs, `count` is 11 and this is `{"asleep": 4}`, so you can show "4 of 11
-    orcs asleep" and tell whether a second *sleep* is worth casting."""
+    orcs asleep" and tell whether a second *sleep* is worth casting. Like `visible_conditions`, it's empty in a
+    battle while no living member can see the group."""
     fled: bool = False
     """True once the group has run away and left the battle, as in
     [`EncounterGroup.fled`][osrlib.crawl.encounter.EncounterGroup.fled].
@@ -4013,6 +4019,9 @@ def _encounter_view(session) -> EncounterView | None:
             front_rank = group_front_ranks[group.id]
             lit = _group_lit(session, group, placement)
             seen_by = tuple(_members_seeing(session, group, placement, lit=lit))
+            if not seen_by:
+                # In a battle the players see a group's conditions only while a member can see the group.
+                held, conditions = [], []
         groups.append(
             EncounterGroupView(
                 id=group.id,
