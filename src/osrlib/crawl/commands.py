@@ -3100,12 +3100,31 @@ class BattleDeclaration(_Model):
     [`EncounterGroupView.id`][osrlib.crawl.views.EncounterGroupView.id] from
     [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups].
 
-    These declarations need it: an `attack`, a `close`, a thrown item, a wand, staff, or rod
-    that strikes or covers an area, and a `cast` of a spell whose area covers creatures. A use of
-    the staff of power or wizardry without it is one of the staff's other powers, not a strike. An area
-    spell aimed at a group isn't placed at a point, because the range track has no positions
-    inside a group. It covers the group's living members in the order they were spawned, as many
-    as its size and the party's rank width allow.
+    These declarations need it: an `attack`, a `close`, a thrown item, and a wand, staff, or rod
+    that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
+    staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
+    because the range track has no positions inside a group. It covers the group's living members
+    in the order they were spawned, as many as its size and the party's rank width allow.
+
+    A `cast` or a scroll read of a spell whose area covers creatures, such as *protection from evil
+    10' radius*, *bless*, or *fire ball*, can leave this field unset to centre the area on the party.
+    The centre is the one member named in `targets`, or the caster when `targets` is empty, and the
+    spell's range is checked against the caster's distance to that member. The area covers each
+    living member whose rank, among the rows that
+    [`EncounterView.ranks`][osrlib.crawl.views.EncounterView.ranks] lists, lies within half the
+    area's extent of the centre's rank: a sphere's radius, or half a square's side. The rows count
+    as 10' apart, as a cell is deep, and a row that stands farther back starts at its own distance.
+    So a 10' radius centred on a member in the second row of a 10' corridor covers the first three
+    rows, and one centred on the third row covers the second and third. Under the ruleset's
+    [`aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire], the area also catches the
+    monsters of a group's front rank that fight a covered member, when they stand within its reach,
+    5' beyond that member. The session refuses more than one id in `targets` with
+    `magic.cast.target_count`, and an id that isn't a living party member with
+    `magic.cast.unknown_target`. A spell works the same on either side, so a *fire ball* centred on
+    the party burns the members it covers. To learn which centres the session accepts, judge the
+    cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
+    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`, at
+    the member ids, and with one whose `target_field` is `"target_group_id"`, at the group ids.
 
     Some spell modes affect a total number of Hit Dice, like *sleep*'s. Their targeting mode is
     `hd_budget`. A `cast` in such a mode can set either this field or `targets`. With this field,
@@ -3176,8 +3195,10 @@ class BattleDeclaration(_Model):
     [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], enemy ids from
     [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members], or, for a
     spell that affects a place, a cell reference like
-    `cell:crypt:1:3,4` that [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds. Leave it empty
-    for a spell whose area covers creatures, which takes `target_group_id` instead.
+    `cell:crypt:1:3,4` that [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds. For a spell whose
+    area covers creatures, leave it empty and set `target_group_id` to aim the area at a group, or
+    leave `target_group_id` unset and give at most one member id, the centre of an area on the party,
+    as [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes.
 
     An enemy must be a living monster or NPC in a current encounter group that hasn't fled.
     An unknown id, an enemy outside the current groups, a dead enemy, or an enemy in a fled

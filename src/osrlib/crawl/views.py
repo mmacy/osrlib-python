@@ -1849,7 +1849,9 @@ class SpellModeView(_Model):
     number of targets instead, which depends on the caster."""
     max_targets: int | None = None
     """The most ids that `targets` may hold: 0 for a `self` usage, 1 for a `single` usage, and `None` for every other
-    usage, which the session doesn't limit. The session refuses more with `magic.cast.target_count`.
+    usage, which the session doesn't limit. The session refuses more with `magic.cast.target_count`. A battle
+    declaration of an `area` usage centred on the party is the exception: it takes at most one id, the member at the
+    centre, as `target_group` states.
 
     For an `up_to_n` or `hd_budget` usage, send every creature that the player wants the spell to reach, in the order
     the player prefers. The spell affects at most the number of creatures that its targeting allows, and the session
@@ -1882,12 +1884,16 @@ class SpellModeView(_Model):
     """Whether a battle `cast` declaration of the usage names a group in
     [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id].
 
-    - `required`: an `area` usage, such as *fire ball*'s. The session takes the group's living members that the
-      area covers, ignores `targets`, and refuses a declaration with no group or a group that has fled with
-      `battle.declaration.unknown_group`.
-    - `optional`: an `hd_budget` usage, such as *sleep*'s. A declaration with a group and no `targets` takes the
-      group's living members, and one with `targets` takes those.
+    - `optional`: an `area` usage, such as *fire ball*'s or *protection from evil 10' radius*'s, or an `hd_budget`
+      usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that the area
+      covers and ignores `targets`. One with no group is centred on the party: on the one member in `targets`, or
+      on the caster when `targets` is empty, as
+      [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes. An
+      `hd_budget` declaration with a group and no `targets` takes the group's living members, and one with
+      `targets` takes those.
     - `none`: every other usage, whose declaration names its targets in `targets`.
+    - `required`: no usage has it. In 2.16.0 an `area` usage had it, because a declaration of one with no group was
+      refused, and a view that 2.16.0 built still validates with it.
 
     Outside a battle, [`CastSpell`][osrlib.crawl.commands.CastSpell] names targets alone, because the party can act
     on no monster there."""
@@ -3134,9 +3140,7 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
         least = 1 if targeting is TargetingMode.SINGLE or counted else 0
         most = {TargetingMode.SELF: 0, TargetingMode.SINGLE: 1}.get(targeting) if targeting is not None else None
         target_group: Literal["none", "optional", "required"] = "none"
-        if targeting is TargetingMode.AREA:
-            target_group = "required"
-        elif targeting is TargetingMode.HD_BUDGET:
+        if targeting in (TargetingMode.AREA, TargetingMode.HD_BUDGET):
             target_group = "optional"
         views.append(
             SpellModeView(

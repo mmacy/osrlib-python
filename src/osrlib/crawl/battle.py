@@ -225,7 +225,10 @@ During a round, the session also applies these rules without a command for them:
   with the target group's living members in the order they were spawned, as many as the area's
   size and the rank width allow. Under the `Ruleset` option `aoe_friendly_fire`, which is on by
   default, an area cast at a group also catches the members in that group's front rank who stand
-  within 5' of it, while the area has room. An area aimed at the party, like a dragon's breath,
+  within 5' of it, while the area has room. A member's area spell that names no group is centred on
+  the party instead, on a member, and covers the members whose ranks lie within its reach of the
+  centre's rank, as [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id]
+  describes. An area aimed at the party, like a dragon's breath,
   covers the ranks toward the breathing group from the front. A rank at the same distance as the
   rank in front of it counts as 10' deeper, and a rank farther away starts at its own distance,
   so the area reaches as many ranks as its size covers.
@@ -2174,16 +2177,26 @@ def _ranks_toward_nearest(session, placement: _Placement) -> list[list[str]]:
     and its `EncounterView.front_rank` reports the first, so the two always agree. The call reads state and takes
     no draw.
     """
+    nearest = _facing_group(session, placement)
+    if nearest is None:
+        return [[member.id for member in rank] for rank in _party_ranks(session)]
+    return _ranks_toward(nearest, placement)
+
+
+def _facing_group(session, placement: _Placement):
+    """The group the party's ranks face, as `_ranks_toward_nearest` chooses it, or None when the encounter has none.
+
+    The call reads state and takes no draw.
+    """
     groups = session.encounter.groups
     fighting = [group for group in groups if not group.fled and _living_monsters(session, group)]
     candidates = fighting or [group for group in groups if not group.fled] or list(groups[:1])
     if not candidates:
-        return [[member.id for member in rank] for rank in _party_ranks(session)]
-    nearest = min(
+        return None
+    return min(
         candidates,
         key=lambda group: min((placement.distance(member_id, group) for member_id in placement.order), default=0),
     )
-    return _ranks_toward(nearest, placement)
 
 
 def _group_front_ranks(session, placement: _Placement) -> dict[str, tuple[str, ...]]:
@@ -2569,7 +2582,9 @@ class BattleCandidate(_Model):
     - A close and attack is the same `attack` with `move="close"`.
     - Each missile weapon the member wields is an `attack` of its own with that `weapon_id`.
     - A spell is a `cast` with `spell_id`, `spell_mode`, and `reversed`. Use `target_group_id` for a
-      spell aimed at a group, and `targets` for one aimed at a member, a monster, or an NPC.
+      spell aimed at a group, and `targets` for one aimed at a member, a monster, or an NPC. Judge an
+      area spell both ways: at group ids in `target_group_id`, and at member ids in `targets` for the
+      area centred on that member. So the judgements say on which side the session accepts the spell.
     - A potion given to another member, or a touch with an item such as a staff of healing, is a
       `use_item` with `item_id`, at member ids in `targets`.
     - Handing over an item is a `give_item` with `item_id`, at member ids in `targets`.
@@ -3874,7 +3889,8 @@ def _cast_targets(
 
     An `area` mode takes the group's living members that fit the area footprint, measured from the
     caster, then the members of the group's front rank within 5' of it when `aoe_friendly_fire`
-    applies (see `_area_candidates`). An `hd_budget` mode with a `target_group_id` and no
+    applies (see `_area_candidates`). An `area` mode with no `target_group_id` is centred on a party
+    member instead (see `_party_area_targets`). An `hd_budget` mode with a `target_group_id` and no
     `targets` takes the group's living members in spawn order, and the kernel spends the budget on
     them weakest first. With no area, like *sleep*'s, that's every living member, so a front end that
     has only the player view's group ids can still cast *sleep*. With an area, like *death spell*'s,
@@ -3912,6 +3928,8 @@ def _cast_targets(
             and declaration.target_group_id is not None
         )
     ):
+        if targeting.mode is TargetingMode.AREA and declaration.target_group_id is None:
+            return _party_area_targets(session, declaration, targeting, placement)
         group = _group_by_id(session, declaration.target_group_id)
         if group is None or group.fled:
             unknown = Rejection(code="battle.declaration.unknown_group", params={"character": declaration.character_id})
@@ -3946,6 +3964,34 @@ def _cast_targets(
             if refused is not None:
                 return [], None, [refused]
     return targets, distance, []
+
+
+def _party_area_targets(session, declaration: BattleDeclaration, targeting, placement: _Placement):
+    """Resolve an area cast that names no group: an area centred on a party member, as `_cast_targets` returns it.
+
+    The centre is the one member named in `targets`, or the caster when `targets` is empty, and the area covers
+    what `_party_area` gives. The distance the spell's range is checked against is the caster's distance to the
+    centre. More than one id gets `magic.cast.target_count`, with the mode's key as `mode`, 1 as `expected`, and the
+    number of ids as `supplied`. An id that isn't
+    a party member gets `magic.cast.unknown_target`, after the checks of `_party_members._named_spell_target`, so an
+    invisible member other than the caster gets `battle.declaration.invisible_target`. The call reads state and takes
+    no draw.
+    """
+    caster_id = declaration.character_id
+    if len(declaration.targets) > 1:
+        refused = Rejection(
+            code="magic.cast.target_count",
+            params={"mode": declaration.spell_mode or "", "expected": 1, "supplied": len(declaration.targets)},
+        )
+        return [], None, [refused]
+    centre_id = declaration.targets[0] if declaration.targets else caster_id
+    entity, group, refused = _party_members._named_spell_target(session, centre_id, in_battle=True, caster_id=caster_id)
+    if refused is None and (group is not None or isinstance(entity, str) or centre_id not in placement.order):
+        refused = Rejection(code="magic.cast.unknown_target", params={"target": centre_id})
+    if refused is not None:
+        return [], None, [refused]
+    targets = _party_area(session, centre_id, targeting.shape, targeting.dimensions, placement)
+    return targets, placement.between(caster_id, centre_id), []
 
 
 def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: int) -> int:
@@ -4004,17 +4050,68 @@ def _area_rows(group, placement: _Placement, shape: str | None, dimensions: Mapp
     rows = _ranks_toward(group, placement)
     if not rows:
         return []
-    front = placement.distance(rows[0][0], group)
+    depths = _row_depths(rows, group, placement)
+    front = depths[0]
     span = _area_span_feet(shape, dimensions, front)
     covered: list[str] = []
-    # Seeded so that the first row's depth is the front's distance.
-    depth = front - 10
-    for row in rows:
-        depth = max(depth + 10, placement.distance(row[0], group))
+    for row, depth in zip(rows, depths, strict=True):
         if depth - front >= span:
             break
         covered.extend(row)
     return covered
+
+
+def _row_depths(rows: Sequence[Sequence[str]], group, placement: _Placement) -> list[int]:
+    """Each row's depth from `group`, in feet, by the footprint rule that `_area_rows` describes.
+
+    The first row's depth is its own distance from the group. Each later row is at least 10' deeper than the row in
+    front of it, as a cell is deep, and no shallower than its own distance. With no group, as when the encounter has
+    none, the first row stands at 0'. The call reads state and takes no draw.
+    """
+    depths: list[int] = []
+    depth: int | None = None
+    for row in rows:
+        own = placement.distance(row[0], group) if group is not None else 0
+        depth = own if depth is None else max(depth + 10, own)
+        depths.append(depth)
+    return depths
+
+
+def _party_area(session, centre_id: str, shape: str | None, dimensions: Mapping[str, Any], placement: _Placement):
+    """The creatures an area centred on a party member covers: members by their rows, then monsters in melee.
+
+    The rows are the party's ranks toward the nearest group, the rows `EncounterView.ranks` shows, at the depths
+    `_row_depths` gives them. The area reaches half its extent from the centre's row each way: a sphere's radius, or
+    half of a square's side or a line's length (see `_area_extent_feet`). It covers every living member of each row
+    whose depth is within that reach of the centre's row, so a 10' radius centred on a member covers their row and
+    the rows 10' in front and behind. Under the ruleset's `aoe_friendly_fire` it also catches the living members of
+    each group's front rank whose party front rank toward that group has a covered member, when the monsters, 5'
+    beyond that member, are within the reach too. That's the mirror of the friendly fire an area aimed at a group
+    deals to the members fighting it. The call reads state and takes no draw.
+
+    Returns:
+        The covered members in marching order, then the caught monsters in the encounter's group order and each
+        group's order.
+    """
+    nearest = _facing_group(session, placement)
+    rows = _ranks_toward(nearest, placement) if nearest is not None else [list(placement.order)]
+    depths = _row_depths(rows, nearest, placement)
+    depth_of = {member_id: depth for row, depth in zip(rows, depths, strict=True) for member_id in row}
+    reach = _area_extent_feet(shape, dimensions) // 2
+    centre = depth_of[centre_id]
+    covered = {member_id for member_id, depth in depth_of.items() if abs(depth - centre) <= reach}
+    creatures: list = [session.member(member_id) for member_id in placement.order if member_id in covered]
+    if not session.ruleset.aoe_friendly_fire:
+        return creatures
+    for group in session.encounter.groups:
+        if group.fled:
+            continue
+        fighting = [member_id for member_id in _reachable_front_rank(group, placement) if member_id in covered]
+        if any(
+            abs(depth_of[member_id] - placement.distance(member_id, group) - centre) <= reach for member_id in fighting
+        ):
+            creatures.extend(_group_front_rank(session, group))
+    return creatures
 
 
 def _validate_magic_item_declaration(
