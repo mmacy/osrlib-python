@@ -5229,12 +5229,13 @@ class PlaceParty(Command):
           when the party comes from town or from another dungeon, or `"level"` when it comes from another level
           of the same dungeon. Either one has `via` set to `"placed"`, so the log shows that the referee moved the
           party rather than that it took the stairs.
-        - [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] with the destination cell and facing, when the
-          party stays on the level it was on.
+        - [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] with the code `exploration.party.placed`, the
+          destination cell, and the facing, when the party stays on the level it was on.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"area"` when
           the destination cell is in an area the party wasn't in.
         - [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] with `location_kind` `"town"` for a
-          placement in town from a dungeon. A placement in town while the party is in town emits no event.
+          placement in town from a dungeon. A placement in town while the party is in town emits no event, and when
+          it comes out of `game_over`, it switches the session to `town` with no event.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(

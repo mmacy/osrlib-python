@@ -86,7 +86,7 @@ class TestWithinOneLevel:
         assert _fired(result) == []
         moved = [event for event in result.events if isinstance(event, PartyMovedEvent)]
         assert [(event.code, event.x, event.y, event.facing) for event in moved] == [
-            ("exploration.party.moved", 1, 0, "south")
+            ("exploration.party.placed", 1, 0, "south")
         ]
         assert session.mode is SessionMode.EXPLORING
 

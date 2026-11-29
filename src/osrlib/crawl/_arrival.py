@@ -439,7 +439,12 @@ def _relocate(
     if walked or beat or (placed and same_level):
         events.append(
             PartyMovedEvent(
-                code="exploration.party.moved", x=position[0], y=position[1], facing=facing.value, narrative=beat
+                # A placement isn't a step: the cell needn't be next to the one the party left.
+                code="exploration.party.placed" if placed else "exploration.party.moved",
+                x=position[0],
+                y=position[1],
+                facing=facing.value,
+                narrative=beat,
             )
         )
     state.mark_explored(dungeon_id, level_number, position)

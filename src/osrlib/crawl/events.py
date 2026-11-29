@@ -198,16 +198,22 @@ class PartyMovedEvent(Event):
       emits it only when the gate on the stairs has success text. The event is for the
       landing cell, and its `narrative` contains the text.
     - A [`PlaceParty`][osrlib.crawl.commands.PlaceParty] to a cell of the level the party is on
-      emits it with that cell and the placement's facing.
+      emits it with the code `exploration.party.placed`, that cell, and the placement's facing. The
+      cell needn't be next to the one the party left, so don't animate it as a step. An authored
+      teleport is a `PlaceParty` in a trigger's consequences, so this event can follow a step's
+      `exploration.party.moved` in one `MoveParty` result.
 
     A step that a wall, a closed door, or the edge of the map blocks emits no event. The
     session refuses the command with the rejection code `exploration.move.blocked`, and
     nothing in the game changes.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.party.moved", "exploration.party.turned"})
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"exploration.party.moved", "exploration.party.turned", "exploration.party.placed"}
+    )
     """`exploration.party.moved` for a step into a new cell, `exploration.party.turned` for a
-    turn on the spot."""
+    turn on the spot, and `exploration.party.placed` for a referee's placement on the same level, which can put the
+    party on any cell of the level, not only one next to where it stood."""
 
     event_type: Literal["party_moved"] = "party_moved"
     """The event type, `party_moved`, which identifies this class in serialized form."""
