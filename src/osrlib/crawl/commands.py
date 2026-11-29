@@ -6043,10 +6043,17 @@ class ResolveArea(Command):
     with `resolve_area=True` does, and forgets the monsters the area had recorded in
     [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups]. From then on no
     monsters spawn when the party enters the area, and its treasure caches and its lair hoard, if the
-    session has rolled it, are no longer guarded. The session doesn't roll a hoard for monsters it never
-    spawned. The recorded monsters stay in `session.monsters`, as slain monsters do, and nothing else
-    refers to them. The command rolls nothing and spends no time. It's legal in every mode, `game_over`
-    and `victory` included.
+    session has rolled it, are no longer guarded. The session rolls a lair hoard only when the monsters
+    first spawn, so resolving a lair whose monsters the party never met leaves no lair hoard at all. To
+    leave treasure behind in a room you clear this way, put a `treasure_cache` feature in it. The
+    recorded monsters stay in `session.monsters`, as slain monsters do, and nothing else refers to
+    them. The command rolls nothing and spends no time. It's legal in every mode, `game_over` and
+    `victory` included.
+
+    A trigger on the area's own entry can't send it for that area, because the encounter opens in the
+    same command, and the consequence is refused with `session.area.encounter_open`. For monsters that
+    are there only while something holds, use
+    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] instead.
 
     Resolving an area that is already resolved is accepted, changes nothing, and emits no event, so a
     repeatable trigger can send it.

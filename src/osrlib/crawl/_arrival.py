@@ -404,8 +404,8 @@ def _relocate(
     # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
     # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
     # the party back in that area, and the next step into an area from outside opens it.
-    met_area = state.entry_checked_area
-    state.entry_checked_area = None
+    met_area, found_away = state.entry_checked_area, state.entry_found_away
+    _set_entry_checked(state, None)
     events: list[Event] = []
     dungeon_name = session.adventure.dungeon(dungeon_id).name.strip()
     if old_location.kind != "dungeon" or old_location.dungeon_id != dungeon_id:
@@ -455,7 +455,7 @@ def _relocate(
     if placed:
         area = _level(session).area_at(position)
         if area is not None and _area_ref(session, area.id) == met_area:
-            state.entry_checked_area = met_area
+            state.entry_checked_area, state.entry_found_away = met_area, found_away
         return events
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
@@ -492,10 +492,14 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     area_ref = None if area is None else _area_ref(session, area.id)
     if area_ref == state.entry_checked_area:
         return []
-    state.entry_checked_area = area_ref
+    _set_entry_checked(state, area_ref)
     if area is None or area.encounter is None or area_ref is None:
         return []
-    if area_ref in state.resolved_encounters or not _monsters_home(session, area):
+    if area_ref in state.resolved_encounters:
+        return []
+    if not _condition_holds_now(session, area):
+        # Nobody is home, and the answer holds for the stay.
+        state.entry_found_away = area_ref
         return []
     events: list[Event] = []
     if area_ref in state.keyed_groups:
@@ -513,11 +517,30 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
 
 
 def _monsters_home(session, area: AreaSpec) -> bool:
-    """Return whether a keyed area's monsters are home: its encounter has no `requires`, or the condition holds now.
+    """Return whether a keyed area's monsters are home.
 
-    The arrival check and the guard on the area's caches both ask this, so a room the monsters are away from opens
-    no encounter and guards nothing. It draws nothing.
+    An encounter with no `requires` is always home. For the area the party is in, whose entry check has run, the
+    answer is the one that check found, which `DungeonState.entry_found_away` latches for the party's stay, so the
+    cache guard and a listen at the room's own door can't follow a condition that changes while the party stands
+    there. For any other area, such as the room beyond a door the party listens at, the condition is read as it
+    stands. It draws nothing.
     """
+    encounter = area.encounter
+    if encounter is None or encounter.requires is None:
+        return True
+    ref = _area_ref(session, area.id)
+    state = session.dungeon_state
+    if (
+        state.location.kind == "dungeon"
+        and ref == state.entry_checked_area
+        and _level(session).area_at(_position(session)) is area
+    ):
+        return ref != state.entry_found_away
+    return _condition_holds_now(session, area)
+
+
+def _condition_holds_now(session, area: AreaSpec) -> bool:
+    """Return whether a keyed encounter's `requires` holds as the state stands now. It draws nothing."""
     from osrlib.crawl.gates import condition_holds
 
     encounter = area.encounter
@@ -526,6 +549,13 @@ def _monsters_home(session, area: AreaSpec) -> bool:
     return condition_holds(
         encounter.requires, members=session.party.members, flags=session.flags, ledger=session.ledger
     )
+
+
+def _set_entry_checked(state, area_ref: str | None) -> None:
+    """Record the area whose entry check has run for the party's stay, and clear the away latch when it changes."""
+    if area_ref != state.entry_checked_area:
+        state.entry_found_away = None
+    state.entry_checked_area = area_ref
 
 
 def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):

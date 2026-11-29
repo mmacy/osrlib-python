@@ -1573,14 +1573,16 @@ class KeyedEncounter(_Model):
     attack on sight, or that are always friendly. Leave it `None`, the default, to roll the reaction
     as usual."""
     hoard: bool = True
-    """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the
-    lair treasure types in each monster's `treasure` (A to O) the first time the monsters spawn. It puts
-    the result on the first cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache].
-    If the party leaves and comes back before the area is clear, it meets the same monsters, and the
-    session doesn't roll the hoard again. Set it `False` for a lair with no hoard. Stocking a dungeon by
-    the B/X rules often produces such a room, because only some monster rooms get treasure on the
-    stocking roll. It covers the lair hoard only: the treasure each monster carries is
-    `carried_treasure`'s. The players see the hoard only as a cache, once the area is resolved."""
+    """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the lair treasure
+    types in each monster's `treasure` (A to O) the first time the monsters spawn. It puts the result on the first
+    cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache]. If the party leaves and comes
+    back before the area is clear, it meets the same monsters, and the session doesn't roll the hoard again. Set it
+    `False` for a lair with no hoard. Stocking a dungeon by the B/X rules often produces such a room, because only
+    some monster rooms get treasure on the stocking roll. It covers the lair hoard only: the treasure each monster
+    carries is `carried_treasure`'s. The hoard is rolled only when the monsters first spawn, so an area that a
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea] clears before the party meets them has no lair hoard. Put a
+    `treasure_cache` feature in the area for treasure that stays behind. The players see the hoard only as a cache,
+    once the area is resolved."""
     carried_treasure: bool = True
     """Whether the monsters carry the treasure their treasure types give individuals (P to T) and
     groups (U and V). With the default, `True`, the session rolls it when the monsters spawn, and slain
@@ -2502,6 +2504,7 @@ class DungeonState(_Model):
         resolved_encounters: Areas whose keyed encounter has been cleared.
         keyed_groups: The monsters of each keyed area met and not yet cleared.
         entry_checked_area: The area whose keyed encounter was checked for during the party's present stay.
+        entry_found_away: The area whose entry check found its monsters away for the party's present stay.
         listen_attempts: Who has listened at each door.
         search_attempts: Who has searched each cell for what.
         inspect_attempts: Who has inspected each cache for traps.
@@ -2649,6 +2652,17 @@ class DungeonState(_Model):
     next step into an area from outside it, or its first step inside an area it was placed in, opens the
     area's encounter. A placement in town clears it. A save from osrlib 2.16.0 or earlier has `None`, so its
     party's first step inside an unresolved area opens the encounter once."""
+    entry_found_away: str | None = None
+    """The area whose entry check found its monsters away, because its
+    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] didn't hold, as an area
+    reference, or `None`.
+
+    Whether the monsters are home is decided when the party enters the area and holds for the party's stay
+    there, so a flag or an item that changes while the party stands in the room neither brings the monsters
+    home nor sends away the ones the party can see. The session sets this field when the entry check finds
+    nobody home, and clears it whenever `entry_checked_area` changes. While it names the area the party is
+    in, no encounter opens and the area's caches aren't guarded. A save from osrlib 2.17.0 or earlier has
+    `None`, and it can't stand in a conditional room, because `requires` is newer than that release."""
     listen_attempts: dict[str, list[str]] = {}
     """Which characters have listened at each door, as lists of character ids keyed by
     [`edge_ref`][osrlib.crawl.dungeon.edge_ref]. Each character gets one try at each door, so a bad

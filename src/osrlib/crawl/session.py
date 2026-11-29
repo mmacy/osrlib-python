@@ -3623,7 +3623,7 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
     if session.dungeon_state.location.kind == "dungeon":
         events.extend(_arrival._swing_shut_on_leave(session))
         session.dungeon_state.location = location
-        session.dungeon_state.entry_checked_area = None
+        _arrival._set_entry_checked(session.dungeon_state, None)
         events.append(
             LocationEnteredEvent(
                 location_kind="town", location_id="town", display_name=session.adventure.town.name.strip()

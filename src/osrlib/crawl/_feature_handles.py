@@ -134,6 +134,8 @@ def _dungeon_state_reference_problems(session) -> list[str]:
             problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
     if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
         problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
+    if state.entry_found_away is not None and state.entry_found_away != state.entry_checked_area:
+        problems.append(f"entry_found_away {state.entry_found_away!r} isn't the entry_checked_area")
     return problems
 
 
@@ -222,11 +224,13 @@ def _cache_available(session, cache: GeneratedCache) -> bool:
 def _guarded_here(session) -> bool:
     """Return whether the monsters the party has met in the keyed area of its cell stand there, guarding its caches.
 
-    That holds while the area isn't resolved, its monsters are home, and its record in
-    `DungeonState.keyed_groups` has a monster standing. A room whose monsters the party hasn't met, which only a
-    referee's `PlaceParty` reaches without opening its encounter, guards nothing, so its caches look and act as an
-    empty room's would and nothing tells the players the monsters are there. A lair hoard stays hidden until the
-    area is resolved in either case, through `_lair_cache_available`, and it doesn't exist before the monsters are met.
+    That holds while the area isn't resolved, its monsters are home, and its record in `DungeonState.keyed_groups`
+    has a monster standing. Two kinds of room guard nothing, so their caches look and act as an empty room's would
+    and nothing tells the players the monsters are there: one whose monsters the party has never met, which a
+    referee's `PlaceParty` can put the party in without opening its encounter, and one whose entry check found the
+    monsters away, which `DungeonState.entry_found_away` latches for the stay. A lair hoard stays hidden until the
+    area is resolved in either case, through `_lair_cache_available`, and it doesn't exist before the monsters are
+    met.
     """
     from osrlib.core.effects import Condition, has_condition
     from osrlib.crawl._arrival import _monsters_home
