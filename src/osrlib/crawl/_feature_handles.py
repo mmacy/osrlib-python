@@ -27,6 +27,9 @@ class _ResolvedFeature:
     feature: FeatureSpec | None = None
     cache_id: str | None = None
     ref: str | None = None
+    guarded: bool = False
+    """Whether the monsters the party met in the area stand guard over this cache, so the feature commands refuse
+    it with `exploration.feature.guarded`."""
 
 
 def _player_handle_key(session) -> bytes:
@@ -131,6 +134,8 @@ def _dungeon_state_reference_problems(session) -> list[str]:
             problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
     if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
         problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
+    if state.entry_found_away is not None and state.entry_found_away != state.entry_checked_area:
+        problems.append(f"entry_found_away {state.entry_found_away!r} isn't the entry_checked_area")
     return problems
 
 
@@ -217,16 +222,30 @@ def _cache_available(session, cache: GeneratedCache) -> bool:
 
 
 def _guarded_here(session) -> bool:
-    """Return whether the party's cell is in a keyed area that isn't resolved, so its monsters guard its caches.
+    """Return whether the monsters the party has met in the keyed area of its cell stand there, guarding its caches.
 
-    The feature commands then refuse every treasure cache on the cell with `exploration.feature.unknown`: one the
-    author wrote, the area's rolled treasure, and the lair hoard, which `_lair_cache_available` also keeps hidden.
-    The player view's `features_here` leaves them out. The map still shows the caches the party can see.
+    That holds while the area isn't resolved, its monsters are home, and its record in `DungeonState.keyed_groups`
+    has a monster standing. Two kinds of room guard nothing, so their caches look and act as an empty room's would
+    and nothing tells the players the monsters are there: one whose monsters the party has never met, which a
+    referee's `PlaceParty` can put the party in without opening its encounter, and one whose entry check found the
+    monsters away, which `DungeonState.entry_found_away` latches for the stay. A lair hoard stays hidden until the
+    area is resolved in either case, through `_lair_cache_available`, and it doesn't exist before the monsters are
+    met.
     """
+    from osrlib.core.effects import Condition, has_condition
+    from osrlib.crawl._arrival import _monsters_home
+
     area = _level(session).area_at(_position(session))
     if area is None or area.encounter is None:
         return False
-    return _area_ref(session, area.id) not in session.dungeon_state.resolved_encounters
+    ref = _area_ref(session, area.id)
+    if ref in session.dungeon_state.resolved_encounters or not _monsters_home(session, area):
+        return False
+    return any(
+        (monster := session.monsters.get(monster_id)) is not None and not has_condition(monster, Condition.DEAD)
+        for group in session.dungeon_state.keyed_groups.get(ref, ())
+        for monster_id in group.monster_ids
+    )
 
 
 def _current_feature_candidates(session) -> list[_ResolvedFeature]:
@@ -238,8 +257,6 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     candidates = []
     guarded = _guarded_here(session)
     for feature in _features_here(session):
-        if guarded and feature.kind == "treasure_cache":
-            continue
         ref = _feature_ref(session, feature)
         if _cache_unfound(session, ref, feature):
             continue
@@ -249,17 +266,19 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
                 public_id=_authored_feature_id(session, dungeon_id, level_number, feature.id),
                 feature=feature,
                 ref=ref,
+                guarded=guarded and feature.kind == "treasure_cache" and feature.guarded,
             )
         )
     location_ref = _cell_ref(session)
     for cache_id, cache in session.dungeon_state.generated_caches.items():
-        if guarded or cache.cell_ref != location_ref or not _cache_available(session, cache):
+        if cache.cell_ref != location_ref or not _cache_available(session, cache):
             continue
         candidates.append(
             _ResolvedFeature(
                 raw_id=cache_id,
                 public_id=_generated_feature_id(session, dungeon_id, level_number, cache_id),
                 cache_id=cache_id,
+                guarded=guarded,
             )
         )
     return candidates

@@ -13,7 +13,7 @@ from osrlib.core.events import Event, Visibility
 from osrlib.core.items import _item_name_fields
 from osrlib.core.spells import caster_profile
 from osrlib.core.validation import Rejection
-from osrlib.crawl._arrival import _door_trap_check
+from osrlib.crawl._arrival import _door_trap_check, _monsters_home
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _area_ref, _edge_ref, _level, _position
@@ -618,6 +618,27 @@ def _listen_rejections(readings: _Readings, direction: Direction) -> dict[str, t
     return answers
 
 
+def _area_makes_noise(session, area, area_ref: str) -> bool:
+    """Return whether a keyed area's monsters make a noise a listener can hear: any of them that isn't undead.
+
+    Undead make no noise until they attack. Once the party has met the area's monsters, the survivors the area keeps
+    are the ones that count, so a room where only skeletons are left standing is silent even though its author also
+    wrote goblins into it. Before that, the authored lines count.
+    """
+    from osrlib.core.effects import Condition, has_condition
+
+    record = session.dungeon_state.keyed_groups.get(area_ref)
+    if record is not None:
+        survivors = [
+            monster
+            for monster in (session.monsters.get(monster_id) for group in record for monster_id in group.monster_ids)
+            if monster is not None and not has_condition(monster, Condition.DEAD)
+        ]
+        return any("undead" not in monster.template.categories for monster in survivors)
+    monsters = session.effective_monsters
+    return any("undead" not in monsters.get(keyed.template_id).categories for keyed in area.encounter.monsters)
+
+
 def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejection], list[Event]]:
     member, rejections = _listen_rejections(_Readings(session, (command.character_id,)), command.direction)[
         command.character_id
@@ -641,10 +662,8 @@ def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejecti
     area = _level(session).area_at(beyond)
     if check.passed and area is not None and area.encounter is not None:
         area_ref = _area_ref(session, area.id)
-        if area_ref not in session.dungeon_state.resolved_encounters:
-            monsters = session.effective_monsters
-            noisy = any("undead" not in monsters.get(keyed.template_id).categories for keyed in area.encounter.monsters)
-            if noisy:
+        if area_ref not in session.dungeon_state.resolved_encounters and _monsters_home(session, area):
+            if _area_makes_noise(session, area, area_ref):
                 heard = True
                 if area_ref not in session.heard_areas:
                     session.heard_areas.append(area_ref)

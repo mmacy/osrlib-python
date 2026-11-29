@@ -87,7 +87,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.items import Coins, EquipmentCatalog, ItemTemplate, MagicItemInstance, ValuableInstance
 from osrlib.core.spells import SaveSpec
 from osrlib.core.tables import _SPAWN_LIMIT, EncounterTable, ReactionResult, _spawn_count_dice
-from osrlib.crawl.gates import GateSpec
+from osrlib.crawl.gates import ConditionSpec, GateSpec
 
 __all__ = [
     "AreaSpec",
@@ -1268,10 +1268,11 @@ class FeatureSpec(_Model):
         valuables: Named gems and jewellery in a cache.
         trap: A treasure trap guarding the cache.
         hidden: Whether the party has to find the cache before it can see or open it.
+        guarded: Whether the area's monsters guard the cache.
 
     Raises:
-        ValueError: If `trap` is not a treasure trap, or `hidden` is set on a feature that isn't a
-            `treasure_cache`.
+        ValueError: If `trap` is not a treasure trap, or `hidden` is set or `guarded` is `False` on a feature
+            that isn't a `treasure_cache`.
 
     Examples:
         ```python
@@ -1392,6 +1393,17 @@ class FeatureSpec(_Model):
 
     The player view never shows this field. Write the cache's `description` as what the party sees once it has found
     the cache."""
+    guarded: bool = True
+    """Whether the monsters of the keyed area the cache is in guard it. With the default, `True`, once the
+    party has met the area's monsters, and while any of them stand, the session refuses
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on it with
+    `exploration.feature.guarded`. Set it `False` for treasure that isn't the monsters' to guard, such as a
+    cache under a flagstone the creatures never found, or an offering a friendly hermit invites the party to
+    take. Only a `treasure_cache` takes it, and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports `False` on a cache that no keyed
+    encounter's area covers. The players see whether a cache is guarded in
+    [`MapFeatureView.guarded`][osrlib.crawl.views.MapFeatureView.guarded], and only while they stand by it
+    with the monsters they met."""
 
     @model_validator(mode="after")
     def _trap_kind_matches(self) -> FeatureSpec:
@@ -1399,7 +1411,13 @@ class FeatureSpec(_Model):
             raise ValueError(f"feature {self.id!r} carries a non-treasure trap")
         if self.hidden and self.kind != "treasure_cache":
             raise ValueError(f"feature {self.id!r} is hidden, and only a treasure_cache can be hidden")
+        if not self.guarded and self.kind != "treasure_cache":
+            raise ValueError(f"feature {self.id!r} sets guarded, which only a treasure_cache takes")
         return self
+
+
+_MAX_STATED_HIT_POINTS = 999
+"""The most hit points a keyed monster's stated `hit_points` can give it."""
 
 
 class KeyedMonster(_Model):
@@ -1414,11 +1432,14 @@ class KeyedMonster(_Model):
         template_id: Which monster.
         count_dice: How many, rolled when they spawn.
         count_fixed: How many, as a fixed number.
+        hit_points: Each monster's hit points, as the adventure lists them.
 
     Raises:
         ContentValidationError: If `count_dice` is not a valid dice expression.
         ValueError: If both `count_dice` and `count_fixed` are given, or neither, if `count_fixed`
-            is outside 1 to 100, or if `count_dice` can roll more than 100.
+            is outside 1 to 100, if `count_dice` can roll more than 100, or if `hit_points` is set
+            beside `count_dice`, has a length other than `count_fixed`, or has a value outside 1 to
+            999.
 
     Examples:
         ```python
@@ -1447,6 +1468,15 @@ class KeyedMonster(_Model):
     printed adventure usually gives a fixed number, and so does
     [`stock_area`][osrlib.crawl.stocking.stock_area] when it rolls a room for you."""
 
+    hit_points: tuple[Annotated[int, Field(ge=1, le=_MAX_STATED_HIT_POINTS)], ...] | None = None
+    """Each monster's hit points, one value for each monster in spawn order, like `(3, 5, 5, 7)` for
+    "4 goblins: 3, 5, 5, 7 hp", or `None`, the default, to roll them from the template's Hit Dice. Set
+    `count_fixed` to the number of values. A value is from 1 to 999. It can be more than the Hit Dice
+    could roll, because a printed adventure sometimes gives a monster more, such as a chieftain among
+    common goblins, and the session takes the printed number. Each value is the monster's maximum hit
+    points too. The session draws nothing for a line's hit points. The players never see this field:
+    they see the monsters' wounds as the other views show them."""
+
     @field_validator("count_dice")
     @classmethod
     def _dice_must_parse(cls, value: str | None) -> str | None:
@@ -1456,6 +1486,13 @@ class KeyedMonster(_Model):
     def _dice_or_fixed(self) -> KeyedMonster:
         if (self.count_dice is None) == (self.count_fixed is None):
             raise ValueError("exactly one of count_dice or count_fixed is required")
+        if self.hit_points is not None:
+            if self.count_fixed is None:
+                raise ValueError("hit_points needs count_fixed, because the number of monsters has to be known")
+            if len(self.hit_points) != self.count_fixed:
+                raise ValueError(
+                    f"hit_points has {len(self.hit_points)} values for count_fixed={self.count_fixed} monsters"
+                )
         return self
 
 
@@ -1474,11 +1511,12 @@ class KeyedEncounter(_Model):
     the party walks in, the encounter opens with them: the same monsters, wounded as the party left them
     but healed 1d3 hit points for each full day since, with the treasure they carry. The count, the hit
     points, and the carried treasure are rolled once. A party that evades or escapes a chase goes back to
-    the cell it stepped in from, outside the area. While any of the area's monsters remain, they guard
-    every treasure cache in the area, and the session refuses
+    the cell it stepped in from, outside the area. Once the party has met the area's monsters, and while
+    any of them stand there, they guard every treasure cache in the area, and the session refuses
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them, whatever the monsters' stance.
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] on them with
+    `exploration.feature.guarded`, whatever the monsters' stance.
     When every one of the area's monsters is slain or routed, the area is clear, and no monsters spawn when
     the party enters it again. A referee's [`EndEncounter`][osrlib.crawl.commands.EndEncounter] with
     `resolve_area=True` clears it too.
@@ -1489,10 +1527,16 @@ class KeyedEncounter(_Model):
         aware: Whether the monsters expect the party.
         stance: A fixed reaction, instead of a reaction roll.
         hoard: Whether the monsters have their lair treasure.
+        carried_treasure: Whether the monsters carry the treasure their treasure types give individuals and groups.
+        requires: A condition that has to hold for the monsters to be home when the party enters.
+        party_aware: Whether the party already knows the monsters are there.
+        stance_fixed: Whether `stance` holds for the whole encounter, whatever the party says.
+        distance_feet: A fixed distance at which the encounter opens, instead of a roll.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
-            its `count_fixed` or at the highest total its `count_dice` can roll.
+            its `count_fixed` or at the highest total its `count_dice` can roll, if `requires` is a
+            `has_item` condition with `consumes=True`, or if `stance_fixed` is set with no `stance`.
 
     Examples:
         ```python
@@ -1529,13 +1573,79 @@ class KeyedEncounter(_Model):
     attack on sight, or that are always friendly. Leave it `None`, the default, to roll the reaction
     as usual."""
     hoard: bool = True
-    """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the
-    treasure types in each monster's `treasure` the first time the monsters spawn. It puts the result
-    on the first cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache]. If the
-    party leaves and comes back before the area is clear, it meets the same monsters, and the session
-    doesn't roll the hoard again. Set it `False` for a monster room with no treasure. Stocking a
-    dungeon by the B/X rules often produces such a room, because only some monster rooms get treasure
-    on the stocking roll."""
+    """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the lair treasure
+    types in each monster's `treasure` (A to O) the first time the monsters spawn. It puts the result on the first
+    cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache]. If the party leaves and comes
+    back before the area is clear, it meets the same monsters, and the session doesn't roll the hoard again. Set it
+    `False` for a lair with no hoard. Stocking a dungeon by the B/X rules often produces such a room, because only
+    some monster rooms get treasure on the stocking roll. It covers the lair hoard only: the treasure each monster
+    carries is `carried_treasure`'s. The hoard is rolled only when the monsters first spawn, so an area that a
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea] clears before the party meets them has no lair hoard. Put a
+    `treasure_cache` feature in the area for treasure that stays behind. The players see the hoard only as a cache,
+    once the area is resolved."""
+    carried_treasure: bool = True
+    """Whether the monsters carry the treasure their treasure types give individuals (P to T) and
+    groups (U and V). With the default, `True`, the session rolls it when the monsters spawn, and slain
+    monsters drop it. Set it `False` when you list the room's treasure yourself, such as in a
+    `treasure_cache` feature, so the bodies carry nothing and the spawn draws nothing for it on the
+    treasure stream. The players never see this field. They see only what the slain drop."""
+
+    requires: ConditionSpec | None = None
+    """A condition that has to hold for the monsters to be in the area, or `None`, the default, for
+    monsters that are always there. The session reads it each time the party enters the area, with
+    [`condition_holds`][osrlib.crawl.gates.condition_holds], as a gate reads its condition, and the answer
+    holds until the party leaves the area, so a condition that changes while the party stands there
+    changes nothing it can see. The read comes before the area's entry triggers fire, so a flag that a
+    trigger on the area's own entry sets counts from the next entry. A party that a referee's
+    [`PlaceParty`][osrlib.crawl.commands.PlaceParty] puts in the area, or that an evasion moves back into it,
+    hasn't entered it by a step: the monsters it has met there count as home until its first step inside
+    reads the condition. A listen at the door of a room the party isn't in reads it as it stands. When it
+    holds, the monsters are home: the first time they spawn, and after that the survivors come back. When
+    it doesn't, nobody is home: nothing spawns, no encounter opens, no dice are rolled, and the area's
+    treasure caches aren't guarded, though the lair hoard stays out of reach until the area is resolved.
+    A condition that fails doesn't resolve the area, so the party meets the monsters if it holds on a
+    later entry. Use it for monsters that leave once the party has done a deed elsewhere, or that are
+    there only while a flag says so. To send the monsters away for good, resolve the area with a
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea] from a trigger. A `has_item` condition can't
+    consume its item, because nothing is attempted, so `consumes=True` fails validation. The players
+    never see this field: they see the monsters, or an empty room."""
+
+    party_aware: bool = False
+    """Whether the party already knows the monsters are there when it walks in, so the party can't be
+    surprised. With it `True`, the session rolls no surprise for the party, so an encounter that sets it
+    makes one fewer draw. Set it when the key says the creature is in plain sight, asleep, chained, or
+    expecting visitors, and the players should get their decision before a fight. A successful listen at
+    the room's door has the same effect for one meeting. The players see that the party wasn't surprised,
+    as they see any surprise result."""
+    stance_fixed: bool = False
+    """Whether `stance` holds for the whole encounter. It requires `stance`. With it `True`, a
+    [`Parley`][osrlib.crawl.commands.Parley] is accepted and takes its round, but the session rolls no
+    reaction, the stance doesn't change, and a
+    [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] says the monsters don't respond.
+    Set it for mindless guardians, or for monsters that can't be talked round. The stance holds on every
+    visit, because each meeting takes it from this encounter. The players learn it only by parleying: no
+    rejection and no view field shows it beforehand."""
+
+    distance_feet: int | None = Field(default=None, ge=0, le=120)
+    """How far away the monsters are when the encounter opens, in feet, or `None`, the default, to roll
+    it. A rolled distance is 2d6 × 10 feet, capped at the area's extent from the party's cell: the farthest
+    cell of the area, at least 10 feet. Set it when the key says where the monsters stand, such as a
+    guard at the door (`10`) or a shaman at the far end of a hall. Then the session rolls nothing for the
+    distance and doesn't cap it. It's from 0 to 120, the longest distance the SRD's 2d6 × 10 feet can
+    roll. The players see the distance, as they see any encounter's."""
+
+    @field_validator("requires")
+    @classmethod
+    def _requires_consumes_nothing(cls, value: ConditionSpec | None) -> ConditionSpec | None:
+        if getattr(value, "consumes", False):
+            raise ValueError("a keyed encounter's requires condition can't set consumes, because nothing is attempted")
+        return value
+
+    @model_validator(mode="after")
+    def _fixed_stance_needs_a_stance(self) -> KeyedEncounter:
+        if self.stance_fixed and self.stance is None:
+            raise ValueError("stance_fixed needs a stance to keep")
+        return self
 
     @model_validator(mode="after")
     def _monsters_within_limit(self) -> KeyedEncounter:
@@ -2400,6 +2510,7 @@ class DungeonState(_Model):
         resolved_encounters: Areas whose keyed encounter has been cleared.
         keyed_groups: The monsters of each keyed area met and not yet cleared.
         entry_checked_area: The area whose keyed encounter was checked for during the party's present stay.
+        entry_found_away: The area whose entry check found its monsters away for the party's present stay.
         listen_attempts: Who has listened at each door.
         search_attempts: Who has searched each cell for what.
         inspect_attempts: Who has inspected each cache for traps.
@@ -2547,6 +2658,18 @@ class DungeonState(_Model):
     next step into an area from outside it, or its first step inside an area it was placed in, opens the
     area's encounter. A placement in town clears it. A save from osrlib 2.16.0 or earlier has `None`, so its
     party's first step inside an unresolved area opens the encounter once."""
+    entry_found_away: str | None = None
+    """The area whose entry check found its monsters away, because its
+    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] didn't hold, as an area
+    reference, or `None`.
+
+    Whether the monsters are home is decided when the party enters the area and holds for the party's stay
+    there, so a flag or an item that changes while the party stands in the room neither brings the monsters
+    home nor sends away the ones the party can see. Every change of `entry_checked_area` decides this field
+    in one place: the session sets it when the party enters an area whose condition doesn't hold, the move
+    back after an evasion included, and clears it otherwise. While it names the area the party is
+    in, no encounter opens and the area's caches aren't guarded. A save from osrlib 2.17.0 or earlier has
+    `None`, and it can't stand in a conditional room, because `requires` is newer than that release."""
     listen_attempts: dict[str, list[str]] = {}
     """Which characters have listened at each door, as lists of character ids keyed by
     [`edge_ref`][osrlib.crawl.dungeon.edge_ref]. Each character gets one try at each door, so a bad

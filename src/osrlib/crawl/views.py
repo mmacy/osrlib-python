@@ -1073,6 +1073,20 @@ class MapFeatureView(_Model):
     false for every other feature, and for a cache the party hasn't emptied, however little it
     holds. A generated cache is never marked emptied, because the session removes it when the
     party takes it, so it leaves the list."""
+    guarded: bool = False
+    """True for a cache on the party's cell that the monsters the party has met in the area are guarding.
+
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure],
+    [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure], and
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] refuse it with
+    `exploration.feature.guarded`, and its rejection maps give that code to every thief who could otherwise try.
+    Show it as out of reach while the monsters stand there, such as "the kobolds are in the way". It's set only
+    on a cache whose `id` is in [`PlayerView.features_here`][osrlib.crawl.views.PlayerView.features_here], while
+    the session is exploring. It's false in a room whose monsters the party hasn't met, so it never tells the
+    players that an unmet room holds monsters. A cache becomes free when the area's last monster is slain or
+    routed or a referee resolves the area, and an author can free a cache with
+    [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded]. A `PlayerView` that osrlib 2.17.0 or earlier
+    built validates with it false."""
     inspect_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse an [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure] of this cache now,
     for each party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
@@ -2253,8 +2267,9 @@ class PlayerView(_Model):
     `feature_id` against the same caches, so a cache that isn't listed here is refused with
     `exploration.feature.unknown`. It's empty unless the session is exploring, because the commands
     are legal only then. A custom feature or a construction trick is never listed, because no
-    command acts on one. A cache in a keyed area whose monsters remain isn't listed,
-    because they guard it until the area is resolved. The map still shows it.
+    command acts on one. A cache that the monsters the party met in the area are guarding is listed,
+    with [`MapFeatureView.guarded`][osrlib.crawl.views.MapFeatureView.guarded] true, and the commands
+    refuse it with `exploration.feature.guarded`. A lair hoard isn't listed until the area is resolved.
 
     A command can still refuse a listed cache for another reason. `TakeTreasure` refuses an emptied
     cache with `exploration.feature.emptied`, which
@@ -3084,13 +3099,16 @@ def _attempt_rejections(session) -> _AttemptRejections:
             "pick_lock_rejections": {member_id: answer[1] for member_id, answer in picks.items()},
         }
     caches: dict[str, dict[str, Any]] = {}
-    handles = _current_cache_handles(session, readings.feature_candidates())
+    candidates = readings.feature_candidates()
+    handles = _current_cache_handles(session, candidates)
+    guarded = {candidate.public_id for candidate in candidates if candidate.guarded}
     for handle in sorted(handles):
         inspects = _inspect_rejections(readings, handle)
         removals = _remove_trap_rejections(readings, handle)
         caches[handle] = {
             "inspect_rejections": {member_id: answer[2] for member_id, answer in inspects.items()},
             "remove_trap_rejections": {member_id: answer[2] for member_id, answer in removals.items()},
+            "guarded": handle in guarded,
         }
     return _AttemptRejections(doors=doors, caches=caches, searches=searches, handles=frozenset(handles))
 

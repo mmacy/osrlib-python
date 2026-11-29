@@ -170,6 +170,7 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     LootDroppedEvent,
     MonsterDefeatedEvent,
+    ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
     SurpriseRolledEvent,
@@ -409,6 +410,12 @@ class EncounterState(_Model):
     `hostile_deadline`."""
     pursuit: PursuitState | None = None
     """The [`PursuitState`][osrlib.crawl.encounter.PursuitState] while a chase is on, or None."""
+    stance_fixed: bool = False
+    """True when the stance holds for the whole encounter, so a [`Parley`][osrlib.crawl.commands.Parley]
+    rolls no reaction and changes nothing. The session sets it from
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
+    [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The player view
+    doesn't show it. An encounter saved by osrlib 2.17.0 or earlier has it False."""
     entered_from: Position | None = None
     """The cell the party stepped in from when a keyed encounter opened, or None.
 
@@ -719,11 +726,14 @@ def _open_encounter(
     monsters_aware: bool = False,
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
+    stance_fixed: bool = False,
+    distance_cap_feet: int | None = None,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
     The session opens every encounter it starts through this function, with the labels that
-    `_group_labels` gives the groups it makes.
+    `_group_labels` gives the groups it makes. A rolled distance is capped at `distance_cap_feet` when the
+    caller gives one, as a keyed encounter gives its area's extent, and otherwise at the party's sight line.
     """
     from osrlib.crawl import _light
     from osrlib.crawl import battle as battle_module
@@ -737,6 +747,9 @@ def _open_encounter(
         raise ValueError("the party is not in a dungeon")
     stream = session.streams.get(ENCOUNTER_STREAM)
     opened = [instance for _, _, instances in groups for instance in instances]
+    if pinned_stance is None and opened and all(_always_attacks(instance) for instance in opened):
+        # Monsters whose SRD page says they always attack on sight roll no reaction: they attack at once.
+        pinned_stance, stance_fixed = ReactionResult.ATTACKS, True
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
     # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".
@@ -777,7 +790,7 @@ def _open_encounter(
         # twenty-foot room can't start at eighty. The cap applies to the result
         # and draws nothing from the stream, so the draw sequence is the same
         # with or without the cap.
-        ceiling = _light._sight_line_feet(session)
+        ceiling = distance_cap_feet if distance_cap_feet is not None else _light._sight_line_feet(session)
         if ceiling is not None:
             distance_feet = min(distance_feet, ceiling)
 
@@ -798,6 +811,7 @@ def _open_encounter(
         started_round=session.clock.rounds,
         party_surprised=party_surprised,
         monsters_surprised=monsters_surprised,
+        stance_fixed=stance_fixed,
     )
     # Both sides surprised is momentary confusion, with no advantage either way (rules as written).
     both = party_surprised and monsters_surprised
@@ -858,6 +872,12 @@ def _open_encounter(
         # round begins with the monsters' free round.
         events.extend(_end_of_round(session, party_lost_beat=True))
     return events
+
+
+def _always_attacks(instance) -> bool:
+    """Return whether a monster's template says it always attacks. An NPC adventurer has no template, so it doesn't."""
+    template = getattr(instance, "template", None)
+    return bool(getattr(template, "always_attacks", False))
 
 
 def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Event]:
@@ -1020,6 +1040,11 @@ def _handle_parley(session, command: Parley) -> tuple[list[Rejection], list[Even
     member, rejections = _party_members._member_able(session, command.character_id)
     if rejections:
         return rejections, []
+    if state.stance_fixed:
+        # The monsters keep their stance whatever the party says: the attempt takes its round and rolls nothing.
+        unanswered: list[Event] = [ParleyUnansweredEvent(character_id=member.id)]
+        unanswered.extend(_end_of_round(session))
+        return [], unanswered
     # Any number of re-rolls, each a fresh roll with the speaker's CHA. The rules as
     # written invite negotiation and give no cap, and a hostile result self-limits (see the
     # adaptations register).
@@ -1846,7 +1871,9 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
     area_ref = state.area_ref
     if _party_area_ref(session) == area_ref:
         # The check for the area has run for this stay, an encounter restored from an older save included.
-        dungeon_state.entry_checked_area = area_ref
+        from osrlib.crawl import _arrival
+
+        _arrival._set_entry_checked(session, _party_area(session), met=True)
     record = dungeon_state.keyed_groups.get(area_ref)
     if record is None:
         if all_defeated and area_ref not in dungeon_state.resolved_encounters:
@@ -1914,6 +1941,15 @@ def _abandon_encounter(session) -> list[Event]:
     return events
 
 
+def _party_area(session):
+    """The area the party stands in, or None in a corridor or outside a dungeon."""
+    from osrlib.crawl._party_location import _level, _position
+
+    if session.dungeon_state.location.kind != "dungeon":
+        return None
+    return _level(session).area_at(_position(session))
+
+
 def _party_area_ref(session) -> str | None:
     """The area reference of the area the party stands in, or None in a corridor or outside a dungeon."""
     from osrlib.crawl._party_location import _area_ref, _level, _position
@@ -1956,7 +1992,9 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
         position=target,
         facing=direction,
     )
-    session.dungeon_state.entry_checked_area = _party_area_ref(session)
+    from osrlib.crawl import _arrival
+
+    _arrival._set_entry_checked(session, _party_area(session), opens=False)
     events: list[Event] = [
         PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value)
     ]

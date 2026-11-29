@@ -61,6 +61,9 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     target = _resolve_current_feature(session, command.feature_id)
     if target is None:
         return [Rejection(code="exploration.feature.unknown", params={"feature": command.feature_id})], []
+    guarded = [Rejection(code="exploration.feature.guarded", params={"feature": command.feature_id})]
+    if target.cache_id is not None and target.guarded:
+        return guarded, []
     if target.cache_id is not None:
         cache = state.generated_caches[target.cache_id]
         haul = DropPile(coins=cache.coins, valuables=list(cache.valuables), magic_items=list(cache.magic_items))
@@ -75,6 +78,8 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     ref = target.ref
     if ref in state.emptied_caches:
         return [Rejection(code="exploration.feature.emptied", params={"feature": command.feature_id})], []
+    if target.guarded:
+        return guarded, []
     trap = feature.trap
     if trap is not None and ref not in state.sprung_traps and ref not in state.removed_traps:
         spring_events, sprung = _spring_check(session, trap, ref, triggerer=opener, feature_id=target.public_id)

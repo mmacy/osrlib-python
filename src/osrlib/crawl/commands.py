@@ -200,7 +200,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins
 from osrlib.core.monsters import Element
 from osrlib.core.spells import MemorizedSpell
-from osrlib.core.tables import _spawn_count_dice
+from osrlib.core.tables import ReactionResult, _spawn_count_dice
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.errors import ContentValidationError
@@ -259,6 +259,7 @@ __all__ = [
     "RemoveItem",
     "RemoveMember",
     "RemoveTreasureTrap",
+    "ResolveArea",
     "ReorderParty",
     "ResolveBattleRound",
     "Rest",
@@ -1185,8 +1186,11 @@ class InspectTreasure(Command):
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
-          or matches no available treasure cache on this cell. A cache in a keyed area
-          whose monsters remain isn't available: they guard it until the area is resolved.
+          or matches no available treasure cache on this cell.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to inspect a cache.
         - `exploration.search.already_tried` - this member already inspected
@@ -1244,8 +1248,11 @@ class RemoveTreasureTrap(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
-          with no trap, or names a trap the party hasn't found. A cache you wrote in a keyed
-          area whose monsters remain isn't available: they guard it until the area is resolved.
+          with no trap, or names a trap the party hasn't found.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
         - `exploration.trap.already_resolved` - the trap was already removed or has
           already sprung.
         - `exploration.action.requires_light` - the party has no light. Infravision
@@ -1333,9 +1340,12 @@ class TakeTreasure(Command):
         - `session.command.member_incapacitated` - the recipient can't act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
-          pile on it. A cache in a keyed area whose monsters remain isn't available:
-          they guard it until the area is resolved, whatever their stance.
+          pile on it.
         - `exploration.feature.emptied` - the cache has already been emptied.
+        - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
+          are standing there, and they guard the cache, whatever their stance. A cache in a room whose
+          monsters the party hasn't met isn't guarded, and an author can free one with
+          [`FeatureSpec.guarded`][osrlib.crawl.dungeon.FeatureSpec.guarded].
 
     Events:
         When the cache has a trap that hasn't been removed or sprung, its spring check comes
@@ -4778,7 +4788,11 @@ class RemoveMember(Command):
     protects nothing. A trigger protects nothing once it has fired, which means its id is in
     `GameSession.fired_triggers`, unless it's `repeatable`. A quest that is still open protects
     the items in all its clauses, even an objective that is already complete. A gate and a door's
-    key always protect their item, because the party can come back to the door.
+    key always protect their item, because the party can come back to the door. An item named only
+    in a keyed encounter's [`requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] protects
+    nothing, because it decides only whether the room's monsters are home. A quest that needs those
+    monsters can still become unfinishable when the member who carries the item leaves, so name the
+    item in the quest's own clauses if the quest depends on it.
 
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
@@ -5068,6 +5082,25 @@ class SpawnMonsters(Command):
     missiles reach, how long closing in takes, and whether the party can outrun the monsters.
     B/X uses 2d6 times 10 feet for a wandering encounter, so a number in that range is
     typical. `0` puts them right next to the party."""
+    stance: ReactionResult | None = None
+    """The monsters' reaction, used instead of a reaction roll, as
+    [`KeyedEncounter.stance`][osrlib.crawl.dungeon.KeyedEncounter.stance] sets it for a keyed room. Set
+    it for a guard beast sent to attack, or for a messenger who comes in peace. `None`, the default,
+    rolls the reaction. It applies when the command opens an encounter. A group that joins an open
+    encounter shares that encounter's stance, so the session doesn't read it then. The players see the
+    stance as they see any stance, once the encounter opens."""
+    aware: bool = False
+    """Whether the monsters expect the party, so they can't be surprised, as
+    [`KeyedEncounter.aware`][osrlib.crawl.dungeon.KeyedEncounter.aware] sets it. It applies when the
+    command opens an encounter. The players see only the surprise rolls the session makes."""
+    party_aware: bool = False
+    """Whether the party already knows the monsters are there, so the party can't be surprised, as
+    [`KeyedEncounter.party_aware`][osrlib.crawl.dungeon.KeyedEncounter.party_aware] sets it. It applies
+    when the command opens an encounter, and then the session rolls no surprise for the party."""
+    stance_fixed: bool = False
+    """Whether `stance` holds for the whole encounter, as
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] sets it. It
+    requires `stance`, and it applies when the command opens an encounter."""
 
     @field_validator("count_dice")
     @classmethod
@@ -5078,6 +5111,8 @@ class SpawnMonsters(Command):
     def _dice_or_fixed(self) -> SpawnMonsters:
         if (self.count_dice is None) == (self.count_fixed is None):
             raise ValueError("exactly one of count_dice or count_fixed is required")
+        if self.stance_fixed and self.stance is None:
+            raise ValueError("stance_fixed needs a stance to keep")
         return self
 
 
@@ -5169,8 +5204,8 @@ class EndEncounter(Command):
     the encounter opens with them again the next time the party walks in, until every one of them
     is slain or driven off. The party stays where it is. To clear the area, set `resolve_area` to
     `True`, which marks the area resolved and forgets its monsters. The command is legal only while
-    an encounter is open, so you can't use it to resolve an area after its encounter has
-    closed.
+    an encounter is open. To resolve an area at any other time, send
+    [`ResolveArea`][osrlib.crawl.commands.ResolveArea].
 
     Set `outcome` to `"parley"` when the two sides came to terms, or `"departed"` when one side
     left the other. It has no default.
@@ -5471,7 +5506,10 @@ class PlaceParty(Command):
     switches the session to `town`. The party arrives without the entry checks of a step, so
     no location effect, treasure roll, room trap, or encounter happens on the destination cell,
     and no game time passes. The doors the party opened and left open swing shut behind it, as
-    they do after a step or when the party leaves a level.
+    they do after a step or when the party leaves a level. A room whose monsters the party
+    hasn't met guards nothing, so a party placed on a cache in a keyed room can take it before
+    its next step inside opens the encounter. To keep the cache guarded, place the party outside
+    the room.
 
     The events say what changed, as they do for a walk. Triggers on
     [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
@@ -5999,6 +6037,72 @@ class CompleteQuest(Command):
     interpreter never sets it, because it issues the rewards as commands of their own."""
 
 
+class ResolveArea(Command):
+    """Referee: clear a keyed area of its monsters, whether or not the party has met them.
+
+    Use it when something elsewhere in the adventure sends the monsters away: the party bargained with
+    their master, the monsters left to hunt, or you rule that they gave up their treasure. Name the area
+    by its level and id. It doesn't have to be near the party, and the party doesn't have to have entered
+    it. The command marks the area resolved, as an [`EndEncounter`][osrlib.crawl.commands.EndEncounter]
+    with `resolve_area=True` does, and forgets the monsters the area had recorded in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups]. From then on no
+    monsters spawn when the party enters the area, and its treasure caches and its lair hoard, if the
+    session has rolled it, are no longer guarded. The session rolls a lair hoard only when the monsters
+    first spawn, so resolving a lair whose monsters the party never met leaves no lair hoard at all. To
+    leave treasure behind in a room you clear this way, put a `treasure_cache` feature in it. The
+    recorded monsters stay in `session.monsters`, as slain monsters do, and nothing else refers to
+    them. The command rolls nothing and spends no time. It's legal in every mode, `game_over` and
+    `victory` included.
+
+    A trigger on the area's own entry that sends it for that area is refused with
+    `session.area.encounter_open` when the party finds the monsters home, because their encounter
+    opened in the same command. When the area's
+    [`KeyedEncounter.requires`][osrlib.crawl.dungeon.KeyedEncounter.requires] finds them away, no
+    encounter opens, and the trigger resolves the area. For monsters that are there only while
+    something holds, use `requires`.
+
+    Resolving an area that is already resolved is accepted, changes nothing, and emits no event, so a
+    repeatable trigger can send it.
+
+    An adventure document can contain this command as an authored consequence, so a trigger can clear a
+    room before the party reaches it, such as when a flag records that the party freed the prisoners.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or `level_number`
+          matches no level in it.
+        - `session.command.unknown_area` - `area_id` matches no area on that level.
+        - `session.area.no_encounter` - the area has no keyed encounter to resolve.
+        - `session.area.encounter_open` - the encounter open now came from this area. Close it with
+          `EndEncounter`, whose `resolve_area` resolves the area as it closes.
+
+    Events:
+        An [`AreaResolvedEvent`][osrlib.crawl.events.AreaResolvedEvent] at referee visibility when
+        the area wasn't resolved, and otherwise none.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import ResolveArea
+
+        command = ResolveArea(dungeon_id="crypt", level_number=1, area_id="guardroom")
+        print(command.command_type, command.area_id)
+        # resolve_area guardroom
+        ```
+    """
+
+    command_type: Literal["resolve_area"] = "resolve_area"
+    dungeon_id: str
+    """Which dungeon the area is in, by [`DungeonSpec.id`][osrlib.crawl.dungeon.DungeonSpec]. It doesn't
+    have to be the dungeon the party is in."""
+    level_number: int = Field(ge=1)
+    """Which level of that dungeon, counting from 1."""
+    area_id: str
+    """The [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec] of the area to resolve, as the adventure
+    document writes it."""
+
+
 ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     MoveParty,
     TurnParty,
@@ -6070,6 +6174,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ClearMemberCondition,
     SetHiddenState,
     IncrementFlag,
+    ResolveArea,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -6121,6 +6226,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetTrapState,
     SetHiddenState,
     IncrementFlag,
+    ResolveArea,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -6179,7 +6285,8 @@ ConsequenceCommand = Annotated[
     | RemoveCoins
     | SetTrapState
     | SetHiddenState
-    | IncrementFlag,
+    | IncrementFlag
+    | ResolveArea,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

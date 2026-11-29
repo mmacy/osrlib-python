@@ -13,6 +13,7 @@ from osrlib.crawl._arrival import (
     _keyed_encounter_check,
     _relocate,
     _room_trap_check,
+    _set_entry_checked,
     _swing_shut,
     _swing_shut_on_leave,
 )
@@ -256,7 +257,7 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     events = _swing_shut_on_leave(session)
     session.mode = SessionMode.TOWN
     session.dungeon_state.location = PartyLocation(kind="town")
-    session.dungeon_state.entry_checked_area = None
+    _set_entry_checked(session, None)
     travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)

@@ -6323,6 +6323,7 @@
             ],
             "usual": null
           },
+          "always_attacks": false,
           "attack_bonus": 0,
           "attack_roll_required": true,
           "attacks": [

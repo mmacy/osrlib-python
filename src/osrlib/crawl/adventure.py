@@ -69,6 +69,7 @@ from osrlib.crawl.commands import (
     PlaceParty,
     RemoveCoins,
     RemoveItem,
+    ResolveArea,
     SetDoorState,
     SetHiddenState,
     SetTrapState,
@@ -930,6 +931,16 @@ def _validate_consequence(
                 errors.append(f"{site} names no transition at {where}")
             elif not any(transition.hidden for transition in transitions):
                 errors.append(f"{site} names the transition at {where}, which isn't hidden")
+    elif isinstance(consequence, ResolveArea):
+        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        if level is None:
+            errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
+        else:
+            area = next((area for area in level.areas if area.id == consequence.area_id), None)
+            if area is None:
+                errors.append(f"{site} references unknown area {consequence.area_id!r}")
+            elif area.encounter is None:
+                errors.append(f"{site} names area {consequence.area_id!r}, which has no keyed encounter")
     elif isinstance(consequence, PlaceParty):
         # A town placement refers to the adventure's one town and needs no check, and the
         # location model guarantees a dungeon location's fields are set together.
@@ -1393,14 +1404,23 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     errors.append(f"{owner}: area {area.id!r} has an open-trigger trap and no door on its boundary")
                 _validate_trap(area.trap, level, f"{owner}: area {area.id!r}", adventure, errors)
                 _validate_area_contents(area, owner, effective, errors)
+                if area.encounter is not None and area.encounter.requires is not None:
+                    dangling = _dangling_condition_item(area.encounter.requires, effective_items, magic)
+                    if dangling is not None:
+                        errors.append(f"{owner}: area {area.id!r} encounter requires unknown item {dangling!r}")
                 for feature in area.features:
                     _validate_feature(
                         feature, area, level, owner, adventure, effective_items, magic, effective_spells, errors
                     )
+                    if not feature.guarded and area.encounter is None:
+                        errors.append(f"{owner}: feature {feature.id!r} sets guarded=False in an area with no monsters")
             for feature in level.features:
                 _validate_feature(
                     feature, None, level, owner, adventure, effective_items, magic, effective_spells, errors
                 )
+                covering = None if feature.cell is None else level.area_at(feature.cell)
+                if not feature.guarded and (covering is None or covering.encounter is None):
+                    errors.append(f"{owner}: feature {feature.id!r} sets guarded=False on a cell with no monsters")
             _validate_wandering(level, owner, effective, errors)
             for key, edge in level.edges.items():
                 if not _edge_key_on_grid(key, level):

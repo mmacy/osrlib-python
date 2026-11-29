@@ -174,6 +174,8 @@ __all__ = [
     "TimeAdvancedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
+    "ParleyUnansweredEvent",
+    "AreaResolvedEvent",
     "TreasureSoldEvent",
     "TriggerFiredEvent",
     "WanderingCheckEvent",
@@ -1443,6 +1445,30 @@ class StanceChangedEvent(Event):
     [`ReactionResult`][osrlib.core.combat.ReactionResult] value: `"attacks"`, `"hostile"`,
     `"uncertain"`, `"indifferent"`, or `"friendly"`. An attacking stance opens battle in the same
     result."""
+
+
+class ParleyUnansweredEvent(Event):
+    """The party tried to parley, and the monsters didn't respond.
+
+    Emitted by [`Parley`][osrlib.crawl.commands.Parley] in an encounter whose stance is fixed, from
+    [`KeyedEncounter.stance_fixed`][osrlib.crawl.dungeon.KeyedEncounter.stance_fixed] or
+    [`SpawnMonsters.stance_fixed`][osrlib.crawl.commands.SpawnMonsters.stance_fixed]. The session rolls
+    no reaction and the stance stays as it was. The attempt takes its encounter round, so the events of
+    the round's end follow it. The players see it, because the party saw its words go unanswered.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.parley.unanswered"})
+    """The only message code this event uses."""
+
+    event_type: Literal["parley_unanswered"] = "parley_unanswered"
+    """The event type, `parley_unanswered`, which identifies this class in serialized form."""
+    code: str = "encounter.parley.unanswered"
+    """The message code, always `encounter.parley.unanswered`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party saw the monsters ignore it."""
+    character_id: str
+    """The member who spoke, as [`Parley.character_id`][osrlib.crawl.commands.Parley.character_id] named
+    them."""
 
 
 class EvasionEvent(Event):
@@ -3407,6 +3433,34 @@ class CarryingTreasureSetEvent(Event):
     """The judgment now: true when the member is carrying a significant amount of treasure."""
 
 
+class AreaResolvedEvent(Event):
+    """A referee resolved a keyed area.
+
+    Emitted by the referee's [`ResolveArea`][osrlib.crawl.commands.ResolveArea] when the area wasn't
+    resolved. It has referee visibility, because the players didn't see the monsters go. The player view
+    shows the change only once the party is in the area: no encounter opens, and the area's caches are no
+    longer guarded.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.area.resolved"})
+    """The only message code this event uses."""
+
+    event_type: Literal["area_resolved"] = "area_resolved"
+    """The event type, `area_resolved`, which identifies this class in serialized form."""
+    code: str = "session.area.resolved"
+    """The message code, always `session.area.resolved`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event records a referee's ruling."""
+    area_ref: str
+    """Which area this is, as `"<dungeon id>:<level number>:<area id>"`, the reference that
+    [`DungeonState.resolved_encounters`][osrlib.crawl.dungeon.DungeonState.resolved_encounters] lists."""
+    forgotten_monster_ids: tuple[str, ...] = ()
+    """The ids of the monsters the area had recorded, in
+    [`DungeonState.keyed_groups`][osrlib.crawl.dungeon.DungeonState.keyed_groups], which the area no
+    longer has. They stay in `session.monsters`. It's empty for an area whose monsters the party never
+    met."""
+
+
 class TrapStateSetEvent(Event):
     """A referee set a trap's state.
 
@@ -3587,6 +3641,8 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyColumnsSetEvent,
     HitEffectDueEvent,
     HiddenStateSetEvent,
+    AreaResolvedEvent,
+    ParleyUnansweredEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

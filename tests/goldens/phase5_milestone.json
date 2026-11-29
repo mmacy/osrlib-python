@@ -980,7 +980,7 @@
     {
       "code": "encounter.started",
       "count": 2,
-      "distance_feet": 20,
+      "distance_feet": 10,
       "event_type": "encounter_started",
       "group_counts": [
         2
@@ -1022,7 +1022,7 @@
       "code": "battle.started",
       "event_type": "battle_started",
       "group_distance_feet": {
-        "group-0001": 20
+        "group-0001": 10
       },
       "group_member_ids": {
         "group-0001": [
@@ -1095,7 +1095,7 @@
       "visibility": "player"
     },
     {
-      "advance_feet": 15,
+      "advance_feet": 5,
       "character_id": "character-0001",
       "code": "battle.member.moved",
       "distance_feet": 5,
@@ -1125,7 +1125,7 @@
       "visibility": "player"
     },
     {
-      "advance_feet": 15,
+      "advance_feet": 5,
       "character_id": "character-0002",
       "code": "battle.member.moved",
       "distance_feet": 5,
@@ -1155,7 +1155,7 @@
       "visibility": "player"
     },
     {
-      "advance_feet": 15,
+      "advance_feet": 5,
       "character_id": "character-0003",
       "code": "battle.member.moved",
       "distance_feet": 5,
@@ -1187,7 +1187,7 @@
       "visibility": "player"
     },
     {
-      "advance_feet": 15,
+      "advance_feet": 5,
       "character_id": "character-0004",
       "code": "battle.member.moved",
       "distance_feet": 5,
@@ -1374,7 +1374,7 @@
     },
     {
       "code": "battle.group.moved",
-      "distance_feet": 80,
+      "distance_feet": 70,
       "event_type": "group_moved",
       "front_rank": [
         "character-0001",
@@ -1470,7 +1470,7 @@
     },
     {
       "code": "battle.group.moved",
-      "distance_feet": 140,
+      "distance_feet": 130,
       "event_type": "group_moved",
       "front_rank": [
         "character-0001",
@@ -4900,7 +4900,7 @@
     "Treasure generated at cache-0001 (C): no coin, 6 valuable(s), 0 magic item(s).",
     "Surprise (monsters): rolled 2, surprised on 1-2. Surprised.",
     "Surprise (party): rolled 4, surprised on 1-3. Not surprised.",
-    "Encounter: 2 goblins at 20'; the monsters are surprised.",
+    "Encounter: 2 goblins at 10'; the monsters are surprised.",
     "Reaction roll: 4+0 = 4 (hostile).",
     "The monsters' bearing: hostile.",
     "Battle is joined!",
@@ -4924,12 +4924,12 @@
     "Initiative (side): party 4, monsters 5. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
     "Morale check for group-0001 (ML 7): rolled 10+0, so they flee or surrender.",
     "group-0001 breaks and runs!",
-    "group-0001 is now 80' away.",
+    "group-0001 is now 70' away.",
     "character-0001 misses the retreating monster-0002 with Sword: rolled 7+3 = 10, needing 13.",
     "character-0002 misses the retreating monster-0002 with Mace: rolled 7+2 = 9, needing 13.",
     "Battle round 3 begins.",
     "Initiative (side): party 3, monsters 4. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-    "group-0001 is now 140' away.",
+    "group-0001 is now 130' away.",
     "group-0001 gets away.",
     "The battle is won.",
     "monster-0001 (goblin) is slain.",

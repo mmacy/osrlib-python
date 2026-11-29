@@ -393,6 +393,8 @@ def _inspect_rejections(readings: _Readings, feature_id: str) -> dict[str, tuple
         target, ref, attempts = readings.once(("inspect", feature_id), lambda: _inspect_place(readings, feature_id))
         if target is None:
             rejections = unknown
+        elif target.guarded:
+            rejections = (Rejection(code="exploration.feature.guarded", params={"feature": feature_id}),)
         if not rejections:
             rejections = readings.light_rejections(member, infravision_suffices=False)
         if not rejections and ref is None:  # a resolved candidate always has one internal identity
@@ -455,6 +457,8 @@ def _remove_trap_place(readings: _Readings, feature_id: str) -> tuple[Any, tuple
     unknown = (Rejection(code="exploration.feature.unknown", params={"feature": feature_id}),)
     if target is None:
         return None, unknown, ()
+    if target.guarded:
+        return target, (Rejection(code="exploration.feature.guarded", params={"feature": feature_id}),), ()
     feature = target.feature
     if (
         feature is None

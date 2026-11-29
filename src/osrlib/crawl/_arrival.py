@@ -12,6 +12,7 @@ from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
 from osrlib.core.events import Event
 from osrlib.crawl._feature_handles import _area_handle
+from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
 from osrlib.crawl._treasure import (
     _area_treasure_check,
@@ -403,8 +404,8 @@ def _relocate(
     # A relocation is an entry into the area the party lands in, even the area it left. A placement runs no
     # arrival checks, so it keeps the record of the area whose keyed encounter the party has met only when it puts
     # the party back in that area, and the next step into an area from outside opens it.
-    met_area = state.entry_checked_area
-    state.entry_checked_area = None
+    met_area, found_away = state.entry_checked_area, state.entry_found_away
+    _set_entry_checked(session, None)
     events: list[Event] = []
     dungeon_name = session.adventure.dungeon(dungeon_id).name.strip()
     if old_location.kind != "dungeon" or old_location.dungeon_id != dungeon_id:
@@ -454,7 +455,7 @@ def _relocate(
     if placed:
         area = _level(session).area_at(position)
         if area is not None and _area_ref(session, area.id) == met_area:
-            state.entry_checked_area = met_area
+            state.entry_checked_area, state.entry_found_away = met_area, found_away
         return events
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
@@ -488,14 +489,10 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     level = _level(session)
     area = level.area_at(_position(session))
     state = session.dungeon_state
-    area_ref = None if area is None else _area_ref(session, area.id)
-    if area_ref == state.entry_checked_area:
+    if not _set_entry_checked(session, area):
         return []
-    state.entry_checked_area = area_ref
-    if area is None or area.encounter is None or area_ref is None:
-        return []
-    if area_ref in state.resolved_encounters:
-        return []
+    assert area is not None and area.encounter is not None, "_set_entry_checked opens only a keyed area"
+    area_ref = _area_ref(session, area.id)
     events: list[Event] = []
     if area_ref in state.keyed_groups:
         healing, groups, carried = _keyed_survivors(session, area_ref)
@@ -509,6 +506,75 @@ def _keyed_encounter_check(session, *, entered_from: Position | None = None) -> 
     events.extend(_open_keyed(session, area, area_ref, groups, entered_from))
     _assign_carried(session, carried)
     return events
+
+
+def _monsters_home(session, area: AreaSpec) -> bool:
+    """Return whether a keyed area's monsters are home.
+
+    An encounter with no `requires` is always home. For the area the party is in, the answer is the one its entry
+    check found, which `DungeonState.entry_found_away` latches for the party's stay, so the cache guard and a listen
+    at the room's own door can't follow a condition that changes while the party stands there. Until that check has
+    run, after a referee's `PlaceParty` or an evasion's move back, the monsters count as home, and the party's first
+    step inside runs the check. For any other area, such as the room beyond a door the party listens at, the
+    condition is read as it stands. It draws nothing.
+    """
+    encounter = area.encounter
+    if encounter is None or encounter.requires is None:
+        return True
+    ref = _area_ref(session, area.id)
+    state = session.dungeon_state
+    if state.location.kind == "dungeon" and _level(session).area_at(_position(session)) is area:
+        return not (ref == state.entry_checked_area and ref == state.entry_found_away)
+    return _condition_holds_now(session, area)
+
+
+def _condition_holds_now(session, area: AreaSpec) -> bool:
+    """Return whether a keyed encounter's `requires` holds as the state stands now. It draws nothing."""
+    from osrlib.crawl.gates import condition_holds
+
+    encounter = area.encounter
+    if encounter is None or encounter.requires is None:
+        return True
+    return condition_holds(
+        encounter.requires, members=session.party.members, flags=session.flags, ledger=session.ledger
+    )
+
+
+def _set_entry_checked(session, area: AreaSpec | None, *, met: bool = False, opens: bool = True) -> bool:
+    """Record the party's entry into `area`, decide whether its monsters are home, and say whether to meet them.
+
+    Every path that changes `DungeonState.entry_checked_area` goes through here, so each entry decides the away
+    latch, `DungeonState.entry_found_away`, in one place. `area` is the area the party now stands in, on the level it
+    is on, or `None` for a corridor or for a party leaving the level. When it's the area already recorded, nothing
+    changes and the call returns False. Otherwise:
+
+    - A cell outside every keyed area, or a resolved area, is recorded with no latch.
+    - An area whose `requires` doesn't hold now is recorded with the latch set: nobody is home for the stay.
+    - With `met`, the party has just met the area's monsters, so they are home whatever the condition says now.
+    - With `opens` False, the arrival runs no encounter check, as the move back after an evasion doesn't. An area
+      whose monsters are home is then left unrecorded, so the party's first step inside runs the check and meets
+      them, and until then they count as home for the cache guard.
+
+    Returns True when the caller should open the area's encounter: the party has entered a keyed area whose monsters
+    are home, and `opens` is True and `met` is False. It draws nothing.
+    """
+    state = session.dungeon_state
+    ref = None if area is None else _area_ref(session, area.id)
+    if ref == state.entry_checked_area:
+        return False
+    state.entry_found_away = None
+    if area is None or area.encounter is None or ref in state.resolved_encounters:
+        state.entry_checked_area = ref
+        return False
+    if not met and not _condition_holds_now(session, area):
+        # Nobody is home, and the answer holds for the stay.
+        state.entry_checked_area = state.entry_found_away = ref
+        return False
+    if not opens and not met:
+        state.entry_checked_area = None
+        return False
+    state.entry_checked_area = ref
+    return not met
 
 
 def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
@@ -534,12 +600,13 @@ def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
             count = max(1, roll(keyed.count_dice, session.streams.get(WANDERING_STREAM)).total)
         template = session.effective_monsters.get(keyed.template_id)
         templates.append(template)
-        instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment)
+        instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment, hit_points=keyed.hit_points)
         groups.append((*encounter_module._group_labels(instances), instances))
         # Carried treasure is generated at spawn, one keyed line at a time in the order
         # the author listed them, and the lair hoard after that. Keep this order: it
-        # fixes the draws on the treasure stream.
-        carried.append(_generate_carried_treasure(session, instances))
+        # fixes the draws on the treasure stream. An author who lists the room's treasure
+        # turns the roll off, and then the line draws nothing for it.
+        carried.append(_generate_carried_treasure(session, instances) if encounter.carried_treasure else ({}, None))
     session.dungeon_state.keyed_groups[area_ref] = [
         KeyedGroupState(monster_ids=[instance.id for instance in instances]) for _, _, instances in groups
     ]
@@ -624,14 +691,29 @@ def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Po
         kind="keyed",
         area_ref=area_ref,
         monsters_aware=encounter.aware or area_ref in session.alerted_areas,
-        party_aware=area_ref in session.heard_areas,
+        party_aware=encounter.party_aware or area_ref in session.heard_areas,
         pinned_stance=encounter.stance,
+        stance_fixed=encounter.stance_fixed,
+        distance_feet=encounter.distance_feet,
+        distance_cap_feet=_area_extent_feet(area, _position(session)),
     )
     if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
         # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
         # after a `PlaceParty` or on a save from an older engine, records no cell.
         session.encounter.entered_from = entered_from
     return events
+
+
+def _area_extent_feet(area: AreaSpec, origin: Position) -> int:
+    """How far a keyed area reaches from the party's cell, in feet: the farthest of its cells, at least one cell.
+
+    It's the grid (Chebyshev) distance to the farthest cell of the area, times 10 feet, the measure the sight line
+    takes inside a rectangular room. The monsters are in the area with the party, so a rolled distance can't be
+    longer than this. A one-cell area gives one cell, 10 feet, so no encounter opens at 0 feet. The walls don't
+    shorten it, so an area that bends round a corner reaches its far end. It draws nothing.
+    """
+    farthest = max(max(abs(x - origin[0]), abs(y - origin[1])) for x, y in area.cells)
+    return max(1, farthest) * _CELL_FEET
 
 
 def _swing_shut(session, *, leaving_level: bool = False) -> list[Event]:

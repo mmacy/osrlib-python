@@ -188,7 +188,9 @@ def _battle(template_id: str, *, seed: int = 4, members: list[Character] | None 
         surprise = [event for event in result.events if event.code == "encounter.surprise.rolled"]
         if not surprise or any(event.roll is not None and event.roll <= event.threshold for event in surprise):
             continue
-        assert game.execute(EngageBattle()).accepted
+        if game.mode is SessionMode.ENCOUNTER:
+            # A monster that always attacks, such as the minotaur, opens the battle itself.
+            assert game.execute(EngageBattle()).accepted
         assert game.mode is SessionMode.BATTLE
         monster = game.monsters[game.encounter.groups[0].monster_ids[0]]
         assert monster.template.id == template_id
