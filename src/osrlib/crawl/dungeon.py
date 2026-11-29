@@ -1489,6 +1489,7 @@ class KeyedEncounter(_Model):
         aware: Whether the monsters expect the party.
         stance: A fixed reaction, instead of a reaction roll.
         hoard: Whether the monsters have their lair treasure.
+        carried_treasure: Whether the monsters carry the treasure their treasure types give individuals and groups.
 
     Raises:
         ValueError: If the lines can create more than 100 monsters together, counting each line at
@@ -1530,12 +1531,19 @@ class KeyedEncounter(_Model):
     as usual."""
     hoard: bool = True
     """Whether the monsters have their lair treasure. With the default, `True`, the session rolls the
-    treasure types in each monster's `treasure` the first time the monsters spawn. It puts the result
-    on the first cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache]. If the
-    party leaves and comes back before the area is clear, it meets the same monsters, and the session
-    doesn't roll the hoard again. Set it `False` for a monster room with no treasure. Stocking a
-    dungeon by the B/X rules often produces such a room, because only some monster rooms get treasure
-    on the stocking roll."""
+    lair treasure types in each monster's `treasure` (A to O) the first time the monsters spawn. It puts
+    the result on the first cell of the area as a [`GeneratedCache`][osrlib.crawl.dungeon.GeneratedCache].
+    If the party leaves and comes back before the area is clear, it meets the same monsters, and the
+    session doesn't roll the hoard again. Set it `False` for a lair with no hoard. Stocking a dungeon by
+    the B/X rules often produces such a room, because only some monster rooms get treasure on the
+    stocking roll. It covers the lair hoard only: the treasure each monster carries is
+    `carried_treasure`'s. The players see the hoard only as a cache, once the area is resolved."""
+    carried_treasure: bool = True
+    """Whether the monsters carry the treasure their treasure types give individuals (P to T) and
+    groups (U and V). With the default, `True`, the session rolls it when the monsters spawn, and slain
+    monsters drop it. Set it `False` when you list the room's treasure yourself, such as in a
+    `treasure_cache` feature, so the bodies carry nothing and the spawn draws nothing for it on the
+    treasure stream. The players never see this field. They see only what the slain drop."""
 
     @model_validator(mode="after")
     def _monsters_within_limit(self) -> KeyedEncounter:

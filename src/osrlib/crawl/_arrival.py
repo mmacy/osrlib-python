@@ -538,8 +538,9 @@ def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
         groups.append((*encounter_module._group_labels(instances), instances))
         # Carried treasure is generated at spawn, one keyed line at a time in the order
         # the author listed them, and the lair hoard after that. Keep this order: it
-        # fixes the draws on the treasure stream.
-        carried.append(_generate_carried_treasure(session, instances))
+        # fixes the draws on the treasure stream. An author who lists the room's treasure
+        # turns the roll off, and then the line draws nothing for it.
+        carried.append(_generate_carried_treasure(session, instances) if encounter.carried_treasure else ({}, None))
     session.dungeon_state.keyed_groups[area_ref] = [
         KeyedGroupState(monster_ids=[instance.id for instance in instances]) for _, _, instances in groups
     ]
