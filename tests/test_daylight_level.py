@@ -20,6 +20,7 @@ from osrlib.crawl import exploration
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     AdvanceTime,
+    CastSpell,
     EngageBattle,
     GrantItem,
     LightSource,
@@ -232,6 +233,44 @@ class TestHateTheSun:
         for template_id in ("orc", "goblin"):
             assert self._modifiers("daylight", template_id) == {-1}, template_id
             assert self._modifiers("dark", template_id) == {0}, template_id
+
+    @staticmethod
+    def _modifiers_in_spell_light(spell_id: str) -> set[int]:
+        name, class_id, level = {
+            "continual_light_c": ("Tam", "cleric", 6),
+            "continual_light_mu": ("Wren", "magic_user", 5),
+        }[spell_id]
+        for seed in pf.SEEDS:
+            game = pf.session(
+                seed,
+                (*ROSTER, (name, class_id)),
+                spells={name: (spell_id,)},
+                levels={name: level},
+                adventure=_adventure("dark"),
+            )
+            caster = pf.named(game, name)
+            cast = game.execute(CastSpell(character_id=caster, spell_id=spell_id, mode="illuminate", targets=(caster,)))
+            assert cast.accepted, cast.rejections
+            spawn = game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=5))
+            if not pf._opened(game, spawn, surprised=False, engage=True):
+                continue
+            attacks = []
+            for _ in range(6):
+                attacks.extend(pf.monster_attacks(game, pf.play(game)))
+                if attacks or game.mode is not SessionMode.BATTLE:
+                    break
+            if attacks:
+                return {attack.modifier for attack in attacks}
+        raise AssertionError("precondition: no seed gave a goblin attack")
+
+    def test_the_clerics_continual_light_gives_the_penalty_in_the_dark(self):
+        # "The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are
+        # affected)."
+        assert self._modifiers_in_spell_light("continual_light_c") == {-1}
+
+    def test_the_magic_users_continual_light_does_not(self):
+        # "The magical light is sufficient for reading, but is not as bright as daylight."
+        assert self._modifiers_in_spell_light("continual_light_mu") == {0}
 
     def test_a_monster_without_the_ability_takes_no_penalty(self):
         assert self._modifiers("daylight", "kobold") == {0}

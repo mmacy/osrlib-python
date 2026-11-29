@@ -965,6 +965,8 @@ A level's `LevelSpec.light` is `"dark"` by default, or `"daylight"` for a place 
 - A torch or a lantern still burns down when it's lit, and lighting one still needs a flame or a tinder box. Daylight doesn't light a torch.
 - Orcs and goblins take −1 on their attack rolls. Their pages say "Hate the sun: -1 to-hit in full daylight.", and osrlib reads a daylight level as full daylight. The goblin page exempts the goblin king and his bodyguards, and osrlib spawns neither.
 
+Orcs and goblins take the same −1 on a dark level when the cleric's *continual light* reaches them, because its page says "The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are affected)." The light reaches a monster when it's cast on the monster, or when it's on a living member who stands within its 30' radius of the monster's group, measured along the range track as for `EncounterGroupView.lit`. A darkness effect that puts out the party's light puts out a member's *continual light* here too. The magic-user's *continual light* "is not as bright as daylight", so it gives no penalty. A *continual light* cast on a cell gives none either, because a cell on the map has no place on the range track.
+
 The player view shows the setting as `ExploredLevelView.light`, because the players can see the sky. The setting covers a whole level, and osrlib has no setting for one lit room in a dark level. The vampire's "Sunlight: Save versus death each round or be disintegrated." stays manual, for the referee. Locked by `test_daylight_level.py`.
 
 ### Wandering monsters

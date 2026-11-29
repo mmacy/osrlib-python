@@ -155,8 +155,8 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     # gazer that sees its own reflection is left to the referee.
     ("Basilisk.md", None, "Surprise"): ("surprise", {"meets_gaze": True}, False),
     ("Basilisk.md", None, "Averting eyes"): ("averting_eyes", {}, False),
-    # "Hate the sun: -1 to-hit in full daylight." A battle on a level lit by daylight applies the penalty to the
-    # monster's attack rolls. The goblin king and his bodyguards don't suffer it, and osrlib spawns neither.
+    # "Hate the sun: -1 to-hit in full daylight." A battle applies the penalty to the monster's attack rolls on a
+    # level lit by daylight and in the light of the cleric's *continual light*. The goblin king and his bodyguards don't suffer it, and osrlib spawns neither.
     ("Orc.md", None, "Hate the sun"): ("hate_the_sun", {}, False),
     ("Goblin.md", None, "Hate the sun"): ("hate_the_sun", {}, False),
     ("Cockatrice.md", None, "Petrification"): ("petrification", {"vector": "touch"}, False),

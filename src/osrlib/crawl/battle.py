@@ -7004,7 +7004,7 @@ def _resolve_monster_melee(
                 continue
             context = AttackContext(
                 distance_feet=MELEE_RANGE_FEET,
-                situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster),
+                situational_modifier=_gazer_bonus(monster, target) + _sun_penalty(session, monster, group),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
             )
@@ -7248,8 +7248,7 @@ _GAZER_BONUS_AGAINST_AVERTED = 2
 """A gazer's attack bonus against a creature averting its eyes: "the basilisk gains a +2 bonus to attack"."""
 
 _HATE_THE_SUN_PENALTY = -1
-"""The attack roll penalty for an orc or a goblin on a level lit by daylight: "Hate the sun: -1 to-hit in full
-daylight"."""
+"""The attack roll penalty for an orc or a goblin in daylight: "Hate the sun: -1 to-hit in full daylight"."""
 
 _MIRROR_PENALTY = -1
 """The attack roll penalty for fighting by a mirror: "Fighting by looking in a mirror incurs a -1 penalty to attack"."""
@@ -7303,17 +7302,47 @@ def _gazer_bonus(monster, target) -> int:
     return _GAZER_BONUS_AGAINST_AVERTED
 
 
-def _sun_penalty(session, monster) -> int:
+def _sun_penalty(session, monster, group) -> int:
     """The attack roll penalty for a monster that hates the sun, from its `hate_the_sun` ability, in daylight.
 
-    The penalty applies on a level whose `light` is `"daylight"`, the SRD's "full daylight", and only to a monster
-    whose `hate_the_sun` ability isn't manual. The call reads state and takes no draw.
+    Only a monster whose `hate_the_sun` ability isn't manual takes it. It stands in daylight, the SRD's "full
+    daylight", in either of these cases:
+
+    - The level's `light` is `"daylight"`.
+    - A light as bright as daylight reaches it, such as the cleric's *continual light*, whose page says
+      "creatures that suffer attack penalties in daylight are affected". That's such a light on the monster itself,
+      or on a living member who stands within the light's radius of the monster's `group`, measured along the range
+      track as `_group_lit` measures it. A darkness effect that puts out the party's light, as
+      `GameSession.party_light` reports it, puts out the members' lights here too.
+
+    The call reads state and takes no draw.
     """
     template = getattr(monster, "template", None)
     ability = template.ability("hate_the_sun") if template is not None else None
-    if ability is None or ability.manual or not _party_location._daylight(session):
+    if ability is None or ability.manual:
         return 0
-    return _HATE_THE_SUN_PENALTY
+    if _party_location._daylight(session) or _in_bright_light(session, monster, group):
+        return _HATE_THE_SUN_PENALTY
+    return 0
+
+
+def _in_bright_light(session, monster, group) -> bool:
+    """Whether a light as bright as daylight is on the monster, or on a living member within its radius of `group`."""
+    from osrlib.crawl.session import LIGHT_EFFECT_KINDS
+
+    def bright(effect) -> bool:
+        return effect.definition.kind in LIGHT_EFFECT_KINDS and effect.definition.params.get("brightness") == "daylight"
+
+    if any(bright(effect) for effect in session.ledger.active_on(monster.id)):
+        return True
+    if not session.party_light()[0]:
+        return False
+    placement = _placement(session)
+    return any(
+        bright(effect) and placement.distance(member.id, group) <= _light_radius_feet(effect.definition.params)
+        for member in session.party.living_members()
+        for effect in session.ledger.active_on(member.id)
+    )
 
 
 def _resolve_breath(session, monster, group) -> list[Event]:
