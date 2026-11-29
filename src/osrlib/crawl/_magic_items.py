@@ -236,7 +236,7 @@ def _healing_target(session, user, instance: MagicItemInstance, target_id: str |
         if has_condition(target, Condition.INVISIBLE) and (in_battle or group is not None):
             from osrlib.crawl.battle import _invisible_to_party
 
-            # In a battle, a creature of a group no member can see is touched as a visible one is (see
+            # In a battle, a creature of a group the members can't see is touched as a visible one is (see
             # `battle._invisible_to_party`).
             if not in_battle or _invisible_to_party(session, target, group):
                 return None, [Rejection(code="items.use.invisible_target", params={"target": target_id})]
@@ -392,10 +392,191 @@ def _thief_scroll_use(definition) -> dict | None:
     return None
 
 
+def _read_spell_scroll(session, member, instance: MagicItemInstance, command) -> tuple[list[Rejection], list]:
+    """Read a spell off a spell scroll that has spells left, as `UseItem` does, or say why it can't be read.
+
+    The checks come first and change nothing: the reader's class, the spell named, the mode, the targets, and the
+    kernel's check of the cast at the scroll's level. Then the spell is struck off, the scroll is identified, and the
+    spell resolves. The call draws only once its checks pass.
+    """
+    events: list[Event] = []
+    remaining = _scroll_spells(instance)
+    definition = member.definition
+    profile = caster_profile(definition)
+    thief_params = _thief_scroll_use(definition)
+    divine_scroll = instance.state.get("spell_list") == "cleric"
+    thief_reading = False
+    if divine_scroll:
+        if profile is None or profile.kind != "divine":
+            return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
+    elif profile is None or profile.kind != "arcane":
+        if thief_params is not None and member.level >= _whole_number_param(thief_params, "min_level", 10):
+            thief_reading = True
+        else:
+            return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
+    # The reader's class is checked before the spell they name, so a member who can't read the scroll gets the
+    # same refusal whatever spell they guess, and learns nothing about what's on it.
+    spell_id = command.spell_id or remaining[0]
+    if spell_id not in remaining:
+        return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})], []
+    spell = _scroll_spell(session, spell_id)
+    if spell is None:
+        return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})], []
+    mode = command.mode or spell.modes[0].key
+    targets: list[Creature | str] = []
+    target_refs = command.targets or ((command.target_id,) if command.target_id else ())
+    for target_ref in target_refs:
+        target, _, refused = _named_spell_target(session, target_ref, in_battle=False)
+        if refused is not None:
+            return [refused], []
+        targets.append(target)
+    context = _cast_context(session, targets, in_combat=False)
+    # The kernel's pre-check, asked about a caster at the scroll's level, which is
+    # the level `cast_from_scroll` resolves at. This handler refuses here what the kernel
+    # would refuse there, before the scroll is spent.
+    cast_rejections = validate_scroll_cast(
+        member,
+        spell,
+        mode,
+        targets=targets,
+        context=context,
+        ledger=session.ledger,
+    )
+    if cast_rejections:
+        return cast_rejections, []
+    door_rejections = _door_spell_rejections(session, spell.mode(mode), targets)
+    if door_rejections:
+        return door_rejections, []
+    # Ask for the stream only now, because the first `get` adds it to the session's saved RNG state, and a
+    # refused read must change no state.
+    stream = session.streams.get(MAGIC_STREAM)
+    left = tuple(spell for spell in remaining if spell != spell_id) + tuple(
+        spell_id for _ in range(remaining.count(spell_id) - 1)
+    )
+    if left:
+        instance.state = {**instance.state, "spells": left}
+    else:
+        _remove_instance(member, instance)
+    events.extend(_identify_item_events(session, member, instance))
+    events.append(
+        ItemUsedEvent(
+            code="items.scroll.read",
+            character_id=member.id,
+            instance_id=instance.instance_id,
+            **_item_name_fields([instance]),
+        )
+    )
+    if thief_reading and thief_params is not None:
+        error_pct = _whole_number_param(thief_params, "error_pct", 10)
+        if stream.randbelow(100) + 1 <= error_pct:
+            # The 10% error resolves as a fizzle that consumes the spell.
+            # RAW leaves the "unusual or deleterious effect" to the referee,
+            # so osrlib picks the fizzle and records it in the adaptations
+            # register.
+            return [], events
+    result = cast_from_scroll(
+        member,
+        spell,
+        mode,
+        targets=targets,
+        context=context,
+        ledger=session.ledger,
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+        ruleset=session.ruleset,
+        stream=stream,
+        effects_stream=session.streams.get(EFFECTS_STREAM),
+    )
+    events.extend(_cast_events(session, spell, result, targets, caster_level=minimum_caster_level(spell)))
+    return [], events
+
+
+def _scroll_reader_can_use(member, instance: MagicItemInstance) -> bool:
+    """Whether the member's class can use the spell scroll.
+
+    A divine caster can use divine spells, and an arcane caster, or a thief of the level the class's scroll-reading
+    ability gives, can use arcane ones.
+    """
+    definition = member.definition
+    profile = caster_profile(definition)
+    if instance.state.get("spell_list") == "cleric":
+        return profile is not None and profile.kind == "divine"
+    if profile is not None and profile.kind == "arcane":
+        return True
+    thief_params = _thief_scroll_use(definition)
+    return thief_params is not None and member.level >= _whole_number_param(thief_params, "min_level", 10)
+
+
+def _unidentified_read_rejections(session, member, target_refs, *, in_battle: bool) -> list[Rejection]:
+    """Return why a member can't try to read a scroll the party hasn't identified, or `[]`.
+
+    This checks only what the players know, and nothing that depends on what the scroll is or holds: each target the
+    read names has to be a target a spell can name (see `_party_members._named_spell_target`). The member's ability to
+    act, the light to read by, and the scroll being carried are checked before this. Every kind of scroll takes the
+    same check, so the answer is the same for a spell scroll, a cursed scroll, a protection scroll, and a map. The
+    call reads state and takes no draw.
+    """
+    for target_ref in target_refs:
+        _, _, refused = _named_spell_target(session, target_ref, in_battle=in_battle, caster_id=member.id)
+        if refused is not None:
+            return [refused]
+    return []
+
+
+def _unknown_scroll_outcome(session, member, instance: MagicItemInstance, code: str) -> list[Event]:
+    """Report a read of an unidentified spell scroll that casts nothing and spends nothing.
+
+    `items.scroll.misread` is for a reader whose class can use the scroll: they've read it and learned what's on it,
+    so the scroll is identified first. `items.scroll.unusable` is for a reader whose class can't, who sees only
+    script of a kind they can't use, so the scroll stays unidentified.
+    """
+    events: list[Event] = []
+    if code == "items.scroll.misread":
+        events.extend(_identify_item_events(session, member, instance))
+    events.append(
+        ItemUsedEvent(
+            code=code, character_id=member.id, instance_id=instance.instance_id, **_item_name_fields([instance])
+        )
+    )
+    return events
+
+
+def _read_unidentified_scroll(session, member, instance: MagicItemInstance, command) -> tuple[list[Rejection], list]:
+    """Try to read a spell scroll whose spells the party doesn't know, as `UseItem` does outside a battle.
+
+    The SRD's Magic Items page says "The most common way of identifying magic items is by trial and error", and a
+    refusal costs nothing, so a refusal that depended on the scroll's spells would let a player learn them for
+    free. `_use_scroll` has refused the read already for the facts `_unidentified_read_rejections` checks, and every
+    other read is accepted and takes the round a read takes:
+
+    - A reader whose class can't use the scroll casts nothing and spends nothing, and the scroll stays unidentified,
+      with `items.scroll.unusable`.
+    - A reader whose class can use it reads the spell it names, or its first spell, as an identified scroll is read
+      (see `_read_spell_scroll`), when the spell is on the scroll and the mode and targets are ones the cast accepts.
+    - Otherwise nothing is cast or spent, and the scroll is identified, with `items.scroll.misread`. That includes a
+      reader who can't cast now, such as one who is silenced, because they can still look at the scroll.
+
+    No path draws before it has decided, and the two that cast nothing draw nothing, so a read that misreads takes
+    the draws a refused read took before.
+    """
+    if not _scroll_reader_can_use(member, instance):
+        return [], _unknown_scroll_outcome(session, member, instance, "items.scroll.unusable")
+    refused, events = _read_spell_scroll(session, member, instance, command)
+    if refused:
+        return [], _unknown_scroll_outcome(session, member, instance, "items.scroll.misread")
+    return [], events
+
+
 def _use_scroll(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
     light_rejections = _requires_light(session, member, infravision_suffices=False)
     if light_rejections:
         return light_rejections, []
+    if not instance.identified:
+        target_refs = command.targets or ((command.target_id,) if command.target_id else ())
+        rejections = _unidentified_read_rejections(session, member, target_refs, in_battle=False)
+        if rejections:
+            return rejections, []
     events: list[Event] = []
     if template.cursed:
         # Looking at a cursed scroll curses the reader, whatever their class.
@@ -483,95 +664,9 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
         remaining = _scroll_spells(instance)
         if not remaining:
             return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})], []
-        definition = member.definition
-        profile = caster_profile(definition)
-        thief_params = _thief_scroll_use(definition)
-        divine_scroll = instance.state.get("spell_list") == "cleric"
-        thief_reading = False
-        if divine_scroll:
-            if profile is None or profile.kind != "divine":
-                return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
-        elif profile is None or profile.kind != "arcane":
-            if thief_params is not None and member.level >= _whole_number_param(thief_params, "min_level", 10):
-                thief_reading = True
-            else:
-                return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})], []
-        # The reader's class is checked before the spell they name, so a member who can't read the scroll gets the
-        # same refusal whatever spell they guess, and learns nothing about what's on it.
-        spell_id = command.spell_id or remaining[0]
-        if spell_id not in remaining:
-            return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})], []
-        spell = _scroll_spell(session, spell_id)
-        if spell is None:
-            return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})], []
-        mode = command.mode or spell.modes[0].key
-        targets: list[Creature | str] = []
-        target_refs = command.targets or ((command.target_id,) if command.target_id else ())
-        for target_ref in target_refs:
-            target, _, refused = _named_spell_target(session, target_ref, in_battle=False)
-            if refused is not None:
-                return [refused], []
-            targets.append(target)
-        context = _cast_context(session, targets, in_combat=False)
-        # The kernel's pre-check, asked about a caster at the scroll's level, which is
-        # the level `cast_from_scroll` resolves at. This handler refuses here what the kernel
-        # would refuse there, before the scroll is spent.
-        cast_rejections = validate_scroll_cast(
-            member,
-            spell,
-            mode,
-            targets=targets,
-            context=context,
-            ledger=session.ledger,
-        )
-        if cast_rejections:
-            return cast_rejections, []
-        door_rejections = _door_spell_rejections(session, spell.mode(mode), targets)
-        if door_rejections:
-            return door_rejections, []
-        # Ask for the stream only now, because the first `get` adds it to the session's saved RNG state, and a
-        # refused read must change no state.
-        stream = session.streams.get(MAGIC_STREAM)
-        left = tuple(spell for spell in remaining if spell != spell_id) + tuple(
-            spell_id for _ in range(remaining.count(spell_id) - 1)
-        )
-        if left:
-            instance.state = {**instance.state, "spells": left}
-        else:
-            _remove_instance(member, instance)
-        events.extend(_identify_item_events(session, member, instance))
-        events.append(
-            ItemUsedEvent(
-                code="items.scroll.read",
-                character_id=member.id,
-                instance_id=instance.instance_id,
-                **_item_name_fields([instance]),
-            )
-        )
-        if thief_reading and thief_params is not None:
-            error_pct = _whole_number_param(thief_params, "error_pct", 10)
-            if stream.randbelow(100) + 1 <= error_pct:
-                # The 10% error resolves as a fizzle that consumes the spell.
-                # RAW leaves the "unusual or deleterious effect" to the referee,
-                # so osrlib picks the fizzle and records it in the adaptations
-                # register.
-                return [], events
-        result = cast_from_scroll(
-            member,
-            spell,
-            mode,
-            targets=targets,
-            context=context,
-            ledger=session.ledger,
-            clock=session.clock,
-            allocator=session.allocator,
-            registry=session.registry(),
-            ruleset=session.ruleset,
-            stream=stream,
-            effects_stream=session.streams.get(EFFECTS_STREAM),
-        )
-        events.extend(_cast_events(session, spell, result, targets, caster_level=minimum_caster_level(spell)))
-        return [], events
+        if not instance.identified:
+            return _read_unidentified_scroll(session, member, instance, command)
+        return _read_spell_scroll(session, member, instance, command)
     # The engine resolves no other scroll, like protection from magic or a treasure
     # map. Reading one is allowed, and the event includes its `manual` text for the
     # game to narrate.

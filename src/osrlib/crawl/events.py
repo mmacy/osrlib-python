@@ -2655,6 +2655,8 @@ class ItemUsedEvent(Event):
             "items.scroll.cursed",
             "items.device.activated",
             "items.item.no_effect",
+            "items.scroll.misread",
+            "items.scroll.unusable",
         }
     )
     """`items.potion.drunk` for a potion taken on its own, `items.potion.mixed` when it meets
@@ -2663,7 +2665,10 @@ class ItemUsedEvent(Event):
     reader, and `items.device.activated` for a rod, staff, or wand. `items.item.no_effect` is a command of an item the
     party hasn't identified, other than a potion, a scroll, or a device, that has no power a command sets off: nothing
     happens, and the item stays unidentified. In a battle it's also the outcome for such an item that a monster's
-    attack identified between the declaration and the magic phase."""
+    attack identified between the declaration and the magic phase. A read of a spell scroll the party hasn't
+    identified that casts nothing is `items.scroll.misread` when the reader's class can use the scroll, which the read
+    identifies, and `items.scroll.unusable` when it can't, which leaves the scroll unidentified. Neither spends a
+    spell."""
 
     event_type: Literal["item_used"] = "item_used"
     """The event type, `item_used`, which identifies this class in serialized form."""

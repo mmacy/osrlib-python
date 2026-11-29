@@ -1392,21 +1392,21 @@ class MonsterTemplate(_Model):
     appears_as: str | None = None
     """The id of the template that the players see this creature as, or `None` for a creature that isn't disguised.
 
-    Set it on a template you write to disguise one creature as another, like a doppelganger the players see as a
+    Set it on a template you write to disguise one creature as another, such as a doppelganger the players see as a
     goblin: `"goblin"`. While the disguise holds, everything the player view and the players' copy of an event show
     of the creature is what they'd show for a creature of that template: its group's
     [`label`][osrlib.crawl.encounter.EncounterGroup.label], the
     [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and
     [`categories`][osrlib.crawl.views.EncounterGroupView.categories] of its group, and the `family_id` of the events
     that report its group. The rules still act on this template: its Hit Dice, its attacks, its saving throws, and
-    its own `categories`, which spells, turning, and wards read. So what the players see happen, like a *sleep* that
+    its own `categories`, which spells, turning, and wards read. So what the players see happen, such as a *sleep* that
     doesn't take or a bite where a goblin would swing a weapon, can still give the creature away, as it can at a
     table.
 
     The disguise ends when the creature dies, because the OSE SRD's Doppelgänger page says "Reversion: If killed,
     reverts to its original form." Death is the only end the session applies. From the creature's death on, the
     players see this template's own names, family, and categories, and a
-    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] tells them so at the moment it dies. A
+    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] reports it at the moment it dies. A
     referee who rules that the party has seen through a disguise has no command to end it before that.
 
     The id names a template of the session's catalog, built in or bundled in

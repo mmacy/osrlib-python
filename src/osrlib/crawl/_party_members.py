@@ -231,7 +231,7 @@ def _named_spell_target(
     - With `in_battle`, for a battle's `cast` and scroll declarations, an invisible creature other than the caster
       gets `battle.declaration.invisible_target`: a monster, an NPC adventurer, or another member. The caster, whose
       id is `caster_id`, can name themself while invisible, because a caster doesn't have to see themself to touch
-      themself. For a party member's declaration, a creature of a group that no living member can see isn't refused
+      themself. For a party member's declaration, a creature of a group that the living members can't see isn't refused
       for its invisibility, because the player view shows no conditions for such a group (see
       `battle._invisible_to_party`). An NPC adventurer's cast, `by_npc`, is refused for any invisible target.
     - Without it, for `CastSpell` and a scroll read with `UseItem`, an invisible monster or NPC adventurer of the

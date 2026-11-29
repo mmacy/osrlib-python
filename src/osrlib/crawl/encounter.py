@@ -2066,7 +2066,7 @@ def _release_left_behind(session, state: EncounterState) -> list[Event]:
 
     The creatures leave play with the encounter, so their effects end. The players don't watch that happen: the
     creatures are dead, gone, or left behind, and an effect's end could show them a condition they never saw, such as
-    the invisibility of a creature in a group nobody could see (#602). So every event the release reports is the
+    the invisibility of a creature in a group the members couldn't see (#602). So every event the release reports is the
     referee's. The call takes no draw.
     """
     events: list[Event] = []

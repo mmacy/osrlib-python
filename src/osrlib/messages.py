@@ -630,6 +630,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "magic.device.fizzled": lambda event: (
         f"{event.actor_id}'s use of {_item_name(event, event.item_id)} fizzles. The device keeps its charge."
     ),
+    "items.scroll.fizzled": lambda event: (
+        f"{event.actor_id} can't read {_item_name(event, event.item_id)}, and it's unchanged."
+    ),
     "magic.potion.fizzled": lambda event: (
         f"{event.actor_id} can't give {_item_name(event, event.item_id)} to {event.target_id or 'another member'}"
         " to drink, and keeps the potion."
@@ -874,6 +877,14 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "items.scroll.read": lambda event: (
         f"{event.character_id} reads {_item_name(event, event.instance_id)}, and the words disappear."
+    ),
+    "items.scroll.misread": lambda event: (
+        f"{event.character_id} reads {_item_name(event, event.instance_id)} and learns what it holds, but casts nothing"
+        " from it."
+    ),
+    "items.scroll.unusable": lambda event: (
+        f"{event.character_id} looks over {_item_name(event, event.instance_id)}, but its script is of a kind they"
+        " can't use."
     ),
     "items.scroll.cursed": lambda event: (
         f"{event.character_id} looks upon {_item_name(event, event.instance_id)}, and a curse takes hold!"

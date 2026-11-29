@@ -1389,6 +1389,11 @@ class DeclarationFizzledEvent(Event):
     makes no attack roll either, and the member spends no ammunition and keeps a flask they meant to throw. When a cast
     or a scroll read fizzles, the session reports a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent]
     instead, because the spell is lost.
+
+    A read of a spell scroll the party hasn't identified fizzles with the code `items.scroll.fizzled`, with the scroll
+    in `item_id`, when a check of what the players know fails as it comes up: the reader has no light to read by or
+    can't cast, a creature it names has gone, or its group ran out of the battle. The reader never read it, so the
+    scroll still has its spells and stays unidentified, and the event identifies no spell.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -1400,19 +1405,22 @@ class DeclarationFizzledEvent(Event):
             "battle.melee.fizzled",
             "battle.missile.fizzled",
             "battle.wake.fizzled",
+            "items.scroll.fizzled",
         }
     )
     """The codes: `magic.device.fizzled` for a wand, staff, or rod use, `magic.potion.fizzled` for a potion given to
     another member, `magic.turning.fizzled` for a turning, `battle.give.fizzled` for a hand-over,
     `battle.melee.fizzled` for a melee attack, `battle.missile.fizzled` for a shot, a thrown weapon, or a thrown
-    flask, and `battle.wake.fizzled` for a `wake`."""
+    flask, `battle.wake.fizzled` for a `wake`, and `items.scroll.fizzled` for a read of a scroll the party hasn't
+    identified or a scroll without spells."""
 
     event_type: Literal["declaration_fizzled"] = "declaration_fizzled"
     """The fixed string that identifies this event class in a serialized event."""
 
     code: str
     """Which declaration fizzled: `magic.device.fizzled`, `magic.potion.fizzled`, `magic.turning.fizzled`,
-    `battle.give.fizzled`, `battle.melee.fizzled`, `battle.missile.fizzled`, or `battle.wake.fizzled`."""
+    `battle.give.fizzled`, `battle.melee.fizzled`, `battle.missile.fizzled`, `battle.wake.fizzled`, or
+    `items.scroll.fizzled`."""
 
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: everyone sees the action fail."""
