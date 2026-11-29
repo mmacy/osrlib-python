@@ -74,6 +74,23 @@ class TestTheData:
         ]
         assert others == []
 
+    # Attacks that look ranged in the SRD and that its entries give no range, so an override records the absence.
+    UNRANGED = [
+        ("ape_white", "attacks.1.attacks.0.range_feet"),
+        ("rock_living_statue", "attacks.0.attacks.0.range_feet"),
+        ("freshwater_termite", "attacks.1.attacks.0.range_feet"),
+        ("saltwater_termite", "attacks.1.attacks.0.range_feet"),
+        ("swamp_termite", "attacks.1.attacks.0.range_feet"),
+        ("oil_beetle", "attacks.0.attacks.1.range_feet"),
+    ]
+
+    @pytest.mark.parametrize(("template_id", "path"), UNRANGED)
+    def test_an_attack_that_looks_ranged_without_a_stated_range_records_why(self, template_id, path):
+        template = load_monsters().get(template_id)
+        _, routine, _, attack, _ = path.split(".")
+        assert template.attacks[int(routine)].attacks[int(attack)].range_feet is None
+        assert path in template.overrides_applied, "an override's reason explains the missing range"
+
     def test_the_white_apes_thrown_rock_has_no_range_because_its_entry_gives_none(self):
         ape = load_monsters().get("ape_white")
         assert ape.attacks[1].attacks[0].name == "thrown rock"

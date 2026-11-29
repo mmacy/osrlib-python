@@ -8844,7 +8844,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "attacks.1.attacks.0.range_feet"
+      ],
       "page": "Water_Termite.md",
       "saves": {
         "save_as": "2",
@@ -21328,7 +21330,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "attacks.0.attacks.1.range_feet"
+      ],
       "page": "Beetle%2C_Giant.md",
       "saves": {
         "save_as": "1",
@@ -23653,6 +23657,7 @@
         }
       },
       "overrides_applied": [
+        "attacks.0.attacks.0.range_feet",
         "categories"
       ],
       "page": "Living_Statue.md",
@@ -24169,7 +24174,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "attacks.1.attacks.0.range_feet"
+      ],
       "page": "Water_Termite.md",
       "saves": {
         "save_as": "3",
@@ -27100,7 +27107,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "attacks.1.attacks.0.range_feet"
+      ],
       "page": "Water_Termite.md",
       "saves": {
         "save_as": "1",

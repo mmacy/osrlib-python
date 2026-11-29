@@ -288,5 +288,30 @@
     "id": "ape_white",
     "reason": "The OSE SRD's White Ape page prints '1 × thrown rock (1d6)' and gives no range, and its weapons table has no thrown rock ('Sling stones' are a sling's ammunition). osrlib invents no range, so the thrown rock has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
     "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "rock_living_statue",
+    "reason": "The OSE SRD's Living Statue page says the rock living statue is a 'Stony crust filled with magma which they shoot from their fingertips.' and prints '2 × magma jet (2d6)' with no range. osrlib invents no range, so the magma jets have none and are rolled at 5' as melee attacks, as before.",
+    "set": { "attacks.0.attacks.0.range_feet": null }
+  },
+  {
+    "id": "freshwater_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "saltwater_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "swamp_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "oil_beetle",
+    "reason": "The OSE SRD's Giant Beetle page says of the oil beetle '-  **Oil spray:** Use when attacked. Targets one opponent within 5’.', so the spray reaches only as far as melee and has no range.",
+    "set": { "attacks.0.attacks.1.range_feet": null }
   }
 ]
