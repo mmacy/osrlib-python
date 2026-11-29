@@ -1444,6 +1444,7 @@ class DropItems(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
         - `exploration.item.not_carried` - the member doesn't carry one of the items, or
@@ -1507,6 +1508,7 @@ class GiveItems(Command):
         - `session.command.member_incapacitated` - the giver or the recipient can't
           act.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           handed over.
         - `exploration.item.not_carried` - the giver doesn't carry one of the items, or
@@ -1585,6 +1587,7 @@ class TakeItems(Command):
         - `session.command.member_incapacitated` - the taker can't act.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
+        - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be taken.
         - `exploration.item.not_carried` - the member in `from_id` doesn't carry one of the items,
           or enough of the coins.

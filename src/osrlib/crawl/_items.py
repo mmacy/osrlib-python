@@ -43,15 +43,17 @@ def _handle_drop_items(session, command: DropItems) -> tuple[list[Rejection], li
 
 
 def _validate_carried(member, item_ids: tuple[str, ...], coins: Coins) -> list[Rejection]:
-    """Guard the item/coin handout shared by drop and give.
+    """Guard the item/coin handout shared by drop, give, and take.
 
-    The member must carry every named item and coin, and no revealed cursed item
-    may leave its bearer.
+    The command must name at least one item or one coin, so a hand-over always moves something. The member must
+    carry every named item and coin, and no revealed cursed item may leave its bearer.
 
     The instance id of a magic item or a valuable identifies one object, so a command
     that lists it twice requests something the member doesn't carry: the object leaves
     on the first listing, and nothing is left for the second.
     """
+    if not item_ids and coins.total_coins == 0:
+        return [Rejection(code="exploration.item.nothing_named", params={"character": member.id})]
     counts: dict[str, int] = {}
     named_instances: set[str] = set()
     for item_id in item_ids:
