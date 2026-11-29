@@ -2935,9 +2935,10 @@ def treasure_weight_coins(inventory: Inventory) -> int:
     equipment, like the mundane kind, rather than as treasure. That way basic encumbrance
     measures what the rules mean by it: how much loot is being hauled out.
 
-    A character who has a bag of holding keeps their treasure in it. The bag takes up to
-    10,000 coins of weight, and a bag with anything in it weighs 600 coins, the weight the
-    SRD gives for a full bag. Treasure past the bag's capacity weighs what it weighs. With
+    A character who has a bag of holding keeps their treasure in it when that makes the load
+    lighter, so each bag weighs the smaller of what it holds and 600 coins, the weight the
+    SRD states for a full bag. A bag takes up to 10,000 coins of weight, and treasure past
+    its capacity weighs what it weighs. With
     two bags, the character fills one before starting the next, so 15,000 coins weigh
     1,200. The [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
     records this ruling.
@@ -3019,13 +3020,19 @@ def _bags_of_holding(inventory: Inventory) -> list[tuple[int, int]]:
 
 
 def _packed_weight(loose: int, bags: list[tuple[int, int]]) -> int:
-    """Return what `loose` coins of treasure weigh once the character puts as much as fits in the bags."""
+    """Return what `loose` coins of treasure weigh once the character packs it in the bags to make it lightest.
+
+    Each bag takes up to its capacity and weighs the smaller of what it holds and its full weight. Filling one bag
+    before starting the next gives the lightest load, because a bag that holds less than its full weight saves
+    nothing. A load never weighs more with a bag than without one.
+    """
     weight = 0
     for capacity, loaded in bags:
         if loose <= 0:
             break
-        loose -= min(loose, capacity)
-        weight += loaded
+        taken = min(loose, capacity)
+        loose -= taken
+        weight += min(taken, loaded)
     return weight + loose
 
 

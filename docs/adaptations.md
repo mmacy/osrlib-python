@@ -1667,7 +1667,7 @@ A property test checks the weight against a direct formula. Locked by `test_item
 The bag of holding's page says "Up to 10,000 coins of weight can be placed in the bag" and "When full: The bag weighs 600 coins." It doesn't say how treasure gets into the bag, and osrlib has no command for it. Without a ruling, the bag would do nothing. osrlib's ruling needs no command and no setting on the item:
 
 - A character who has a bag of holding has their treasure in it, up to the bag's capacity of 10,000 coins. The treasure is everything `treasure_weight_coins` counts: coins, gems, jewellery, and potions, scrolls, rods, staves, and wands.
-- A bag with anything in it weighs 600 coins, the weight the page gives for a full bag. An empty bag weighs nothing.
+- Each bag weighs the smaller of what it holds and 600 coins, the weight the page states for a full bag. So 300 coins and a bag weigh 300 coins, and a load never weighs more with a bag than without one.
 - Treasure the bag can't take weighs what it weighs, so 10,500 coins and one bag weigh 1,100 coins.
 - Two bags take twice as much. A character with two bags fills one before starting the next, so 15,000 coins weigh 1,200 coins, and 25,000 coins weigh 6,200.
 
