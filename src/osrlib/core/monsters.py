@@ -836,11 +836,11 @@ class MonsterAbility(_Model):
       is then affected by its gaze, as with a basilisk.
     - `"initiative"`, at the start of each round. `place` gives the group a place in the order that
       needs no roll, `"first"` before the party or `"last"` after it, as the zombie's "Always lose
-      (no roll)." does, and `first_attack_place` gives it one only in the round of the group's first
-      attack, as the giant shrew's does. `modifier`, and `second_attack_modifier` in the round of
-      the group's second attack, change the group's roll only under the `individual_initiative`
-      ruleset flag, because the SRD's Combat page gives monsters an initiative modifier only under
-      that optional rule.
+      (no roll)." does, and `first_attack_place` gives it one in every round until the group has
+      attacked, as the giant shrew's does. `modifier`, and `second_attack_modifier` in the round
+      after the first round in which the group attacked, change the group's roll only under the
+      `individual_initiative` ruleset flag, because the SRD's Combat page gives monsters an
+      initiative modifier only under that optional rule.
     - `attacks_others` in the `params` of a `"paralysis"` ability, as the ghoul's and the thoul's
       have. The default action policy then has the monster pass over every paralysed member,
       whoever paralysed them, while a target that's neither paralysed nor turned to stone is in
@@ -1137,11 +1137,12 @@ def _initiative_terms(params: Mapping[str, Any], attack_rounds: int) -> tuple[Li
 
     The `initiative` ability's params give them. `place` fixes the place in every round, as the zombie's "Always
     lose (no roll)." does, and `modifier` is the modifier in every round, as the wood golem's "-1 penalty due to stiff
-    movement." is. `first_attack_place` fixes the place in the round of the group's first attack, and
-    `second_attack_modifier` adds to the modifier in the round of its second, as the giant shrew's "Always win
-    initiative in the round of their first attack. +1 to initiative in the round of their second attack." does.
-    `attack_rounds` is the number of earlier rounds in which the group attacked, so the round of its first attack is
-    a round in which it's 0.
+    movement." is. `first_attack_place` fixes the place in every round until the group has attacked, and
+    `second_attack_modifier` adds to the modifier in the round after the first round in which it attacked. That's
+    osrlib's reading of the giant shrew's "Always win initiative in the round of their first attack. +1 to
+    initiative in the round of their second attack.", because initiative comes before a round's attacks.
+    `attack_rounds` is the number of earlier rounds in which the group attacked: 0 until it has attacked, and 1 in
+    the round after its first attacking round.
     """
     place = _initiative_place(params, "place")
     first_attack = _initiative_place(params, "first_attack_place")
