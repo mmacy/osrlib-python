@@ -5647,6 +5647,12 @@ class MarkTriggerFired(Command):
     visibility. Players don't see it. To give the players a line about what happened, issue
     an [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry]. Leave it `None` when there's
     nothing to say. An empty string fails validation."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who the firing's text is attributed to, such as `"the bronze sentinel"`, or `None` for no
+    one. The [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies the trigger's
+    [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here, and the
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
+    validation. Added in osrlib 2.17.0. An older release ignores the field."""
 
 
 class AddJournalEntry(Command):
@@ -5677,6 +5683,13 @@ class AddJournalEntry(Command):
     adds it to the end of the journal, and returns it unchanged in
     [`PlayerView.journal`][osrlib.crawl.views.PlayerView.journal]. Entries are never rewritten,
     so write the line you want kept."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who speaks the line, such as `"Sister Halda"`, or `None` for no one. The players read it: the
+    [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent] and the stored
+    [`JournalEntry`][osrlib.crawl.session.JournalEntry] include it. The
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies a trigger's
+    [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here with its `journal`
+    line. An empty string fails validation. Added in osrlib 2.17.0. An older release ignores the field."""
 
 
 class RecordNote(Command):

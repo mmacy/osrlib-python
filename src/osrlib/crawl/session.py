@@ -223,6 +223,7 @@ from osrlib.crawl.events import (
     XpAwardedEvent,
 )
 from osrlib.crawl.gates import ConditionSpec, HasItemCondition
+from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
 from osrlib.crawl.triggers import ItemAcquiredPattern, TriggerPattern
@@ -365,6 +366,10 @@ class JournalEntry(_Model):
     and it's never empty."""
     rounds: int = Field(ge=0)
     """Where the clock stood when the entry was appended, in rounds since the session began."""
+    speaker: str | None = Field(default=None, min_length=1)
+    """Who speaks the line, such as `"Sister Halda"`, or `None`. A quest's line has the speaker of the
+    quest's or the objective's narrative block, and a trigger's line has the trigger's. The players read
+    it beside the text. Added in osrlib 2.17.0, so it's `None` on an entry loaded from an older save."""
 
 
 class ObjectiveState(_Model):
@@ -2992,13 +2997,13 @@ def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) 
     # firing is marked and the log is the record of each one.
     if command.trigger_id not in session.fired_triggers:
         session.fired_triggers.append(command.trigger_id)
-    return [], [TriggerFiredEvent(trigger_id=command.trigger_id, narrative=command.narrative)]
+    return [], [TriggerFiredEvent(trigger_id=command.trigger_id, narrative=command.narrative, speaker=command.speaker)]
 
 
 def _handle_add_journal_entry(session: GameSession, command: AddJournalEntry) -> tuple[list[Rejection], list[Event]]:
-    entry = JournalEntry(text=command.text, rounds=session.clock.rounds)
+    entry = JournalEntry(text=command.text, rounds=session.clock.rounds, speaker=command.speaker)
     session.journal.append(entry)
-    return [], [JournalEntryAddedEvent(text=entry.text, rounds=entry.rounds)]
+    return [], [JournalEntryAddedEvent(text=entry.text, rounds=entry.rounds, speaker=entry.speaker)]
 
 
 def _handle_record_note(session: GameSession, command: RecordNote) -> tuple[list[Rejection], list[Event]]:
@@ -3049,7 +3054,7 @@ def _quest_state_refused(params: dict[str, int | str | tuple[int | str, ...]]) -
     return [Rejection(code="session.command.quest_state", params=params)], []
 
 
-def _append_quest_beat(session: GameSession, text: str) -> None:
+def _append_quest_beat(session: GameSession, text: str, speaker: str | None) -> None:
     """Append a quest's journal line to the journal, stamped with the current clock round.
 
     It builds the same [`JournalEntry`][osrlib.crawl.session.JournalEntry] that
@@ -3059,7 +3064,7 @@ def _append_quest_beat(session: GameSession, text: str) -> None:
     the same line twice. When the author didn't write the line, this appends nothing.
     """
     if text:
-        session.journal.append(JournalEntry(text=text, rounds=session.clock.rounds))
+        session.journal.append(JournalEntry(text=text, rounds=session.clock.rounds, speaker=speaker))
 
 
 def _handle_activate_quest(session: GameSession, command: ActivateQuest) -> tuple[list[Rejection], list[Event]]:
@@ -3071,8 +3076,9 @@ def _handle_activate_quest(session: GameSession, command: ActivateQuest) -> tupl
         return _quest_state_refused({"quest": command.quest_id, "state": state.status})
     state.status = "active"
     beat = spec.narrative.offer if spec.narrative is not None else ""
-    _append_quest_beat(session, beat)
-    return [], [QuestActivatedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None)]
+    speaker = _speaker(spec.narrative) or None
+    _append_quest_beat(session, beat, speaker)
+    return [], [QuestActivatedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)]
 
 
 def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> tuple[list[Rejection], list[Event]]:
@@ -3097,7 +3103,8 @@ def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> 
         )
     objective_state.revealed = True
     beat = objective.narrative.offer if objective.narrative is not None else ""
-    _append_quest_beat(session, beat)
+    speaker = _speaker(objective.narrative) or None
+    _append_quest_beat(session, beat, speaker)
     return [], [
         ObjectiveRevealedEvent(
             quest_id=spec.id,
@@ -3105,6 +3112,7 @@ def _handle_reveal_objective(session: GameSession, command: RevealObjective) -> 
             objective_id=objective.id,
             name=objective.name or objective.id,
             narrative=beat or None,
+            speaker=speaker,
         )
     ]
 
@@ -3127,7 +3135,8 @@ def _handle_complete_objective(session: GameSession, command: CompleteObjective)
     # view never shows a quest that finished an objective the players never saw.
     objective_state.revealed = True
     beat = objective.narrative.progress if objective.narrative is not None else ""
-    _append_quest_beat(session, beat)
+    speaker = _speaker(objective.narrative) or None
+    _append_quest_beat(session, beat, speaker)
     return [], [
         ObjectiveCompletedEvent(
             quest_id=spec.id,
@@ -3135,6 +3144,7 @@ def _handle_complete_objective(session: GameSession, command: CompleteObjective)
             objective_id=objective.id,
             name=objective.name or objective.id,
             narrative=beat or None,
+            speaker=speaker,
         )
     ]
 
@@ -3151,8 +3161,11 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         return _quest_state_refused({"quest": command.quest_id, "state": state.status})
     state.status = "completed"
     beat = spec.narrative.completion if spec.narrative is not None else ""
-    _append_quest_beat(session, beat)
-    events: list[Event] = [QuestCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None)]
+    speaker = _speaker(spec.narrative) or None
+    _append_quest_beat(session, beat, speaker)
+    events: list[Event] = [
+        QuestCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
+    ]
     if spec.concludes_adventure and not session.mode.terminal:
         # This is the only path into victory. A concluded session has no live play state,
         # the same as after a party wipe. In a session that has already ended, the handler
@@ -3160,7 +3173,9 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         session.encounter = None
         session.battle = None
         session.mode = SessionMode.VICTORY
-        events.append(AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None))
+        events.append(
+            AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)
+        )
     return [], events
 
 

@@ -9,11 +9,13 @@
       "command_type": "mark_trigger_fired",
       "narrative": "The barrow-mouth exhales cold air over the threshold.",
       "source": "trigger:barrow-mouth",
+      "speaker": null,
       "trigger_id": "barrow-mouth"
     },
     {
       "command_type": "add_journal_entry",
       "source": "trigger:barrow-mouth",
+      "speaker": null,
       "text": "The barrow takes you in, and the daylight stops at the lintel."
     },
     {
@@ -145,6 +147,7 @@
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
       "narrative": "The barrow-mouth exhales cold air over the threshold.",
+      "speaker": null,
       "trigger_id": "barrow-mouth",
       "visibility": "referee"
     },
@@ -152,6 +155,7 @@
       "code": "session.journal.entry_added",
       "event_type": "journal_entry_added",
       "rounds": 60,
+      "speaker": null,
       "text": "The barrow takes you in, and the daylight stops at the lintel.",
       "visibility": "player"
     },
@@ -161,6 +165,7 @@
       "name": "The Votive Idol",
       "narrative": "Sister Halda wants the ninth idol back in the temple, rite and all.",
       "quest_id": "the-idol",
+      "speaker": "Sister Halda",
       "visibility": "player"
     },
     {
@@ -228,6 +233,7 @@
       "objective_id": "recover-idol",
       "quest_id": "the-idol",
       "quest_name": "The Votive Idol",
+      "speaker": null,
       "visibility": "player"
     },
     {
@@ -260,6 +266,7 @@
       "objective_id": "speak-the-rite",
       "quest_id": "the-idol",
       "quest_name": "The Votive Idol",
+      "speaker": null,
       "visibility": "player"
     },
     {
@@ -277,6 +284,7 @@
       "objective_id": "speak-the-rite",
       "quest_id": "the-idol",
       "quest_name": "The Votive Idol",
+      "speaker": null,
       "visibility": "player"
     },
     {
@@ -285,6 +293,7 @@
       "name": "The Votive Idol",
       "narrative": "The barrow is quiet. The idol is yours to carry home.",
       "quest_id": "the-idol",
+      "speaker": "Sister Halda",
       "visibility": "player"
     },
     {
@@ -293,6 +302,7 @@
       "name": "The Votive Idol",
       "narrative": "The barrow is quiet. The idol is yours to carry home.",
       "quest_id": "the-idol",
+      "speaker": "Sister Halda",
       "visibility": "player"
     },
     {
@@ -416,26 +426,32 @@
     "journal": [
       {
         "rounds": 60,
+        "speaker": null,
         "text": "The barrow takes you in, and the daylight stops at the lintel."
       },
       {
         "rounds": 60,
+        "speaker": "Sister Halda",
         "text": "Sister Halda wants the ninth idol back in the temple, rite and all."
       },
       {
         "rounds": 120,
+        "speaker": null,
         "text": "The idol comes out of its niche as if it were waiting."
       },
       {
         "rounds": 120,
+        "speaker": null,
         "text": "The slab wants words said over it before the idol may leave."
       },
       {
         "rounds": 120,
+        "speaker": null,
         "text": "The rite is spoken, and the cold goes out of the air."
       },
       {
         "rounds": 120,
+        "speaker": "Sister Halda",
         "text": "The barrow is quiet. The idol is yours to carry home."
       }
     ],

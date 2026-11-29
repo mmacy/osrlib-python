@@ -194,7 +194,7 @@ Quest and objective `NarrativeBlock` instances supply text for each player-visib
 | Objective completes | `ObjectiveSpec.narrative` | `progress` |
 | Quest completes | `QuestSpec.narrative` | `completion` |
 
-Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress` and `ObjectiveSpec.narrative.completion`).
+Each beat appears on the corresponding quest event and is appended to `session.journal` automatically. Set `speaker` on the block to attribute its beats, such as `"Sister Halda"`. Each quest event includes the speaker of the block its beat came from in its `speaker` field, the quest's for the activation and the completion and the objective's for an objective's reveal and completion, and the journal entry records the speaker too. The quest's speaker is also [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] in the player view. A trigger's speaker goes on its `TriggerFiredEvent`, its `JournalEntryAddedEvent`, and its journal entry. A block with no speaker gives `None` on the events. The `speaker` fields were added in osrlib 2.17.0. Quest and objective blocks do not use `NarrativeBlock.journal` (and osrlib ignores `QuestSpec.narrative.progress` and `ObjectiveSpec.narrative.completion`).
 
 ### Narrator guidance
 

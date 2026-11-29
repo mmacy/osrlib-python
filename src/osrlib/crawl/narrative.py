@@ -131,5 +131,23 @@ class NarrativeBlock(_Model):
     does the same job for a whole level."""
     speaker: str = ""
     """An attribution, like "the bronze sentinel", that you can show in front of a beat.
-    osrlib reads it only on a quest, and passes it to the player view as
-    [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker]."""
+    The players read it. osrlib reads it on a quest, an objective, and a trigger. A quest's
+    speaker is [`QuestView.speaker`][osrlib.crawl.views.QuestView.speaker] in the player view, and
+    each event that includes a quest's, an objective's, or a trigger's beat has the same block's
+    speaker in its `speaker` field: [`QuestActivatedEvent`][osrlib.crawl.events.QuestActivatedEvent],
+    [`ObjectiveRevealedEvent`][osrlib.crawl.events.ObjectiveRevealedEvent],
+    [`ObjectiveCompletedEvent`][osrlib.crawl.events.ObjectiveCompletedEvent],
+    [`QuestCompletedEvent`][osrlib.crawl.events.QuestCompletedEvent],
+    [`AdventureCompletedEvent`][osrlib.crawl.events.AdventureCompletedEvent],
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], and
+    [`JournalEntryAddedEvent`][osrlib.crawl.events.JournalEntryAddedEvent]. The journal entry the
+    beat adds has it too. osrlib doesn't read it on a gate."""
+
+
+def _speaker(narrative: NarrativeBlock | None) -> str:
+    """The block's speaker, or the empty string when there's no block or it names no speaker.
+
+    The player view's `QuestView.speaker` and the `speaker` of every event that includes a beat read it here, so the
+    view and the events always agree.
+    """
+    return narrative.speaker if narrative is not None else ""

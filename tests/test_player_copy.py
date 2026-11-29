@@ -915,6 +915,15 @@ _allow(
     "ItemsTakenEvent.valuable_names",
     "ItemsTakenEvent.valuable_phrases",
 )
+_allow(
+    "the name the adventure's author attributes the text to, which the author wrote for the players to read beside it",
+    "JournalEntryAddedEvent.speaker",
+    "QuestActivatedEvent.speaker",
+    "ObjectiveRevealedEvent.speaker",
+    "ObjectiveCompletedEvent.speaker",
+    "QuestCompletedEvent.speaker",
+    "AdventureCompletedEvent.speaker",
+)
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

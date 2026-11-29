@@ -60,6 +60,7 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.events import FlagSetEvent, ItemAcquiredEvent, LocationEnteredEvent, MonsterDefeatedEvent
 from osrlib.crawl.gates import ConditionSpec, condition_holds, flag_values_equal
+from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession, QuestState, _removal_rejection
 from osrlib.crawl.triggers import (
@@ -461,13 +462,18 @@ class Interpreter:
         previous = self._depth
         self._depth = depth + 1
         try:
+            speaker = _speaker(narrative) or None
             self._issue(
-                MarkTriggerFired(trigger_id=trigger.id, narrative=(narrative.fired or None) if narrative else None),
+                MarkTriggerFired(
+                    trigger_id=trigger.id,
+                    narrative=(narrative.fired or None) if narrative else None,
+                    speaker=speaker,
+                ),
                 owner,
             )
             self._issue_authored(trigger.consequences, owner, "consequence")
             if narrative is not None and narrative.journal:
-                self._issue(AddJournalEntry(text=narrative.journal), owner)
+                self._issue(AddJournalEntry(text=narrative.journal, speaker=speaker), owner)
         finally:
             self._depth = previous
 
