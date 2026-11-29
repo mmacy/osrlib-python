@@ -206,6 +206,17 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "ResolveArea":
+            # Keyed areas, an area with no keyed encounter, and an id that names no area, on known and unknown levels.
+            samples.append(
+                st.builds(
+                    command_class,
+                    dungeon_id=st.sampled_from(["delve", "warren", "keep"]),
+                    level_number=st.integers(min_value=1, max_value=2),
+                    area_id=st.sampled_from(["room_a", "crypt", "pit_room", "nowhere"]),
+                )
+            )
+            continue
         if name == "SetTrapState":
             # Room traps by area and treasure traps by cache, with ids that name no trap and no area or feature,
             # so the fuzz reaches every state change and every refusal.
@@ -588,6 +599,7 @@ MAP_FEATURE_VIEW_KEYS = {
     "area_id",
     "trap_state",
     "emptied",
+    "guarded",
     "inspect_rejections",
     "remove_trap_rejections",
 }

@@ -912,6 +912,7 @@ class TestPlayerWorldKnowledge:
             "area_id",
             "trap_state",
             "emptied",
+            "guarded",
             "inspect_rejections",
             "remove_trap_rejections",
         }
@@ -1233,6 +1234,7 @@ class TestPlayerWorldKnowledge:
                 "area_id",
                 "trap_state",
                 "emptied",
+                "guarded",
                 "inspect_rejections",
                 "remove_trap_rejections",
             }
