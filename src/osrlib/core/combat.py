@@ -130,7 +130,7 @@ assert not morale.held  # 2d6 showed 9 against the orc's morale score of 6
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import ConfigDict
 
@@ -158,6 +158,7 @@ from osrlib.core.events import (
     DeathEvent,
     EquipmentDestroyedEvent,
     Event,
+    FixedInitiative,
     HealingAppliedEvent,
     HitPointsReportedEvent,
     InitiativeRoll,
@@ -760,6 +761,15 @@ class Participant(_Model):
     you choose.
     """
 
+    fixed: Literal["first", "last"] | None = None
+    """A place in the order that needs no roll: `"first"` before every combatant that rolls, or `"last"` after them.
+
+    Set it for a monster whose stat block fixes its initiative, like the zombie's "Always lose (no roll)." A fixed
+    combatant doesn't roll under either kind of initiative, and its side's roll doesn't move it. A side whose
+    combatants are all fixed rolls no die. A slow combatant still acts after every combatant that isn't slow, fixed
+    or not. `None`, the default, means the combatant takes its place from the roll.
+    """
+
 
 class InitiativeResult(_Model):
     """The outcome of an initiative roll: every roll, re-rolls included, and the acting order.
@@ -787,6 +797,10 @@ class InitiativeResult(_Model):
 
     order: tuple[str, ...]
     """Every participant's key, in the order they act. Slow participants come last."""
+
+    fixed: tuple[FixedInitiative, ...] = ()
+    """One [`FixedInitiative`][osrlib.core.events.FixedInitiative] for each participant with a `fixed` place, in the
+    order you passed them. They have no entry in `entries`."""
 
     events: tuple[Event, ...] = ()
     """The roll's [`InitiativeRolledEvent`][osrlib.core.events.InitiativeRolledEvent], ready to append to your log."""
@@ -2698,6 +2712,14 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
     gives at most six different totals for one modifier. A slow participant acts after every
     participant that isn't slow. Among themselves, slow participants act in initiative order.
 
+    A participant with a `fixed` place rolls nothing. One fixed `"first"` acts before every
+    participant that rolled, and one fixed `"last"` acts after them, whatever the totals and
+    however a tie was re-rolled. Among themselves, fixed participants with the same place act
+    in the order you passed them. Under side initiative, a side rolls only when it has a
+    participant that isn't fixed, and its roll places only those participants. The slow rule
+    comes before the fixed places, so a slow participant still acts after every participant
+    that isn't slow.
+
     Args:
         participants: One for each combatant, each with a different `key`. The order matters
             for the draws, which go in this order, and it orders participants of the same
@@ -2706,7 +2728,9 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         stream: The stream the d6s come from, usually
             [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. One draw for each side,
             or for each participant under individual initiative, and one more for each
-            re-roll of a tie or roll in a roll-off.
+            re-roll of a tie or roll in a roll-off. A fixed participant, and a side whose
+            participants are all fixed, takes no draw, and a fixed participant never joins a
+            roll-off.
 
     Returns:
         Every roll, re-rolls included, and the acting order of every participant.
@@ -2734,6 +2758,15 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         assert result.mode == "side"
         assert result.order == ("hild", "goblin-1", "brand")  # the slow actor goes last
         assert [(entry.key, entry.total) for entry in result.entries] == [("party", 5), ("goblins", 3)]
+
+        zombies = roll_initiative(
+            [Participant(key="hild", side="party"), Participant(key="zombie-1", side="zombies", fixed="last")],
+            ruleset=Ruleset(),
+            stream=combat,
+        )
+        assert zombies.order == ("hild", "zombie-1")  # "Always lose (no roll)."
+        assert [entry.key for entry in zombies.entries] == ["party"]
+        assert [(entry.key, entry.place) for entry in zombies.fixed] == [("zombie-1", "last")]
         ```
     """
     seen: set[str] = set()
@@ -2742,11 +2775,12 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
             raise ValueError(f"two participants have the key {participant.key!r}")
         seen.add(participant.key)
     individual = ruleset.individual_initiative
+    rolling = [participant for participant in participants if participant.fixed is None]
     if individual:
-        keys = [participant.key for participant in participants]
-        modifiers = {participant.key: participant.modifier for participant in participants}
+        keys = [participant.key for participant in rolling]
+        modifiers = {participant.key: participant.modifier for participant in rolling}
     else:
-        keys = list(dict.fromkeys(participant.side for participant in participants))
+        keys = list(dict.fromkeys(participant.side for participant in rolling))
         modifiers = dict.fromkeys(keys, 0)
     rolls: dict[str, list[int]] = {key: [stream.randbelow(6) + 1] for key in keys}
     totals = {key: rolls[key][-1] + modifiers[key] for key in keys}
@@ -2765,17 +2799,25 @@ def roll_initiative(participants: Sequence[Participant], *, ruleset: Ruleset, st
         InitiativeRoll(key=key, rolls=tuple(rolls[key]), modifier=modifiers[key], total=totals[key]) for key in keys
     )
     # A participant's rank is its total, then its roll-off rolls, highest first. Under side initiative a side has no
-    # roll-off rolls, because its tie re-rolls change its total.
+    # roll-off rolls, because its tie re-rolls change its total. A fixed participant has no rank: its place decides.
     rank = {key: (-totals[key], *(-roll for roll in rolls[key][1:])) if individual else (-totals[key],) for key in keys}
-    indexed = list(enumerate(participants))
-    if individual:
-        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, rank[pair[1].key], pair[0]))
-    else:
-        ordering = sorted(indexed, key=lambda pair: (pair[1].slow, rank[pair[1].side], pair[0]))
-    order = tuple(pair[1].key for pair in ordering)
+    places = {"first": 0, None: 1, "last": 2}
+
+    def standing(pair: tuple[int, Participant]) -> tuple[bool, int, tuple[int, ...], int]:
+        index, participant = pair
+        if participant.fixed is not None:
+            return (participant.slow, places[participant.fixed], (), index)
+        return (participant.slow, places[None], rank[participant.key if individual else participant.side], index)
+
+    order = tuple(participant.key for _, participant in sorted(enumerate(participants), key=standing))
+    fixed = tuple(
+        FixedInitiative(key=participant.key, place=participant.fixed)
+        for participant in participants
+        if participant.fixed is not None
+    )
     mode = "individual" if individual else "side"
-    event = InitiativeRolledEvent(mode=mode, entries=entries, order=order)
-    return InitiativeResult(mode=mode, entries=entries, order=order, events=(event,))
+    event = InitiativeRolledEvent(mode=mode, entries=entries, order=order, fixed=fixed)
+    return InitiativeResult(mode=mode, entries=entries, order=order, fixed=fixed, events=(event,))
 
 
 def _roll_off(

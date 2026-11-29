@@ -202,6 +202,25 @@ A combatant with a slow weapon acts after every combatant without one. Among the
 
 That's how osrlib reads "always act last, as if they had lost initiative" for the general case. Locked by `test_combat.py::TestInitiative::test_slow_actors_act_last_by_side_initiative`.
 
+### Monsters with a fixed place in the order, and monster initiative modifiers
+
+The SRD gives four monsters an initiative line. Every other monster page under `srd/` has none. The blink dog's Blink bullet depends on which side has initiative but doesn't change it, so it stays `manual`. The compiler gives each of the four an `initiative` ability with params, through the overrides in `tools/srd_compile/overrides/monsters.json`:
+
+- Zombie: "Initiative: Always lose (no roll)." The params are `place: "last"`.
+- Pit viper: "Initiative: Always gains initiative (no roll), due to special senses." The params are `place: "first"`.
+- Giant shrew: "Initiative: Always win initiative in the round of their first attack. +1 to initiative in the round of their second attack." The params are `first_attack_place: "first"` and `second_attack_modifier: 1`.
+- Wood golem: "Initiative: -1 penalty due to stiff movement." The params are `modifier: -1`.
+
+A group with a fixed place takes its turn apart from the monster side's roll. A group fixed `"first"` takes its turn before the party and before the rest of the monsters, and a group fixed `"last"` takes its turn after both. The other groups of the side roll as one side against the party, as before, so a band of zombies and goblins has its goblins before or after the party as the roll falls, and its zombies after everyone. Under side initiative, a tie between the party and the rest of the monster side re-rolls as usual, and the re-roll never moves a fixed group. A side whose groups are all fixed rolls no die, although the party still rolls its own. Several groups with the same fixed place take their turns in the encounter's order of groups. Attacks with a slow weapon still come after every block, the zombies' included.
+
+[`InitiativeRolledEvent.fixed`][osrlib.core.events.InitiativeRolledEvent.fixed] names each group that didn't roll and its place, and the group has no entry in `entries`. The event's `order` puts a group fixed `"first"` before every key that rolled and a group fixed `"last"` after every key that rolled and isn't slow. Under individual initiative, a fixed group rolls nothing either and holds the same place, before or after every participant that rolled.
+
+The SRD's Combat page gives a monster an initiative modifier only under its optional rule for individual initiative: "The referee may determine an initiative modifier for monsters that are very fast or slow, instead of applying a DEX modifier." So osrlib applies the wood golem's -1 and the giant shrew's +1 only under the `individual_initiative` ruleset flag, and a side's roll under side initiative has no modifier (osrlib's reading). The fixed places apply under both kinds of initiative, because the zombie's and the pit viper's lines take no roll at all.
+
+The giant shrew's round of its first attack is the first round in which the group attacked, which osrlib counts in [`BattleState.attack_rounds`][osrlib.crawl.battle.BattleState.attack_rounds]. A round counts when a melee attack, a breath, or an NPC adventurer's shot of the group comes up in its turn, the monsters' free round after a surprise included. Initiative comes before the round's actions, so osrlib reads the rule as fixing the shrews first in every round until they have attacked, and giving them +1 in the round after that. A monster saved by osrlib 2.16.0 or earlier carries the template that release compiled, in which the four abilities are `manual`, so it keeps rolling with the side.
+
+Locked by `test_monster_side.py::TestAFixedPlaceInTheRoundsOrder`, `TestTheGiantShrewAndTheWoodGolem`, and `TestTheInitiativeData`.
+
 ### Helpless defenders are hit automatically in melee, consuming no attack draw
 
 A melee attack on a paralysed, sleeping, or petrified defender hits automatically. The engine makes no attack roll, so it consumes no draw, and rolls only damage. A missile attack on the same defender rolls to hit as usual.
@@ -1144,7 +1163,7 @@ A round runs in this order:
 1. The party declares. The session works out where every declared move would put each member, and judges every declaration there. If any declaration fails, the session refuses the whole round, and nothing changes.
 2. The spells being cast are announced, and NPC adventurers choose their actions.
 3. Initiative decides which side acts first.
-4. The side that won initiative takes its block, and then the other side takes its block. The party's block is movement, then missile attacks, then magic, then melee, and the movement step ends with the members who hide. The monsters' block is each group's morale check, then flight, then gazes, then the actions each group's policy chose, in order. In the party's free round after a surprise, the monsters' block does nothing.
+4. The side that won initiative takes its block, and then the other side takes its block. A monster group that always wins initiative, such as a pit viper, takes its turn before both, and one that always loses, such as a zombie, takes its turn after both (see [Monsters with a fixed place in the order](#monsters-with-a-fixed-place-in-the-order-and-monster-initiative-modifiers)). The party's block is movement, then missile attacks, then magic, then melee, and the movement step ends with the members who hide. The monsters' block is each group's morale check, then flight, then gazes, then the actions each group's policy chose, in order. In the party's free round after a surprise, the monsters' block does nothing.
 5. Attacks with a `slow` weapon come last, after both blocks.
 6. The clock advances one round, and the session checks whether the battle has ended.
 
@@ -1177,7 +1196,7 @@ Locked by `test_member_positions.py`, the line's move by `test_member_positions.
 - Melee reaches only the members of the front rank toward a group who stand within 5' of it, in both directions. `group_front_rank` and the player view's `EncounterGroupView.front_rank` list them. The session refuses a melee attack by a member farther than 5' from the group with `combat.attack.out_of_reach`, and by a member within 5' outside the front rank with `battle.declaration.not_in_front_rank`, in that order. With `formation_width_limit` off, a row holds every member at its distance, so every member within 5' of a group can fight it. There's no penalty for firing into melee, because the SRD has none.
 - A party melee attack hits the first living, visible monster of the group's front rank, its first living monsters as many as the formation width allows, with no draw (see [A monster group fights in a front rank as wide as the formation](#a-monster-group-fights-in-a-front-rank-as-wide-as-the-formation)). Monsters pick their targets with equal chance, on the monster-action stream (see [Monsters pass over statues](#monsters-pass-over-statues-and-ghouls-and-thouls-turn-from-the-members-they-paralyse)).
 - A staff of striking is "Used as a magical melee weapon", so only a member who stands in a group's front rank within 5' of it may use one on that group. The same goes for the staves of power and wizardry, which strike the same way (see [Every magic staff is a staff](#every-magic-staff-is-a-staff)). The session judges that against the ranks the round's declared moves produce, as it does a melee attack, and refuses any other member's use with the same two codes.
-- Under individual initiative, the session still resolves each side as a block, all of one side's actions and then all of the other's. It orders the blocks by each side's best individual total, because the SRD's phase sequence is per side.
+- Under individual initiative, the session still resolves each side as a block, all of one side's actions and then all of the other's. It orders the blocks by each side's best individual total, because the SRD's phase sequence is per side. A monster group with a fixed place takes its turn in a block of its own, before or after both (see [Monsters with a fixed place in the order](#monsters-with-a-fixed-place-in-the-order-and-monster-initiative-modifiers)).
 
 Locked by `test_member_positions.py::TestTheRanksTowardAGroup`, `test_move_and_attack.py::TestTheFrontRankAfterTheMoves`, `test_battle_player_view.py::TestThePositionsInThePlayerView`, and `test_battle_ranks.py`.
 

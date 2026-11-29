@@ -1,5 +1,8 @@
 """The monsters' side in a battle: the morale triggers it shares, and each group's place in the round's order."""
 
+import json
+from pathlib import Path
+
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.effects import kill
 from osrlib.core.tables import ReactionResult
@@ -8,16 +11,23 @@ from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
     EnterDungeon,
+    EquipItem,
+    GrantItem,
     ResolveBattleRound,
     SessionMode,
     SpawnMonsters,
 )
 from osrlib.crawl.session import GameSession
+from osrlib.persistence import load_game
+
+FIGHTER = "character-0001"
 
 
 def _battle(groups, *, seed=5, distance=40, ruleset=None) -> GameSession:
     """A battle against one group per `(template_id, count)` pair, all hostile and aware of the party."""
     session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    session.execute(GrantItem(character_id=FIGHTER, item_id="sword"))
+    session.execute(EquipItem(character_id=FIGHTER, item_id="sword"))
     session.execute(EnterDungeon(dungeon_id="delve"))
     encounter_module.start_encounter(
         session,
@@ -44,8 +54,8 @@ def _hold_all(session) -> tuple[BattleDeclaration, ...]:
     )
 
 
-def _round(session):
-    result = session.execute(ResolveBattleRound(declarations=_hold_all(session)))
+def _round(session, declarations=None):
+    result = session.execute(ResolveBattleRound(declarations=declarations or _hold_all(session)))
     assert result.accepted, [rejection.code for rejection in result.rejections]
     return result.events
 
@@ -153,3 +163,213 @@ class TestTheSideSharesItsMoraleTriggers:
 
         checks = [event for event in events if event.code.startswith("combat.morale.")]
         assert [(event.subject, event.score) for event in checks] == [(npcs.id, 9)]
+
+
+def _initiative(events):
+    (rolled,) = [event for event in events if event.code == "combat.initiative.rolled"]
+    return rolled
+
+
+def _fixed(rolled) -> list[tuple[str, str]]:
+    return [(entry.key, entry.place) for entry in rolled.fixed]
+
+
+def _attackers(session, events) -> list[str]:
+    """The group id of each monster attack, or `party` for a member's, in the order the attacks were rolled."""
+    owner = {monster_id: group.id for group in session.encounter.groups for monster_id in group.monster_ids}
+    return [owner.get(event.attacker_id, "party") for event in events if event.code.startswith("combat.attack.")]
+
+
+def _strike(session, group) -> tuple[BattleDeclaration, ...]:
+    swing = BattleDeclaration(character_id=FIGHTER, action="attack", target_group_id=group.id, weapon_id="sword")
+    rest = tuple(declaration for declaration in _hold_all(session) if declaration.character_id != FIGHTER)
+    return (swing, *rest)
+
+
+class TestAFixedPlaceInTheRoundsOrder:
+    """The zombie: "Initiative: Always lose (no roll)." The pit viper: "Always gains initiative (no roll), due to
+    special senses."
+    """
+
+    def test_zombies_always_act_after_the_party_and_roll_nothing(self):
+        for seed in range(1, 21):
+            session = _battle([("zombie", 2)], seed=seed, distance=5)
+            (zombies,) = session.encounter.groups
+
+            events = _round(session, _strike(session, zombies))
+
+            rolled = _initiative(events)
+            assert [entry.key for entry in rolled.entries] == ["party"]
+            assert _fixed(rolled) == [(zombies.id, "last")]
+            assert rolled.order[-1] == zombies.id
+            attackers = _attackers(session, events)
+            assert attackers == sorted(attackers, key=lambda attacker: attacker == zombies.id), seed
+
+    def test_a_pit_viper_always_acts_before_the_party(self):
+        for seed in range(1, 11):
+            session = _battle([("pit_viper", 1)], seed=seed, distance=5)
+            (vipers,) = session.encounter.groups
+
+            events = _round(session, _strike(session, vipers))
+
+            rolled = _initiative(events)
+            assert _fixed(rolled) == [(vipers.id, "first")]
+            assert rolled.order[0] == vipers.id
+            attackers = _attackers(session, events)
+            assert attackers == sorted(attackers, key=lambda attacker: attacker != vipers.id), seed
+
+    def test_in_a_mixed_band_the_zombies_go_last_and_the_rest_take_the_sides_roll(self):
+        orders = set()
+        for seed in range(1, 21):
+            session = _battle([("zombie", 2), ("goblin", 2)], seed=seed, distance=5)
+            zombies, goblins = session.encounter.groups
+
+            events = _round(session, _strike(session, goblins))
+
+            rolled = _initiative(events)
+            assert [entry.key for entry in rolled.entries] == ["party", "monsters"]
+            assert _fixed(rolled) == [(zombies.id, "last")]
+            attackers = [attacker for attacker in _attackers(session, events)]
+            assert attackers == sorted(attackers, key=lambda attacker: attacker == zombies.id), seed
+            party_first = rolled.entries[0].total > rolled.entries[1].total
+            orders.add(party_first)
+            assert rolled.order.index(goblins.id) < rolled.order.index(zombies.id)
+        # The goblins act before the party on some seeds and after it on others.
+        assert orders == {True, False}
+
+    def test_under_individual_initiative_a_fixed_group_still_rolls_nothing(self):
+        from osrlib.core.ruleset import Ruleset
+
+        session = _battle([("zombie", 2), ("pit_viper", 1)], ruleset=Ruleset(individual_initiative=True))
+        zombies, vipers = session.encounter.groups
+
+        rolled = _initiative(_round(session))
+
+        assert zombies.id not in [entry.key for entry in rolled.entries]
+        assert vipers.id not in [entry.key for entry in rolled.entries]
+        assert rolled.order[0] == vipers.id and rolled.order[-1] == zombies.id
+
+    def test_the_partys_surprise_holds_every_group_for_the_one_round(self):
+        session = _battle([("pit_viper", 1), ("goblin", 2), ("zombie", 2)], distance=5)
+        session.battle.monsters_hold_rounds = 1
+
+        events = _round(session)
+
+        assert set(_attackers(session, events)) <= {"party"}
+        assert session.battle.monsters_hold_rounds == 0
+        assert _attackers(session, _round(session))
+
+
+class TestTheGiantShrewAndTheWoodGolem:
+    """The shrew: "Always win initiative in the round of their first attack. +1 to initiative in the round of their
+    second attack." The wood golem: "-1 penalty due to stiff movement." The Combat page gives a monster a modifier
+    only under its optional rule: "The referee may determine an initiative modifier for monsters that are very fast
+    or slow".
+    """
+
+    def test_the_shrews_win_the_round_of_their_first_attack_and_then_roll(self):
+        from osrlib.core.ruleset import Ruleset
+
+        session = _battle([("shrew_giant", 2)], distance=5, ruleset=Ruleset(individual_initiative=True))
+        (shrews,) = session.encounter.groups
+
+        first = _round(session)
+        assert _fixed(_initiative(first)) == [(shrews.id, "first")]
+        assert session.battle.attack_rounds == {shrews.id: 1}
+
+        second = _initiative(_round(session))
+        assert second.fixed == ()
+        assert [entry.modifier for entry in second.entries if entry.key == shrews.id] == [1]
+
+        if session.battle is not None:
+            third = _initiative(_round(session))
+            assert [entry.modifier for entry in third.entries if entry.key == shrews.id] == [0]
+
+    def test_shrews_that_have_not_attacked_yet_still_win(self):
+        session = _battle([("shrew_giant", 2)], distance=200)
+        (shrews,) = session.encounter.groups
+
+        rolled = _initiative(_round(session))
+
+        # The shrews close and don't reach anyone, so the round of their first attack is still to come.
+        assert _fixed(rolled) == [(shrews.id, "first")]
+        assert shrews.id not in session.battle.attack_rounds
+
+    def test_the_wood_golem_takes_its_penalty_only_under_individual_initiative(self):
+        from osrlib.core.ruleset import Ruleset
+
+        individual = _battle([("wood_golem", 1)], ruleset=Ruleset(individual_initiative=True))
+        (golem,) = individual.encounter.groups
+        rolled = _initiative(_round(individual))
+        assert [entry.modifier for entry in rolled.entries if entry.key == golem.id] == [-1]
+
+        side = _battle([("wood_golem", 1)])
+        rolled = _initiative(_round(side))
+        assert [(entry.key, entry.modifier) for entry in rolled.entries] == [("party", 0), ("monsters", 0)]
+        assert rolled.fixed == ()
+
+
+class TestTheInitiativeData:
+    def test_the_four_srd_initiative_lines_compile_to_params(self):
+        from osrlib.data import load_monsters
+
+        catalog = load_monsters()
+        expected = {
+            "zombie": {"place": "last"},
+            "pit_viper": {"place": "first"},
+            "shrew_giant": {"first_attack_place": "first", "second_attack_modifier": 1},
+            "wood_golem": {"modifier": -1},
+        }
+        for template_id, params in expected.items():
+            ability = catalog.get(template_id).ability("initiative")
+            assert not ability.manual
+            assert dict(ability.params) == params
+
+    def test_an_initiative_place_play_cannot_use_is_refused(self):
+        import pytest
+        from pydantic import ValidationError
+
+        from osrlib.core.monsters import MonsterAbility
+
+        with pytest.raises(ValidationError):
+            MonsterAbility(tag="initiative", name="Initiative", prose="", params={"place": "middle"})
+        with pytest.raises(ValidationError):
+            MonsterAbility(tag="initiative", name="Initiative", prose="", params={"modifier": "fast"})
+        assert MonsterAbility(tag="initiative", name="Initiative", prose="", manual=True, params={"place": "middle"})
+
+    def test_a_fixed_participant_takes_no_draw(self):
+        from osrlib.core.combat import COMBAT_STREAM, Participant, roll_initiative
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+
+        plain = RngStreams(master_seed=4).get(COMBAT_STREAM)
+        roll_initiative([Participant(key="hild", side="party")], ruleset=Ruleset(), stream=plain)
+        with_zombie = RngStreams(master_seed=4).get(COMBAT_STREAM)
+        roll_initiative(
+            [Participant(key="hild", side="party"), Participant(key="zombie", side="zombies", fixed="last")],
+            ruleset=Ruleset(),
+            stream=with_zombie,
+        )
+        assert plain.randbelow(1000) == with_zombie.randbelow(1000)
+
+
+SHREWS_2_16_0 = Path(__file__).parent / "saves" / "monster_side_shrews_2.16.0.json"
+"""A save written by osrlib 2.16.0 after the first round of a battle against two giant shrews 5' away."""
+
+
+class TestASaveFromBeforeTheAttackRounds:
+    def test_it_loads_with_no_attack_rounds_and_plays_on(self):
+        document = json.loads(SHREWS_2_16_0.read_text())
+        assert document["engine_version"] == "2.16.0"
+
+        session = load_game(document)
+
+        assert session.battle is not None
+        assert session.battle.attack_rounds == {}
+        (shrews,) = session.encounter.groups
+        rolled = _initiative(_round(session))
+        # Each saved monster carries the template it was spawned from, and 2.16.0 compiled the shrew's initiative as
+        # manual, so these shrews keep rolling with the side.
+        assert session.combatant(shrews.monster_ids[0]).template.ability("initiative").manual
+        assert rolled.fixed == ()
+        assert [entry.key for entry in rolled.entries] == ["party", "monsters"]

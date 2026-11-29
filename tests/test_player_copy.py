@@ -620,6 +620,7 @@ _allow(
     "a session-minted id or a party member's id, never authored",
     "InitiativeRolledEvent.entries.key",
     "InitiativeRolledEvent.order",
+    "InitiativeRolledEvent.fixed.key",
     "AttackRolledEvent.attacker_id",
     "AttackRolledEvent.defender_id",
     "DamageDealtEvent.target_id",

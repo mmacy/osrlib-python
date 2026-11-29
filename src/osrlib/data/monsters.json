@@ -22329,9 +22329,11 @@
           "tag": "infravision"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Initiative",
-          "params": {},
+          "params": {
+            "place": "first"
+          },
           "prose": "Always gains initiative (no roll), due to special senses.",
           "tag": "initiative"
         },
@@ -22422,7 +22424,10 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "abilities.1.manual",
+        "abilities.1.params"
+      ],
       "page": "Snake.md",
       "saves": {
         "save_as": "1",
@@ -25231,9 +25236,12 @@
     {
       "abilities": [
         {
-          "manual": true,
+          "manual": false,
           "name": "Initiative",
-          "params": {},
+          "params": {
+            "first_attack_place": "first",
+            "second_attack_modifier": 1
+          },
           "prose": "Always win initiative in the round of their first attack. +1 to initiative in the round of their second attack.",
           "tag": "initiative"
         },
@@ -25341,7 +25349,10 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "abilities.0.manual",
+        "abilities.0.params"
+      ],
       "page": "Shrew%2C_Giant.md",
       "saves": {
         "save_as": "1",
@@ -32574,9 +32585,11 @@
           "tag": "immunity"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Initiative",
-          "params": {},
+          "params": {
+            "modifier": -1
+          },
           "prose": "-1 penalty due to stiff movement.",
           "tag": "initiative"
         },
@@ -32691,6 +32704,8 @@
         }
       },
       "overrides_applied": [
+        "abilities.2.manual",
+        "abilities.2.params",
         "categories"
       ],
       "page": "Golem.md",
@@ -33294,9 +33309,11 @@
           "tag": "guardians"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Initiative",
-          "params": {},
+          "params": {
+            "place": "last"
+          },
           "prose": "Always lose (no roll).",
           "tag": "initiative"
         },
@@ -33389,7 +33406,10 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "abilities.1.manual",
+        "abilities.1.params"
+      ],
       "page": "Zombie.md",
       "saves": {
         "save_as": "1",
