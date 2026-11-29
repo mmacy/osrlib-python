@@ -1972,14 +1972,17 @@ class SpellModeView(_Model):
     """Whether a battle `cast` declaration of the usage names a group in
     [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id].
 
-    - `optional`: an `area` usage, such as *fire ball*'s or *protection from evil 10' radius*'s, or an `hd_budget`
-      usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that the area
-      covers and ignores `targets`. One with no group is centred on the party: on the one member in `targets`, or
-      on the caster when `targets` is empty, as
+    - `optional`: an `area` usage whose page doesn't name allies only, such as *fire ball*'s or *blight*'s, or an
+      `hd_budget` usage, such as *sleep*'s. An `area` declaration with a group takes the group's living members that
+      the area covers and ignores `targets`. One with no group is centred on the party: on the one member in
+      `targets`, or on the caster when `targets` is empty, as
       [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id] describes. An
       `hd_budget` declaration with a group and no `targets` takes the group's living members, and one with
       `targets` takes those.
-    - `none`: every other usage, whose declaration names its targets in `targets`.
+    - `none`: every other usage, whose declaration names its targets in `targets`. That includes an `area` usage
+      whose page names allies only, such as *bless*'s or *protection from evil 10' radius*'s, which the session
+      refuses at a group with `battle.declaration.area_for_allies` and centres on the party, on the member in
+      `targets` or on the caster.
     - `required`: no usage has it. In 2.16.0 an `area` usage had it, because a declaration of one with no group was
       refused, and a view that 2.16.0 built still validates with it.
 
@@ -3323,7 +3326,8 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
         most = {TargetingMode.SELF: 0, TargetingMode.SINGLE: 1}.get(targeting) if targeting is not None else None
         door = mode.effect is not None and mode.effect.kind == "door"
         target_group: Literal["none", "optional", "required"] = "none"
-        if targeting in (TargetingMode.AREA, TargetingMode.HD_BUDGET):
+        allies = mode.effect is not None and mode.effect.params.get("area_scope") == "allies"
+        if targeting is TargetingMode.HD_BUDGET or (targeting is TargetingMode.AREA and not allies):
             target_group = "optional"
         views.append(
             SpellModeView(

@@ -4197,8 +4197,12 @@ def _cast_targets(
 
     An `area` mode takes the group's living members that fit the area footprint, measured from the
     caster, then the members of the group's front rank within 5' of it when `aoe_friendly_fire`
-    applies (see `_area_candidates`). An `area` mode with no `target_group_id` is centred on a party
-    member instead (see `_party_area_targets`). An `hd_budget` mode with a `target_group_id` and no
+    applies (see `_area_candidates`). The usage's `area_scope` decides which of those it takes: a
+    usage whose page names allies, such as *bless*, has nobody to help in a monster group and gets
+    `battle.declaration.area_for_allies`, with the group's id as `group`, after the group check, and
+    one whose page names enemies, such as *blight*, takes the group's monsters and no member. An
+    `area` mode with no `target_group_id` is centred on a party member instead (see
+    `_party_area_targets`). An `hd_budget` mode with a `target_group_id` and no
     `targets` takes the group's living members in spawn order, and the kernel spends the budget on
     them weakest first. With no area, like *sleep*'s, that's every living member, so a front end that
     has only the player view's group ids can still cast *sleep*. With an area, like *death spell*'s,
@@ -4245,9 +4249,22 @@ def _cast_targets(
         if group is None or group.fled:
             unknown = Rejection(code="battle.declaration.unknown_group", params={"character": declaration.character_id})
             return [], None, [unknown]
+        scope = _area_scope(mode) if targeting.mode is TargetingMode.AREA else "all"
+        if scope == "allies":
+            # The page names allies only, so the group holds nobody the spell can help.
+            refused = Rejection(
+                code="battle.declaration.area_for_allies",
+                params={"character": declaration.character_id, "group": group.id},
+            )
+            return [], None, [refused]
         if targeting.mode is TargetingMode.AREA or targeting.shape is not None:
             candidates = _area_candidates(
-                session, group, targeting.shape, targeting.dimensions, caster_id=declaration.character_id
+                session,
+                group,
+                targeting.shape,
+                targeting.dimensions,
+                caster_id=declaration.character_id,
+                friendly_fire=scope == "all",
             )
         else:
             candidates = _living_monsters(session, group)
@@ -4328,7 +4345,7 @@ def _party_area_targets(session, declaration: BattleDeclaration, mode, placement
         targeting.shape,
         targeting.dimensions,
         placement,
-        scope=str(params.get("area_scope", "all")),
+        scope=_area_scope(mode),
         excludes_in_melee=_flag_param(params, "excludes_in_melee"),
     )
     return targets, placement.between(caster_id, centre_id), []
@@ -4347,17 +4364,33 @@ def _area_span_feet(shape: str | None, dimensions: Mapping[str, Any], gap_feet: 
     return max(0, extent - gap_feet) if shape == "cone" else extent
 
 
+def _area_scope(mode) -> str:
+    """The creatures an `area` usage's page names, from its `area_scope` param: `"allies"`, `"enemies"`, or `"all"`.
+
+    A usage with no `area_scope`, such as one an adventure bundles, has the scope `"all"`.
+    """
+    params = mode.effect.params if mode.effect is not None else {}
+    return str(params.get("area_scope", "all"))
+
+
 def _area_candidates(
-    session, group, shape: str | None, dimensions: Mapping[str, Any], *, caster_id: str | None = None
+    session,
+    group,
+    shape: str | None,
+    dimensions: Mapping[str, Any],
+    *,
+    caster_id: str | None = None,
+    friendly_fire: bool = True,
 ) -> list:
     """Fill the capacity of a party member's area aimed at a group, in stable spawn order, then add friendly fire.
 
     A cone's gap, the stretch it crosses before it reaches the group, is the distance from the member it comes
     from, `caster_id`, to the group. Without `caster_id`, it's the group's distance from the party line. Under the
     ruleset's `aoe_friendly_fire`, the area then catches the members of the group's front rank who stand within 5'
-    of it, in marching order, while it has room (see `_reachable_front_rank`). A caster who stands back is never
-    inside their own area. Outside a battle, every member stands on the line. The call reads state and takes no
-    draw.
+    of it, in marching order, while it has room (see `_reachable_front_rank`). A spell whose page names only
+    enemies, *blight*'s "enemies within a 20’ square area", passes `friendly_fire=False`, so it catches no member. A
+    caster who stands back is never inside their own area. Outside a battle, every member stands on the line. The
+    call reads state and takes no draw.
     """
     placement = _placement(session)
     gap = group.distance_feet if caster_id is None else placement.distance(caster_id, group)
@@ -4366,7 +4399,7 @@ def _area_candidates(
     width = _formation_width(session)
     capacity = 10**9 if width is None else math.ceil(span / 10) * width
     candidates: list = list(_living_monsters(session, group))[:capacity]
-    if session.ruleset.aoe_friendly_fire:
+    if friendly_fire and session.ruleset.aoe_friendly_fire:
         for member_id in _reachable_front_rank(group, placement):
             if len(candidates) >= capacity:
                 break

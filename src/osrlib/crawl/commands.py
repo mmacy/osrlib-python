@@ -3288,8 +3288,11 @@ class BattleDeclaration(_Model):
       beyond that member. So a *fire ball* centred on the party burns the members it covers.
     - `"enemies"`, such as *blight*'s "enemies within a 20’ square area": only those monsters.
 
-    An area aimed at a group takes the group as it always has, whatever its `area_scope`. The
-    session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
+    An area aimed at a group reads the same scope. An `"allies"` usage has nobody to help there,
+    so the session refuses it at a group with `battle.declaration.area_for_allies`, and you centre
+    it on the party instead. An `"enemies"` usage takes the group's monsters and no member, and an
+    `"all"` usage takes the group's monsters and, under `aoe_friendly_fire`, the members in melee
+    with it, as above. The session refuses more than one id in `targets` with `magic.cast.target_count`, and an id that
     isn't a living party member with `magic.cast.unknown_target`. To learn which centres the session
     accepts, judge the cast in [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]
     with a [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is
