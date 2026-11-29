@@ -169,7 +169,7 @@ from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
-from osrlib.crawl._party_members import _member_movement_rate, _movement_pct
+from osrlib.crawl._party_members import _member_movement_rate, _slowed_rate
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
@@ -271,7 +271,8 @@ class EncumbranceBandView(_Model):
     coins moves at the 120' rate."""
     movement_rate_feet: int
     """The movement rate in feet per turn of a member whose load is in the band and above the band before it, halved
-    while the member is weakened by *raise dead*, as `MemberView.movement_rate_feet` is."""
+    while the member is weakened by *raise dead* and from two days of deprivation under `deprivation_penalties`, as
+    `MemberView.movement_rate_feet` is."""
 
 
 class EncumbranceView(_Model):
@@ -561,8 +562,9 @@ class MemberView(_Model):
     movement_rate_feet: int = 0
     """How far the member moves in one exploration turn, in feet: the rate that
     [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns under the
-    session's ruleset, halved while the weakness that *raise dead* leaves lasts. The party moves at
-    the rate of its slowest living member."""
+    session's ruleset, halved while the weakness that *raise dead* leaves lasts, and halved again
+    from two days without food or water under `deprivation_penalties`. *Haste* doesn't double it.
+    The party moves at the rate of its slowest living member."""
     encumbrance: EncumbranceView | None = None
     """What the member carries and where their movement rate changes, under the session's encumbrance option. See
     [`EncumbranceView`][osrlib.crawl.views.EncumbranceView]. The session always fills it. It's `None` only on a
@@ -3978,13 +3980,12 @@ def _encumbrance_view(session, member) -> EncumbranceView:
     mode = session.ruleset.encumbrance
     inventory = member.inventory
     tracked = mode is not EncumbranceMode.NONE
-    pct = _movement_pct(session, member)
     return EncumbranceView(
         mode=mode.value,
         carried_coins=tracked_weight_coins(inventory, mode),
         max_load_coins=_max_load_coins(inventory, mode) if tracked else None,
         movement_bands=tuple(
-            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=rate * pct // 100)
+            EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=_slowed_rate(session, member, rate))
             for up_to, rate in _movement_bands(inventory, mode)
         ),
         carrying_treasure=member.carrying_treasure,

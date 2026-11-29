@@ -356,12 +356,7 @@ def exploration_rate(session) -> int:
     """
     rates = []
     for member in session.party.living_members():
-        rate = _member_movement_rate(session, member)
-        if session.ruleset.deprivation_penalties:
-            state = session.deprivation.get(member.id)
-            if state is not None and state.worst >= 2:
-                rate //= 2
-        rates.append(rate)
+        rates.append(_member_movement_rate(session, member))
     return min(rates, default=0)
 
 

@@ -14,7 +14,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl.commands import CastSpell, DamageMember, Evade, SessionMode
 from osrlib.crawl.encounter import start_encounter
 from osrlib.crawl.exploration import exploration_rate
-from osrlib.crawl.session import GameSession
+from osrlib.crawl.session import DeprivationState, GameSession
 
 ROSTER = (pf.WREN, ("Cleo", "cleric"))
 """Two unarmoured members, who move 120' a turn and 40' a round."""
@@ -73,3 +73,17 @@ def test_a_weakened_member_slows_the_party_running_from_goblins(raised):
         assert "encounter.evasion.pursuit" in codes
     else:
         assert "encounter.evasion.succeeded" in codes
+
+
+def test_the_rate_steps_come_in_one_order_with_haste_last():
+    """Wren's 120' a turn: halved by the weakness, halved by two days of deprivation, then doubled by *haste*."""
+    game = party(raised=True)
+    wren = pf.named(game, "Wren")
+    game.ledger.attach(pf.HASTE, wren, clock=game.clock, allocator=game.allocator, registry=game.registry())
+    view = member_view(game, "Wren")
+    assert (view.movement_rate_feet, view.encounter_rate_feet) == (60, 40)
+    game.ruleset = game.ruleset.model_copy(update={"deprivation_penalties": True})
+    game.deprivation[wren] = DeprivationState(food_days=2)
+    view = member_view(game, "Wren")
+    assert (view.movement_rate_feet, view.encounter_rate_feet) == (30, 20)
+    assert exploration_rate(game) == 30

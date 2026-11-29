@@ -48,14 +48,32 @@ def _movement_pct(session, member) -> int:
     return min(percentages, default=100)
 
 
+def _slowed_rate(session, member, rate: int) -> int:
+    """A movement rate for the member's load, slowed by what slows the member, rounded down at each step.
+
+    The steps come in one order everywhere: first the load sets `rate`, then the member's slowing effects take it to
+    `_movement_pct` percent, as *raise dead*'s weakness halves it, then a member two or more days into the worse of
+    their food and water tracks moves at half that under the `deprivation_penalties` flag. *Haste*'s doubling comes
+    last, and the caller applies it, to a member alone or, for a party or a group that moves as one, only when all of
+    them are hasted. The call reads state and takes no draw.
+    """
+    rate = rate * _movement_pct(session, member) // 100
+    if session.ruleset.deprivation_penalties:
+        state = session.deprivation.get(member.id)
+        if state is not None and state.worst >= 2:
+            rate //= 2
+    return rate
+
+
 def _member_movement_rate(session, member) -> int:
-    """How far a party member moves in one exploration turn, in feet: their rate for their load, slowed by effects.
+    """How far a party member moves in one exploration turn, in feet: their rate for their load, slowed.
 
     It's [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] under the session's ruleset,
-    times `_movement_pct`, rounded down. The party's exploration and running rates, a member's encounter rate in a
-    battle, and the player view's `MemberView.movement_rate_feet` all read this, so they agree.
+    slowed as `_slowed_rate` says, before any *haste*. The party's exploration and running rates, a member's
+    encounter rate in a battle, an NPC adventurer group's running rate, and the player view's
+    `MemberView.movement_rate_feet` all read this, so they agree.
     """
-    return member.movement_rate(session.ruleset) * _movement_pct(session, member) // 100
+    return _slowed_rate(session, member, member.movement_rate(session.ruleset))
 
 
 def _living_member(session, character_id: str) -> Any:
