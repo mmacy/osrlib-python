@@ -1626,8 +1626,9 @@ class PrepareSpells(Command):
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `magic.memorize.not_a_caster` - the member is alive and their class casts no spells, whether or not
+          the member can act.
         - `session.command.member_incapacitated` - the member can't act.
-        - `magic.memorize.not_a_caster` - the member's class casts no spells.
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
         - `magic.memorize.unknown_spell` - a selection matches no spell in the session's
@@ -1738,7 +1739,8 @@ class CastSpell(Command):
         - `session.command.wrong_mode` - an encounter or battle is underway, or the
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
-        - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_incapacitated` - the member can't act. A living member whose class casts no
+          spells skips this check and gets the refusals below, as they would if they could act.
         - `magic.cast.unknown_spell` - `spell_id` matches no spell in the session's catalog.
         - `magic.cast.silenced_area` - a *silence* effect covers the party's cell.
         - `magic.cast.unknown_target` - a target id isn't a party member's. No encounter is open
@@ -2672,8 +2674,9 @@ class TurnUndead(Command):
         - `encounter.turning.mid_pursuit` - the monsters are pursuing the party, and
           nobody can turn undead during a pursuit.
         - `session.command.unknown_member` - `character_id` matches no party member.
+        - `magic.turning.not_a_turner` - the member is alive and their class can't turn undead, whether or not
+          the member can act.
         - `session.command.member_incapacitated` - the member can't act.
-        - `magic.turning.not_a_turner` - the member's class can't turn undead.
         - `magic.turning.caster_incapacitated` - a condition on the member prevents
           the attempt.
 

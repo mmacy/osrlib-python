@@ -4356,7 +4356,7 @@ def validate_turn_undead(cleric: Caster, definition: ClassDefinition) -> list[Re
         assert [rejection.code for rejection in refused] == ["magic.turning.not_a_turner"]
         ```
     """
-    if not any(ability.tag == "turn_undead" for ability in getattr(definition, "abilities", ())):
+    if not _turns_undead(definition):
         return [Rejection(code="magic.turning.not_a_turner", params={"class": definition.id})]
     incapacity = (Condition.DEAD, Condition.PETRIFIED, Condition.PARALYSED, Condition.ASLEEP, Condition.WEAKENED)
     for condition in incapacity:
@@ -4368,6 +4368,14 @@ def validate_turn_undead(cleric: Caster, definition: ClassDefinition) -> list[Re
                 )
             ]
     return []
+
+
+def _turns_undead(definition: ClassDefinition) -> bool:
+    """Return whether a class can turn undead, which it can when it has a `turn_undead` ability.
+
+    It's the class check of `validate_turn_undead`, which refuses any other class with `magic.turning.not_a_turner`.
+    """
+    return any(ability.tag == "turn_undead" for ability in getattr(definition, "abilities", ()))
 
 
 def turn_undead(

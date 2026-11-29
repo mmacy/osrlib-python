@@ -18,6 +18,22 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     return member, []
 
 
+def _living_member(session, character_id: str) -> Any:
+    """Return the party member with `character_id` when they are alive, else `None`.
+
+    A check of a member's class that comes before `_member_able` asks this, because a class is a permanent fact and
+    a sleeping fighter can no more cast or turn undead than an awake one. It answers `None` for an id that names no
+    party member and for a dead member, so those keep the refusals that `_member_able` gives them: a class refusal
+    says nothing true about someone who isn't there or who has died. A paralysed, petrified, or sleeping member
+    counts as alive. The call reads state and takes no draw.
+    """
+    try:
+        member = session.member(character_id)
+    except ValueError:
+        return None
+    return None if has_condition(member, Condition.DEAD) else member
+
+
 def _actable_target(session, target_id: str) -> tuple[Any, Any]:
     """Return the creature with `target_id` that the party can act on now, and its encounter group.
 
