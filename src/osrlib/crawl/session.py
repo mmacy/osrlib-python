@@ -142,7 +142,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
 from osrlib.core.treasure import TREASURE_STREAM, instantiate_magic_item
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _doors, _party_location, _party_members, _search, _treasure
+from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -183,6 +183,7 @@ from osrlib.crawl.commands import (
     SetCarryingTreasure,
     SetDoorState,
     SetFlag,
+    SetHiddenState,
     SetMemberCondition,
     SetTrapState,
     SpawnMonsters,
@@ -732,7 +733,8 @@ class GameSession:
                 letter that isn't a treasure type, an entrance off the grid, a keyed encounter's or a
                 wandering table's unknown monster, a keyed encounter's alignment outside its monster's
                 options, a feature's unknown item or magic item, or a transition, or a trap's
-                transition, that leads to a level that doesn't exist or to a cell off its grid. These
+                transition, that leads to a level that doesn't exist or to a cell off its grid, or a hidden
+                stairs, trapdoor, or chute that shares its cell with another. These
                 checks still run for `load_game`, which doesn't run the other checks on a saved
                 adventure.
         """
@@ -3260,9 +3262,15 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
         # cells the edge joins get their room-trap searches back.
         secret = edge.door is not None and edge.door.kind == "secret"
         discovering = secret and command.discovered and not state.discovered
+        hiding = secret and not command.discovered and state.discovered
         state.discovered = command.discovered
         if discovering:
             _search._refund_trap_search(
+                session, command.dungeon_id, command.level_number, (command.x, command.y), command.direction
+            )
+        if hiding:
+            # The players saw the door go, so everyone on either side may search for it again.
+            _search._refund_door_search(
                 session, command.dungeon_id, command.level_number, (command.x, command.y), command.direction
             )
     if command.unlocked is not None:
@@ -3618,6 +3626,7 @@ _REFEREE_HANDLERS = {
     SpawnNpcParty: _handle_spawn_npc_party,
     SetDoorState: _handle_set_door_state,
     SetTrapState: _handle_set_trap_state,
+    SetHiddenState: _hidden._handle_set_hidden_state,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

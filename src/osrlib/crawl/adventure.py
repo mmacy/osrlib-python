@@ -69,6 +69,7 @@ from osrlib.crawl.commands import (
     RemoveCoins,
     RemoveItem,
     SetDoorState,
+    SetHiddenState,
     SetTrapState,
     SpawnMonsters,
 )
@@ -880,6 +881,33 @@ def _validate_consequence(
                 errors.append(f"{site} references unknown feature {consequence.feature_id!r}")
             elif feature.trap is None:
                 errors.append(f"{site} names feature {consequence.feature_id!r}, which has no trap")
+    elif isinstance(consequence, SetHiddenState):
+        level = _resolve_level(adventure, consequence.dungeon_id, consequence.level_number)
+        if level is None:
+            errors.append(f"{site} references unknown {consequence.dungeon_id!r} level {consequence.level_number}")
+        elif consequence.feature_id is not None:
+            features = (*level.features, *(feature for area in level.areas for feature in area.features))
+            feature = next((feature for feature in features if feature.id == consequence.feature_id), None)
+            if feature is None:
+                errors.append(f"{site} references unknown feature {consequence.feature_id!r}")
+            elif not feature.hidden:
+                errors.append(f"{site} names feature {consequence.feature_id!r}, which isn't hidden")
+        else:
+            position = (consequence.x, consequence.y)
+            transitions = [
+                transition
+                for transition in level.transitions
+                if transition.position == position
+                and (transition.kind == "passage") == (consequence.side is not None)
+                and transition.side == consequence.side
+            ]
+            where = f"({consequence.x}, {consequence.y})" + (
+                f" {consequence.side.value}" if consequence.side is not None else ""
+            )
+            if not transitions:
+                errors.append(f"{site} names no transition at {where}")
+            elif not any(transition.hidden for transition in transitions):
+                errors.append(f"{site} names the transition at {where}, which isn't hidden")
     elif isinstance(consequence, PlaceParty):
         # A town placement refers to the adventure's one town and needs no check, and the
         # location model guarantees a dungeon location's fields are set together.
@@ -1006,8 +1034,9 @@ def _play_reference_problems(
     These are the checks of [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] whose failure makes a
     command raise, through the same functions and with the same lines: the treasure type letters of the bundled
     monsters and the areas, each level's entrance, each keyed encounter's monsters and alignment, each wandering
-    table's monsters, each feature's item and magic item ids, and where each transition and each trap's transition
-    lead. A [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
+    table's monsters, each feature's item and magic item ids, where each transition and each trap's transition
+    lead, and each hidden stairs, trapdoor, or chute that shares its cell with another, which play can't tell apart. A
+    [`GameSession`][osrlib.crawl.session.GameSession] runs them when it's built, so
     [`load_game`][osrlib.persistence.load_game] refuses a save whose adventure fails one. The other checks of
     `validate_adventure` are authoring rules that play tolerates, such as an area with no cell of its own. `monsters`
     and `equipment` are the session's effective catalogs.
@@ -1032,7 +1061,30 @@ def _play_reference_problems(
                 _validate_transition_target(
                     transition, f"{owner}: transition at {transition.position}", adventure, errors
                 )
+            _validate_hidden_transitions(level, owner, errors)
     return errors
+
+
+def _validate_hidden_transitions(level: LevelSpec, owner: str, errors: list[str]) -> None:
+    """Report each hidden stairs, trapdoor, or chute that shares its cell with another one.
+
+    A `secret_doors` search finds the hidden transitions on its cell, and `SetHiddenState` names one by its cell, so a
+    hidden one has to be the only stairs, trapdoor, or chute there. A passage is named by its side as well, and two
+    passages on one side are reported already.
+    """
+    for transition in level.transitions:
+        if not transition.hidden or transition.kind == "passage":
+            continue
+        sharing = [
+            other
+            for other in level.transitions
+            if other is not transition and other.kind != "passage" and other.position == transition.position
+        ]
+        if sharing:
+            errors.append(
+                f"{owner}: hidden transition at {transition.position} shares its cell with another stairs, "
+                "trapdoor, or chute"
+            )
 
 
 def _validate_canonical_references(adventure: Adventure, errors: list[str] | None = None) -> None:
@@ -1324,6 +1376,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
                     doubled_sides.add(cell_side)
                     errors.append(f"{owner}: two passages stand at {transition.position} {transition.side.value}")
                 passage_sides.add(cell_side)
+            _validate_hidden_transitions(level, owner, errors)
     seen_triggers: set[str] = set()
     for trigger in adventure.triggers:
         if trigger.id in seen_triggers:

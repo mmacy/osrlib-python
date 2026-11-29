@@ -181,5 +181,7 @@
   "town.sell.no_fixed_value": "The party tried to sell a magic item, which carries no fixed market value a shop will pay for.",
   "exploration.door.held": "The party tried to open or force a door that a hold portal the party knows of holds shut. A knock opens it, and a member at least 3 levels above the hold's caster can force it open with a round of effort. A hold the party doesn't know of gets the answers a stuck door gets instead.",
   "exploration.lock.wizard_locked": "A thief tried to pick a door that the party knows is wizard-locked. Open locks can't pass a wizard lock. Its caster, a magic-using member at least 3 levels above its caster, or a knock gets the party through.",
-  "magic.cast.target_must_be_door": "A target of the cast isn't a door reference, and the mode acts on a door, as knock, hold portal, and wizard lock do. Name a door on a side of the party's cell with door_ref."
+  "magic.cast.target_must_be_door": "A target of the cast isn't a door reference, and the mode acts on a door, as knock, hold portal, and wizard lock do. Name a door on a side of the party's cell with door_ref.",
+  "session.command.no_transition": "A referee named a cell, or a side of a cell, on which no transition stands, so there is no hidden transition there to set found or hidden.",
+  "session.command.not_hidden": "A referee tried to set found or hidden a cache or a transition that the adventure doesn't hide."
 }

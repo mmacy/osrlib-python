@@ -744,6 +744,7 @@ _allow(
     "SearchCompletedEvent.kind",
     "SearchCompletedEvent.finds.kind",
     "SearchCompletedEvent.finds.direction",
+    "SearchCompletedEvent.finds.transition_kind",
     "TrapEvent.direction",
     "ItemAcquiredEvent.origin",
     "LightEvent.source",

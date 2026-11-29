@@ -97,7 +97,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
 
 Because character IDs are assigned per session, consequence commands that target a character must use a selector string rather than a literal character ID (literal IDs fail adventure validation):
 

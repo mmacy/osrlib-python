@@ -650,8 +650,9 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             grid, a keyed encounter's or a wandering table's unknown monster, a keyed encounter's
             alignment outside its monster's options, a feature's unknown item or magic item, or a
             transition, or a trap's transition, that leads to a level that doesn't exist or to a cell
-            off its grid. A saved adventure that breaks only an authoring rule that play tolerates,
-            such as an area with no cell of its own, still loads. A retry with the same document fails
+            off its grid, or a hidden stairs, trapdoor, or chute that shares its cell with another. A
+            saved adventure that breaks only an authoring rule that play tolerates, such as an area
+            with no cell of its own, still loads. A retry with the same document fails
             the same way. The call checks the JSON type of every field it reads, at every depth, before it restores any
             of them. A value of the wrong type anywhere in the payload, such as a `quests` that is a list,
             a `listener_state` entry that is a number, or an `exploration.heard_areas` that holds numbers,
