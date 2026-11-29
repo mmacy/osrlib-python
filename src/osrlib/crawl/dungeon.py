@@ -2503,7 +2503,9 @@ class DungeonState(_Model):
     keyed `"{cell_ref}:{kind}"`. The kind is the `kind` of the
     [`Search`][osrlib.crawl.commands.Search], like `"cell:crypt:1:2,3:secret_doors"`. Each character
     gets one try for each kind on each cell. Discovering a secret door gives back the `room_traps` tries on both
-    cells it joins, hiding a found cache or transition again with
+    cells it joins, hiding a discovered secret door again with
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] gives back the `secret_doors` tries on both, hiding a found
+    cache or transition again with
     [`SetHiddenState`][osrlib.crawl.commands.SetHiddenState] gives back the `secret_doors` tries on the cells where a
     search finds it, and arming a room trap the party knew of with
     [`SetTrapState`][osrlib.crawl.commands.SetTrapState] gives back the `room_traps` tries on the cells the party

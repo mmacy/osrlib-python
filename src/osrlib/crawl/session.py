@@ -3261,9 +3261,15 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
         # cells the edge joins get their room-trap searches back.
         secret = edge.door is not None and edge.door.kind == "secret"
         discovering = secret and command.discovered and not state.discovered
+        hiding = secret and not command.discovered and state.discovered
         state.discovered = command.discovered
         if discovering:
             _search._refund_trap_search(
+                session, command.dungeon_id, command.level_number, (command.x, command.y), command.direction
+            )
+        if hiding:
+            # The players saw the door go, so everyone on either side may search for it again.
+            _search._refund_door_search(
                 session, command.dungeon_id, command.level_number, (command.x, command.y), command.direction
             )
     if command.unlocked is not None:

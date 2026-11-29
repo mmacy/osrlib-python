@@ -139,6 +139,16 @@ def _refund_trap_search(session, dungeon_id: str, level_number: int, position: P
         session.dungeon_state.search_attempts.pop(f"{cell_ref(dungeon_id, level_number, cell)}:room_traps", None)
 
 
+def _refund_door_search(session, dungeon_id: str, level_number: int, position: Position, direction: Direction) -> None:
+    """Clear both cells' `secret_doors` search attempts, so every member on either side may search again.
+
+    Call this when a referee hides a discovered secret door again. The player view showed the door, so the players see
+    it go, and the party can look for it from either cell it joins. Attempts of other kinds stand.
+    """
+    for cell in (position, step(position, direction)):
+        session.dungeon_state.search_attempts.pop(f"{cell_ref(dungeon_id, level_number, cell)}:secret_doors", None)
+
+
 def _room_trap_candidates(
     session, dungeon_id: str, level_number: int, level, position: Position
 ) -> list[tuple[AreaSpec, Direction | None]]:

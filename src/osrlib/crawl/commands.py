@@ -5136,7 +5136,9 @@ class SetDoorState(Command):
     """Whether the party has found the door. `None` leaves it as it is. Setting it to `True`
     makes a secret door visible without a search, and `False` hides it again. Revealing a
     secret door gives every member their `room_traps` search back on both cells the door
-    joins, as finding it with [`Search`][osrlib.crawl.commands.Search] does."""
+    joins, as finding it with [`Search`][osrlib.crawl.commands.Search] does. Hiding a discovered
+    secret door again gives every member their `secret_doors` search back on both cells, so the
+    party can look for it again."""
     unlocked: bool | None = None
     """Whether the lock has been undone. `None` leaves it as it is. Setting it to `True` lets
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] open a locked door without a thief picking the

@@ -2131,3 +2131,41 @@ class TestDiscoveringASecretDoorRefundsBothCells:
             SetDoorState(dungeon_id="delve", level_number=1, x=3, y=1, direction=Direction.EAST, discovered=True)
         ).accepted
         assert session.dungeon_state.search_attempts.get("cell:delve:1:3,1:secret_doors", []) == []
+
+
+class TestHidingASecretDoorAgainRefundsItsSearches:
+    """A referee who hides a discovered secret door again gives back the `secret_doors` searches of both its cells.
+
+    The players saw the door, so they see it go, and the party can look for it again from either side. A door that
+    was never discovered gives nothing back.
+    """
+
+    @staticmethod
+    def searched_both_sides(seed: int = 5) -> GameSession:
+        session = quiet_session(seed=seed)
+        entered(session)
+        place(session, (4, 1), facing=Direction.WEST)
+        assert session.execute(Search(character_id="character-0001", kind="secret_doors")).accepted
+        place(session, (3, 1), facing=Direction.EAST)
+        assert session.execute(Search(character_id="character-0001", kind="secret_doors")).accepted
+        return session
+
+    @staticmethod
+    def door(**fields) -> SetDoorState:
+        return SetDoorState(dungeon_id="delve", level_number=1, x=3, y=1, direction=Direction.EAST, **fields)
+
+    def test_hiding_a_discovered_door_gives_both_cells_back(self):
+        session = self.searched_both_sides()
+        assert session.execute(self.door(discovered=True)).accepted
+        assert session.execute(self.door(discovered=False)).accepted
+        for cell in ("3,1", "4,1"):
+            assert session.dungeon_state.search_attempts.get(f"cell:delve:1:{cell}:secret_doors", []) == []
+        assert session.execute(Search(character_id="character-0001", kind="secret_doors")).accepted
+
+    def test_hiding_a_door_that_was_never_discovered_gives_nothing_back(self):
+        session = self.searched_both_sides()
+        if session.dungeon_state.door("delve:1:3,1:east").discovered:
+            raise AssertionError("precondition: neither search finds the door")
+        assert session.execute(self.door(discovered=False)).accepted
+        for cell in ("3,1", "4,1"):
+            assert session.dungeon_state.search_attempts[f"cell:delve:1:{cell}:secret_doors"] == ["character-0001"]
