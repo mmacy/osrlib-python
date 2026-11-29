@@ -91,6 +91,7 @@ print(torches.quantity, inventory.purse.gp, movement_rate_feet(inventory, Rulese
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
+from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -3020,13 +3021,26 @@ _TREASURE_CATEGORIES = frozenset(
 """The magic item categories that weigh as treasure, from the SRD's encumbrance table, and never as equipment."""
 
 
-def _is_bag_of_holding(instance: MagicItemInstance) -> bool:
-    """Return whether the item is a bag of holding, which has `capacity_coins` and `loaded_weight_coins` params.
+@cache
+def _bag_template_ids() -> frozenset[str]:
+    """Return the ids of the magic item templates that are bags of holding, from the built-in catalog.
 
-    The bag of devouring looks the same to the party, but its template has neither param, so it never counts here.
+    A bag of holding's template has both `capacity_coins` and `loaded_weight_coins` params. The bag of devouring
+    looks the same to the party, but its template has neither param, so it's never in the set. An adventure can't
+    add a magic item, so the built-in catalog is the only one, and the set is built once.
     """
-    params = magic_item_template(instance).params
-    return "capacity_coins" in params and "loaded_weight_coins" in params
+    from osrlib.data import load_magic_items
+
+    return frozenset(
+        template.id
+        for template in load_magic_items().items
+        if "capacity_coins" in template.params and "loaded_weight_coins" in template.params
+    )
+
+
+def _is_bag_of_holding(instance: MagicItemInstance) -> bool:
+    """Return whether the item is a bag of holding."""
+    return instance.template_id in _bag_template_ids()
 
 
 def _bag_figures(instance: MagicItemInstance) -> list[tuple[int, int]]:
