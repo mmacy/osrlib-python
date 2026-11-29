@@ -424,3 +424,78 @@ def test_the_initiative_line_names_a_group_that_did_not_roll():
 
     assert f"{zombies.id} always last, no roll." in line
     assert line.startswith(f"Initiative (side): party {rolled.entries[0].total}.")
+
+
+WAND_USER = "character-0004"
+
+
+def _frighten(session, group) -> tuple[BattleDeclaration, ...]:
+    """The fourth member points a wand of fear at `group`, and everyone else holds."""
+    wand = next(
+        item.instance_id
+        for item in session.member(WAND_USER).inventory.items
+        if getattr(item, "template_id", None) == "wand_of_fear"
+    )
+    fear = BattleDeclaration(character_id=WAND_USER, action="use_item", item_id=wand, target_group_id=group.id)
+    rest = tuple(declaration for declaration in _hold_all(session) if declaration.character_id != WAND_USER)
+    return (fear, *rest)
+
+
+def _wand_battles(groups, target_index):
+    """Yield, for each seed in which the wand splits the target group, the session, the round's events, and the
+    group that split off."""
+    for seed in range(1, 120):
+        session = _battle(groups, seed=seed, distance=5)
+        session.execute(GrantItem(character_id=WAND_USER, item_id="wand_of_fear"))
+        target = session.encounter.groups[target_index]
+        before = {group.id for group in session.encounter.groups}
+        events = _round(session, _frighten(session, target))
+        new = [group for group in session.encounter.groups if group.id not in before]
+        if new and session.battle is not None:
+            yield session, events, target, new[0]
+
+
+class TestAGroupThatSplitsOffMidRound:
+    """A group that splits off belongs to its source group's part of the monsters' turn, so no monster acts twice."""
+
+    def test_runners_split_off_after_their_groups_turn_do_not_act_again_in_the_zombies_part(self):
+        found = 0
+        for session, events, goblins, runners in _wand_battles([("goblin", 6), ("zombie", 1)], 0):
+            rolled = _initiative(events)
+            if rolled.order.index(goblins.id) > min(rolled.order.index(member) for member in _party_ids(session)):
+                continue  # the party acted first
+            found += 1
+            moves = [event for event in events if event.code == "battle.group.moved" and event.group_id == runners.id]
+            assert moves == [] and runners.distance_feet == 5
+        assert found
+
+    def test_runners_split_off_before_their_groups_turn_act_in_its_part(self):
+        found = 0
+        for session, events, goblins, runners in _wand_battles([("goblin", 6), ("zombie", 1)], 0):
+            rolled = _initiative(events)
+            if rolled.order.index(goblins.id) < min(rolled.order.index(member) for member in _party_ids(session)):
+                continue  # the goblins acted first
+            found += 1
+            (zombies,) = [group for group in session.encounter.groups if group.label == "zombie"]
+            codes = [(event.code, getattr(event, "group_id", None)) for event in events]
+            moved = codes.index(("battle.group.moved", runners.id))
+            zombie_attacks = [
+                index
+                for index, event in enumerate(events)
+                if event.code.startswith("combat.attack.") and event.attacker_id in zombies.monster_ids
+            ]
+            # The runners move in the goblins' part, before the zombies' part.
+            assert all(moved < index for index in zombie_attacks)
+        assert found
+
+    def test_pit_vipers_frightened_after_their_turn_do_not_act_again(self):
+        found = 0
+        for _session, events, _vipers, runners in _wand_battles([("pit_viper", 3), ("goblin", 2)], 0):
+            found += 1
+            moves = [event for event in events if event.code == "battle.group.moved" and event.group_id == runners.id]
+            assert moves == [] and runners.distance_feet == 5
+        assert found
+
+
+def _party_ids(session) -> list[str]:
+    return [member.id for member in session.party.members if member.id is not None]

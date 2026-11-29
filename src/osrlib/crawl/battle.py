@@ -5302,25 +5302,15 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         return block
 
     # The monsters' turn comes in up to three parts: the groups that always act first, the groups that act on the
-    # side's roll, and the groups that always act last. Each group takes its turn in the first part it belongs to,
-    # and the last part also takes a group that split off during the round after its part had gone.
+    # side's roll, and the groups that always act last (see `_MonsterTurns`).
     monsters_held = state.monsters_hold_rounds > 0
     hold_spent = False
-    resolved: set[str] = set()
+    turns = _MonsterTurns(first=always_first, last=always_last)
+    session._monster_turns = turns
 
     def monster_part(part: str) -> Callable[[], list[Event]]:
         def takes_turn(group_id: str) -> bool:
-            if group_id in resolved:
-                return False
-            if part == "first":
-                belongs = group_id in always_first
-            elif part == "rolled":
-                belongs = group_id not in always_first and group_id not in always_last
-            else:
-                belongs = True
-            if belongs:
-                resolved.add(group_id)
-            return belongs
+            return turns.takes_turn(part, group_id)
 
         def block() -> list[Event]:
             nonlocal hold_spent
@@ -5422,7 +5412,53 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         if end is not None:
             events.extend(end)
     _end_averting(averting)
+    session._monster_turns = None
     return [], events
+
+
+class _MonsterTurns:
+    """Which monster groups have taken their turn in the battle round being resolved, and in which part of it.
+
+    A group fixed first acts in the first part, a group fixed last in the last part, and every other group in the
+    part that acts on the side's roll. A group that splits off another during the round, because some of its
+    members became afraid or turned or were left behind helpless, belongs to its source group's part. When the
+    source has already taken its turn, the new group has taken its turn too. When it hasn't, the new group acts in
+    the source's part. So no monster acts twice in a round.
+    """
+
+    def __init__(self, *, first: frozenset[str], last: frozenset[str]) -> None:
+        self.first = first
+        self.last = last
+        self.resolved: set[str] = set()
+        self.source: dict[str, str] = {}
+
+    def note_split(self, source_id: str, group_id: str) -> None:
+        """Record that `group_id` split off `source_id`, which `_split_off_shaken` and `_leave_helpless_behind` call."""
+        self.source[group_id] = self.source.get(source_id, source_id)
+        if source_id in self.resolved:
+            self.resolved.add(group_id)
+
+    def takes_turn(self, part: str, group_id: str) -> bool:
+        """Whether the group takes its turn in `part`, `"first"`, `"rolled"`, or `"last"`, recording it if it does."""
+        if group_id in self.resolved:
+            return False
+        root = self.source.get(group_id, group_id)
+        if root in self.first:
+            belongs = part == "first"
+        elif root in self.last:
+            belongs = part == "last"
+        else:
+            belongs = part == "rolled"
+        if belongs:
+            self.resolved.add(group_id)
+        return belongs
+
+
+def _note_split(session, source, group) -> None:
+    """Tell the round being resolved, if any, that `group` split off `source` (see `_MonsterTurns`)."""
+    turns = getattr(session, "_monster_turns", None)
+    if turns is not None:
+        turns.note_split(source.id, group.id)
 
 
 def _party_acts_first(initiative, by_member) -> bool:
@@ -7395,6 +7431,7 @@ def _leave_helpless_behind(session, group) -> list[Event]:
     group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(left_ids)]
     session.encounter.groups.append(stay_behind)
     _inherit_morale(session, group, stay_behind)
+    _note_split(session, group, stay_behind)
     return [
         MonstersLeftBehindEvent(
             group_id=stay_behind.id,
@@ -7460,6 +7497,7 @@ def _split_off_shaken(session) -> list[Event]:
         group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(shaken_ids)]
         session.encounter.groups.append(runners)
         _inherit_morale(session, group, runners)
+        _note_split(session, group, runners)
         events.append(
             MonsterFledEvent(
                 code="battle.side.fled",
