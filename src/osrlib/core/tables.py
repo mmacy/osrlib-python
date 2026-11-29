@@ -58,6 +58,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
+from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.classes import SavingThrows
 from osrlib.core.dice import _highest_total, _lowest_total, parse, roll
 from osrlib.core.frozen import FrozenMap, _Model
@@ -161,6 +162,9 @@ class AttackMatrixRow(_Model):
     def _cells_cover_printed_columns(self) -> AttackMatrixRow:
         if sorted(self.by_ac) != list(range(-3, 10)):
             raise ValueError("attack matrix cells must cover AC -3..9")
+        problem = _attack_bonus_disagreement(self.thac0, self.attack_bonus)
+        if problem:
+            raise ValueError(f"attack matrix row {self.hd_label}: {problem}")
         return self
 
 

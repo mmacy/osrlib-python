@@ -89,7 +89,7 @@ On `abilities`, each [`ClassAbility`][osrlib.core.classes.ClassAbility] entry sp
 
 Other tags carry whole numbers that play reads with `int()`, such as an `infravision` ability's `range_feet` and a `back_stab` ability's `damage_multiplier`. `model_validate` refuses a class whose whole-number param `int()` can't read, such as a `chance_in_six` of `"two"`, so a character, a party, or a save with that custom class is refused when it loads. A `chance_in_six` of `2` or `"2"` loads. [`ClassAbility.params`][osrlib.core.classes.ClassAbility.params] lists the whole-number params by tag.
 
-`level_titles[i]` gives the title at level `i + 1` (and can contain fewer entries than `progression` when titles stop at name level). `progression` defines one [`ProgressionRow`][osrlib.core.classes.ProgressionRow] per level. [`ClassDefinition.row`][osrlib.core.classes.ClassDefinition.row] looks up THAC0, `attack_bonus`, [`SavingThrows`][osrlib.core.classes.SavingThrows] (`saves`), [`HitDice`][osrlib.core.classes.HitDice] (`count`, `die`, post-name-level `bonus`, and `con_applies`), and `spell_slots` (`spell_slots[i]` slots for spell level `i + 1`) dynamically for the character's current level.
+`level_titles[i]` gives the title at level `i + 1` (and can contain fewer entries than `progression` when titles stop at name level). `progression` defines one [`ProgressionRow`][osrlib.core.classes.ProgressionRow] per level. [`ClassDefinition.row`][osrlib.core.classes.ClassDefinition.row] looks up THAC0, `attack_bonus`, [`SavingThrows`][osrlib.core.classes.SavingThrows] (`saves`), [`HitDice`][osrlib.core.classes.HitDice] (`count`, `die`, post-name-level `bonus`, and `con_applies`), and `spell_slots` (`spell_slots[i]` slots for spell level `i + 1`) dynamically for the character's current level. Each row's `attack_bonus` is 19 minus its `thac0`, and a row whose two values disagree raises `pydantic.ValidationError`.
 
 ## Define a custom spell
 
@@ -647,6 +647,8 @@ BOG_TROLL = MonsterTemplate.model_validate(
 print(BOG_TROLL.ability("regeneration").params["per_round"], troll.ability("regeneration").params["per_round"])
 # 5 3
 ```
+
+A variant that changes `ac` or `thac0` must change the other presentation of the same value too. Set `ac_ascending` to 19 minus `ac` and `attack_bonus` to 19 minus `thac0`, or use the pair that [`thac0_for_hd`][osrlib.core.tables.thac0_for_hd] returns. Combat rolls against `thac0` and the descending `ac`, and a client that shows ascending armour class reads `ac_ascending` and `attack_bonus`, so `model_validate` and `model_copy(update=...)` raise `pydantic.ValidationError` for a pair that disagrees. The error message identifies the monster and both values, such as `ac 2 and ac_ascending 12 disagree`.
 
 `model_validate` checks each ability param that a battle reads, so a value that play can't use is refused when you build the template, and an adventure, a content pack, or a save that contains it is refused when it loads. A `per_round` of `"five"` raises `pydantic.ValidationError` here, while `5` and `"5"` both load, because play reads the number with `int()`. [`MonsterAbility.params`][osrlib.core.monsters.MonsterAbility.params] lists the checked params by tag. Any other key, and every param of a tag that the list leaves out, can have any value.
 

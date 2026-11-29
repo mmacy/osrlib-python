@@ -97,6 +97,7 @@ from pydantic import ConfigDict, Field, ValidationError, ValidationInfo, field_v
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _flag_param, _optional_whole_number_param, _whole_number_param
+from osrlib.core._presentations import _armour_class_disagreement, _attack_bonus_disagreement
 from osrlib.core.alignment import Alignment
 from osrlib.core.classes import SavingThrows
 from osrlib.core.clock import TimeUnit
@@ -1030,7 +1031,7 @@ class AcAlternate(_Model):
     """The armour class in the descending presentation, where lower is better."""
 
     ac_ascending: int
-    """The same armour class in the ascending presentation, where higher is better."""
+    """The same armour class in the ascending presentation, where higher is better. It is 19 minus `ac`."""
 
     condition: str = ""
     """When this value applies, in the SRD's words, like `"in human form"`.
@@ -1038,6 +1039,13 @@ class AcAlternate(_Model):
     Empty when the SRD prints the alternative without a condition, as it does for a band whose
     members wear different armour.
     """
+
+    @model_validator(mode="after")
+    def _presentations_agree(self) -> AcAlternate:
+        problem = _armour_class_disagreement(self.ac, self.ac_ascending)
+        if problem:
+            raise ValueError(problem)
+        return self
 
 
 class MonsterTemplate(_Model):
@@ -1054,7 +1062,10 @@ class MonsterTemplate(_Model):
     doesn't weaken every other troll in the dungeon.
 
     Constructing one raises `pydantic.ValidationError` when `attack_roll_required` is True and
-    either armour class is `None`, or when it is False and either armour class is set.
+    either armour class is `None`, or when it is False and either armour class is set. It raises it too
+    when `ac` and `ac_ascending` don't add up to 19, or when `attack_bonus` isn't 19 minus `thac0`,
+    because each pair states one value in two presentations. The error message identifies the monster
+    and both values.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1126,7 +1137,10 @@ class MonsterTemplate(_Model):
     """
 
     ac_ascending: int | None = None
-    """The same armour class in the ascending presentation, where higher is better. `None` when `ac` is."""
+    """The same armour class in the ascending presentation, where higher is better. `None` when `ac` is.
+
+    It is 19 minus `ac`, so `ac` 9 is `ac_ascending` 10, as the SRD prints `AC 9 [10]`.
+    """
 
     ac_alternates: tuple[AcAlternate, ...] = ()
     """Armour classes that apply only in particular circumstances. See
@@ -1153,7 +1167,11 @@ class MonsterTemplate(_Model):
     """
 
     attack_bonus: int = Field(ge=-1)
-    """The bonus it adds to a d20 attack roll under ascending armour class. It is the same attack skill as `thac0`."""
+    """The bonus it adds to a d20 attack roll under ascending armour class. It is the same attack skill as `thac0`.
+
+    It is 19 minus `thac0`, so `thac0` 19 is an `attack_bonus` of 0. Combat rolls against `thac0`, and this is
+    the number to show players who use ascending armour class.
+    """
 
     movement: tuple[MovementMode, ...] = Field(min_length=1)
     """How it gets around and how fast, ordinary movement first. See
@@ -1258,6 +1276,20 @@ class MonsterTemplate(_Model):
             raise ValueError(f"{self.id} requires attack rolls but has no armour class")
         if not self.attack_roll_required and (self.ac is not None or self.ac_ascending is not None):
             raise ValueError(f"{self.id} needs no hit roll and must not carry an armour class")
+        return self
+
+    @model_validator(mode="after")
+    def _presentations_agree(self) -> MonsterTemplate:
+        problems = [
+            problem
+            for problem in (
+                _armour_class_disagreement(self.ac, self.ac_ascending),
+                _attack_bonus_disagreement(self.thac0, self.attack_bonus),
+            )
+            if problem
+        ]
+        if problems:
+            raise ValueError(f"{self.id}: {'; '.join(problems)}")
         return self
 
     def ability(self, tag: str) -> MonsterAbility | None:
