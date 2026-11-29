@@ -1,0 +1,2014 @@
+{
+  "adventure_name": "A",
+  "adventure_description": "",
+  "town_name": "Threshold",
+  "town_description": "",
+  "town_services": [],
+  "town_healing_prices": {
+    "cure_light_wounds": 25,
+    "cure_serious_wounds": 100,
+    "cure_disease": 150,
+    "neutralize_poison": 150,
+    "remove_curse": 200,
+    "raise_dead": 1500
+  },
+  "town_healing_rejections": {},
+  "town_healing_caster_levels": {},
+  "town_healing_mode_rejections": {},
+  "town_healing_mode_names": {
+    "cure_light_wounds": {
+      "heal": "Heal a living subject",
+      "cure_paralysis": "Cure paralysis"
+    }
+  },
+  "town_healing_funds_gp": 0,
+  "party": [
+    {
+      "id": "character-0001",
+      "name": "Hild",
+      "class_id": "fighter",
+      "class_name": "Fighter",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "plate_mail",
+            "name": "Plate mail",
+            "display_name": "suit of plate mail",
+            "display_name_plural": "suits of plate mail",
+            "cost_gp": 60,
+            "weight_coins": 500,
+            "ac": 3,
+            "ac_ascending": 16,
+            "ac_bonus": null,
+            "category": "heavy",
+            "overrides_applied": []
+          },
+          "quantity": 1
+        },
+        "shield": null,
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "sword",
+              "name": "Sword",
+              "display_name": "sword",
+              "display_name_plural": "swords",
+              "cost_gp": 10,
+              "weight_coins": 60,
+              "damage": "1d8",
+              "qualities": [
+                "melee"
+              ],
+              "missile_ranges": null,
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 20,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Swordmaster",
+      "xp": 4000,
+      "xp_next_level": 8000,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 3,
+      "armour_class_ascending": 16,
+      "saves": {
+        "death": 12,
+        "wands": 13,
+        "paralysis": 14,
+        "breath": 15,
+        "spells": 16
+      },
+      "movement_rate_feet": 60,
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "reverses_at": null,
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": false,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0002",
+      "name": "Osric",
+      "class_id": "fighter",
+      "class_name": "Fighter",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "plate_mail",
+            "name": "Plate mail",
+            "display_name": "suit of plate mail",
+            "display_name_plural": "suits of plate mail",
+            "cost_gp": 60,
+            "weight_coins": 500,
+            "ac": 3,
+            "ac_ascending": 16,
+            "ac_bonus": null,
+            "category": "heavy",
+            "overrides_applied": []
+          },
+          "quantity": 1
+        },
+        "shield": null,
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "sword",
+              "name": "Sword",
+              "display_name": "sword",
+              "display_name_plural": "swords",
+              "cost_gp": 10,
+              "weight_coins": 60,
+              "damage": "1d8",
+              "qualities": [
+                "melee"
+              ],
+              "missile_ranges": null,
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 20,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Swordmaster",
+      "xp": 4000,
+      "xp_next_level": 8000,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 3,
+      "armour_class_ascending": 16,
+      "saves": {
+        "death": 12,
+        "wands": 13,
+        "paralysis": 14,
+        "breath": 15,
+        "spells": 16
+      },
+      "movement_rate_feet": 60,
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "reverses_at": null,
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": false,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0003",
+      "name": "Nim",
+      "class_id": "thief",
+      "class_name": "Thief",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "leather",
+            "name": "Leather",
+            "display_name": "suit of leather armour",
+            "display_name_plural": "suits of leather armour",
+            "cost_gp": 20,
+            "weight_coins": 200,
+            "ac": 7,
+            "ac_ascending": 12,
+            "ac_bonus": null,
+            "category": "light",
+            "overrides_applied": [
+              "display_name",
+              "display_name_plural"
+            ]
+          },
+          "quantity": 1
+        },
+        "shield": null,
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "dagger",
+              "name": "Dagger",
+              "display_name": "dagger",
+              "display_name_plural": "daggers",
+              "cost_gp": 3,
+              "weight_coins": 10,
+              "damage": "1d4",
+              "qualities": [
+                "melee",
+                "missile"
+              ],
+              "missile_ranges": {
+                "short": {
+                  "min_feet": 5,
+                  "max_feet": 10
+                },
+                "medium": {
+                  "min_feet": 11,
+                  "max_feet": 20
+                },
+                "long": {
+                  "min_feet": 21,
+                  "max_feet": 30
+                }
+              },
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 30,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Robber",
+      "xp": 2400,
+      "xp_next_level": 4800,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 7,
+      "armour_class_ascending": 12,
+      "saves": {
+        "death": 13,
+        "wands": 14,
+        "paralysis": 13,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 90,
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [],
+      "preparable_spells": [],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "reverses_at": null,
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": false,
+      "thief_skills": {
+        "climb_sheer_surfaces": 89,
+        "find_remove_treasure_traps": 20,
+        "hear_noise": 3,
+        "hide_in_shadows": 20,
+        "move_silently": 30,
+        "open_locks": 25,
+        "pick_pockets": 30
+      }
+    },
+    {
+      "id": "character-0004",
+      "name": "Aelin",
+      "class_id": "elf",
+      "class_name": "Elf",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "ammunition",
+              "id": "arrows",
+              "name": "Arrows (quiver of 20)",
+              "display_name": "arrow",
+              "display_name_plural": "arrows",
+              "cost_gp": 5,
+              "lot_size": 20,
+              "weight_coins": 0,
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 40
+          }
+        ],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "chainmail",
+            "name": "Chainmail",
+            "display_name": "suit of chainmail",
+            "display_name_plural": "suits of chainmail",
+            "cost_gp": 40,
+            "weight_coins": 400,
+            "ac": 5,
+            "ac_ascending": 14,
+            "ac_bonus": null,
+            "category": "heavy",
+            "overrides_applied": []
+          },
+          "quantity": 1
+        },
+        "shield": null,
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "short_bow",
+              "name": "Short bow",
+              "display_name": "short bow",
+              "display_name_plural": "short bows",
+              "cost_gp": 25,
+              "weight_coins": 30,
+              "damage": "1d6",
+              "qualities": [
+                "missile",
+                "two_handed"
+              ],
+              "missile_ranges": {
+                "short": {
+                  "min_feet": 5,
+                  "max_feet": 50
+                },
+                "medium": {
+                  "min_feet": 51,
+                  "max_feet": 100
+                },
+                "long": {
+                  "min_feet": 101,
+                  "max_feet": 150
+                }
+              },
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 20,
+      "race": "elf",
+      "alignment": "lawful",
+      "title": "Conjurer/Swordmaster",
+      "xp": 8000,
+      "xp_next_level": 16000,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 5,
+      "armour_class_ascending": 14,
+      "saves": {
+        "death": 12,
+        "wands": 13,
+        "paralysis": 13,
+        "breath": 15,
+        "spells": 15
+      },
+      "movement_rate_feet": 60,
+      "languages": [
+        "alignment_lawful",
+        "common",
+        "elvish",
+        "gnoll",
+        "hobgoblin",
+        "orcish"
+      ],
+      "spell_book": [],
+      "spell_slots": [
+        2,
+        1,
+        0,
+        0,
+        0
+      ],
+      "preparable_spells": [],
+      "learnable_spells": [
+        "charm_person",
+        "continual_light_mu",
+        "detect_evil_mu",
+        "detect_invisible",
+        "detect_magic_mu",
+        "esp",
+        "floating_disc",
+        "hold_portal",
+        "invisibility",
+        "knock",
+        "levitate",
+        "light_mu",
+        "locate_object_mu",
+        "magic_missile",
+        "mirror_image",
+        "phantasmal_force",
+        "protection_from_evil_mu",
+        "read_languages",
+        "read_magic",
+        "shield",
+        "sleep",
+        "ventriloquism",
+        "web",
+        "wizard_lock"
+      ],
+      "missile_counts": {
+        "magic_missile": 1
+      },
+      "reversed_missile_counts": {},
+      "reverses_at": "memorize",
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": true,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0005",
+      "name": "Wren",
+      "class_id": "magic_user",
+      "class_name": "Magic-User",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": null,
+        "shield": null,
+        "wielded": [],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 40,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Conjurer",
+      "xp": 5000,
+      "xp_next_level": 10000,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 9,
+      "armour_class_ascending": 10,
+      "saves": {
+        "death": 13,
+        "wands": 14,
+        "paralysis": 13,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 120,
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [
+        2,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "preparable_spells": [],
+      "learnable_spells": [
+        "charm_person",
+        "continual_light_mu",
+        "detect_evil_mu",
+        "detect_invisible",
+        "detect_magic_mu",
+        "esp",
+        "floating_disc",
+        "hold_portal",
+        "invisibility",
+        "knock",
+        "levitate",
+        "light_mu",
+        "locate_object_mu",
+        "magic_missile",
+        "mirror_image",
+        "phantasmal_force",
+        "protection_from_evil_mu",
+        "read_languages",
+        "read_magic",
+        "shield",
+        "sleep",
+        "ventriloquism",
+        "web",
+        "wizard_lock"
+      ],
+      "missile_counts": {
+        "magic_missile": 1
+      },
+      "reversed_missile_counts": {},
+      "reverses_at": "memorize",
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": true,
+      "thief_skills": {}
+    },
+    {
+      "id": "character-0006",
+      "name": "Tam",
+      "class_id": "cleric",
+      "class_name": "Cleric",
+      "level": 3,
+      "current_hp": 400,
+      "max_hp": 400,
+      "conditions": [],
+      "inventory": {
+        "items": [],
+        "purse": {
+          "pp": 0,
+          "gp": 0,
+          "ep": 0,
+          "sp": 0,
+          "cp": 0
+        },
+        "valuables": [],
+        "worn_armour": {
+          "instance_type": "item",
+          "template": {
+            "item_type": "armour",
+            "id": "plate_mail",
+            "name": "Plate mail",
+            "display_name": "suit of plate mail",
+            "display_name_plural": "suits of plate mail",
+            "cost_gp": 60,
+            "weight_coins": 500,
+            "ac": 3,
+            "ac_ascending": 16,
+            "ac_bonus": null,
+            "category": "heavy",
+            "overrides_applied": []
+          },
+          "quantity": 1
+        },
+        "shield": null,
+        "wielded": [
+          {
+            "instance_type": "item",
+            "template": {
+              "item_type": "weapon",
+              "id": "mace",
+              "name": "Mace",
+              "display_name": "mace",
+              "display_name_plural": "maces",
+              "cost_gp": 5,
+              "weight_coins": 30,
+              "damage": "1d6",
+              "qualities": [
+                "blunt",
+                "melee"
+              ],
+              "missile_ranges": null,
+              "material": "standard",
+              "overrides_applied": []
+            },
+            "quantity": 1
+          }
+        ],
+        "rings": []
+      },
+      "memorized_spells": [],
+      "encounter_rate_feet": 20,
+      "race": "human",
+      "alignment": "lawful",
+      "title": "Priest(ess)",
+      "xp": 3000,
+      "xp_next_level": 6000,
+      "scores": {
+        "str": 10,
+        "int": 10,
+        "wis": 10,
+        "dex": 10,
+        "con": 10,
+        "cha": 10
+      },
+      "effective_strength": 10,
+      "melee_modifier": 0,
+      "missile_modifier": 0,
+      "initiative_modifier": 0,
+      "hit_point_modifier": 0,
+      "magic_save_modifier": 0,
+      "npc_reaction_modifier": 0,
+      "open_doors_chance": 2,
+      "thac0": 19,
+      "attack_bonus": 0,
+      "armour_class": 3,
+      "armour_class_ascending": 16,
+      "saves": {
+        "death": 11,
+        "wands": 12,
+        "paralysis": 14,
+        "breath": 16,
+        "spells": 15
+      },
+      "movement_rate_feet": 60,
+      "languages": [
+        "alignment_lawful",
+        "common"
+      ],
+      "spell_book": [],
+      "spell_slots": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "preparable_spells": [
+        "cure_light_wounds",
+        "detect_evil_c",
+        "detect_magic_c",
+        "light_c",
+        "protection_from_evil_c",
+        "purify_food_and_water",
+        "remove_fear",
+        "resist_cold"
+      ],
+      "learnable_spells": [],
+      "missile_counts": {},
+      "reversed_missile_counts": {},
+      "reverses_at": "cast",
+      "can_prepare_now": false,
+      "needs_sleep_to_prepare": true,
+      "thief_skills": {}
+    }
+  ],
+  "location": {
+    "kind": "dungeon",
+    "dungeon_id": "crypt",
+    "level_number": 1,
+    "position": [
+      0,
+      0
+    ],
+    "facing": "north"
+  },
+  "clock_rounds": 61,
+  "mode": "battle",
+  "explored": [
+    {
+      "dungeon_id": "crypt",
+      "level_number": 1,
+      "cells": [
+        [
+          0,
+          0
+        ]
+      ],
+      "edges": {
+        "0,0:north": {
+          "kind": "wall",
+          "door_open": null,
+          "door_wedged": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "1,0:west": {
+          "kind": "open",
+          "door_open": null,
+          "door_wedged": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "0,1:north": {
+          "kind": "open",
+          "door_open": null,
+          "door_wedged": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        },
+        "0,0:west": {
+          "kind": "wall",
+          "door_open": null,
+          "door_wedged": null,
+          "trap_state": null,
+          "listen_rejections": {},
+          "pick_lock_rejections": {}
+        }
+      },
+      "areas": [
+        {
+          "id": "hall",
+          "name": "Hall",
+          "description": "",
+          "cells": [
+            [
+              0,
+              0
+            ]
+          ],
+          "trap_state": null
+        }
+      ],
+      "features": [],
+      "transitions": [],
+      "entrance": [
+        0,
+        0
+      ]
+    }
+  ],
+  "dungeons": [
+    {
+      "id": "crypt",
+      "name": "Crypt"
+    }
+  ],
+  "can_travel_to_town": false,
+  "features_here": [],
+  "search_rejections": {},
+  "piles": {},
+  "emptied_caches": [],
+  "effects": [],
+  "spell_names": {
+    "cure_light_wounds": "Cure Light Wounds",
+    "detect_evil_c": "Detect Evil",
+    "detect_magic_c": "Detect Magic",
+    "light_c": "Light",
+    "protection_from_evil_c": "Protection from Evil",
+    "purify_food_and_water": "Purify Food and Water",
+    "remove_fear": "Remove Fear",
+    "resist_cold": "Resist Cold",
+    "charm_person": "Charm Person",
+    "continual_light_mu": "Continual Light",
+    "detect_evil_mu": "Detect Evil",
+    "detect_invisible": "Detect Invisible",
+    "detect_magic_mu": "Detect Magic",
+    "esp": "ESP",
+    "floating_disc": "Floating Disc",
+    "hold_portal": "Hold Portal",
+    "invisibility": "Invisibility",
+    "knock": "Knock",
+    "levitate": "Levitate",
+    "light_mu": "Light",
+    "locate_object_mu": "Locate Object",
+    "magic_missile": "Magic Missile",
+    "mirror_image": "Mirror Image",
+    "phantasmal_force": "Phantasmal Force",
+    "protection_from_evil_mu": "Protection from Evil",
+    "read_languages": "Read Languages",
+    "read_magic": "Read Magic",
+    "shield": "Shield",
+    "sleep": "Sleep",
+    "ventriloquism": "Ventriloquism",
+    "web": "Web",
+    "wizard_lock": "Wizard Lock"
+  },
+  "reversed_spell_names": {
+    "cure_light_wounds": "Cause Light Wounds",
+    "light_c": "Darkness",
+    "remove_fear": "Cause Fear",
+    "continual_light_mu": "Continual Darkness",
+    "light_mu": "Darkness"
+  },
+  "spell_levels": {
+    "cure_light_wounds": 1,
+    "detect_evil_c": 1,
+    "detect_magic_c": 1,
+    "light_c": 1,
+    "protection_from_evil_c": 1,
+    "purify_food_and_water": 1,
+    "remove_fear": 1,
+    "resist_cold": 1,
+    "charm_person": 1,
+    "continual_light_mu": 2,
+    "detect_evil_mu": 2,
+    "detect_invisible": 2,
+    "detect_magic_mu": 1,
+    "esp": 2,
+    "floating_disc": 1,
+    "hold_portal": 1,
+    "invisibility": 2,
+    "knock": 2,
+    "levitate": 2,
+    "light_mu": 1,
+    "locate_object_mu": 2,
+    "magic_missile": 1,
+    "mirror_image": 2,
+    "phantasmal_force": 2,
+    "protection_from_evil_mu": 1,
+    "read_languages": 1,
+    "read_magic": 1,
+    "shield": 1,
+    "sleep": 1,
+    "ventriloquism": 1,
+    "web": 2,
+    "wizard_lock": 2
+  },
+  "spell_ranges": {
+    "cure_light_wounds": {
+      "kind": "touch",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "detect_evil_c": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "detect_magic_c": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "light_c": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "protection_from_evil_c": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "purify_food_and_water": {
+      "kind": "feet",
+      "feet": 10,
+      "per_level_feet": null
+    },
+    "remove_fear": {
+      "kind": "touch",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "resist_cold": {
+      "kind": "feet",
+      "feet": 30,
+      "per_level_feet": null
+    },
+    "charm_person": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "continual_light_mu": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "detect_evil_mu": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "detect_invisible": {
+      "kind": "per_level",
+      "feet": null,
+      "per_level_feet": 10
+    },
+    "detect_magic_mu": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "esp": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "floating_disc": {
+      "kind": "feet",
+      "feet": 6,
+      "per_level_feet": null
+    },
+    "hold_portal": {
+      "kind": "feet",
+      "feet": 10,
+      "per_level_feet": null
+    },
+    "invisibility": {
+      "kind": "feet",
+      "feet": 240,
+      "per_level_feet": null
+    },
+    "knock": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "levitate": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "light_mu": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "locate_object_mu": {
+      "kind": "per_level",
+      "feet": 60,
+      "per_level_feet": 10
+    },
+    "magic_missile": {
+      "kind": "feet",
+      "feet": 150,
+      "per_level_feet": null
+    },
+    "mirror_image": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "phantasmal_force": {
+      "kind": "feet",
+      "feet": 240,
+      "per_level_feet": null
+    },
+    "protection_from_evil_mu": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "read_languages": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "read_magic": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "shield": {
+      "kind": "caster",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "sleep": {
+      "kind": "feet",
+      "feet": 240,
+      "per_level_feet": null
+    },
+    "ventriloquism": {
+      "kind": "feet",
+      "feet": 60,
+      "per_level_feet": null
+    },
+    "web": {
+      "kind": "feet",
+      "feet": 10,
+      "per_level_feet": null
+    },
+    "wizard_lock": {
+      "kind": "feet",
+      "feet": 10,
+      "per_level_feet": null
+    }
+  },
+  "reversed_spell_ranges": {
+    "cure_light_wounds": {
+      "kind": "touch",
+      "feet": null,
+      "per_level_feet": null
+    },
+    "light_c": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "remove_fear": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "continual_light_mu": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    },
+    "light_mu": {
+      "kind": "feet",
+      "feet": 120,
+      "per_level_feet": null
+    }
+  },
+  "spell_range_texts": {
+    "cure_light_wounds": "The caster or a creature touched",
+    "detect_evil_c": "120’",
+    "detect_magic_c": "60’",
+    "light_c": "120’",
+    "protection_from_evil_c": "The caster",
+    "purify_food_and_water": "10’",
+    "remove_fear": "The caster or a creature touched",
+    "resist_cold": "30’",
+    "charm_person": "120’",
+    "continual_light_mu": "120’",
+    "detect_evil_mu": "60’",
+    "detect_invisible": "10’ per level",
+    "detect_magic_mu": "60’",
+    "esp": "60’",
+    "floating_disc": "6’",
+    "hold_portal": "10’",
+    "invisibility": "240’",
+    "knock": "60’",
+    "levitate": "The caster",
+    "light_mu": "120’",
+    "locate_object_mu": "60’ +10’ per level",
+    "magic_missile": "150’",
+    "mirror_image": "The caster",
+    "phantasmal_force": "240’",
+    "protection_from_evil_mu": "The caster",
+    "read_languages": "The caster",
+    "read_magic": "The caster",
+    "shield": "The caster",
+    "sleep": "240’",
+    "ventriloquism": "60’",
+    "web": "10’",
+    "wizard_lock": "10’"
+  },
+  "reversed_spell_range_texts": {
+    "cure_light_wounds": "The caster or a creature touched",
+    "light_c": "120’",
+    "remove_fear": "120’",
+    "continual_light_mu": "120’",
+    "light_mu": "120’"
+  },
+  "spell_modes": {
+    "cure_light_wounds": [
+      {
+        "key": "heal",
+        "display_name": "Heal a living subject",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cure_paralysis",
+        "display_name": "Cure paralysis",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "detect_evil_c": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "detect_magic_c": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "light_c": [
+      {
+        "key": "illuminate",
+        "display_name": "Conjure light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "protection_from_evil_c": [
+      {
+        "key": "ward",
+        "display_name": "Ward",
+        "manual": false,
+        "targeting": "self",
+        "min_targets": 0,
+        "max_targets": 0,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "purify_food_and_water": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "remove_fear": [
+      {
+        "key": "remove",
+        "display_name": "Remove",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "resist_cold": [
+      {
+        "key": "resist",
+        "display_name": "Resist",
+        "manual": false,
+        "targeting": "area",
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "required"
+      }
+    ],
+    "charm_person": [
+      {
+        "key": "charm",
+        "display_name": "Charm",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "continual_light_mu": [
+      {
+        "key": "illuminate",
+        "display_name": "Conjure light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "detect_evil_mu": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "detect_invisible": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "detect_magic_mu": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "esp": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "floating_disc": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "hold_portal": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "invisibility": [
+      {
+        "key": "invisibility",
+        "display_name": "Invisibility",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "knock": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "levitate": [
+      {
+        "key": "grant",
+        "display_name": "Grant",
+        "manual": false,
+        "targeting": "self",
+        "min_targets": 0,
+        "max_targets": 0,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "light_mu": [
+      {
+        "key": "illuminate",
+        "display_name": "Conjure light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "locate_object_mu": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "magic_missile": [
+      {
+        "key": "missiles",
+        "display_name": "Missiles",
+        "manual": false,
+        "targeting": "up_to_n",
+        "min_targets": 1,
+        "max_targets": null,
+        "one_target_per_missile": true,
+        "scroll_missile_count": 1,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "mirror_image": [
+      {
+        "key": "images",
+        "display_name": "Images",
+        "manual": false,
+        "targeting": "self",
+        "min_targets": 0,
+        "max_targets": 0,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "phantasmal_force": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "protection_from_evil_mu": [
+      {
+        "key": "ward",
+        "display_name": "Ward",
+        "manual": false,
+        "targeting": "self",
+        "min_targets": 0,
+        "max_targets": 0,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "read_languages": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "read_magic": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "shield": [
+      {
+        "key": "shield",
+        "display_name": "Shield",
+        "manual": false,
+        "targeting": "self",
+        "min_targets": 0,
+        "max_targets": 0,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "sleep": [
+      {
+        "key": "single_4_plus",
+        "display_name": "Put a creature with 4+1 Hit Dice to sleep",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "hd_budget",
+        "display_name": "Put creatures of 4 Hit Dice or lower to sleep",
+        "manual": false,
+        "targeting": "hd_budget",
+        "min_targets": 1,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "optional"
+      }
+    ],
+    "ventriloquism": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "web": [
+      {
+        "key": "entangle",
+        "display_name": "Entangle",
+        "manual": false,
+        "targeting": "area",
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "required"
+      }
+    ],
+    "wizard_lock": [
+      {
+        "key": "cast",
+        "display_name": "Cast",
+        "manual": true,
+        "targeting": null,
+        "min_targets": 0,
+        "max_targets": null,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ]
+  },
+  "reversed_spell_modes": {
+    "cure_light_wounds": [
+      {
+        "key": "harm",
+        "display_name": "Harm",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "light_c": [
+      {
+        "key": "darken",
+        "display_name": "Conjure darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "remove_fear": [
+      {
+        "key": "frighten",
+        "display_name": "Frighten",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      }
+    ],
+    "continual_light_mu": [
+      {
+        "key": "darken",
+        "display_name": "Conjure darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ],
+    "light_mu": [
+      {
+        "key": "darken",
+        "display_name": "Conjure darkness",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      },
+      {
+        "key": "blind",
+        "display_name": "Blind a creature",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": false,
+        "target_group": "none"
+      },
+      {
+        "key": "cancel",
+        "display_name": "Cancel light",
+        "manual": false,
+        "targeting": "single",
+        "min_targets": 1,
+        "max_targets": 1,
+        "one_target_per_missile": false,
+        "scroll_missile_count": null,
+        "accepts_cells": true,
+        "target_group": "none"
+      }
+    ]
+  },
+  "item_names": {
+    "plate_mail": "suit of plate mail",
+    "sword": "sword",
+    "leather": "suit of leather armour",
+    "dagger": "dagger",
+    "arrows": "arrow",
+    "chainmail": "suit of chainmail",
+    "short_bow": "short bow",
+    "mace": "mace"
+  },
+  "item_names_plural": {
+    "plate_mail": "suits of plate mail",
+    "sword": "swords",
+    "leather": "suits of leather armour",
+    "dagger": "daggers",
+    "arrows": "arrows",
+    "chainmail": "suits of chainmail",
+    "short_bow": "short bows",
+    "mace": "maces"
+  },
+  "valuable_names": {},
+  "valuable_phrases": {},
+  "fatigued": false,
+  "exhausted": false,
+  "deprivation": {},
+  "journal": [],
+  "quests": [],
+  "encounter": {
+    "groups": [
+      {
+        "id": "group-0001",
+        "label": "goblin",
+        "label_plural": "goblins",
+        "family_id": "goblin",
+        "categories": [
+          "person"
+        ],
+        "count": 2,
+        "distance_feet": 30,
+        "visible_conditions": [],
+        "condition_counts": {},
+        "fled": false,
+        "fleeing": false,
+        "pursuing": false,
+        "member_distance_feet": {
+          "character-0001": 10,
+          "character-0002": 30,
+          "character-0003": 30,
+          "character-0004": 30,
+          "character-0005": 30,
+          "character-0006": 30
+        },
+        "front_rank": [],
+        "lit": false,
+        "seen_by": [
+          "character-0004"
+        ],
+        "members": [
+          {
+            "id": "monster-0001",
+            "status": "alive"
+          },
+          {
+            "id": "monster-0002",
+            "status": "alive"
+          }
+        ]
+      }
+    ],
+    "stance": "indifferent",
+    "in_battle": true,
+    "battle_round": 1,
+    "pursuit_gap_feet": null,
+    "declarers": [
+      "character-0001",
+      "character-0002",
+      "character-0003",
+      "character-0004",
+      "character-0005",
+      "character-0006"
+    ],
+    "front_rank": [
+      "character-0001"
+    ],
+    "immobile": [],
+    "reloading": [],
+    "can_hide": [
+      "character-0003"
+    ],
+    "hiding": [],
+    "can_back_stab": [],
+    "advance_feet": {
+      "character-0001": 20,
+      "character-0002": 0,
+      "character-0003": 0,
+      "character-0004": 0,
+      "character-0005": 0,
+      "character-0006": 0
+    },
+    "formation_width": 4,
+    "party_free_round": false,
+    "evade_rejections": {}
+  },
+  "supplies": {
+    "light_burning_rounds": 0,
+    "light_permanent": false,
+    "light_reserve_rounds": 0,
+    "light_reserve_usable": false,
+    "torches": 0,
+    "oil_flasks": 0,
+    "lanterns": 0,
+    "rations": 0,
+    "rations_standard": 0,
+    "rations_iron": 0,
+    "food_days": 0,
+    "food_days_shared": 0,
+    "food_short_first_ids": [
+      "character-0001",
+      "character-0002",
+      "character-0003",
+      "character-0004",
+      "character-0005",
+      "character-0006"
+    ]
+  }
+}

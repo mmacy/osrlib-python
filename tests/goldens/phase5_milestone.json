@@ -1011,8 +1011,45 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0001": 20
+      },
+      "group_member_ids": {
+        "group-0001": [
+          "monster-0001",
+          "monster-0002"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1060,8 +1097,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001"
+        ]
+      },
       "group_id": "group-0001",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001"
+        ],
+        [
+          "character-0002",
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1070,8 +1127,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0001",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1080,8 +1157,30 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0001",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1090,8 +1189,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0001",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1240,15 +1359,35 @@
     },
     {
       "code": "battle.side.fled",
+      "distance_feet": null,
       "event_type": "monster_fled",
       "group_id": "group-0001",
+      "monster_ids": [],
+      "source_group_id": null,
       "visibility": "player"
     },
     {
       "code": "battle.group.moved",
       "distance_feet": 80,
       "event_type": "group_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": []
+      },
       "group_id": "group-0001",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1324,7 +1463,24 @@
       "code": "battle.group.moved",
       "distance_feet": 140,
       "event_type": "group_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0001": []
+      },
       "group_id": "group-0001",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1731,8 +1887,45 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0002": 20
+      },
+      "group_member_ids": {
+        "group-0002": [
+          "npc-0001",
+          "npc-0002"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0002": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1780,8 +1973,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001"
+      ],
+      "group_front_ranks": {
+        "group-0002": [
+          "character-0001"
+        ]
+      },
       "group_id": "group-0002",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001"
+        ],
+        [
+          "character-0002",
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1790,8 +2003,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0002": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0002",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1800,8 +2033,30 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0002": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0002",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -1810,8 +2065,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0002": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0002",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -2550,8 +2825,45 @@
       "visibility": "player"
     },
     {
+      "advance_feet": {
+        "character-0001": 0,
+        "character-0002": 0,
+        "character-0003": 0,
+        "character-0004": 0
+      },
       "code": "battle.started",
       "event_type": "battle_started",
+      "group_distance_feet": {
+        "group-0003": 20
+      },
+      "group_member_ids": {
+        "group-0003": [
+          "npc-0003",
+          "npc-0004"
+        ]
+      },
+      "visibility": "player"
+    },
+    {
+      "code": "battle.ranks.changed",
+      "event_type": "party_ranks_changed",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0003": []
+      },
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -2597,8 +2909,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001"
+      ],
+      "group_front_ranks": {
+        "group-0003": [
+          "character-0001"
+        ]
+      },
       "group_id": "group-0003",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001"
+        ],
+        [
+          "character-0002",
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -2607,8 +2939,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0003": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0003",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -2617,8 +2969,30 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0003": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0003",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003"
+        ],
+        [
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -2627,8 +3001,28 @@
       "code": "battle.member.moved",
       "distance_feet": 5,
       "event_type": "member_moved",
+      "front_rank": [
+        "character-0001",
+        "character-0002"
+      ],
+      "group_front_ranks": {
+        "group-0003": [
+          "character-0001",
+          "character-0002"
+        ]
+      },
       "group_id": "group-0003",
       "move": "close",
+      "ranks": [
+        [
+          "character-0001",
+          "character-0002"
+        ],
+        [
+          "character-0003",
+          "character-0004"
+        ]
+      ],
       "visibility": "player"
     },
     {
@@ -4009,7 +4403,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.14.1",
+    "engine_version": "2.15.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -4415,6 +4809,7 @@
     "Reaction roll: 4+0 = 4 (hostile).",
     "The monsters' bearing: hostile.",
     "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 1, monsters 2. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
     "character-0001 closes to 5' from group-0001.",
@@ -4470,6 +4865,7 @@
     "Reaction roll: 7+0 = 7 (uncertain).",
     "The monsters' bearing: uncertain.",
     "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 2, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0002.",
     "character-0001 closes to 5' from group-0002.",
@@ -4522,6 +4918,7 @@
     "Reaction roll: 6+0 = 6 (uncertain).",
     "The monsters' bearing: uncertain.",
     "Battle is joined!",
+    "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0003.",
     "character-0001 closes to 5' from group-0003.",

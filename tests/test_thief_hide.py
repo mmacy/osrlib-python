@@ -703,10 +703,18 @@ def _digest(game: GameSession) -> str:
     Some event fields arrived after the digests were taken at d31702f, and none changes a draw, so the digest leaves
     them out: `DeathEvent.poison` when it's false, `LocationEnteredEvent.display_name` (#314), and the item events'
     `item_names` and `item_names_plural` and `EquipmentDestroyedEvent`'s `saved_item_names` and
-    `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437), and
-    `MonsterDefeatedEvent.family_id` and `group_id` (#441).
+    `saved_item_names_plural` (#325), `AttackRolledEvent.defender_retreating` when it's false (#437),
+    `MonsterDefeatedEvent.family_id` and `group_id` (#441), and `MonsterFledEvent`'s `source_group_id`,
+    `monster_ids`, and `distance_feet` for a whole group that broke. It also leaves out the movement events' `ranks`,
+    `front_rank`, and `group_front_ranks`, `BattleStartedEvent`'s `advance_feet`, `group_distance_feet`, and
+    `group_member_ids`, every `PartyLineMovedEvent`, and every `PartyRanksChangedEvent` (#439).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
+    # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
+    # positions, and these two events are the exception: they have values in every battle, but they restate positions
+    # and ranks that the battle state already contains, and they take no draw, so leaving them out can't hide a change
+    # in the draws.
+    events = [event for event in events if event["event_type"] not in ("party_line_moved", "party_ranks_changed")]
     for event in events:
         if event["event_type"] == "death" and event["poison"] is False:
             del event["poison"]
@@ -717,6 +725,15 @@ def _digest(game: GameSession) -> str:
         if event["event_type"] == "monster_defeated":
             del event["family_id"]
             del event["group_id"]
+        if event["event_type"] == "monster_fled" and event["source_group_id"] is None:
+            for key in ("source_group_id", "monster_ids", "distance_feet"):
+                del event[key]
+        if event["event_type"] == "battle_started":
+            for key in ("advance_feet", "group_distance_feet", "group_member_ids"):
+                del event[key]
+        if event["event_type"] in ("member_moved", "member_withdrew", "group_moved"):
+            for key in ("ranks", "front_rank", "group_front_ranks"):
+                del event[key]
         for key in ("item_names", "item_names_plural", "saved_item_names", "saved_item_names_plural"):
             event.pop(key, None)
     record = {"events": events, "streams": _streams(game)}

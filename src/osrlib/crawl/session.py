@@ -787,6 +787,9 @@ class GameSession:
         self._spell_lists: dict[str, tuple[Any, int, tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {}
         # The last level and cell `battle._formation_width` measured, and the frontage it found there, in cells.
         self._frontage: tuple[Any, tuple[int, int], int] | None = None
+        # The party's ranks and each group's front rank as the players last learned them in the running battle
+        # command, which `battle._ranks_check` compares against. A save doesn't include them.
+        self._ranks_stated: tuple[Any, Any] | None = None
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See

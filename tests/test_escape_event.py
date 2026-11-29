@@ -290,8 +290,9 @@ def test_a_group_that_will_not_fight_gets_away_as_the_battle_opens():
     events = list(result.events)
     escape_at = assert_escape_follows_flight(events, group_id)
     assert escape_at < index_of(events, lambda event: isinstance(event, BattleEndedEvent))
-    assert battle_codes(events)[:4] == [
+    assert battle_codes(events)[:5] == [
         "battle.started",
+        "battle.ranks.changed",
         "battle.side.fled",
         "battle.side.escaped",
         "battle.ended.victory",

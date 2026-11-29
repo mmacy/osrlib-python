@@ -525,6 +525,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + {"close": "closes", "fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move, "moves")
         + f" to {event.distance_feet}' from {event.group_id}."
     ),
+    "battle.line.moved": lambda event: f"The party gives ground, and its line moves {event.feet}' back.",
+    "battle.ranks.changed": lambda event: (
+        "The party's front rank is now " + (", ".join(event.front_rank) or "empty") + "."
+    ),
     "battle.member.withdrew": lambda event: (
         f"{event.character_id} falls back and trades places in the marching order with {event.replacement_id}."
     ),

@@ -3555,7 +3555,13 @@ class ResolveBattleRound(Command):
         who falls back alone trades places in the marching order with the member they named,
         and a [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent] each time a group's
         distance from the party line changes, when monsters close or run, and when the whole
-        party moves in a formation move. After the moves, for each member who hides, in
+        party moves in a formation move. Each of these events states the party's ranks and each
+        group's front rank as the move leaves them. A
+        [`PartyLineMovedEvent`][osrlib.crawl.events.PartyLineMovedEvent] reports each move of
+        the party line, at the end of the movement step or right before the move of a group
+        that closes behind the line. A
+        [`PartyRanksChangedEvent`][osrlib.crawl.events.PartyRanksChangedEvent] follows any step
+        that changes the ranks without a move, such as a death. After the moves, for each member who hides, in
         marching order, a [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]
         followed by the referee's
         [`DetectionRolledEvent`][osrlib.crawl.events.DetectionRolledEvent] of their hide in

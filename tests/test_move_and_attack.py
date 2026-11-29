@@ -504,6 +504,7 @@ def test_the_preview_result_has_the_fields_a_battle_screen_reads():
         "rejections",
         "advance_feet",
         "front_rank",
+        "ranks",
         "can_hide",
         "can_back_stab",
         "candidates",
