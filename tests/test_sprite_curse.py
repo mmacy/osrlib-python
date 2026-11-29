@@ -19,6 +19,7 @@ from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
 from osrlib.crawl.events import HitEffectDueEvent, JointSpellEvent, player_copy
 from osrlib.data import load_monsters
 from osrlib.messages import format_message
+from osrlib.persistence import save_game
 from positions_fixtures import attach
 from test_battle import battle_session, hold_all, prepare_spell, sleep_monsters
 
@@ -162,21 +163,57 @@ class TestAPolicyOfYourOwn:
         assert len(_curses(events)) == 1
         assert not [event for event in events if isinstance(event, AttackRolledEvent)]
 
-    def test_a_curse_with_too_few_sprites_is_skipped_and_spends_nothing(self):
-        session, sprites = _sprites(5, distance=5)
-        ids = sprites.monster_ids
-        sleep_monsters(session, [ids[4]])
-        target = session.party.members[0].id
-        session.action_policies[sprites.id] = _Fixed(
-            lambda s, g: [
-                MonsterAction(monster_id=ids[0], kind="curse", target_id=target),
-                MonsterAction(monster_id=ids[0], kind="melee", target_id=target),
-            ]
+    def test_a_curse_with_too_few_sprites_is_skipped_and_draws_nothing(self):
+        def play(build):
+            session, sprites = _sprites(5, distance=5)
+            sleep_monsters(session, [sprites.monster_ids[4]])
+            session.action_policies[sprites.id] = _Fixed(build)
+            events = _round(session)
+            return events, save_game(session)
+
+        target = "character-0001"
+        cursed, after_curse = play(
+            lambda s, g: [MonsterAction(monster_id=g.monster_ids[0], kind="curse", target_id=target)]
         )
-        events = _round(session)
-        assert _curses(events) == []
-        # The sprite's own spell attack is the game's to ask for, and it rolls as an attack.
-        assert [event.attacker_id for event in events if isinstance(event, AttackRolledEvent)] == [ids[0]]
+        held, after_hold = play(lambda s, g: [])
+        assert _curses(cursed) == []
+        assert after_curse == after_hold
+
+    def test_a_lone_sprites_spell_attack_is_skipped_and_draws_nothing(self):
+        def play(build):
+            session, sprites = _sprites(5, distance=5)
+            session.action_policies[sprites.id] = _Fixed(build)
+            events = _round(session)
+            return events, save_game(session)
+
+        target = "character-0001"
+        spells, after_spells = play(
+            lambda s, g: [MonsterAction(monster_id=m, kind="melee", target_id=target, routine=0) for m in g.monster_ids]
+        )
+        _, after_nothing = play(lambda s, g: [])
+        assert not [event for event in spells if isinstance(event, AttackRolledEvent)]
+        assert after_spells == after_nothing
+
+    def test_a_confused_sprite_attacks_no_one(self):
+        session, sprites = _sprites(5, distance=5)
+        # Every behaviour roll attacks the party, and the sprites never re-save.
+        confusion = EffectDefinition(
+            kind="confusion",
+            condition=Condition.CONFUSED,
+            permanent=True,
+            params={
+                "behaviour_dice": "1d6",
+                "behaviour_table": ("1-6:attack_caster_group",),
+                "resave_category": "spells",
+                "resave_hd_min_count": 99,
+            },
+        )
+        for monster_id in sprites.monster_ids:
+            attach(session, confusion, monster_id)
+        for _ in range(6):
+            events = _round(session)
+            assert not [event for event in events if isinstance(event, AttackRolledEvent)]
+            assert _curses(events) == []
 
     def test_a_curse_at_an_invisible_member_is_skipped(self):
         session, sprites = _sprites(5)
@@ -221,13 +258,11 @@ class TestWhatThePlayersSee:
             assert any(isinstance(copy, SavingThrowRolledEvent) for copy in copies)
             assert not any(isinstance(copy, HitEffectDueEvent) for copy in copies)
             assert all(player_copy(event) is None for event in events if isinstance(event, HitEffectDueEvent))
-            assert not [copy for copy in copies if copy is not None and "curse" in format_message(copy)]
+            assert curse.ability == "curse" and "curse" in format_message(curse)
 
     def test_the_lines_read_plainly(self):
         event = JointSpellEvent(caster_ids=("monster-0001", "monster-0002"), target_id="character-0001")
-        assert (
-            format_message(event) == "2 monsters work a spell together at character-0001: monster-0001, monster-0002."
-        )
+        assert format_message(event) == "2 monsters curse character-0001 together: monster-0001, monster-0002."
         due = HitEffectDueEvent(
             monster_id="monster-0001", target_id="character-0001", attack_name="curse", effect="curse"
         )

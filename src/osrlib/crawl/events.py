@@ -3792,10 +3792,9 @@ class JointSpellEvent(Event):
     a failed save, a referee-visibility [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] follows that,
     because the referee decides what the curse does, and the session applies nothing.
 
-    It has player visibility, because the party sees the monsters work a spell together at one of its members and sees
-    the member's save. Its fields and its line don't say it's a curse, because that would tell the players what the
-    spell does before the referee rules, as the [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] of a hit
-    withholds an effect's tag from them.
+    It has player visibility, because the party sees the monsters curse one of its members together and sees the
+    member's save, as players at a table hear the referee say that the sprites curse someone. What the curse does is
+    the referee's to describe, so it's in the referee's `HitEffectDueEvent` and not here.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.monster.joint_spell"})
@@ -3806,12 +3805,15 @@ class JointSpellEvent(Event):
     code: str = "battle.monster.joint_spell"
     """The message code, always `battle.monster.joint_spell`."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: the party sees the monsters work a spell at one of its members."""
+    """Player visibility: the party sees the monsters curse one of its members."""
     caster_ids: tuple[str, ...] = Field(min_length=1)
     """The entity ids of the monsters that curse together, the one whose action it was first. Each spends its
     action for the round."""
     target_id: str
     """The entity id of the party member the spell is aimed at."""
+    ability: Literal["curse"] = "curse"
+    """What the monsters work together: the tag of their ability, `"curse"`, the only joint spell the session
+    plays."""
 
 
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (

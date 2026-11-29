@@ -957,7 +957,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         "which the session leaves to you."
     ),
     "battle.monster.joint_spell": lambda event: (
-        f"{len(event.caster_ids)} monsters work a spell together at {event.target_id}: "
+        f"{len(event.caster_ids)} monsters {event.ability} {event.target_id} together: "
         + ", ".join(event.caster_ids)
         + "."
     ),

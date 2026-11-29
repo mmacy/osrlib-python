@@ -808,7 +808,11 @@ class MonsterAction(_Model):
       does nothing that round.
 
     The session also skips the `"melee"` when the template has no routine at the index, and it treats a
-    negative index the same way.
+    negative index the same way. It skips a `"melee"` or a `"shoot"` with a routine whose attack lists the `curse`
+    effect, by a monster whose `curse` ability isn't manual, such as the sprite's spell. The Sprite page says "Five
+    sprites can collectively curse a target (no attack roll; save versus spells)", so the `"curse"` action is the only
+    way a sprite curses, and a confused sprite that rolls an attack makes none. The skip draws nothing and spends
+    nothing.
 
     Some routines list an attack named `gaze` or `breath`. The session never rolls those as attacks.
     It resolves a petrifying gaze once a round by itself, and a breath weapon through a `"breath"`
@@ -2171,7 +2175,9 @@ def _resolve_curse(session, casters, target) -> list[Event]:
     """
     lead = casters[0]
     _, save = _curse_terms_of(lead)
-    events: list[Event] = [JointSpellEvent(caster_ids=tuple(caster.id for caster in casters), target_id=target.id)]
+    events: list[Event] = [
+        JointSpellEvent(caster_ids=tuple(caster.id for caster in casters), target_id=target.id, ability="curse")
+    ]
     result = saving_throw(target, save, magical=True, source=lead, stream=session.streams.get(COMBAT_STREAM))
     events.extend(result.events)
     if not result.passed:
@@ -8303,6 +8309,13 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
         outcome = _behaviour_outcome(params, behaviour)
         if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, monster):
             continue
+        if (
+            outcome in ("attack_caster_group", "attack_own_group")
+            and isinstance(monster, MonsterInstance)
+            and monster.template.attacks
+            and _worked_jointly(monster, monster.template.attacks[0])
+        ):
+            continue  # a confused sprite's only attack is the curse it can't make alone
         if outcome == "attack_caster_group":
             if not _in_front_rank(session, monster, group):
                 continue  # behind the front rank, it can't reach the party
@@ -8451,13 +8464,27 @@ def _routine(monster: MonsterInstance, routine: int | None) -> AttackRoutine | N
     """Return the attack routine a monster's melee makes, or None when the session rolls nothing for it.
 
     `routine` is an index into the template's `attacks`, and None means the first routine. The session rolls nothing
-    for an index out of range, negative included, or for a `SPECIAL` routine.
+    for an index out of range, negative included, for a `SPECIAL` routine, or for a curse the monster makes only with
+    its fellows (see `_worked_jointly`).
     """
     routines = monster.template.attacks
     index = 0 if routine is None else routine
     if not 0 <= index < len(routines) or routines[index].use is RoutineUse.SPECIAL:
         return None
+    if _worked_jointly(monster, routines[index]):
+        return None
     return routines[index]
+
+
+def _worked_jointly(monster: MonsterInstance, routine: AttackRoutine) -> bool:
+    """Whether a routine is the curse the monster works only with its fellows, so the session rolls nothing for it.
+
+    That's a routine with an attack whose `effects` list `curse`, by a monster whose `curse` ability isn't manual, as
+    the sprite's "1 × spell (curse)" is. The Sprite page says "Five sprites can collectively curse a target (no attack
+    roll; save versus spells)", so a lone sprite's attack roll with the spell isn't play. The `curse` action is the
+    only way the curse is made. The call draws nothing.
+    """
+    return _curse_ability(monster) is not None and any("curse" in attack.effects for attack in routine.attacks)
 
 
 def _ranged_routine(chosen: AttackRoutine | None) -> bool:
