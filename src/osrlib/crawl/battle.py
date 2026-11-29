@@ -181,7 +181,9 @@ During a round, the session also applies these rules without a command for them:
   up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
   `battle.missile.fizzled`. The member spends no
   ammunition and keeps the flask.
-- Each monster group checks morale when the OSE SRD calls for it.
+- Each monster group checks morale when the OSE SRD calls for it. The calls are by side, the first
+  death on the monsters' side and half of it incapacitated, and the side is every group in the
+  encounter. When one holds, each group checks once for it with its own morale score.
 - Only the monsters' front rank makes melee attacks on the party, whatever the group's policy
   chose, so at most as many monsters of a group as the formation width attack in melee in a
   round. The session skips a `melee` by any other monster, and a confused monster behind the front
@@ -583,9 +585,11 @@ class BattleState(_Model):
     """The [`MoraleTracker`][osrlib.core.combat.MoraleTracker] for this battle. It counts each group's
     passed morale checks, and a group that has passed two doesn't check again."""
     morale_acted: dict[str, list[str]] = {}
-    """The morale triggers each group has already checked for, keyed by group id. A group checks morale
-    once per trigger per battle, so a group that has checked on losing its leader doesn't check again
-    for the same reason."""
+    """The morale triggers each group has already checked for, keyed by group id. The triggers are the
+    monster side's, counted over every group in the encounter, and a group checks once per trigger per
+    battle, so a group that checked when the side's first monster died doesn't check again for the same
+    reason. A group that splits off another starts with that group's list, and a group that a spawn adds
+    to the battle starts with the triggers that already held on the side."""
     fired_last_round: list[str] = []
     """The ids of the party members who, in the last round, fired a weapon that has to be reloaded.
     [`validate_attack`][osrlib.core.combat.validate_attack] reads it to apply the reload rule under the
@@ -7310,6 +7314,7 @@ def _leave_helpless_behind(session, group) -> list[Event]:
             stay_behind.member_treasure[monster_id] = bundle
     group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(left_ids)]
     session.encounter.groups.append(stay_behind)
+    _inherit_morale(session, group, stay_behind)
     return [
         MonstersLeftBehindEvent(
             group_id=stay_behind.id,
@@ -7374,6 +7379,7 @@ def _split_off_shaken(session) -> list[Event]:
                 runners.member_treasure[monster_id] = bundle
         group.monster_ids = [monster_id for monster_id in group.monster_ids if monster_id not in set(shaken_ids)]
         session.encounter.groups.append(runners)
+        _inherit_morale(session, group, runners)
         events.append(
             MonsterFledEvent(
                 code="battle.side.fled",
@@ -7386,8 +7392,55 @@ def _split_off_shaken(session) -> list[Event]:
     return events
 
 
+def _side_members(session, *, leaving_out: str | None = None) -> list:
+    """The members of the monsters' side, for its morale triggers: every member of every group in the encounter.
+
+    The side is what initiative treats as the monsters' side, so a group of NPC adventurers is on it too. A group
+    that has fled, a group that split off afraid or turned, and a group that joined the battle by a spawn all count,
+    and so do their dead. A member of a fled group counts as not incapacitated. `leaving_out` names a group whose
+    members don't count.
+    """
+    return [
+        session.combatant(monster_id)
+        for group in session.encounter.groups
+        if group.id != leaving_out
+        for monster_id in group.monster_ids
+    ]
+
+
+def _note_side_triggers(session, group) -> None:
+    """Record, for a group that joins a running battle, the side's triggers that already hold without it.
+
+    "The first time one of their number is killed in battle" happened before the group came, so the group doesn't
+    check for it. A trigger that first holds after the group has joined, it checks as every other group does.
+    """
+    state = session.battle
+    held = morale_triggers(_side_members(session, leaving_out=group.id))
+    if state is not None and held:
+        state.morale_acted[group.id] = held
+
+
+def _inherit_morale(session, source, group) -> None:
+    """Give a group that splits off `source` the morale record of `source`: the triggers checked and the checks held.
+
+    Its members made those checks as part of `source`, so they don't check again for the same trigger, and two
+    checks held before the split still count toward the SRD's "Two successes".
+    """
+    state = session.battle
+    if state is None:
+        return
+    if source.id in state.morale_acted:
+        state.morale_acted[group.id] = list(state.morale_acted[source.id])
+    if source.id in state.morale.passed:
+        state.morale.passed[group.id] = state.morale.passed[source.id]
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
+
+    The triggers are the monster side's, counted over every group in the encounter (see `_side_members`), and each
+    group checks once for each trigger with its own morale score and modifier. A group with no member awake, or one
+    that's running, checks later, as below.
 
     A conditional alternate resolves from the round's context. Fear of fire, for
     example, applies when the round's damage included fire. The spell morale
@@ -7403,12 +7456,12 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         return []
     members = [session.combatant(monster_id) for monster_id in group.monster_ids]
     if all(incapacitated(member) for member in members):
-        # No one on the side is awake to break: a morale check is a decision, and
-        # a side that is entirely asleep, paralysed, or petrified makes none. The
+        # No one in the group is awake to break: a morale check is a decision, and
+        # a group that is entirely asleep, paralysed, or petrified makes none. The
         # triggers stay pending, unconsumed, so a member who can act again judges
         # them then.
         return []
-    triggers = morale_triggers(members)
+    triggers = morale_triggers(_side_members(session))
     acted = state.morale_acted.setdefault(group.id, [])
     events: list[Event] = []
     for trigger in triggers:

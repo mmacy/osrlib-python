@@ -893,6 +893,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
     if session.battle is not None:
         from osrlib.crawl import battle as battle_module
 
+        battle_module._note_side_triggers(session, group)
         events.extend(battle_module._flee_if_unwilling(session, group))
     return events
 
