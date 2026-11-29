@@ -240,7 +240,7 @@ FROST_DART = SpellTemplate.model_validate(
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
 adventure = Adventure(
     name="The Warden's Watch",
-    town=TownSpec(name="Threshold"),
+    town=TownSpec(name="Startingdale"),
     dungeons=(DungeonSpec(id="watch", name="The Watch", levels=(level,)),),
     spells=(MEND_WOUNDS, FROST_DART),
 )
@@ -491,7 +491,7 @@ FROST_DART = SpellTemplate.model_validate(
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
 adventure = Adventure(
     name="The Warden's Watch",
-    town=TownSpec(name="Threshold"),
+    town=TownSpec(name="Startingdale"),
     dungeons=(DungeonSpec(id="watch", name="The Watch", levels=(level,)),),
     spells=(MEND_WOUNDS, FROST_DART),
 )
@@ -606,7 +606,7 @@ level = LevelSpec(
 )
 adventure = Adventure(
     name="The Bone Warden's Vigil",
-    town=TownSpec(name="Threshold"),
+    town=TownSpec(name="Startingdale"),
     dungeons=(DungeonSpec(id="crypt", name="The Crypt", levels=(level,)),),
     monsters=(BONE_WARDEN,),
 )
@@ -750,7 +750,7 @@ level = LevelSpec(
 )
 adventure = Adventure(
     name="The Drowned Saint",
-    town=TownSpec(name="Threshold"),
+    town=TownSpec(name="Startingdale"),
     dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
     items=(TEMPLE_IDOL, DROWNED_BLADE, SAINTS_SCALE, BLESSED_STONES),
 )
@@ -867,7 +867,7 @@ level = LevelSpec(
 )
 adventure = Adventure(
     name="The Sacked Chapel",
-    town=TownSpec(name="Threshold", travel_turns={"chapel": 1}),
+    town=TownSpec(name="Startingdale", travel_turns={"chapel": 1}),
     dungeons=(DungeonSpec(id="chapel", name="The Chapel", levels=(level,)),),
 )
 validate_adventure(adventure, load_monsters(), load_equipment())

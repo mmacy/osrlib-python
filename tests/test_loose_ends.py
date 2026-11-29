@@ -222,7 +222,7 @@ def test_a_haul_fills_the_bag_without_overloading_its_carrier():
     hoard = FeatureSpec(id="hoard", kind="treasure_cache", cell=(0, 0), coins=Coins(gp=20000))
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), features=(hoard,))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     rules = Ruleset(encumbrance=EncumbranceMode.DETAILED)
     game = GameSession.new(Party(members=[_member("Brakk", "fighter")]), adventure, seed=7, ruleset=rules)
     brakk = game.party.members[0]

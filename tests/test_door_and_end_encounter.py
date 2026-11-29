@@ -63,7 +63,7 @@ def build_closed_door_adventure() -> Adventure:
     return Adventure(
         name="The Shut Door",
         description="Two cells and a door that starts closed.",
-        town=TownSpec(name="Threshold", travel_turns={"vestibule": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vestibule": 1}),
         dungeons=(DungeonSpec(id="vestibule", name="Vestibule", levels=(level,)),),
     )
 

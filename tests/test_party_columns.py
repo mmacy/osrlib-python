@@ -72,7 +72,7 @@ def room() -> Adventure:
         number=1, width=3, height=3, entrance=(1, 1), edges=edges, areas=(AreaSpec(id="r", name="R", cells=cells),)
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def fight(columns: int | None, *, count: int = 6, distance: int = 10, engage: bool = True, **session_args):
@@ -397,7 +397,7 @@ def corridor_then_room(width: int, height: int, *, cut: tuple[int, int] | None =
         number=1, width=width + corridor_length, height=height, entrance=(0, 0), edges=edges, areas=tuple(areas)
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 class TestTheExploringViewShowsNoUnseenSpace:

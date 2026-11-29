@@ -94,7 +94,7 @@ def lit_session(adventure: Adventure, seed: int) -> GameSession:
 def adventure_of(level: LevelSpec, monsters: tuple[MonsterTemplate, ...] = ()) -> Adventure:
     return Adventure(
         name="Player copy",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
         monsters=monsters,
     )

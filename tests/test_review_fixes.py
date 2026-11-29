@@ -147,7 +147,7 @@ def session() -> GameSession:
         number=1, width=4, height=1, entrance=(0, 0), edges=edges, wandering=WanderingSpec(chance_in_six=0)
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     game = GameSession.new(build_party(), adventure, seed=7)
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     return game

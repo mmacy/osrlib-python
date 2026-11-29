@@ -87,7 +87,7 @@ hero = create_character(
 ).character
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30))
@@ -2881,7 +2881,7 @@ def build_player_view(session) -> PlayerView:
         )
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero.character]), adventure, seed=7)
 
         player = build_player_view(session)
@@ -4121,7 +4121,7 @@ def build_referee_view(session) -> RefereeView:
         )
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hero.character]), adventure, seed=7)
         session.execute(SetFlag(key="gate_raised", value=True))
 

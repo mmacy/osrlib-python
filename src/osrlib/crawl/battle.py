@@ -314,7 +314,7 @@ level = LevelSpec(
     edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
 )
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 session = GameSession.new(Party(members=members), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -844,7 +844,7 @@ class ActionPolicy(Protocol):
             edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
         )
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -1033,7 +1033,7 @@ class ScriptedPolicy:
         ]
         level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=members), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
         session.execute(SpawnMonsters(template_id="goblin", count_fixed=3, distance_feet=5))
@@ -1242,7 +1242,7 @@ class NpcPartyPolicy:
         ).character
         level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
         session.execute(SpawnNpcParty(party_kind="basic", distance_feet=60))
@@ -3387,7 +3387,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
             edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
         )
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))

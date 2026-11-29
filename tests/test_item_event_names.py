@@ -234,7 +234,7 @@ def _shrine(*, heavy: bool = False) -> Adventure:
     )
     return Adventure(
         name="The Drowned Saint",
-        town=TownSpec(name="Threshold", travel_turns={"shrine": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"shrine": 1}),
         dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
         items=(TEMPLE_IDOL,),
     )
@@ -476,7 +476,7 @@ def _trapped_shrine() -> Adventure:
     )
     return Adventure(
         name="The Drowned Saint",
-        town=TownSpec(name="Threshold", travel_turns={"shrine": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"shrine": 1}),
         dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
     )
 

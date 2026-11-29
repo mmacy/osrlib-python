@@ -53,7 +53,7 @@ def canonical_ref_collision_adventure(kind: str) -> Adventure:
 
     return Adventure(
         name="Ambiguous refs",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(
             dungeon("vault:1", first_feature, first_area),
             dungeon("vault", second_feature, second_area),
@@ -75,7 +75,7 @@ def duplicate_definition_adventure(kind: str) -> Adventure:
     )
     return Adventure(
         name="Repeated definitions",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="duplicate", levels=(level,)),),
     )
 
@@ -234,7 +234,7 @@ class TestValidateAdventure:
     def test_unique_colon_ids_construct_and_load_without_collisions(self):
         adventure = Adventure(
             name="Unique colon ids",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(
                 DungeonSpec(
                     id="vault:outer",

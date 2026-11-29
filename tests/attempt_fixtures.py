@@ -80,7 +80,7 @@ def vault_adventure(*, secret_door: bool = True, east_door: DoorSpec | None = No
     )
     return Adventure(
         name="The Vault",
-        town=TownSpec(name="Threshold", travel_turns={"vault": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vault": 1}),
         dungeons=(DungeonSpec(id="vault", name="Vault", levels=(level,)),),
     )
 

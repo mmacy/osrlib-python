@@ -295,9 +295,9 @@ def test_a_fall_longer_than_the_dice_roll_is_refused_by_the_trap_and_by_the_kern
 
 def test_a_trip_longer_than_twenty_eight_days_is_refused():
     """The session advances a trip one turn at a time, so a trip of a billion turns hung `EnterDungeon` (#427)."""
-    TownSpec(name="Threshold", travel_turns={"delve": 28 * 144})
+    TownSpec(name="Startingdale", travel_turns={"delve": 28 * 144})
     with pytest.raises(ValidationError, match="travel_turns"):
-        TownSpec(name="Threshold", travel_turns={"delve": 28 * 144 + 1})
+        TownSpec(name="Startingdale", travel_turns={"delve": 28 * 144 + 1})
 
 
 def test_a_monster_with_more_than_a_hundred_hit_dice_is_refused():

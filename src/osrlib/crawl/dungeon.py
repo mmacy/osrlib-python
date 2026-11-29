@@ -627,7 +627,7 @@ class TransitionSpec(_Model):
         top = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), transitions=(down,))
         bottom = LevelSpec(number=2, width=2, height=2, transitions=(up,))
         crypt = DungeonSpec(id="crypt", levels=(top, bottom))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         validate_adventure(adventure, load_monsters(), load_equipment())
 
         print(crypt.level(2).transition_at((1, 1)).to_level_number)

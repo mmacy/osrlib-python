@@ -84,7 +84,7 @@ def corridor() -> Adventure:
     """One level: a 10' corridor two cells long, so the formation is two wide."""
     level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def hall() -> Adventure:
@@ -98,7 +98,7 @@ def hall() -> Adventure:
     room = AreaSpec(id="hall", name="Hall", cells=((0, 0), (1, 0), (0, 1), (1, 1)))
     level = LevelSpec(number=1, width=2, height=2, entrance=(0, 0), edges=edges, areas=(room,))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def session(

@@ -100,7 +100,7 @@ def test_a_save_whose_custom_class_has_an_unreadable_param_is_refused_when_it_lo
     level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     adventure = Adventure(
         name="A",
-        town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
     game = GameSession.new(Party(members=[_member(definition)]), adventure, seed=7)

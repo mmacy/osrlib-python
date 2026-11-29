@@ -102,7 +102,7 @@ def corridor(areas=(), width: int = 2, number: int = 1, transitions=()) -> Level
 def crypt_session(levels, *, seed: int = 7, members=None) -> GameSession:
     """A session on a one-dungeon adventure (`crypt`), standing at the entrance."""
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=tuple(levels))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     session = GameSession.new(Party(members=list(members or [hero()])), adventure, seed=seed)
     assert session.execute(EnterDungeon(dungeon_id="crypt")).accepted
     return session

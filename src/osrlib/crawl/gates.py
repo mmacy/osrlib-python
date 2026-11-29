@@ -253,7 +253,7 @@ class GateSpec(_Model):
         door = Edge(kind=EdgeKind.DOOR, door=DoorSpec(requires=sentinel))
         level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": door})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 
         rules = Ruleset()
         stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)

@@ -136,7 +136,7 @@ def _adventure() -> Adventure:
     """One level: a 10' corridor two cells long, so the party's front rank is two abreast."""
     level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def _session(

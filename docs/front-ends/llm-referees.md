@@ -261,7 +261,7 @@ def new_session(seed: int) -> GameSession:
         edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
     )
     crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-    town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
     adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
     return GameSession.new(Party(members=[hero.character]), adventure, seed=seed)
 

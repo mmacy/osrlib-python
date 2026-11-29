@@ -866,7 +866,7 @@ def feature_view_adventure() -> Adventure:
     )
     return Adventure(
         name="The Known World",
-        town=TownSpec(name="Threshold", travel_turns={"vault": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vault": 1}),
         dungeons=(DungeonSpec(id="vault", name="The Vault", levels=(level,)),),
     )
 
@@ -1024,7 +1024,7 @@ class TestPlayerWorldKnowledge:
         )
         adventure = Adventure(
             name="Overlapping rooms",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="overlap", name="The Overlap", levels=(level,)),),
         )
         session = GameSession.new(build_party(), adventure, seed=17)
@@ -1115,7 +1115,7 @@ class TestPlayerWorldKnowledge:
 
         adventure = Adventure(
             name="Colon identities",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(
                 dungeon(first_dungeon_id, first_feature_id, "First cache"),
                 dungeon(second_dungeon_id, second_feature_id, "Second cache"),

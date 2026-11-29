@@ -127,7 +127,7 @@ level = LevelSpec(
     edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
 )
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 session = GameSession.new(Party(members=[hild]), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -664,7 +664,7 @@ def start_encounter(
             edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
         )
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -1723,7 +1723,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
             edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
         )
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)
         session.execute(EnterDungeon(dungeon_id="crypt"))

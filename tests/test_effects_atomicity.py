@@ -327,7 +327,7 @@ def test_an_adventure_with_an_unrollable_breath_is_refused_when_it_loads():
     level = {"number": 1, "width": 1, "height": 1, "entrance": [0, 0]}
     document = {
         "name": "Breath",
-        "town": {"name": "Threshold"},
+        "town": {"name": "Startingdale"},
         "dungeons": [{"id": "lair", "name": "Lair", "levels": [level]}],
         "monsters": [dragon_document(damage="3d6")],
     }

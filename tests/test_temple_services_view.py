@@ -41,7 +41,7 @@ def session(gold: int = 5000, services: tuple[str, ...] = ("temple",)) -> GameSe
     """The stock party in town, with `gold` in the first member's purse."""
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    town = TownSpec(name="Threshold", services=services, travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", services=services, travel_turns={"crypt": 1})
     game = GameSession.new(build_party(), Adventure(name="A", town=town, dungeons=(crypt,)), seed=7)
     if gold:
         assert game.execute(GrantCoins(character_id=game.party.members[0].id, coins=Coins(gp=gold))).accepted

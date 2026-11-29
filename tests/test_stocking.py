@@ -209,7 +209,7 @@ def _hoard_adventure(hoard: bool) -> Adventure:
     return Adventure(
         name="Hoard test",
         description="One keyed room.",
-        town=TownSpec(name="Threshold", services=("inn",), travel_turns={"d": 1}),
+        town=TownSpec(name="Startingdale", services=("inn",), travel_turns={"d": 1}),
         dungeons=(DungeonSpec(id="d", name="Den", levels=(level,)),),
     )
 

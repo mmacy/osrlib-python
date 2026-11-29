@@ -149,7 +149,7 @@ def counting_house(*, room_trap: bool = True) -> Adventure:
     )
     return Adventure(
         name="The Counting House",
-        town=TownSpec(name="Threshold", travel_turns={"vault": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vault": 1}),
         dungeons=(DungeonSpec(id="vault", name="The Vault", levels=(level,)),),
     )
 
@@ -621,7 +621,8 @@ def test_a_save_written_by_2_7_0_loads_with_the_new_fields():
     restored = load_game(document)
 
     assert_the_house_as_saved(restored)
-    assert player(restored) == player(played_house())
+    # The 2.7.0 save still names the town Threshold; the current build names it Startingdale.
+    assert player(restored) == player(played_house()).model_copy(update={"town_name": "Threshold"})
 
 
 def test_the_2_7_0_save_holds_the_state_the_house_builds():

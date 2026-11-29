@@ -137,7 +137,7 @@ def _play(template: MonsterTemplate, tag: str, members: int = 1) -> tuple[GameSe
     adventure = Adventure.model_validate(
         Adventure(
             name="Sweep",
-            town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+            town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
             dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
             monsters=(template,),
         ).model_dump(mode="json")
@@ -297,7 +297,7 @@ def _adventure_document(monster: dict) -> dict:
     level = {"number": 1, "width": 1, "height": 1, "entrance": [0, 0]}
     return {
         "name": "Sweep",
-        "town": {"name": "Threshold"},
+        "town": {"name": "Startingdale"},
         "dungeons": [{"id": "lair", "name": "Lair", "levels": [level]}],
         "monsters": [monster],
     }

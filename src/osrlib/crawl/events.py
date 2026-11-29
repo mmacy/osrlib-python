@@ -66,7 +66,7 @@ hero = create_character(
 ).character
 corridor = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(corridor,))
-adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -335,7 +335,7 @@ class LocationEnteredEvent(Event):
     entry, and `"town"` for the town."""
     display_name: str = ""
     """The authored name of the town or the dungeon, to show the player: the town's
-    [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] on a town entry, like `"Threshold"`, and
+    [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] on a town entry, like `"Startingdale"`, and
     the dungeon's [`DungeonSpec.name`][osrlib.crawl.dungeon.DungeonSpec.name] on a level or dungeon
     entry, like `"The Old Crypt"`, without the spaces at either end. The player view shows the same names, in
     [`PlayerView.town_name`][osrlib.crawl.views.PlayerView.town_name] and

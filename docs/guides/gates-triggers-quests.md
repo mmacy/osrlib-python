@@ -268,7 +268,7 @@ recover_the_key = QuestSpec(
 )
 
 barrow = DungeonSpec(id="barrow", name="The Barrow", levels=(level,))
-town = TownSpec(name="Threshold", travel_turns={"barrow": 2})
+town = TownSpec(name="Startingdale", travel_turns={"barrow": 2})
 adventure = Adventure(
     name="The Barrow of the Knucklebone Goblins",
     town=town,

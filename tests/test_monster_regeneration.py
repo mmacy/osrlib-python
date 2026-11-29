@@ -107,7 +107,7 @@ def _adventure(level: LevelSpec | None = None, **fields) -> Adventure:
     crypt = DungeonSpec(
         id="crypt", name="Crypt", levels=(level or _corridor(wandering=WanderingSpec(chance_in_six=0)),)
     )
-    town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
     return Adventure(name="A", town=town, dungeons=(crypt,), **fields)
 
 

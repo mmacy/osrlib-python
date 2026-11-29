@@ -93,7 +93,7 @@ def door_gate_session(gate, *, roster=STOCK_ROSTER, seed: int = 7, **door_fields
     )
     adventure = Adventure(
         name="One Door",
-        town=TownSpec(name="Threshold", travel_turns={"gate": 0}),
+        town=TownSpec(name="Startingdale", travel_turns={"gate": 0}),
         dungeons=(DungeonSpec(id="gate", name="Gate", levels=(level,)),),
         items=(GATE_KEY, GATE_TOKEN, GATE_SEAL),
     )
@@ -785,7 +785,7 @@ class TestGateValidation:
         )
         return Adventure(
             name="One Door",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(DungeonSpec(id="gate", name="Gate", levels=(level,)),),
             items=(GATE_KEY,),
         )

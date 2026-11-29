@@ -352,7 +352,7 @@ class Interpreter:
         )
         adventure = Adventure(
             name="A First Delve",
-            town=TownSpec(name="Threshold"),
+            town=TownSpec(name="Startingdale"),
             dungeons=(crypt,),
             triggers=(door_shuts,),
         )

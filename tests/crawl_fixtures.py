@@ -121,7 +121,7 @@ QUEST_SPEAKER = "Sister Halda"
 QUEST_COMPLETION = "The idol sits on the altar where it began."
 QUEST_RECOVER_PROGRESS = "The idol is lighter than it looks."
 QUEST_RETURN_OFFER = "And then there is the matter of walking out alive."
-QUEST_RETURN_PROGRESS = "Threshold's gate closes behind you, the idol in the pack."
+QUEST_RETURN_PROGRESS = "Startingdale's gate closes behind you, the idol in the pack."
 
 
 def _open(edges: dict, position, direction) -> None:
@@ -236,7 +236,7 @@ def build_adventure(wandering_chance: int = 1) -> Adventure:
     return Adventure(
         name="The Test Delve",
         description="A two-level test dungeon.",
-        town=TownSpec(name="Threshold", services=("inn", "trader"), travel_turns={"delve": 6}),
+        town=TownSpec(name="Startingdale", services=("inn", "trader"), travel_turns={"delve": 6}),
         dungeons=(DungeonSpec(id="delve", name="The Delve", levels=(level_1, level_2)),),
     )
 
@@ -321,7 +321,7 @@ def build_den_adventure(encounter: KeyedEncounter, *, wandering_chance: int = 0,
     )
     return Adventure(
         name="The Den",
-        town=TownSpec(name="Threshold", travel_turns={"den": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"den": 1}),
         dungeons=(DungeonSpec(id="den", name="The Den", levels=(level_1, level_2)),),
         triggers=triggers,
     )
@@ -400,7 +400,7 @@ def build_blade_adventure() -> Adventure:
     return Adventure(
         name="The Blade Delve",
         description="A level of doors with blades rigged to them.",
-        town=TownSpec(name="Threshold", travel_turns={"blades": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"blades": 1}),
         dungeons=(DungeonSpec(id="blades", name="Blades", levels=(level,)),),
     )
 
@@ -538,7 +538,7 @@ def build_gated_adventure() -> Adventure:
     return Adventure(
         name="The Gated Warren",
         description="A warren of doors that want something.",
-        town=TownSpec(name="Threshold", travel_turns={"warren": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"warren": 1}),
         dungeons=(DungeonSpec(id="warren", name="The Warren", levels=(level_1, level_2)),),
         items=(GATE_KEY, GATE_TOKEN, GATE_SEAL, GATE_SIGIL),
     )
@@ -624,7 +624,7 @@ def build_portcullis_adventure() -> Adventure:
     return Adventure(
         name="The Lever Keep",
         description="A keep whose one door answers a lever and nothing else.",
-        town=TownSpec(name="Threshold", travel_turns={"keep": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"keep": 1}),
         dungeons=(DungeonSpec(id="keep", name="The Keep", levels=(level,)),),
         items=(PORTCULLIS_CRANK,),
         triggers=triggers,
@@ -740,7 +740,7 @@ def build_barrow_adventure() -> Adventure:
     return Adventure(
         name="The Barrow of the Ninth",
         description="A shrine, a crypt, and one errand that ends the adventure.",
-        town=TownSpec(name="Threshold", travel_turns={"barrow": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"barrow": 1}),
         dungeons=(DungeonSpec(id="barrow", name="The Barrow", levels=(level,)),),
         items=(BARROW_IDOL,),
         triggers=(
@@ -773,7 +773,7 @@ def build_open_door_adventure() -> Adventure:
     return Adventure(
         name="The Open Door",
         description="Two cells and a door that starts open.",
-        town=TownSpec(name="Threshold", travel_turns={"vestibule": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vestibule": 1}),
         dungeons=(DungeonSpec(id="vestibule", name="Vestibule", levels=(level,)),),
     )
 
@@ -805,7 +805,7 @@ def build_double_trap_adventure(inner_trap: TrapSpec, outer_trap: TrapSpec) -> A
     return Adventure(
         name="The Double Blade",
         description="One door, two blades.",
-        town=TownSpec(name="Threshold", travel_turns={"double": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"double": 1}),
         dungeons=(DungeonSpec(id="double", name="Double", levels=(level_1, level_2)),),
     )
 
@@ -853,7 +853,7 @@ def build_gas_trap_adventure() -> Adventure:
     return Adventure(
         name="The Fume Vault",
         description="A doorway, a chamber, and a room full of gas.",
-        town=TownSpec(name="Threshold", travel_turns={"vault": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"vault": 1}),
         dungeons=(DungeonSpec(id="vault", name="The Fume Vault", levels=(level,)),),
     )
 
@@ -893,7 +893,7 @@ def build_lethal_coffer_adventure() -> Adventure:
     return Adventure(
         name="The Reeve's Coffer",
         description="One cell, one coffer, one very bad idea.",
-        town=TownSpec(name="Threshold", travel_turns={"strongroom": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"strongroom": 1}),
         dungeons=(DungeonSpec(id="strongroom", name="The Strongroom", levels=(level,)),),
     )
 
@@ -955,7 +955,7 @@ def build_chute_adventure() -> Adventure:
     return Adventure(
         name="The Shaft",
         description="A chute onto a landing nobody survives to loot.",
-        town=TownSpec(name="Threshold", travel_turns={"shaft": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"shaft": 1}),
         dungeons=(DungeonSpec(id="shaft", name="The Shaft", levels=(level_1, level_2)),),
     )
 
@@ -989,7 +989,7 @@ def build_sightline_adventure() -> Adventure:
     return Adventure(
         name="The Sight Lines",
         description="A level built to measure what the party can see.",
-        town=TownSpec(name="Threshold", travel_turns={"sightlines": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"sightlines": 1}),
         dungeons=(DungeonSpec(id="sightlines", name="Sight Lines", levels=(level,)),),
     )
 
@@ -1155,7 +1155,7 @@ def build_milestone_adventure() -> Adventure:
     return Adventure(
         name="The Milestone Delve",
         description="Enter from town, delve two levels, and return alive.",
-        town=TownSpec(name="Threshold", services=("trader", "inn"), travel_turns={"halls": 6}),
+        town=TownSpec(name="Startingdale", services=("trader", "inn"), travel_turns={"halls": 6}),
         dungeons=(DungeonSpec(id="halls", name="The Halls", levels=(level_1, level_2)),),
     )
 

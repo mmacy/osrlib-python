@@ -236,7 +236,7 @@ class QuestSpec(_Model):
         )
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold")
+        town = TownSpec(name="Startingdale")
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,), quests=(errand,))
 
         rules = Ruleset()

@@ -84,7 +84,7 @@ starting_party = party_to_document([pc.character])
 
 level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
 adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
 session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
@@ -327,7 +327,7 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
 
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
         session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
@@ -429,7 +429,7 @@ def save_game(session: GameSession, *, include_event_log: bool = True) -> dict:
 
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
         session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)
@@ -682,7 +682,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
 
         level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
         session = GameSession.new(party, adventure, seed=7)
@@ -909,7 +909,7 @@ def replay_game(
 
         level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-        town = TownSpec(name="Threshold", travel_turns={"crypt": 1})
+        town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
         adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,))
 
         session = GameSession.new(Party(members=[pc.character]), adventure, seed=7, ruleset=rules)

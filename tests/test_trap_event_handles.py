@@ -48,7 +48,7 @@ def vault_adventure() -> Adventure:
     )
     return Adventure(
         name="Handles",
-        town=TownSpec(name="Threshold"),
+        town=TownSpec(name="Startingdale"),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
     )
 

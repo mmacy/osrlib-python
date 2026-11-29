@@ -115,7 +115,7 @@ def _adventure(reliquary: tuple[ValuableSpec, ...]) -> Adventure:
     )
     return Adventure(
         name="The Drowned Priory",
-        town=TownSpec(name="Threshold", travel_turns={"priory": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"priory": 1}),
         dungeons=(DungeonSpec(id="priory", name="The Priory", levels=(level,)),),
     )
 
@@ -420,7 +420,8 @@ def test_a_save_from_osrlib_2_9_0_gives_a_phrase_for_every_named_piece():
     assert set(view.valuable_names) == set(_expected(game, OLD_PHRASES)), "precondition: the named pieces"
     assert view.valuable_phrases == _expected(game, OLD_PHRASES)
     assert set(view.valuable_phrases) == set(view.valuable_names)
-    assert view == _player_view(game)
+    # The 2.9.0 save still names the town Threshold; the current build names it Startingdale.
+    assert view == _player_view(game).model_copy(update={"town_name": "Threshold"})
 
 
 def test_a_player_view_from_osrlib_2_9_0_validates_with_no_phrases():

@@ -6547,7 +6547,7 @@
     },
     {
       "code": "exploration.location.entered",
-      "display_name": "Threshold",
+      "display_name": "Startingdale",
       "dungeon_id": null,
       "event_type": "location_entered",
       "level_number": null,
@@ -7340,7 +7340,7 @@
     "The party moves to (0, 0), facing west.",
     "Effect effect-0017 (light) on character-0001 expires.",
     "The torch carried by character-0001 gutters out.",
-    "The party enters Threshold.",
+    "The party enters Startingdale.",
     "The adventure ends: 150 XP from monsters and 380 XP from treasure, and each of 5 survivor(s) gets 106 XP.",
     "character-0005 gains 95 XP (base 106), now level 5.",
     "character-0001 gains 106 XP (base 106), now level 3.",

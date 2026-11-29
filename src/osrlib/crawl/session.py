@@ -78,7 +78,7 @@ hero = create_character(
 ).character
 corridor = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(corridor,))
-adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 
 # The session makes its own streams from this seed, separate from the creation stream above.
 session = GameSession.new(Party(members=[hero]), adventure, seed=7)
@@ -612,7 +612,7 @@ class Listener(Protocol):
         ).character
         corridor = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(corridor,))
-        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 
         class StepCounter:
             key = "step_counter"
@@ -1020,7 +1020,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             print(session.mode.value, session.clock.rounds, hero.id)
@@ -1112,7 +1112,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             handshake = session.metadata
@@ -1163,7 +1163,7 @@ class GameSession:
             cave_goblin = load_monsters().get("goblin").model_copy(update={"id": "cave_goblin", "name": "Cave Goblin"})
             adventure = Adventure(
                 name="A First Delve",
-                town=TownSpec(name="Threshold"),
+                town=TownSpec(name="Startingdale"),
                 dungeons=(crypt,),
                 monsters=(cave_goblin,),
             )
@@ -1211,7 +1211,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             result = session.execute(GrantItem(character_id=hero.id, item_id="lantern", quantity=1))
@@ -1289,7 +1289,7 @@ class GameSession:
             glimmer = SpellTemplate.model_validate({**shield.model_dump(), "id": "glimmer", "name": "Glimmer"})
             adventure = Adventure(
                 name="A First Delve",
-                town=TownSpec(name="Threshold"),
+                town=TownSpec(name="Startingdale"),
                 dungeons=(crypt,),
                 spells=(glimmer,),
             )
@@ -1396,7 +1396,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             result = session.execute(EnterDungeon(dungeon_id="crypt"))
@@ -1588,7 +1588,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             class CommandCounter:
@@ -1651,7 +1651,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
             session.spawn("goblin", 1)
@@ -1706,7 +1706,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
             session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30))
@@ -1764,7 +1764,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             result = session.execute(GrantCoins(character_id=hero.id, coins=Coins(gp=25)))
@@ -1833,7 +1833,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -2001,7 +2001,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -2092,7 +2092,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
 
@@ -2201,7 +2201,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 
             before = session.party_valuation_cp()
@@ -2533,7 +2533,7 @@ class GameSession:
             ).character
             level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
             crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
-            adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
             session = GameSession.new(Party(members=[hero]), adventure, seed=7)
             session.execute(EnterDungeon(dungeon_id="crypt"))
 

@@ -138,7 +138,7 @@ def toll_adventure(*, triggers: tuple = ()) -> Adventure:
     )
     return Adventure(
         name="The Toll",
-        town=TownSpec(name="Threshold", travel_turns={"crypt": 1}),
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
         dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
         triggers=triggers,
     )
@@ -260,7 +260,7 @@ def issue_session(members) -> GameSession:
         number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)}, areas=()
     )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    adventure = Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     game = GameSession.new(Party(members=list(members)), adventure, seed=SEED)
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     return game

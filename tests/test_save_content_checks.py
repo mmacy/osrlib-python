@@ -150,7 +150,7 @@ def _hoard() -> Adventure:
     side = AreaSpec(id="side", name="Side", cells=((2, 0),))
     level = LevelSpec(number=1, width=3, height=2, entrance=(0, 0), edges=edges, areas=(room, side))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    return Adventure(name="A", town=TownSpec(name="Threshold", travel_turns={"crypt": 1}), dungeons=(crypt,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def _town() -> GameSession:

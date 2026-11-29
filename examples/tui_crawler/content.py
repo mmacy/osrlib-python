@@ -104,7 +104,7 @@ def _fetch_quest() -> QuestSpec:
                     pattern=TownEnteredPattern(),
                     conditions=(HasItemCondition(item_id=IDOL_ID),),
                 ),
-                narrative=NarrativeBlock(progress="Threshold's gate shuts behind you with the idol inside it."),
+                narrative=NarrativeBlock(progress="Startingdale's gate shuts behind you with the idol inside it."),
             ),
         ),
         rewards=(
@@ -209,7 +209,7 @@ def build_adventure() -> Adventure:
         description="A plundered barrow outside town, and the idol the temple wants back.",
         hooks=("The temple pays 200 gp for the Jade Idol's return.",),
         town=TownSpec(
-            name="Threshold",
+            name="Startingdale",
             description="A walled market town at the edge of the moors.",
             services=("equipment", "temple healing", "treasure buyers"),
             travel_turns={"barrow": 2},

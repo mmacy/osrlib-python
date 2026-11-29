@@ -33,7 +33,10 @@ def session() -> GameSession:
 @pytest.mark.parametrize(
     ("fields", "line"),
     [
-        ({"location_kind": "town", "location_id": "town", "display_name": "Threshold"}, "The party enters Threshold."),
+        (
+            {"location_kind": "town", "location_id": "town", "display_name": "Startingdale"},
+            "The party enters Startingdale.",
+        ),
         ({"location_kind": "town", "location_id": "town"}, "The party enters town."),
         (
             {"location_kind": "dungeon", "location_id": "delve", "display_name": "The Delve", "level_number": 1},
@@ -123,7 +126,7 @@ def test_the_default_line(fields, line):
 
 
 def test_an_event_recorded_before_the_field_parses_with_no_name():
-    document = LocationEnteredEvent(location_kind="town", location_id="town", display_name="Threshold").model_dump(
+    document = LocationEnteredEvent(location_kind="town", location_id="town", display_name="Startingdale").model_dump(
         mode="json"
     )
     del document["display_name"]
@@ -145,7 +148,7 @@ def test_entering_the_dungeon_and_returning_to_town_record_the_authored_names():
     returned = arrivals(game.execute(TravelToTown()))
 
     assert [(event.location_kind, event.display_name) for event in entered] == [("dungeon", "The Delve")]
-    assert [(event.location_kind, event.display_name) for event in returned] == [("town", "Threshold")]
+    assert [(event.location_kind, event.display_name) for event in returned] == [("town", "Startingdale")]
 
 
 def test_a_dungeon_entry_names_only_a_dungeon_the_player_view_names():
@@ -158,7 +161,7 @@ def test_a_dungeon_entry_names_only_a_dungeon_the_player_view_names():
     names = {dungeon.id: dungeon.name for dungeon in game.view(Visibility.PLAYER).dungeons}
     assert event.visibility is Visibility.PLAYER
     assert names[event.location_id] == event.display_name
-    assert game.view(Visibility.PLAYER).town_name == "Threshold"
+    assert game.view(Visibility.PLAYER).town_name == "Startingdale"
 
 
 def test_a_level_entry_records_the_dungeons_name():
@@ -194,14 +197,14 @@ def test_a_referee_placement_records_the_authored_names():
     home = arrivals(game.execute(PlaceParty(location=PartyLocation(kind="town"))))
 
     assert [event.display_name for event in placed] == ["The Delve"]
-    assert [event.display_name for event in home] == ["Threshold"]
+    assert [event.display_name for event in home] == ["Startingdale"]
 
 
 def test_the_event_carries_the_name_without_the_spaces_around_it():
     adventure = build_adventure(wandering_chance=0)
     padded = adventure.model_copy(
         update={
-            "town": adventure.town.model_copy(update={"name": "  Threshold  "}),
+            "town": adventure.town.model_copy(update={"name": "  Startingdale  "}),
             "dungeons": (adventure.dungeons[0].model_copy(update={"name": " The Delve "}),),
         }
     )
@@ -210,4 +213,4 @@ def test_the_event_carries_the_name_without_the_spaces_around_it():
     (entered,) = arrivals(game.execute(EnterDungeon(dungeon_id="delve")))
     (returned,) = arrivals(game.execute(TravelToTown()))
 
-    assert (entered.display_name, returned.display_name) == ("The Delve", "Threshold")
+    assert (entered.display_name, returned.display_name) == ("The Delve", "Startingdale")

@@ -82,7 +82,7 @@ def _town(seed: int = 5) -> GameSession:
     """The stock party in a town with a temple, with gold for *remove curse* in the fighter's purse."""
     level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
-    town = TownSpec(name="Threshold", services=("temple",), travel_turns={"crypt": 1})
+    town = TownSpec(name="Startingdale", services=("temple",), travel_turns={"crypt": 1})
     game = GameSession.new(build_party(), Adventure(name="A", town=town, dungeons=(crypt,)), seed=seed)
     assert game.execute(GrantCoins(character_id=FIGHTER, coins=Coins(gp=1000))).accepted
     return game
