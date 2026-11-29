@@ -816,7 +816,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `LightSource` | One round, whether it lights or not. Each command makes at most one tinder attempt, RAW |
 | `Search`, `InspectTreasure`, `Rest(turn)` | One turn |
 | `RemoveTreasureTrap` | One turn, osrlib's choice of a symmetric cost, where RAW is silent |
-| `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work |
+| `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work. A pick that finds the door has no lock takes no time and no roll |
 | `TakeTreasure` | One turn, RAW's turn for packing bags |
 | `MoveParty` | The odometer, for each cell |
 | A passage | The odometer, the cost of a step onto its landing cell |

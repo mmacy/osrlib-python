@@ -922,7 +922,8 @@ class PickLock(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
-        - `exploration.lock.not_locked` - the door has no lock left to pick.
+        - `exploration.lock.not_locked` - the party knows the door has no lock left to pick: a thief unlocked it,
+          or the party learned that the door has no lock.
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to pick a lock.
         - `exploration.lock.locked_out` - this member already failed at this lock at
@@ -934,6 +935,12 @@ class PickLock(Command):
         with code `exploration.door.unlocked`. The attempt costs one turn, and the events of
         that turn follow: light burning down, the fatigue rule, and the wandering-monster
         check, each with its usual events.
+
+        At a door with no lock that the party hasn't learned about, the thief finds no lock instead. The command
+        rolls nothing and spends no time, records
+        [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], and emits one
+        [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.not_locked`. A later `PickLock` at
+        that door is refused with `exploration.lock.not_locked`.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -942,7 +949,7 @@ class PickLock(Command):
     direction: Direction
     """Which side of the party's cell the locked door is on, from the `door` edges in
     [`ExploredLevelView.edges`][osrlib.crawl.views.ExploredLevelView.edges]. The session refuses a door
-    that isn't locked with `exploration.lock.not_locked`."""
+    that the party knows isn't locked with `exploration.lock.not_locked`."""
     character_id: str
     """The thief who picks, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The member
     needs thief skills and thieves' tools in their pack. A member who fails can't try that lock

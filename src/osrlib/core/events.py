@@ -1364,7 +1364,7 @@ class DeclarationFizzledEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren can't hand over the Prior's chain of office", and leave `item_names` to the pieces that aren't
+    sentence, as in "Wren can't hand over the Prior's chain of office", and use `item_names` for the pieces that aren't
     keys."""
 
 

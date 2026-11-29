@@ -420,6 +420,7 @@
     "doors": {
       "warren:1:2,0:west": {
         "discovered": false,
+        "known_not_locked": true,
         "open": false,
         "opened_by_party": true,
         "unlocked": false,
@@ -427,6 +428,7 @@
       },
       "warren:1:2,1:north": {
         "discovered": false,
+        "known_not_locked": false,
         "open": true,
         "opened_by_party": true,
         "unlocked": true,
@@ -434,6 +436,7 @@
       },
       "warren:1:4,0:west": {
         "discovered": false,
+        "known_not_locked": false,
         "open": false,
         "opened_by_party": false,
         "unlocked": false,

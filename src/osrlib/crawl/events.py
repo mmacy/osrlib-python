@@ -363,11 +363,13 @@ class DoorEvent(Event):
             "exploration.door.wedged",
             "exploration.door.swung_shut",
             "exploration.door.unlocked",
+            "exploration.door.not_locked",
         }
     )
     """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered
-    open and `.stuck` for the attempt that failed, `.unlocked` for a lock picked, `.wedged` for a
-    door spiked in place, and `.swung_shut` for a door the party opened closing behind it."""
+    open and `.stuck` for the attempt that failed, `.unlocked` for a lock picked, `.not_locked` for a
+    thief's pick that found the door has no lock, `.wedged` for a door spiked in place, and
+    `.swung_shut` for a door the party opened closing behind it."""
 
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
@@ -383,7 +385,7 @@ class DoorEvent(Event):
     """Which side of that cell the door is on, as a lowercase
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
-    """The member who forced the door, failed to force it, or picked its lock. `None` for the other
+    """The member who forced the door, failed to force it, picked its lock, or found it had none. `None` for the other
     codes, where the party acts as one or nobody acts."""
     narrative: str | None = None
     """The success text the author wrote on the door's gate, when opening the door passed one, or
@@ -720,7 +722,7 @@ class ItemAcquiredEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren takes the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
+    sentence, as in "Wren takes the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
 
 
 class ItemConsumedEvent(Event):
@@ -823,7 +825,7 @@ class ItemsDroppedEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren drops the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
+    sentence, as in "Wren drops the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
 
 
 class ItemsLeftBehindEvent(Event):
@@ -876,7 +878,7 @@ class ItemsLeftBehindEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "The party leaves the Prior's chain of office behind", and leave `item_names` to the pieces that
+    sentence, as in "The party leaves the Prior's chain of office behind", and use `item_names` for the pieces that
     aren't keys."""
 
 
@@ -933,7 +935,7 @@ class ItemsGivenEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren gives the Prior's chain of office to Sam", and leave `item_names` to the pieces that aren't
+    sentence, as in "Wren gives the Prior's chain of office to Sam", and use `item_names` for the pieces that aren't
     keys."""
 
 
@@ -1427,7 +1429,7 @@ class LootDroppedEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "The fallen leave the Prior's chain of office behind", and leave `item_names` to the pieces that
+    sentence, as in "The fallen leave the Prior's chain of office behind", and use `item_names` for the pieces that
     aren't keys."""
 
 
@@ -2446,7 +2448,7 @@ class TreasureSoldEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren sells the Prior's chain of office", and leave `item_names` to the pieces that aren't keys."""
+    sentence, as in "Wren sells the Prior's chain of office", and use `item_names` for the pieces that aren't keys."""
 
 
 class HealingPurchasedEvent(Event):
@@ -3017,7 +3019,7 @@ class ItemsRemovedEvent(Event):
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
     the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
     [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
-    sentence, as in "Wren no longer has the Prior's chain of office", and leave `item_names` to the pieces that aren't
+    sentence, as in "Wren no longer has the Prior's chain of office", and use `item_names` for the pieces that aren't
     keys."""
 
 

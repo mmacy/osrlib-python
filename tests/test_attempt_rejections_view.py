@@ -106,10 +106,6 @@ def assert_view_matches_commands(session: GameSession) -> None:
             listen = command_answer(session, ListenAtDoor(character_id=member, direction=direction))
             assert edge.listen_rejections[member] == listen, (member, key)
             pick = command_answer(session, PickLock(character_id=member, direction=direction))
-            if key == NORTH_DOOR and not edge.door_open and pick == (Rejection(code="exploration.lock.not_locked"),):
-                # The closed north door has no lock, which the players can't see, so the view answers as for a locked
-                # door. An open door is checked as the command checks it.
-                continue
             assert edge.pick_lock_rejections[member] == pick, (member, key)
         for handle in current.features_here:
             cache = next(entry for entry in explored.features if entry.id == handle)
@@ -285,9 +281,9 @@ class TestPickingLocks:
         session = vault_session()
         edges = level(session).edges
         assert edges[NORTH_DOOR].pick_lock_rejections == edges[EAST_DOOR].pick_lock_rejections
-        # The command still answers for the real door.
+        # The command gives the view's answer, and the pick at the door with no lock is how the party learns (#473).
         north = session.execute(PickLock(character_id=THIEF, direction=Direction.NORTH))
-        assert north.rejections == (Rejection(code="exploration.lock.not_locked"),)
+        assert [event.code for event in north.events] == ["exploration.door.not_locked"]
         assert session.execute(OpenDoor(direction=Direction.EAST)).rejections[0].code == "exploration.door.locked"
 
     def test_an_open_door_gets_the_answer_the_command_gives(self):
@@ -340,11 +336,17 @@ class TestPickingLocks:
         assert level(session).edges[EAST_DOOR].pick_lock_rejections[THIEF] == command.rejections
         assert command.rejections == (Rejection(code="exploration.lock.not_locked"),)
 
-    def test_a_closed_door_with_a_lock_and_one_without_still_look_the_same(self):
-        # Opening the north door and shutting it again leaves its lock hidden behind a closed door.
+    def test_a_door_the_party_opened_and_closed_stays_known_to_have_no_lock(self):
+        # Opening the north door showed the party it has no lock, and closing it doesn't hide that again (#473).
         session = vault_session()
         assert session.execute(OpenDoor(direction=Direction.NORTH)).accepted
         assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
+        edges = level(session).edges
+        assert edges[NORTH_DOOR].pick_lock_rejections[THIEF] == (Rejection(code="exploration.lock.not_locked"),)
+        assert_view_matches_commands(session)
+
+    def test_closed_doors_the_party_has_not_tried_look_the_same(self):
+        session = vault_session()
         edges = level(session).edges
         assert edges[NORTH_DOOR].pick_lock_rejections == edges[EAST_DOOR].pick_lock_rejections
         dark = vault_session(light=False)

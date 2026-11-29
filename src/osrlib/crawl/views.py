@@ -809,8 +809,8 @@ class EdgeView(_Model):
 
     - `exploration.lock.locked_out`, for a thief who failed to pick this lock and hasn't gained an experience level
       since. The refusal lifts when the thief's level rises above the level they failed at.
-    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and on a door with no lock
-      that stands open because the party opened it.
+    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and once the party has learned
+      that a door with no lock isn't locked.
     - `exploration.lock.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
       petrified, or asleep, and `exploration.lock.no_tools`, for a thief who carries no thieves' tools.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
@@ -818,15 +818,22 @@ class EdgeView(_Model):
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
-    The players can't see whether a door has a lock until play shows them, so the map answers for a door as for a
-    locked one until the party has unlocked it, or until it stands open because the party opened it with an
-    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or a [`ForceDoor`][osrlib.crawl.commands.ForceDoor], which a
-    locked door refuses. A `PickLock` at any other door with no lock can still get `exploration.lock.not_locked`.
-    That includes a door that started open, one the referee opened, and one the party opened and then closed,
-    because a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can lock a door again. An `OpenDoor`
-    refused with `exploration.door.locked` is how the player learns that the door is locked. A door the party has
-    opened and that stands open gets the answer the command gives, in the command's order, so a thief there at a
-    door with no lock gets `exploration.lock.not_locked` even in the dark.
+    The players can't see whether a door has a lock until play shows them, so the map and the command answer for a
+    door as for a locked one until the party has learned otherwise. The party learns it when a thief unlocks the
+    door, and, for a door with no lock, when a thief's `PickLock` finds no lock, when an
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens the door, or when a
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] tries it, because both refuse a locked door. The session records
+    the last three in [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], so the answer
+    survives a save and a replay and stays after the door is shut. A `PickLock` at a door with no lock that the party
+    hasn't learned about is accepted: it rolls nothing, spends no time, and reports
+    `exploration.door.not_locked`, and from then on every thief here gets `exploration.lock.not_locked`. A door that
+    started open, or that the referee opened, teaches the party nothing. A referee's
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that sets `unlocked` to false locks a door with a lock again,
+    and the map then offers the pick again. It can't lock a door with no lock, so the party's record stays. An
+    `OpenDoor` refused with `exploration.door.locked` is how the player learns that the door is locked. The steps run
+    in the command's order, so a thief at a door known to have no lock gets `exploration.lock.not_locked` even in the
+    dark, and a thief at a door the party hasn't learned about gets `exploration.action.requires_light` in the dark,
+    whether the door has a lock or not.
 
     The map has an entry for every party member, the dead included, on each door of the party's cell while the
     session is in the `exploring` mode, and it's empty on every other edge and in every other mode, as
@@ -2744,11 +2751,11 @@ def _attempt_rejections(session) -> _AttemptRejections:
     for the doors of the party's cell, `_search_rejections` for the cell, and `_inspect_rejections` and
     `_remove_trap_rejections` for the caches that `_current_cache_handles` gives, the ones `features_here` lists.
     The checks share one `_Readings`, so the members, the light, the doors, and the caches here are each read once
-    per view. The pick-lock check gets `players_view`, so the view never shows the players that a door has no lock. The
-    function checks only the party's cell and its edges, so the cost doesn't grow with the map. An undiscovered
-    secret door, which the map shows as a wall, gets no entry, and `_explored_levels` sets the door fields only on
-    an edge it shows as a door. Outside the `exploring` mode there are no answers, because the commands are legal
-    only then. The call draws nothing and changes nothing.
+    per view. The pick-lock check reads only what the party has learned of each lock, so the view never shows the
+    players that a door has no lock before play has. The function checks only the party's cell and its edges, so
+    the cost doesn't grow with the map. An undiscovered secret door, which the map shows as a wall, gets no entry,
+    and `_explored_levels` sets the door fields only on an edge it shows as a door. Outside the `exploring` mode
+    there are no answers, because the commands are legal only then. The call draws nothing and changes nothing.
     """
     location = session.dungeon_state.location
     position = location.position
@@ -2769,7 +2776,7 @@ def _attempt_rejections(session) -> _AttemptRejections:
         if known is None:
             continue
         listens = _listen_rejections(readings, direction)
-        picks = _pick_lock_rejections(readings, direction, players_view=True)
+        picks = _pick_lock_rejections(readings, direction)
         doors[edge_key(position, direction)] = {
             "listen_rejections": {member_id: answer[1] for member_id, answer in listens.items()},
             "pick_lock_rejections": {member_id: answer[1] for member_id, answer in picks.items()},

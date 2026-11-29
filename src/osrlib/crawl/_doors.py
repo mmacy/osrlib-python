@@ -126,6 +126,17 @@ def _known_door(session, direction: Direction):
     return edge, state
 
 
+def _learn_not_locked(edge, stored: DoorState) -> None:
+    """Record that the party has learned a door with no lock isn't locked, as a command past the lock check shows.
+
+    `OpenDoor` and `ForceDoor` refuse a locked door, so one that opens the door or makes an attempt shows the party
+    that the door isn't locked. A door with a lock isn't marked: its `unlocked` is what the party knows, and a
+    referee's `SetDoorState` can lock it again.
+    """
+    if not edge.door.locked:
+        stored.known_not_locked = True
+
+
 def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list[Event]]:
     known = _known_door(session, command.direction)
     if known is None:
@@ -148,6 +159,7 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
     stored = _materialize_door(session, command.direction)
     stored.open = True
     stored.opened_by_party = True
+    _learn_not_locked(edge, stored)
     x, y = _position(session)
     events.append(
         DoorEvent(
@@ -203,6 +215,7 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     # Any attempt makes noise, so the noise flag marks the next wandering
     # check. Only a *failed* attempt denies the party surprise (RAW).
     session.noise_since_check = True
+    _learn_not_locked(edge, _materialize_door(session, command.direction))
     check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     x, y = _position(session)
     if check.passed:
@@ -366,26 +379,26 @@ def _pick_lock_member_rejections(readings: _Readings, character_id: str) -> tupl
     return member, rejections
 
 
-def _pick_lock_place(
-    readings: _Readings, direction: Direction, players_view: bool
-) -> tuple[tuple[Rejection, ...], Mapping[str, int]]:
-    """The door's part of the `PickLock` check: its rejection, if any, and the level at which each thief failed it."""
+def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[Rejection, ...], Mapping[str, int]]:
+    """The door's part of the `PickLock` check: its rejection, if any, and the level at which each thief failed it.
+
+    It reads what the players know of the lock, never the authored lock of a door they haven't learned about.
+    """
     known, ref = _door_reading(readings, direction)
     if known is None:
         return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
     edge, state = known
-    # The players know a door has no lock while it stands open because they opened it: OpenDoor and ForceDoor
-    # refuse a locked door. A door that started open or that the referee opened tells them nothing.
-    lock_seen = state.open and state.opened_by_party
-    locked = edge.door.locked if not players_view or lock_seen else True
-    if not locked or state.unlocked:
+    # The players know a door has no lock once play has shown them: a thief found no lock, or the party opened or
+    # tried to force the door, which OpenDoor and ForceDoor refuse when it's locked. A door standing open because the
+    # party opened it shows it too, which a save from 2.15.0 has without the record. A door that started open or
+    # that the referee opened tells them nothing.
+    lock_seen = state.known_not_locked or (state.open and state.opened_by_party)
+    if (lock_seen and not edge.door.locked) or state.unlocked:
         return (Rejection(code="exploration.lock.not_locked"),), {}
     return (), readings.session.dungeon_state.lock_failures.get(ref, {})
 
 
-def _pick_lock_rejections(
-    readings: _Readings, direction: Direction, *, players_view: bool = False
-) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
+def _pick_lock_rejections(readings: _Readings, direction: Direction) -> dict[str, tuple[Any, tuple[Rejection, ...]]]:
     """Return, for each member, the member and the rejections that their `PickLock` toward `direction` gets now.
 
     `_handle_pick_lock` asks for its one member, and the player view's `EdgeView.pick_lock_rejections` asks for the
@@ -397,18 +410,17 @@ def _pick_lock_rejections(
     all the members, so a command refused on a member step reads no door. The call draws nothing and changes
     nothing.
 
-    Whether a door is locked is authored and hidden: the players learn it by trying the door. With `players_view`,
-    the lock check reads the door's authored lock only while the door stands open because the party opened it, with
-    an `OpenDoor` or a `ForceDoor`, which a locked door refuses. Every other door counts as locked unless its state
-    is `unlocked`, including a door that started open or that the referee opened, because the players haven't seen
-    its lock. The player view passes it, so the view never shows the players that a door has no lock before play
-    has shown them. A `PickLock` at such a door with no lock still gets `exploration.lock.not_locked`. A door the
-    party opened and then closed counts as locked again, because a referee's `SetDoorState` can lock a door again.
+    Whether a door is locked is authored and hidden: the players learn it by trying the door. The lock check reads
+    only what the party has learned, so the view and the command give the same answer at a door with a lock and at
+    one without until the party learns which it is. A door counts as not locked once its state is `unlocked`, or once
+    the door has no lock and the party has learned that: its state is `known_not_locked`, or it stands open because
+    the party opened it. Every other door counts as locked, including a door that started open or that the referee
+    opened. At a door with no lock that counts as locked, the handler accepts the pick and reports that the door
+    isn't locked, with no roll and no time spent.
 
     Args:
         readings: The readings of the session, built for the thieves' ids.
         direction: The side of the party's cell that the door is on.
-        players_view: Whether to leave the door's authored lock out of the check, as the player view does.
 
     Returns:
         A pair for each id: the member, or `None` when the member check refuses, and the rejections, empty when the
@@ -421,7 +433,7 @@ def _pick_lock_rejections(
             answers[character_id] = (member, rejections)
             continue
         door_rejections, failures = readings.once(
-            ("pick_lock", direction, players_view), lambda: _pick_lock_place(readings, direction, players_view)
+            ("pick_lock", direction), lambda: _pick_lock_place(readings, direction)
         )
         rejections = door_rejections
         if not rejections:
@@ -439,6 +451,21 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     ]
     if rejections:
         return list(rejections), []
+    x, y = _position(session)
+    edge = _level(session).edge(_position(session), command.direction)
+    if not edge.door.locked:
+        # The check counted the door as locked because the party hadn't learned otherwise. The thief finds no lock,
+        # with no roll and no time spent, as the refusal of a door known to have none costs nothing.
+        _materialize_door(session, command.direction).known_not_locked = True
+        return [], [
+            DoorEvent(
+                code="exploration.door.not_locked",
+                x=x,
+                y=y,
+                direction=command.direction.value,
+                character_id=member.id,
+            )
+        ]
     definition = member.definition
     ref = _edge_ref(session, command.direction)
     from osrlib.crawl.session import EXPLORATION_STREAM
@@ -451,7 +478,6 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     ]
     if result.passed:
         _materialize_door(session, command.direction).unlocked = True
-        x, y = _position(session)
         events.append(
             DoorEvent(
                 code="exploration.door.unlocked", x=x, y=y, direction=command.direction.value, character_id=member.id
