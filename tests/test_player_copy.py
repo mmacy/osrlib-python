@@ -690,6 +690,8 @@ _allow(
     "CharacterLeveledUpEvent.character_id",
     "ItemsRemovedEvent.character_id",
     "MemberAddedEvent.character_id",
+    "CoinsExchangedEvent.character_id",
+    "CarryingTreasureSetEvent.character_id",
     "MemberRemovedEvent.character_id",
     "MemberRemovedEvent.given_to",
 )
