@@ -759,3 +759,40 @@ class TestUnmetRoomLooksEmpty:
         assert with_monsters.execute(MoveParty(direction=EAST)).accepted
         assert without.execute(MoveParty(direction=EAST)).accepted
         assert with_monsters.encounter is not None and without.encounter is None
+
+
+# ---------------------------------------------------------------------- saves from 2.16.0
+
+
+class TestOldSaves:
+    def load(self, name: str) -> GameSession:
+        import json
+        from pathlib import Path
+
+        from osrlib.persistence import load_game
+
+        document = json.loads((Path(__file__).parent / "saves" / f"keyed_area_{name}_2.16.0.json").read_text())
+        assert document["engine_version"] == "2.16.0"
+        return load_game(document)
+
+    def test_an_encounter_saved_by_2_16_0_has_no_fixed_stance(self):
+        from osrlib.crawl.commands import Parley
+
+        game = self.load("mid_encounter")
+        assert not game.encounter.stance_fixed
+        result = game.execute(Parley(character_id=game.party.members[0].id))
+        assert "encounter.reaction.rolled" in [event.code for event in result.events]
+
+    def test_a_2_16_0_party_inside_a_room_it_has_no_record_of_isnt_kept_from_the_chest(self):
+        from osrlib.crawl.commands import TakeTreasure
+
+        game = self.load("parleyed")
+        assert DEN_REF not in game.dungeon_state.keyed_groups
+        from osrlib.crawl.commands import PlaceParty
+        from osrlib.crawl.dungeon import PartyLocation
+
+        location = PartyLocation(kind="dungeon", dungeon_id="den", level_number=1, position=(7, 0), facing=EAST)
+        assert game.execute(PlaceParty(location=location)).accepted
+        handle = chest_handle(game)
+        assert not chest_view(game).guarded
+        assert game.execute(TakeTreasure(feature_id=handle)).accepted
