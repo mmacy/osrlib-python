@@ -5654,6 +5654,12 @@ class MarkTriggerFired(Command):
     [`NarrativeBlock.speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker] here, and the
     [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
     validation."""
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    """The referee's label for the trigger, or `None`. The
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] copies the trigger's
+    [`TriggerSpec.name`][osrlib.crawl.triggers.TriggerSpec.name] here, and the referee-only
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent] includes it. An empty string fails
+    validation."""
 
 
 class AddJournalEntry(Command):

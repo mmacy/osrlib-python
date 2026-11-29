@@ -23,6 +23,7 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": "Chain rattles in the wall; the counterweight drops.",
       "source": "trigger:portcullis-rises",
       "speaker": null,
@@ -62,6 +63,7 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": "A third goblin drops from the rafters.",
       "source": "trigger:guard-ambush",
       "speaker": null,
@@ -124,6 +126,7 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": "Chain rattles in the wall; the counterweight drops.",
       "speaker": null,
       "trigger_id": "portcullis-rises",
@@ -264,6 +267,7 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": "A third goblin drops from the rafters.",
       "speaker": null,
       "trigger_id": "guard-ambush",

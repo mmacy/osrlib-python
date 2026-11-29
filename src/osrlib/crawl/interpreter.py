@@ -485,6 +485,7 @@ class Interpreter:
                     trigger_id=trigger.id,
                     narrative=(narrative.fired or None) if narrative else None,
                     speaker=speaker,
+                    name=trigger.name or None,
                 ),
                 owner,
             )

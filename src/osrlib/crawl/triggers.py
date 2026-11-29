@@ -430,6 +430,15 @@ class TriggerSpec(_Model):
     id: str = Field(min_length=1)
     """The trigger's id, unique across the adventure. `session.fired_triggers` records it, and
     every command the interpreter runs for the trigger has `source` set to `trigger:{id}`."""
+    name: str = Field(default="", max_length=200)
+    """The referee's label for the trigger, like `"The portcullis rises when the east lever is
+    pulled"`, at most 200 characters, or the empty string for none. A referee tool can title the
+    trigger with it instead of its `id`. The engine never reads it. It appears in the referee view's
+    copy of the adventure and on the referee-only
+    [`TriggerFiredEvent`][osrlib.crawl.events.TriggerFiredEvent], and never in the player view or a
+    player event. It differs from the narrative's
+    [`speaker`][osrlib.crawl.narrative.NarrativeBlock.speaker], which the players see with the
+    trigger's journal line."""
     when: TriggerPattern
     """The pattern of the event that fires the trigger, as one member of
     [`TriggerPattern`][osrlib.crawl.triggers.TriggerPattern]."""

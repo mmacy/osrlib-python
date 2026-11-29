@@ -7,6 +7,7 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": "The barrow-mouth exhales cold air over the threshold.",
       "source": "trigger:barrow-mouth",
       "speaker": null,
@@ -147,6 +148,7 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": "The barrow-mouth exhales cold air over the threshold.",
       "speaker": null,
       "trigger_id": "barrow-mouth",

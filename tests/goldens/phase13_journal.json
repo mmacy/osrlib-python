@@ -12,6 +12,7 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": null,
       "source": "trigger:lever-east",
       "speaker": null,
@@ -37,6 +38,7 @@
     },
     {
       "command_type": "mark_trigger_fired",
+      "name": null,
       "narrative": null,
       "source": "trigger:lever-east",
       "speaker": null,
@@ -88,6 +90,7 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": null,
       "speaker": null,
       "trigger_id": "lever-east",
@@ -117,6 +120,7 @@
     {
       "code": "session.trigger.fired",
       "event_type": "trigger_fired",
+      "name": null,
       "narrative": null,
       "speaker": null,
       "trigger_id": "lever-east",

@@ -144,7 +144,9 @@ class NarrativeBlock(_Model):
     beat adds has it too. osrlib doesn't read it on a gate.
 
     A trigger's speaker is shown to the players with the trigger's `journal` line, as well as on the
-    referee-only `TriggerFiredEvent`, so don't put a name there that only the referee may know."""
+    referee-only `TriggerFiredEvent`, so don't put a name there that only the referee may know. Write
+    the referee's label for a trigger in [`TriggerSpec.name`][osrlib.crawl.triggers.TriggerSpec.name]
+    instead."""
 
 
 def _speaker(narrative: NarrativeBlock | None) -> str:

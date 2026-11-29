@@ -2980,6 +2980,10 @@ class TriggerFiredEvent(Event):
     the players don't see it. The engine fills it from the speaker of the trigger's
     [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock], and it's `None` when that block has no speaker. It's also
     `None` on an event loaded from a save written before the field existed."""
+    name: str | None = None
+    """The referee's label for the trigger, its [`TriggerSpec.name`][osrlib.crawl.triggers.TriggerSpec.name], or
+    `None` when the trigger has none. This event has referee visibility, so the players never see it. It's also `None`
+    on an event loaded from a save written before the field existed."""
 
 
 class JournalEntryAddedEvent(Event):

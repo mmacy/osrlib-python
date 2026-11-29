@@ -3004,7 +3004,11 @@ def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) 
     # firing is marked and the log is the record of each one.
     if command.trigger_id not in session.fired_triggers:
         session.fired_triggers.append(command.trigger_id)
-    return [], [TriggerFiredEvent(trigger_id=command.trigger_id, narrative=command.narrative, speaker=command.speaker)]
+    return [], [
+        TriggerFiredEvent(
+            trigger_id=command.trigger_id, narrative=command.narrative, speaker=command.speaker, name=command.name
+        )
+    ]
 
 
 def _handle_add_journal_entry(session: GameSession, command: AddJournalEntry) -> tuple[list[Rejection], list[Event]]:
