@@ -862,7 +862,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `PrepareSpells` | 6 turns |
 | Travel | The turns that the town's `travel_turns` lists for the dungeon |
 
-The odometer counts movement in thirds of a foot. An unexplored cell costs 30 units and an explored cell 10, which is exactly the SRD's rule that a party moves three times as fast through familiar areas. An action that costs a turn moves the clock on to the next turn boundary, which takes in any partial move. Locked by `test_exploration.py::TestTimeCostCensus` and `TestOdometer`.
+The odometer counts movement in thirds of a foot. An unexplored cell costs 30 units and an explored cell 10, which is exactly the SRD's rule that a party moves three times as fast through familiar areas. An action that costs a turn moves the clock on to the next turn boundary, which takes in any partial move. A referee's `AdvanceTime` isn't an action that costs a turn: it moves the clock by exactly the span it names, so one turn from round 61 ends at round 121. Locked by `test_exploration.py::TestTimeCostCensus`, `TestOdometer`, and `test_advance_time_span.py`.
 
 ### Rest, fatigue, sleep, and provisions
 

@@ -114,7 +114,7 @@ from osrlib.core._params import _flag_param
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
-from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
+from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, TURNS_PER_DAY, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, Condition, EffectsLedger
 from osrlib.core.events import (
@@ -3675,10 +3675,21 @@ def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[li
     if command.unit is TimeUnit.ROUND:
         events = session.advance_rounds(command.n)
     else:
-        turns = command.n * (1 if command.unit is TimeUnit.TURN else 144)
-        # Referee time passes with full bookkeeping but no wandering-monster checks,
-        # because the referee decides what walks in.
-        events, _ = session.advance_turns(turns, field=False)
+        # Referee time passes with full bookkeeping but no wandering-monster checks, because the referee decides what
+        # walks in. The span is exactly `n` of the unit from wherever the clock stands. It goes in steps that end on
+        # turn boundaries, as the turn-by-turn path does, so a clock on a boundary advances exactly as that path would,
+        # and a clock partway through a turn finishes that turn, advances the whole turns, and ends the same distance
+        # into a turn as it started.
+        turns = command.n * (1 if command.unit is TimeUnit.TURN else TURNS_PER_DAY)
+        offset = session.clock.rounds % ROUNDS_PER_TURN
+        events = []
+        if turns and offset:
+            events.extend(session.advance_rounds(ROUNDS_PER_TURN - offset))
+            turns -= 1
+        for _ in range(turns):
+            events.extend(session.advance_rounds(ROUNDS_PER_TURN))
+        if offset and command.n:
+            events.extend(session.advance_rounds(offset))
     events.append(TimeAdvancedEvent(n=command.n, unit=command.unit.value, rounds_total=session.clock.rounds))
     return [], events
 

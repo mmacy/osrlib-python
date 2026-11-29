@@ -5619,6 +5619,10 @@ class AdvanceTime(Command):
     wandering-monster checks for it, because the referee decides on encounters, and the time
     doesn't count toward the party's rest.
 
+    The clock moves by exactly `n` of `unit` from wherever it stands. A turn is 60 rounds and a day 8,640, so one turn
+    sent at round 61 ends at round 121, partway through a turn, as it started. This differs from the commands that
+    cost a turn, such as [`Search`][osrlib.crawl.commands.Search], which first finish the turn in progress.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
 
