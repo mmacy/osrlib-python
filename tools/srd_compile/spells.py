@@ -703,6 +703,26 @@ _SPELL_MECHANICS: dict[str, dict[str, list[dict[str, object]]]] = {
             ),
         ],
     },
+    # --- doors: the session applies a `door` effect to the door the cast names --------------------
+    "knock": {
+        "modes": [
+            _mode("cast", targeting={"mode": "single"}, effect={"kind": "door", "params": {"door_effect": "knock"}}),
+        ],
+    },
+    "hold_portal": {
+        "modes": [
+            _mode(
+                "cast", targeting={"mode": "single"}, effect={"kind": "door", "params": {"door_effect": "hold_portal"}}
+            ),
+        ],
+    },
+    "wizard_lock": {
+        "modes": [
+            _mode(
+                "cast", targeting={"mode": "single"}, effect={"kind": "door", "params": {"door_effect": "wizard_lock"}}
+            ),
+        ],
+    },
     "dispel_magic": {
         "modes": [
             _mode(

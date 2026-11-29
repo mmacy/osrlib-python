@@ -176,13 +176,6 @@
     }
   },
   {
-    "id": "hold_portal",
-    "reason": "manual_target: Range: 10’. The page says: 'Magically prevents a portal (e.g. door, gate, etc.) from being opened.' It names a door or gate, an object.",
-    "set": {
-      "modes.0.manual_target": "object_or_place"
-    }
-  },
-  {
     "id": "insect_plague",
     "reason": "manual_target: Range: 480’. The page says: 'Movement: 20’ per round. While the swarm is within range, the caster is able to direct its movements.' The caster places and directs the swarm within range, at a place. The page could be read either way, so osrlib takes the reading that has a client offer a target list.",
     "set": {
@@ -194,13 +187,6 @@
     "reason": "manual_target: Range: Summoned to caster’s presence. The page says: 'An invisible stalker (see below) is summoned to the caster’s presence and magically bound to perform a mission of the caster’s choosing.' The stalker appears beside the caster, and nothing is named.",
     "set": {
       "modes.0.manual_target": "none"
-    }
-  },
-  {
-    "id": "knock",
-    "reason": "manual_target: Range: 60’. The page says: 'Causes locked, barred, secured, or stuck doors, gates, chests, and so forth to open.' It names a door or a chest, an object.",
-    "set": {
-      "modes.0.manual_target": "object_or_place"
     }
   },
   {
@@ -443,13 +429,6 @@
     "reason": "manual_target: Range: 240’. The page says: 'An invisible, magical eye is conjured that allows the caster to see at a distance.' The page names nothing the eye appears at, and the caster then moves it within range.",
     "set": {
       "modes.0.manual_target": "none"
-    }
-  },
-  {
-    "id": "wizard_lock",
-    "reason": "manual_target: Range: 10’. The page says: 'A wizard lock spell magically locks a door, gate, similar portal, or any item that has a lock.' It names a door or an item, an object.",
-    "set": {
-      "modes.0.manual_target": "object_or_place"
     }
   },
   {

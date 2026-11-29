@@ -232,6 +232,7 @@ __all__ = [
     "CastContext",
     "CastResult",
     "CasterProfile",
+    "DOOR_EFFECTS",
     "DurationSpec",
     "EFFECT_KINDS",
     "MAGIC_STREAM",
@@ -282,7 +283,7 @@ draws around it have changed, and the reverse. Draws made for an attached effect
 """
 
 EFFECT_KINDS = frozenset(
-    {"damage", "heal", "cure", "condition", "modifiers", "kill", "restore_life", "dispel", "attach_only"}
+    {"damage", "heal", "cure", "condition", "modifiers", "kill", "restore_life", "dispel", "attach_only", "door"}
 )
 """The effect kinds osrlib can resolve when a spell is cast.
 
@@ -302,7 +303,22 @@ osrlib's resolution code, so a new kind needs a change to osrlib, not only new d
 - `kill`: casting kills each target, as for *death spell* and *disintegrate*.
 - `restore_life`: casting brings a dead character back, as for *raise dead*.
 - `dispel`: casting releases magical effects, as for *dispel magic*.
+- `door`: casting acts on a door, as for *knock*, *hold portal*, and *wizard lock*. Each target is a door reference,
+  a location string that starts with `door:`, as [`door_ref`][osrlib.crawl.dungeon.door_ref] in the crawl builds it.
+  The kernel counts each target as affected and changes nothing, and a crawl session applies the effect that the
+  `door_effect` param names to the door's state. Outside a session, you apply it yourself.
 """
+
+DOOR_EFFECTS = frozenset({"knock", "hold_portal", "wizard_lock"})
+"""The values of a `door` effect's `door_effect` param, which say what a crawl session does to the door.
+
+- `knock`: open the door, whether it's locked, stuck, or held, as *knock* does.
+- `hold_portal`: hold the door shut for the spell's duration, as *hold portal* does.
+- `wizard_lock`: lock the door by magic for good, as *wizard lock* does.
+"""
+
+_DOOR_REF_PREFIX = "door:"
+"""The start of a door reference, the target of a `door` effect."""
 
 
 class DurationSpec(_Model):
@@ -742,6 +758,7 @@ class SpellEffect(_Model):
     - `kill`: `permanent` and `destroy_equipment` are flags.
     - `dispel`: `survival_pct_per_level` is a whole number.
     - `restore_life`: `days_per_level_above` and `weakness_days` are whole numbers.
+    - `door`: `door_effect` is required and is one of [`DOOR_EFFECTS`][osrlib.core.spells.DOOR_EFFECTS].
     - A missile mode, whose targeting is `up_to_n` and whose params have `missiles_base`: `missiles_base`,
       `missiles_step`, and `missiles_per_levels` are whole numbers, and `missiles_per_levels` isn't 0, because
       the missile count divides by it. The count can't fall below 1 at any caster level, so `missiles_base` is at
@@ -772,10 +789,10 @@ class ManualTarget(_StrEnum):
     - `caster`: the caster alone, as *read magic* and *commune* do. Send no targets.
     - `creature`: a creature, as *remove curse* and *know alignment* do. Offer the creatures the party can act on,
       the caster included, and send the chosen ids in `targets` so the referee sees who the caster named.
-    - `object_or_place`: a thing or a place, such as a door for *knock* or a patch of ground for *wall of stone*.
-      The session can name a place by a cell reference in the form that
-      [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds, and nothing smaller, so offer cells, or no target and a
-      note for the referee.
+    - `object_or_place`: a thing or a place, such as a patch of ground for *wall of stone*. The session can name a
+      place by a cell reference in the form that [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds, or a door by a
+      door reference in the form that [`door_ref`][osrlib.crawl.dungeon.door_ref] builds, so offer those, or no
+      target and a note for the referee.
 
     The values stay fixed within a `schema_version`, the version stamp of the saved format.
     """
@@ -2386,6 +2403,8 @@ def validate_cast(
       location. A cure mode that ends only conditions, such as *cure disease*'s, needs a creature,
       and so does a mode whose targeting sets
       [`creatures_only`][osrlib.core.spells.TargetingSpec.creatures_only], such as *fly*'s.
+    - Each target is a door reference when the mode's effect is a `door` effect, such as *knock*'s. A door
+      reference is a location string that starts with `door:`.
     - The target is in range, but only when the context gives a distance. A reversed cast is checked
       against the reverse's own range when it has one, such as *cause fear*'s 120'.
 
@@ -2425,8 +2444,9 @@ def validate_cast(
         are `magic.cast.caster_incapacitated`, `magic.cast.caster_restrained`,
         `magic.cast.anti_magic_shell`, `magic.cast.not_reversible`, `magic.cast.unknown_mode`,
         `magic.cast.not_memorized`, `magic.cast.target_count`,
-        `magic.cast.target_must_be_creature`, and `magic.cast.out_of_range`. The params of
-        `magic.cast.target_must_be_creature` are `spell`, `mode`, and the location in `target`.
+        `magic.cast.target_must_be_creature`, `magic.cast.target_must_be_door`, and `magic.cast.out_of_range`. The
+        params of `magic.cast.target_must_be_creature` are `spell`, `mode`, and the location in `target`, and those of
+        `magic.cast.target_must_be_door` are `spell`, `mode`, and the id or location in `target`.
 
     Examples:
         ```python
@@ -2537,6 +2557,15 @@ def validate_cast(
             )
             for target in targets
             if isinstance(target, str)
+        )
+    if spell_mode.effect is not None and spell_mode.effect.kind == "door":
+        rejections.extend(
+            Rejection(
+                code="magic.cast.target_must_be_door",
+                params={"spell": spell.id, "mode": mode, "target": _target_ref(target)},
+            )
+            for target in targets
+            if not (isinstance(target, str) and target.startswith(_DOOR_REF_PREFIX))
         )
     if context.distance_feet is not None:
         maximum = _max_range_feet(spell, caster.level, reversed=reversed)
@@ -3734,6 +3763,12 @@ def _check_restore_life_params(spell_id: str, effect: SpellEffect) -> None:
     _whole_number_param(effect.params, "weakness_days", 14)
 
 
+def _check_door_params(spell_id: str, effect: SpellEffect) -> None:
+    value = effect.params.get("door_effect")
+    if value not in DOOR_EFFECTS:
+        raise ValueError(f"door_effect must be one of {sorted(DOOR_EFFECTS)}, got {value!r}")
+
+
 _SPELL_EFFECT_PARAM_CHECKS: dict[str, Callable[[str, SpellEffect], None]] = {
     "damage": _check_damage_params,
     "heal": _check_heal_params,
@@ -3744,6 +3779,7 @@ _SPELL_EFFECT_PARAM_CHECKS: dict[str, Callable[[str, SpellEffect], None]] = {
     "kill": _check_kill_params,
     "dispel": _check_dispel_params,
     "restore_life": _check_restore_life_params,
+    "door": _check_door_params,
 }
 """The check of each effect kind's params, keyed by kind, for an automated mode.
 
@@ -3810,6 +3846,10 @@ def _resolve_effect(
         _resolve_kill(caster, mode, selected, state, stream, ruleset)
     elif kind == "dispel":
         _resolve_dispel(caster, mode, selected, state, ledger, registry, stream)
+    elif kind == "door":
+        # The session applies the door effect. `validate_cast` has checked that every target is a door reference.
+        for target in selected:
+            state.affect(target)
     elif kind == "restore_life":
         _resolve_restore_life(
             caster,

@@ -468,6 +468,29 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.door.pick_failed": lambda event: (
         f"{event.character_id} fails to pick the lock of the door {event.direction} of ({event.x}, {event.y})."
     ),
+    "exploration.door.knocked": lambda event: (
+        f"{event.character_id} casts knock, and the door {event.direction} of ({event.x}, {event.y}) opens."
+    ),
+    "exploration.door.held": lambda event: (
+        (f"{event.character_id} holds" if event.character_id else "Magic holds")
+        + f" the door {event.direction} of ({event.x}, {event.y}) shut."
+    ),
+    "exploration.door.hold_broken": lambda event: (
+        f"{event.character_id} forces the held door {event.direction} of ({event.x}, {event.y}) open."
+    ),
+    "exploration.door.hold_ended": lambda event: (
+        f"The hold on the door {event.direction} of ({event.x}, {event.y}) ends."
+    ),
+    "exploration.door.wizard_locked": lambda event: (
+        (f"{event.character_id} locks" if event.character_id else "Magic locks")
+        + f" the door {event.direction} of ({event.x}, {event.y}) with a wizard lock."
+    ),
+    "exploration.door.wizard_lock_passed": lambda event: (
+        f"{event.character_id} passes the wizard lock on the door {event.direction} of ({event.x}, {event.y})."
+    ),
+    "exploration.door.wizard_lock_lifted": lambda event: (
+        f"The wizard lock on the door {event.direction} of ({event.x}, {event.y}) is lifted."
+    ),
     "exploration.listen.heard": lambda event: (
         f"{event.character_id} hears something beyond the {event.direction} door."
     ),

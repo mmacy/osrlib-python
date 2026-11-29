@@ -32,11 +32,14 @@
       "direction": "east",
       "discovered": null,
       "dungeon_id": "keep",
+      "held_turns": null,
+      "hold_caster_level": null,
       "level_number": 1,
       "open": true,
       "source": "trigger:portcullis-rises",
       "unlocked": null,
       "wedged": null,
+      "wizard_lock_level": null,
       "x": 2,
       "y": 0
     },
@@ -294,11 +297,17 @@
     "doors": {
       "keep:1:3,0:west": {
         "discovered": false,
+        "held_until_round": null,
+        "hold_caster_level": null,
+        "known_held": false,
         "known_not_locked": false,
+        "known_wizard_locked": false,
         "open": true,
         "opened_by_party": false,
         "unlocked": false,
-        "wedged": false
+        "wedged": false,
+        "wizard_lock_caster_id": null,
+        "wizard_lock_level": null
       }
     },
     "fired_triggers": [

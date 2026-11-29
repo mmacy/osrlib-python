@@ -380,13 +380,15 @@ class DoorEvent(Event):
     [`CloseDoor`][osrlib.crawl.commands.CloseDoor],
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
     [`PickLock`][osrlib.crawl.commands.PickLock], and
-    [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor]. A door the party opened swings shut
+    [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor], and by a [`CastSpell`][osrlib.crawl.commands.CastSpell] or a
+    scroll read of *knock*, *hold portal*, or *wizard lock* at a door. A door the party opened swings shut
     once the party walks away from it, unless it's wedged, so a command that moves the
     party, like [`MoveParty`][osrlib.crawl.commands.MoveParty],
     [`UseStairs`][osrlib.crawl.commands.UseStairs], or
     [`TravelToTown`][osrlib.crawl.commands.TravelToTown], can emit it too. A referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] emits it at referee visibility
-    when it opens or closes a door, because the party didn't see that happen.
+    when it opens or closes a door, or places or removes a hold or a wizard lock, because the party didn't see that
+    happen.
 
     A door belongs to the edge between two cells, so you can refer to the same door from
     either side. Redraw the door from `x`, `y`, and `direction` rather than keeping your
@@ -404,12 +406,25 @@ class DoorEvent(Event):
             "exploration.door.unlocked",
             "exploration.door.not_locked",
             "exploration.door.pick_failed",
+            "exploration.door.knocked",
+            "exploration.door.held",
+            "exploration.door.hold_broken",
+            "exploration.door.hold_ended",
+            "exploration.door.wizard_locked",
+            "exploration.door.wizard_lock_passed",
+            "exploration.door.wizard_lock_lifted",
         }
     )
     """`exploration.door.opened` and `.closed` for the plain cases, `.forced` for a door shouldered open and `.stuck`
     for the attempt that failed, `.unlocked` for a lock picked, `.pick_failed` for a pick that left the lock shut,
     `.not_locked` for a thief's pick that found the door has no lock, `.wedged` for a door spiked in place, and
-    `.swung_shut` for a door the party opened closing behind it."""
+    `.swung_shut` for a door the party opened closing behind it.
+
+    The door spells have their own codes: `.knocked` for a door a *knock* opened, `.held` for a *hold portal* cast on
+    it, `.wizard_locked` for a *wizard lock* cast on it, `.wizard_lock_passed` for a member who passed a wizard lock
+    while opening the door, and `.hold_broken` for a member who forced a held door open. A referee's `SetDoorState`
+    emits `.held` and `.wizard_locked` when it places a hold or a wizard lock, and `.hold_ended` and
+    `.wizard_lock_lifted` when it removes one."""
 
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
@@ -425,10 +440,12 @@ class DoorEvent(Event):
     """Which side of that cell the door is on, as a lowercase
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
-    """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none.
-    `None` for the other codes, where the party acts as one or nobody acts."""
+    """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
+    who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. `None`
+    for the other codes, where the party acts as one or nobody acts."""
     narrative: str | None = None
-    """The success text the author wrote on the door's gate, when opening the door passed one, or
+    """The success text the author wrote on the door's gate, when opening the door passed one, on an `.opened`,
+    `.forced`, `.knocked`, or `.hold_broken` event, or
     `None`. The author wrote this text, not the engine, and
     [`format_message`][osrlib.messages.format_message] adds it after the line it builds from the
     code."""

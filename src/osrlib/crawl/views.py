@@ -154,7 +154,7 @@ from osrlib.core.spells import (
     minimum_caster_level,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl._doors import _door_reading, _listen_rejections, _pick_lock_rejections
+from osrlib.crawl._doors import _door_reading, _held, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _area_handle,
     _authored_feature_id,
@@ -787,6 +787,22 @@ class EdgeView(_Model):
     door_wedged: bool | None = None
     """Whether the door has been wedged with an iron spike. `None` on an edge that is not
     a door."""
+    door_held: bool | None = None
+    """Whether a *hold portal* that the party knows of holds the door shut now. `None` on an edge that is not a door.
+
+    It's true while the hold lasts on a door that a party member cast *hold portal* at. A hold that a referee set with
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] stays `False`, because the party doesn't know of it. A held
+    door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and [`ForceDoor`][osrlib.crawl.commands.ForceDoor]
+    with `exploration.door.held`, except a `ForceDoor` by a member at least 3 levels above the hold's caster, which
+    breaks the hold. A *knock* ends the hold and opens the door. A `PlayerView` that osrlib 2.16.0 or earlier built
+    validates with it `None`."""
+    door_wizard_locked: bool | None = None
+    """Whether a *wizard lock* that the party knows of locks the door. `None` on an edge that is not a door.
+
+    The party knows of the lock when a party member cast it, or when a member passed it while opening the door. A
+    wizard lock that the adventure wrote, or that a referee set, stays `False` until then, so the view of such a door
+    is the view of a locked door. A *knock* opens the door and leaves the lock, so it's still true once the door is
+    shut. A `PlayerView` that osrlib 2.16.0 or earlier built validates with it `None`."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
     """The state of a room trap the party knows of beyond this edge, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
@@ -1871,8 +1887,8 @@ class SpellModeView(_Model):
       `caster`.
     - `creature`: offer the creatures the party can act on, the caster included, as for *remove curse* or
       *know alignment*.
-    - `object_or_place`: the usage is aimed at a thing or a place, such as a door for *knock*. A target can be a cell
-      reference, as `accepts_cells` says, and nothing smaller, so offer cells or let the player send no target.
+    - `object_or_place`: the usage is aimed at a thing or a place, such as a patch of ground for *wall of stone*. A
+      target can be a cell reference, as `accepts_cells` says, so offer cells or let the player send no target.
     - `None`: for every usage that osrlib resolves, whose `targeting` says who it affects, and for a manual usage of a
       spell an adventure bundles whose author didn't say. Offer a target list for such a manual usage.
 
@@ -1925,7 +1941,23 @@ class SpellModeView(_Model):
     """Whether a target may be a cell reference in the `cell:{dungeon}:{level}:{x},{y}` form that
     [`cell_ref`][osrlib.crawl.dungeon.cell_ref] builds, for a usage that affects a place, such as *light*'s
     `illuminate` or *web*. A usage that works only on creatures, such as one that allows a saving throw or deals
-    damage, has `False`, and the session refuses a cell reference for it with `magic.cast.target_must_be_creature`."""
+    damage, has `False`, and the session refuses a cell reference for it with `magic.cast.target_must_be_creature`. A
+    usage whose `accepts_doors` is true has `False` too."""
+    accepts_doors: bool = False
+    """Whether the usage's one target is a door reference, in the `door:{dungeon}:{level}:{x},{y}:{side}` form that
+    [`door_ref`][osrlib.crawl.dungeon.door_ref] builds. It's true for *knock*, *hold portal*, and *wizard lock*, which
+    act on the door's state, and false for every other usage.
+
+    Offer the closed doors on the sides of the party's cell that the player view shows, in
+    [`ExploredLevelView.edges`][osrlib.crawl.views.ExploredLevelView.edges], and send the chosen one as the only
+    target. The session refuses a cast with no target with `magic.cast.target_count`, one at a creature or a cell with
+    `magic.cast.target_must_be_door`, one at a door that isn't on a side of the party's cell, or that the party
+    doesn't know of, with `magic.cast.unknown_target`, and one at an open door with `exploration.door.already_open`. A
+    *knock* at a door whose gate the party doesn't meet gets `exploration.door.gate_refused`. A battle declaration
+    can't name a door, so these usages are cast outside a battle, with [`CastSpell`][osrlib.crawl.commands.CastSpell]
+    or a scroll read with [`UseItem`][osrlib.crawl.commands.UseItem]. Every refusal comes before the copy or the
+    scroll is spent. An automated usage whose `accepts_doors` is false refuses a door reference with
+    `magic.cast.unknown_target`."""
     target_group: Literal["none", "optional", "required"] = "none"
     """Whether a battle `cast` declaration of the usage names a group in
     [`target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id].
@@ -3206,7 +3238,8 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
 
     The counts mirror `validate_cast`: a `self` usage takes no target, a `single` usage one, a missile usage exactly
     `_missile_count` at the caster's level, and an `up_to_n` usage with an effect or an `hd_budget` usage at least one.
-    `accepts_cells` is the inverse of `_needs_creatures`, and `target_group` follows `battle._cast_targets`, which
+    `accepts_cells` is the inverse of `_needs_creatures` for a usage without a `door` effect, `accepts_doors` is true
+    for a usage with one, and `target_group` follows `battle._cast_targets`, which
     takes an `area` usage's targets from its group, and an `hd_budget` usage's from its group when the declaration
     names no targets.
 
@@ -3232,6 +3265,7 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
         )
         least = 1 if targeting is TargetingMode.SINGLE or counted else 0
         most = {TargetingMode.SELF: 0, TargetingMode.SINGLE: 1}.get(targeting) if targeting is not None else None
+        door = mode.effect is not None and mode.effect.kind == "door"
         target_group: Literal["none", "optional", "required"] = "none"
         if targeting in (TargetingMode.AREA, TargetingMode.HD_BUDGET):
             target_group = "optional"
@@ -3246,7 +3280,8 @@ def _spell_mode_views(session, spell: SpellTemplate, *, reversed: bool) -> tuple
                 max_targets=most,
                 one_target_per_missile=per_missile,
                 scroll_missile_count=scroll_missiles,
-                accepts_cells=not _needs_creatures(mode),
+                accepts_cells=not _needs_creatures(mode) and not door,
+                accepts_doors=door,
                 target_group=target_group,
             )
         )
@@ -3725,6 +3760,10 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                         kind="door",
                         door_open=door_open,
                         door_wedged=bool(state.wedged) if state is not None else False,
+                        door_held=state is not None and state.known_held and _held(session, state),
+                        door_wizard_locked=state is not None
+                        and state.known_wizard_locked
+                        and state.wizard_lock_level is not None,
                         trap_state=trap_state,
                         **doors.get(key_text, {}),
                     )

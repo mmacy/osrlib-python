@@ -185,7 +185,7 @@ assert parse_command({"command_type": "fly_party"}) is None
 
 from collections.abc import Mapping
 from functools import cache
-from typing import Annotated, ClassVar, Literal, Union
+from typing import Annotated, ClassVar, Literal, Self, Union
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
@@ -5071,10 +5071,10 @@ class SetDoorState(Command):
     """Referee: change the state of a door on any level of any dungeon.
 
     Use it when your game logic opens, closes, reveals, or unlocks a door, like a
-    lever that opens a portcullis. The door in the adventure document never changes. What
-    changes is its state in play: whether it stands open, is wedged, has been found, and has
-    been unlocked. A field you leave `None` leaves the current value unchanged. The door doesn't have
-    to be next to the party. This command is legal in every mode, `game_over` and
+    lever that opens a portcullis, or holds it or locks it by magic. The door in the adventure document never changes.
+    What changes is its state in play: whether it stands open, is wedged, has been found, has
+    been unlocked, and is held or wizard-locked. A field you leave `None` leaves the current value unchanged. The door
+    doesn't have to be next to the party. This command is legal in every mode, `game_over` and
     `victory` included.
 
     Modes:
@@ -5088,7 +5088,7 @@ class SetDoorState(Command):
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] at referee visibility when the
-        door opens or closes, and otherwise none.
+        door opens or closes, and one for each hold or wizard lock it places or removes, and otherwise none.
     """
 
     command_type: Literal["set_door_state"] = "set_door_state"
@@ -5122,6 +5122,29 @@ class SetDoorState(Command):
     """Whether the lock has been undone. `None` leaves it as it is. Setting it to `True` lets
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor] open a locked door without a thief picking the
     lock."""
+    held_turns: int | None = Field(default=None, ge=0, le=100_000)
+    """Hold the door shut for this many turns from now, as *hold portal* does, or `0` to end a hold. `None` leaves it
+    as it is. A held door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] with `exploration.door.held`, except a `ForceDoor` by a member at
+    least 3 levels above `hold_caster_level`. The party doesn't know of a hold you set, so the player view doesn't
+    show it. A new hold emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.held`, and ending
+    one emits `exploration.door.hold_ended`, both at referee visibility."""
+    hold_caster_level: int | None = Field(default=None, ge=1, le=36)
+    """The caster level of the hold that `held_turns` sets, from 1 to 36. `None` with a positive `held_turns` reads as
+    level 1. The session refuses it without a positive `held_turns`."""
+    wizard_lock_level: int | None = Field(default=None, ge=0, le=36)
+    """Lock the door by magic, as *wizard lock* does, with a caster of this level, or `0` to lift a wizard lock. `None`
+    leaves it as it is. A lock you set has no caster in the party, so only a magic-using member at least 3 levels
+    above this level passes it, and the party doesn't know of it until a member passes it. Setting a lock emits a
+    [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.wizard_locked`, and lifting one emits
+    `exploration.door.wizard_lock_lifted`, both at referee visibility. You can lift the lock an adventure wrote in
+    [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level]."""
+
+    @model_validator(mode="after")
+    def _hold_level_needs_a_hold(self) -> Self:
+        if self.hold_caster_level is not None and not self.held_turns:
+            raise ValueError("hold_caster_level needs a positive held_turns")
+        return self
 
 
 class SetTrapState(Command):

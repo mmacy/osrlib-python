@@ -8,8 +8,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
+from osrlib.core.clock import ROUNDS_PER_TURN
 from osrlib.core.events import Event
 from osrlib.core.items import _item_name_fields
+from osrlib.core.spells import caster_profile
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _door_trap_check
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
@@ -18,15 +20,18 @@ from osrlib.crawl._party_location import _area_ref, _edge_ref, _level, _position
 from osrlib.crawl._party_members import _consume_item, _consumed_item_id, _find_item, _member_able
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import CloseDoor, ForceDoor, ListenAtDoor, OpenDoor, PickLock, WedgeDoor
-from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, step
+from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, door_ref, step
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, ItemConsumedEvent, ListenedEvent
 from osrlib.crawl.gates import first_holder
 
 
 def _seed(edge, state: DoorState) -> DoorState:
-    """Apply the authored `starts_open` to a fresh overlay entry."""
-    if edge.kind is EdgeKind.DOOR and edge.door.starts_open:
-        state.open = True
+    """Apply the authored `starts_open` and `wizard_lock_level` to a fresh overlay entry."""
+    if edge.kind is EdgeKind.DOOR:
+        if edge.door.starts_open:
+            state.open = True
+        if edge.door.wizard_lock_level is not None:
+            state.wizard_lock_level = edge.door.wizard_lock_level
     return state
 
 
@@ -42,7 +47,7 @@ def _new_door_state(adventure, ref: str) -> DoorState:
         ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
 
     Returns:
-        A new state, with `open` set when the door starts open.
+        A new state, with `open` set when the door starts open and `wizard_lock_level` set from the door's `DoorSpec`.
     """
     try:
         dungeon_id, level_number, cell, side = ref.rsplit(":", 3)
@@ -162,6 +167,67 @@ def _turn_key(session, direction: Direction, holder) -> list[Event]:
     return [DoorEvent(code="exploration.door.unlocked", x=x, y=y, direction=direction.value, character_id=holder.id)]
 
 
+def _held(session, state: DoorState) -> bool:
+    """Whether a *hold portal* holds the door now: the clock hasn't reached the round the hold ends."""
+    return state.held_until_round is not None and session.clock.rounds < state.held_until_round
+
+
+def _end_hold(state: DoorState) -> None:
+    """End the door's *hold portal*, as a *knock* or a member who breaks it does."""
+    state.held_until_round = None
+    state.hold_caster_level = None
+    state.known_held = False
+
+
+def _wizard_lock_passer(session, state: DoorState):
+    """The first living member in marching order who passes the door's *wizard lock*, or `None`.
+
+    The OSE SRD's *wizard lock* lets two kinds of character pass: "The caster: Can freely pass through any portals
+    locked by their own spell", and "Higher level casters: Magic-using characters 3 or more levels higher than the
+    caster of wizard lock may pass." A magic-using character is a member whose class casts arcane spells. A door with
+    no wizard lock returns `None`.
+    """
+    level = state.wizard_lock_level
+    if level is None:
+        return None
+    for member in session.party.living_members():
+        if state.wizard_lock_caster_id is not None and member.id == state.wizard_lock_caster_id:
+            return member
+        profile = caster_profile(member.definition)
+        if profile is not None and profile.kind == "arcane" and member.level >= level + 3:
+            return member
+    return None
+
+
+def _lock_refusal(session, edge, state: DoorState):
+    """The lock checks of `OpenDoor` and `ForceDoor`: `(refused, key_holder, passer)`.
+
+    The door's lock refuses while it's locked and no living member carries its key, and its *wizard lock* refuses
+    while no living member passes it. Both refuse with `exploration.door.locked`, so the party can't tell a wizard lock
+    from a lock by trying the door. The call reads only.
+    """
+    locked, holder = _lock_holder(session, edge, state)
+    if locked:
+        return True, None, None
+    if state.wizard_lock_level is None:
+        return False, holder, None
+    passer = _wizard_lock_passer(session, state)
+    return passer is None, holder, passer
+
+
+def _pass_wizard_lock(session, direction: Direction, passer) -> list[Event]:
+    """Record that `passer` passed the door's wizard lock, and return the event that says so."""
+    if passer is None:
+        return []
+    _materialize_door(session, direction).known_wizard_locked = True
+    x, y = _position(session)
+    return [
+        DoorEvent(
+            code="exploration.door.wizard_lock_passed", x=x, y=y, direction=direction.value, character_id=passer.id
+        )
+    ]
+
+
 def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list[Event]]:
     known = _known_door(session, command.direction)
     if known is None:
@@ -169,9 +235,11 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    locked, holder = _lock_holder(session, edge, state)
+    locked, holder, passer = _lock_refusal(session, edge, state)
     if locked:
         return [Rejection(code="exploration.door.locked")], []
+    if _held(session, state):
+        return [Rejection(code="exploration.door.held")], []
     if edge.door.stuck:
         return [Rejection(code="exploration.door.stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
@@ -182,6 +250,7 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
         return [Rejection(code="exploration.door.gate_refused", params=params)], []
     # The key turns first, and the toll is paid at the threshold: both events come before the door's event.
     events: list[Event] = _turn_key(session, command.direction, holder)
+    events.extend(_pass_wizard_lock(session, command.direction, passer))
     events.extend(_pay_toll(session, edge.door.requires))
     stored = _materialize_door(session, command.direction)
     stored.open = True
@@ -225,10 +294,16 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    locked, holder = _lock_holder(session, edge, state)
+    locked, holder, passer = _lock_refusal(session, edge, state)
     if locked:
         return [Rejection(code="exploration.door.locked")], []
-    if not edge.door.stuck:
+    breaks_hold = False
+    if _held(session, state):
+        # "Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort."
+        if state.hold_caster_level is None or member.level < state.hold_caster_level + 3:
+            return [Rejection(code="exploration.door.held")], []
+        breaks_hold = True
+    if not breaks_hold and not edge.door.stuck:
         return [Rejection(code="exploration.door.not_stuck")], []
     refusal = _gate_refusal(session, edge.door.requires)
     if refusal is not None:
@@ -249,6 +324,9 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     _learn_not_locked(edge, _materialize_door(session, command.direction))
     # The key turns before the member puts a shoulder to the door, so a failed attempt leaves the door unlocked.
     events: list[Event] = _turn_key(session, command.direction, holder)
+    events.extend(_pass_wizard_lock(session, command.direction, passer))
+    if breaks_hold:
+        return [], events + _break_hold(session, command, edge, member)
     check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     x, y = _position(session)
     if check.passed:
@@ -279,6 +357,34 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         DoorEvent(code="exploration.door.stuck", x=x, y=y, direction=command.direction.value, character_id=member.id)
     )
     return [], events
+
+
+def _break_hold(session, command: ForceDoor, edge, member) -> list[Event]:
+    """A member at least 3 levels above the hold's caster opens the held door with one round of effort.
+
+    The door opens, stuck or not, with no roll, and the hold ends, because the spell's one effect is to keep the door
+    from opening. The events are the toll, an `exploration.door.hold_broken` door event, the door's trap checks, and
+    the round's events.
+    """
+    events: list[Event] = _pay_toll(session, edge.door.requires)
+    stored = _materialize_door(session, command.direction)
+    stored.open = True
+    stored.opened_by_party = True
+    _end_hold(stored)
+    x, y = _position(session)
+    events.append(
+        DoorEvent(
+            code="exploration.door.hold_broken",
+            x=x,
+            y=y,
+            direction=command.direction.value,
+            character_id=member.id,
+            narrative=_gate_success(edge.door.requires),
+        )
+    )
+    events.extend(_door_trap_check(session, command.direction, triggerer=member))
+    events.extend(session.advance_rounds(1))
+    return events
 
 
 def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], list[Event]]:
@@ -422,6 +528,8 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
     if known is None:
         return (Rejection(code="exploration.door.no_door", params={"direction": direction.value}),), {}
     edge, state = known
+    if state.known_wizard_locked and state.wizard_lock_level is not None:
+        return (Rejection(code="exploration.lock.wizard_locked"),), {}
     # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, or the party
     # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked.
     # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party` and a referee can't
@@ -489,6 +597,26 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
         return list(rejections), []
     x, y = _position(session)
     edge = _level(session).edge(_position(session), command.direction)
+    if _door_state(session, command.direction).wizard_lock_level is not None:
+        # A thief can't pick a wizard lock: the OSE SRD's page lists the ways past one, and open locks isn't among
+        # them. The party hasn't learned of the lock, or the check would have refused, so the attempt reads as any
+        # failed pick: it spends the turn and locks the thief out of this door until they gain a level. Nothing is
+        # rolled, because no roll could open it.
+        session.dungeon_state.lock_failures.setdefault(_edge_ref(session, command.direction), {})[member.id] = (
+            member.level
+        )
+        events: list[Event] = [
+            DoorEvent(
+                code="exploration.door.pick_failed",
+                x=x,
+                y=y,
+                direction=command.direction.value,
+                character_id=member.id,
+            )
+        ]
+        turn_events, _ = _spend_turn(session)
+        events.extend(turn_events)
+        return [], events
     if not edge.door.locked:
         # The check counted the door as locked because the party hadn't learned otherwise. The thief finds no lock,
         # with no roll and no time spent, as the refusal of a door known to have none costs nothing.
@@ -534,3 +662,119 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     turn_events, _ = _spend_turn(session)
     events.extend(turn_events)
     return [], events
+
+
+def _spell_door(session, target_ref: str) -> Direction | None:
+    """The side of the party's cell that a spell's door reference names, or `None` when it names no door there.
+
+    A reference names a door when it's the [`door_ref`][osrlib.crawl.dungeon.door_ref] of a door on a side of the
+    party's cell that the party knows of, so an undiscovered secret door gets the answer that blank wall gets. The
+    reach is the party's cell, as for the door commands, which keeps *hold portal* and *wizard lock* within their 10'
+    and *knock* within its 60'. The call reads only.
+    """
+    location = session.dungeon_state.location
+    if location.kind != "dungeon" or location.dungeon_id is None or location.level_number is None:
+        return None
+    position = _position(session)
+    for direction in Direction:
+        if door_ref(location.dungeon_id, location.level_number, position, direction) != target_ref:
+            continue
+        return direction if _known_door(session, direction) is not None else None
+    return None
+
+
+def _door_spell_rejections(session, spell_mode, targets) -> list[Rejection]:
+    """Why the session refuses a cast's door targets now, checked after `validate_cast` and before the copy is spent.
+
+    A door effect, as *knock*'s, *hold portal*'s, and *wizard lock*'s, acts on a closed door, so a target door that
+    stands open gets `exploration.door.already_open`. A *knock* opens the door, so it gets the door's gate check last,
+    as [`OpenDoor`][osrlib.crawl.commands.OpenDoor] does, and a gate the party doesn't meet refuses the cast with
+    `exploration.door.gate_refused`. An automated usage with any other effect can't act on a door, so a door reference
+    among its targets gets `magic.cast.unknown_target`. A manual usage records whatever it's given. The call reads
+    only.
+    """
+    effect = spell_mode.effect
+    if effect is None or effect.kind != "door":
+        if spell_mode.manual:
+            return []
+        return [
+            Rejection(code="magic.cast.unknown_target", params={"target": target})
+            for target in targets
+            if isinstance(target, str) and target.startswith("door:")
+        ]
+    rejections: list[Rejection] = []
+    for target in targets:
+        direction = _spell_door(session, target)
+        if direction is None:  # unreachable: `_named_spell_target` resolved it
+            continue
+        edge, state = _known_door(session, direction) or (None, None)
+        if edge is None or state is None:
+            continue
+        if state.open:
+            rejections.append(Rejection(code="exploration.door.already_open"))
+            continue
+        if effect.params.get("door_effect") == "knock":
+            refusal = _gate_refusal(session, edge.door.requires)
+            if refusal is not None:
+                params: dict[str, int | str | tuple[int | str, ...]] = {"direction": direction.value}
+                if refusal:
+                    params["refusal"] = refusal
+                rejections.append(Rejection(code="exploration.door.gate_refused", params=params))
+    return rejections
+
+
+def _door_spell_outcome(session, door_effect: str, caster_id: str, caster_level: int, target_ref: str) -> list[Event]:
+    """Apply a cast's door effect to the door `target_ref` names, and return the events.
+
+    - *Knock* opens the door. The OSE SRD's page: "Causes locked, barred, secured, or stuck doors, gates, chests, and
+      so forth to open." A lock is unlocked, as a picked lock is, and a *hold portal* ends ("A knock spell opens the
+      held portal instantly"). A *wizard lock* stays, because "Bypassing does not destroy a wizard lock", so it
+      applies again once the door shuts. A stuck door is stuck again once it shuts, as a forced one is. The door
+      counts as opened by the party, so it swings shut behind it, and its gate's toll is paid and its trap checks run
+      as for an `OpenDoor`.
+    - *Hold portal* holds the door shut for 2d6 turns, rolled on the effects stream, the stream that rolls spell
+      durations.
+    - *Wizard lock* locks the door by magic for good, with the caster's id and level.
+    """
+    direction = _spell_door(session, target_ref)
+    if direction is None:  # unreachable: `_door_spell_rejections` passed the target
+        return []
+    edge = _level(session).edge(_position(session), direction)
+    stored = _materialize_door(session, direction)
+    x, y = _position(session)
+    events: list[Event] = []
+    if door_effect == "knock":
+        events.extend(_pay_toll(session, edge.door.requires))
+        stored.open = True
+        stored.opened_by_party = True
+        if edge.door.locked:
+            stored.unlocked = True
+        _end_hold(stored)
+        events.append(
+            DoorEvent(
+                code="exploration.door.knocked",
+                x=x,
+                y=y,
+                direction=direction.value,
+                character_id=caster_id,
+                narrative=_gate_success(edge.door.requires),
+            )
+        )
+        events.extend(_door_trap_check(session, direction))
+        return events
+    if door_effect == "hold_portal":
+        from osrlib.core.dice import roll
+        from osrlib.core.effects import EFFECTS_STREAM
+
+        turns = roll("2d6", session.streams.get(EFFECTS_STREAM)).total
+        stored.held_until_round = session.clock.rounds + turns * ROUNDS_PER_TURN
+        stored.hold_caster_level = caster_level
+        stored.known_held = True
+        code = "exploration.door.held"
+    else:
+        stored.wizard_lock_level = caster_level
+        stored.wizard_lock_caster_id = caster_id
+        stored.known_wizard_locked = True
+        code = "exploration.door.wizard_locked"
+    events.append(DoorEvent(code=code, x=x, y=y, direction=direction.value, character_id=caster_id))
+    return events

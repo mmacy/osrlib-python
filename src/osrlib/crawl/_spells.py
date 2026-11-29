@@ -15,7 +15,7 @@ from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.creature import Creature
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
-from osrlib.core.events import Event, SavingThrowRolledEvent
+from osrlib.core.events import Event, SavingThrowRolledEvent, SpellCastEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -35,6 +35,7 @@ from osrlib.core.spells import (
     validate_cast,
 )
 from osrlib.core.validation import Rejection
+from osrlib.crawl._doors import _door_spell_outcome, _door_spell_rejections
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
@@ -221,6 +222,9 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
     )
     if cast_rejections:
         return cast_rejections, []
+    door_rejections = _door_spell_rejections(session, spell.mode(command.mode, reversed=command.reversed), targets)
+    if door_rejections:
+        return door_rejections, []
     result = cast_spell(
         member,
         spell,
@@ -274,7 +278,9 @@ with.
 """
 
 
-def _cast_outcomes(session, spell: SpellTemplate, result: CastResult, targets) -> list[Event]:
+def _cast_outcomes(
+    session, spell: SpellTemplate, result: CastResult, targets, *, caster_level: int | None = None
+) -> list[Event]:
     """Add to a resolved cast what the session does and the spell kernel doesn't, and return the events.
 
     Every cast in a session calls this once the kernel has resolved it, from memory or from a scroll, in a battle or
@@ -285,18 +291,32 @@ def _cast_outcomes(session, spell: SpellTemplate, result: CastResult, targets) -
       `_stationary_silence`).
     - *Remove curse* frees each member it targets from the cursed items they carry (see `_lift_curses`). The reversed
       spell, *curse*, frees nothing. `result.reversed` says which form the kernel cast.
+    - A `door` effect, as *knock*'s, *hold portal*'s, and *wizard lock*'s, acts on each door it targets (see
+      `_doors._door_spell_outcome`). The session knows the effect by its data, the `door_effect` param, so a spell an
+      adventure bundles with the same effect does the same. A door is a target only outside a battle, so only
+      `CastSpell` and a scroll read with `UseItem` reach this.
 
     Args:
         session: The session the cast happened in.
         spell: The spell that was cast.
         result: The kernel's result for the cast.
-        targets: The targets the cast was given, creatures and cell references.
+        targets: The targets the cast was given, creatures, cell references, and door references.
+        caster_level: The level the cast resolved at, for a scroll's spell, which resolves at the lowest level that
+            could cast it. `None` reads the caster's own level.
     """
     events = _stationary_silence(session, spell, result, targets)
     if spell.id in _REMOVE_CURSE_SPELL_IDS and not result.reversed:
         for target in targets:
             if getattr(target, "definition", None) is not None:
                 events.extend(_lift_curses(session, target))
+    effect = None if result.manual else spell.mode(result.mode, reversed=result.reversed).effect
+    if effect is not None and effect.kind == "door":
+        caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
+        level = caster_level if caster_level is not None else session.member(caster_id).level
+        door_effect = str(effect.params.get("door_effect"))
+        for target in targets:
+            if isinstance(target, str):
+                events.extend(_door_spell_outcome(session, door_effect, caster_id, level, target))
     return events
 
 

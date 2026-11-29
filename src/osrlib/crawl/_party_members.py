@@ -100,7 +100,9 @@ def _named_spell_target(
 ) -> tuple[Any, Any, Rejection | None]:
     """Resolve one target a spell or a scroll names, as a `(target, group, rejection)` triple.
 
-    A `cell:` reference resolves to itself when `_spell_cell` accepts it, and any other id to the creature
+    A `door:` reference resolves to itself outside a battle when `_doors._spell_door` finds the door it names on a side
+    of the party's cell. A `cell:` reference resolves to itself when `_spell_cell` accepts it, and any other id to the
+    creature
     `_spell_target` returns, with its encounter group. A reference or id that neither accepts gets
     `magic.cast.unknown_target`. A creature with the `invisible` condition can be refused too:
 
@@ -118,6 +120,13 @@ def _named_spell_target(
     Each rejection has the reference or id as `target`. The target and group are None when there's a rejection, and
     the group is None for a cell or a party member. The call reads state and takes no draw.
     """
+    if target_ref.startswith("door:"):
+        from osrlib.crawl._doors import _spell_door
+
+        # A battle names creatures and groups, so a door is a target only outside one.
+        if in_battle or _spell_door(session, target_ref) is None:
+            return None, None, Rejection(code="magic.cast.unknown_target", params={"target": target_ref})
+        return target_ref, None, None
     if target_ref.startswith("cell:"):
         if _spell_cell(session, target_ref) is None:
             return None, None, Rejection(code="magic.cast.unknown_target", params={"target": target_ref})

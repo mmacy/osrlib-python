@@ -123,8 +123,6 @@ TABLE = [
     ("know_alignment", "cast", False, ManualTarget.CREATURE),
     # Cure_Disease.md: "**Range:** 30’", "Kill green slime: This monster is killed instantly."
     ("cure_disease", "kill_green_slime", False, ManualTarget.CREATURE),
-    # Knock.md: "**Range:** 60’", "Causes locked, barred, secured, or stuck doors, gates, chests, and so forth to open."
-    ("knock", "cast", False, ManualTarget.OBJECT_OR_PLACE),
     # Wall_of_Stone.md: "**Range:** 60’", "A wall of solid rock appears."
     ("wall_of_stone", "cast", False, ManualTarget.OBJECT_OR_PLACE),
     # Silence_15’_Radius.md: "**Range:** 180’", "A 15’ radius area is rendered utterly silent."
@@ -147,7 +145,7 @@ def test_the_table_samples_every_classification():
 
 # ---------------------------------------------------------------------- the player view
 
-BOOK = ("read_magic", "detect_magic_mu", "hold_portal", "sleep")
+BOOK = ("read_magic", "detect_magic_mu", "ventriloquism", "sleep")
 
 
 def _view(game) -> PlayerView:
@@ -163,7 +161,7 @@ def test_the_view_shows_each_manual_usages_target_and_none_for_an_automated_usag
     assert shown == {
         "read_magic": [ManualTarget.CASTER],
         "detect_magic_mu": [ManualTarget.NONE],
-        "hold_portal": [ManualTarget.OBJECT_OR_PLACE],
+        "ventriloquism": [ManualTarget.OBJECT_OR_PLACE],
         "sleep": [None, None],
     }
     assert all(not mode.manual for mode in view.spell_modes["sleep"])

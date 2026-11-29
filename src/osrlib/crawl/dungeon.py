@@ -116,6 +116,7 @@ __all__ = [
     "ValuableSpec",
     "WanderingSpec",
     "cell_ref",
+    "door_ref",
     "edge_key",
     "edge_ref",
     "step",
@@ -315,6 +316,37 @@ def edge_ref(dungeon_id: str, level_number: int, position: Position, direction: 
     return f"{dungeon_id}:{level_number}:{edge_key(position, direction)}"
 
 
+def door_ref(dungeon_id: str, level_number: int, position: Position, direction: Direction) -> str:
+    """Return the target that names a door in a spell's `targets`, such as a cast of *knock*.
+
+    The reference is `"door:"` followed by the door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], so you get the same
+    reference from either side of the door. Send it in [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets]
+    or [`UseItem.targets`][osrlib.crawl.commands.UseItem.targets] for a spell usage whose
+    [`SpellModeView.accepts_doors`][osrlib.crawl.views.SpellModeView.accepts_doors] is true. The session accepts a
+    door on a side of the party's cell that the party knows of, outside a battle.
+
+    The format is `"door:{dungeon}:{level}:{x},{y}:{side}"`, like `"door:crypt:1:1,0:west"`.
+
+    Args:
+        dungeon_id: The dungeon's id.
+        level_number: The level's 1-based number.
+        position: The cell.
+        direction: Which of the cell's four edges.
+
+    Returns:
+        The door reference.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import Direction, door_ref
+
+        print(door_ref("crypt", 1, (0, 0), Direction.EAST))
+        # door:crypt:1:1,0:west
+        ```
+    """
+    return f"door:{edge_ref(dungeon_id, level_number, position, direction)}"
+
+
 def _level_key_parts(key: str) -> tuple[str, int]:
     """Return the dungeon id and the level number of a `"{dungeon}:{level}"` key of the explored and seen maps.
 
@@ -376,6 +408,7 @@ class DoorSpec(_Model):
         starts_open: Whether the door stands open at the start of the game.
         requires: A condition the party has to meet to open the door.
         key_item_id: The item that opens the door's lock.
+        wizard_lock_level: The level of the caster of a *wizard lock* on the door at the start of the game.
 
     Raises:
         ValueError: If `key_item_id` is set on a door that isn't `locked`.
@@ -447,6 +480,19 @@ class DoorSpec(_Model):
     door is the same whether or not the party carries its key, and a `PickLock` there rolls as at any locked door. A
     member who leaves the party with [`RemoveMember`][osrlib.crawl.commands.RemoveMember] can't take the key, as
     with an item a gate names."""
+
+    wizard_lock_level: int | None = Field(default=None, ge=1, le=36)
+    """The level of the caster of a *wizard lock* on the door at the start of the game, from 1 to 36, or `None` for a
+    door with no wizard lock. Any door can have one, with or without `locked`.
+
+    The OSE SRD's *wizard lock* "magically locks a door" for good. [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] refuse the door with `exploration.door.locked`, as they refuse a
+    locked door, unless a living member is a magic-using character, one whose class casts arcane spells, at least 3
+    levels above this level. A thief can't pick a wizard lock, and a *knock* opens the door without ending the lock.
+    The session copies the level into the door's
+    [`DoorState.wizard_lock_level`][osrlib.crawl.dungeon.DoorState.wizard_lock_level] the first time play touches the
+    door, so a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can lift it. The player view never
+    shows it until the party learns of the lock, as `DoorState.known_wizard_locked` describes."""
 
     @model_validator(mode="after")
     def _key_needs_a_lock(self) -> Self:
@@ -1942,6 +1988,12 @@ class DoorState(_Model):
         unlocked: Whether a locked door has been unlocked.
         opened_by_party: Whether the party opened it.
         known_not_locked: Whether the party has learned that a door with no lock isn't locked.
+        held_until_round: The game round at which a *hold portal* on the door ends.
+        hold_caster_level: The level of the caster of the *hold portal*.
+        known_held: Whether the party knows of the *hold portal*.
+        wizard_lock_level: The level of the caster of a *wizard lock* on the door.
+        wizard_lock_caster_id: The party member who cast the *wizard lock*.
+        known_wizard_locked: Whether the party knows of the *wizard lock*.
     """
 
     model_config = ConfigDict(validate_assignment=True)
@@ -1979,6 +2031,41 @@ class DoorState(_Model):
     `exploration.lock.not_locked` for every thief at the door. A save from osrlib 2.16.0 or earlier has no such field
     and loads with it false. The party still knows a door in such a save that it opened, because the pick-lock check
     also reads `opened_by_party`, so the save gives the same view as a replay of its command log."""
+
+    held_until_round: int | None = Field(default=None, ge=0)
+    """The game round, on the session clock's `rounds` count, at which a *hold portal* on the door ends, or `None` for
+    a door that has never been held. The door is held while the clock reads less than this. A cast of *hold portal*
+    sets it 2d6 turns ahead, rolled on the effects stream when the spell is cast, and a referee's
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets it with `held_turns`. A *knock*, a member who breaks the
+    hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], and a `SetDoorState` with `held_turns=0` end the hold
+    and set it back to `None`. A held door refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
+    `exploration.door.held`. A save from osrlib 2.16.0 or earlier loads with it `None`."""
+    hold_caster_level: int | None = Field(default=None, ge=1)
+    """The level of the caster of the *hold portal*, or `None` when the door isn't held. The OSE SRD's page says
+    "Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort", and
+    the session reads that as a member at least 3 levels above this level, who opens the door with `ForceDoor`."""
+    known_held: bool = False
+    """Whether the party knows of the *hold portal* on the door. A party member's cast sets it, and the session
+    sets it false again only when a referee's `SetDoorState` sets or ends a hold, because a hold the referee sets isn't
+    known. While the door is held and this is true,
+    [`EdgeView.door_held`][osrlib.crawl.views.EdgeView.door_held] is true."""
+    wizard_lock_level: int | None = Field(default=None, ge=1)
+    """The level of the caster of a *wizard lock* on the door, or `None` for a door with no wizard lock. The lock is
+    permanent. A party member's cast of *wizard lock* sets it, a door whose
+    [`DoorSpec.wizard_lock_level`][osrlib.crawl.dungeon.DoorSpec.wizard_lock_level] is set starts with it, and a
+    referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets or lifts it. A *knock* opens the door and
+    leaves the lock, which applies again once the door is shut. A save from osrlib 2.16.0 or earlier loads with it
+    `None`."""
+    wizard_lock_caster_id: str | None = None
+    """The id of the party member who cast the *wizard lock*, or `None` for a lock that the author wrote or the referee
+    set. That member passes the lock freely, as the OSE SRD's page says: "Can freely pass through any portals locked
+    by their own spell"."""
+    known_wizard_locked: bool = False
+    """Whether the party knows of the *wizard lock* on the door. A party member's cast sets it, and so does an
+    `OpenDoor` or `ForceDoor` in which a member passes the lock. Lifting the lock clears it. While the door is
+    wizard-locked and this is true, [`EdgeView.door_wizard_locked`][osrlib.crawl.views.EdgeView.door_wizard_locked]
+    is true and [`EdgeView.pick_lock_rejections`][osrlib.crawl.views.EdgeView.pick_lock_rejections] contains
+    `exploration.lock.wizard_locked` for every thief."""
 
     # `DungeonState.door` sets this hook on a state it returns for a door with no entry. Setting a field
     # calls the hook, which stores the state in `DungeonState.doors`. Reading the state never adds an entry.
@@ -2436,8 +2523,9 @@ class DungeonState(_Model):
 
         A new state starts from the door as you wrote it in its
         [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec], the same way as the entry the session's own
-        commands store. For a door whose `starts_open` is set, `open` reads `True`, and every other
-        field reads `False`. So setting one field changes only that field. For example,
+        commands store. For a door whose `starts_open` is set, `open` reads `True`, and a door whose
+        `wizard_lock_level` is set reads that level in `wizard_lock_level`. Every other field reads
+        its default, `False` or `None`. So setting one field changes only that field. For example,
         `door(ref).discovered = True` on a door that starts open stores an entry that is open and
         discovered, and the party can still walk through.
 

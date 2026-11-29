@@ -188,7 +188,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
+from osrlib.crawl.dungeon import DoorState, DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -3225,7 +3225,10 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
     edge = level.edge((command.x, command.y), command.direction)
     if edge.kind is not EdgeKind.DOOR:
         return [Rejection(code="session.command.no_door", params={"x": command.x, "y": command.y})], []
-    if command.open is command.wedged is command.discovered is command.unlocked is None:
+    if (
+        command.open is command.wedged is command.discovered is command.unlocked is None
+        and command.held_turns is command.wizard_lock_level is None
+    ):
         # A write with nothing to write is legal and does nothing at all: it must
         # not leave an overlay entry behind for an untouched door.
         return [], []
@@ -3256,7 +3259,41 @@ def _handle_set_door_state(session: GameSession, command: SetDoorState) -> tuple
             )
     if command.unlocked is not None:
         state.unlocked = command.unlocked
+    events.extend(_set_door_magic(session, command, state))
     return [], events
+
+
+def _set_door_magic(session: GameSession, command: SetDoorState, state: DoorState) -> list[Event]:
+    """Apply a `SetDoorState`'s hold and wizard lock, and return the referee events for each one placed or removed.
+
+    A hold or a lock the referee places isn't known to the party, and removing one clears what the party knew of it.
+    """
+
+    def event(code: str) -> DoorEvent:
+        return DoorEvent(
+            code=code, x=command.x, y=command.y, direction=command.direction.value, visibility=Visibility.REFEREE
+        )
+
+    events: list[Event] = []
+    if command.held_turns:
+        state.held_until_round = session.clock.rounds + command.held_turns * ROUNDS_PER_TURN
+        state.hold_caster_level = command.hold_caster_level or 1
+        state.known_held = False
+        events.append(event("exploration.door.held"))
+    elif command.held_turns == 0 and _doors._held(session, state):
+        _doors._end_hold(state)
+        events.append(event("exploration.door.hold_ended"))
+    if command.wizard_lock_level:
+        state.wizard_lock_level = command.wizard_lock_level
+        state.wizard_lock_caster_id = None
+        state.known_wizard_locked = False
+        events.append(event("exploration.door.wizard_locked"))
+    elif command.wizard_lock_level == 0 and state.wizard_lock_level is not None:
+        state.wizard_lock_level = None
+        state.wizard_lock_caster_id = None
+        state.known_wizard_locked = False
+        events.append(event("exploration.door.wizard_lock_lifted"))
+    return events
 
 
 def _current_trap_state(dungeon_state: DungeonState, ref: str) -> Literal["armed", "disarmed", "sprung"]:

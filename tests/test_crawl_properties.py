@@ -546,7 +546,16 @@ def test_the_group_view_has_exactly_the_reviewed_keys():
     assert set(EncounterGroupView.model_fields) == GROUP_VIEW_KEYS
 
 
-EDGE_VIEW_KEYS = {"kind", "door_open", "door_wedged", "trap_state", "listen_rejections", "pick_lock_rejections"}
+EDGE_VIEW_KEYS = {
+    "kind",
+    "door_open",
+    "door_wedged",
+    "door_held",
+    "door_wizard_locked",
+    "trap_state",
+    "listen_rejections",
+    "pick_lock_rejections",
+}
 """Every key an edge may have in the player view. A new key is a decision about what the players see."""
 
 MAP_FEATURE_VIEW_KEYS = {
