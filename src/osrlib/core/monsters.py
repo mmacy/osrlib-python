@@ -751,6 +751,8 @@ class MonsterAbility(_Model):
     - `"paralysis"`, `"poison"`, `"disease"`, `"petrification"`, and `"blindness"`, when a
       monster's attack hits.
     - `"averting_eyes"`, for the bonus a gazer gets against a creature that averts its eyes.
+    - `"hate_the_sun"`, for the −1 to an orc's or a goblin's attack rolls on a level lit by daylight, or in the
+      light of the cleric's *continual light*.
     - `"surprise"`, when its `params` have `meets_gaze`. Every character the monster surprises
       is then affected by its gaze, as with a basilisk.
     - `attacks_others` in the `params` of a `"paralysis"` ability, as the ghoul's and the thoul's

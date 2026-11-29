@@ -158,7 +158,7 @@ from osrlib.core.monsters import MonsterInstance, _regular_plural
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _party_members
+from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
 from osrlib.crawl.dungeon import TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
@@ -537,13 +537,16 @@ def start_encounter(
       than an NPC party, because the SRD has them arrive "moving in the direction of the party".
     - `monsters_aware` is True. The session passes this for a keyed area marked aware, and for an
       area the party alerted by failing to force a door.
-    - The party carries a light.
+    - The party carries a light in the dark. On a level lit by daylight
+      ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]), the party's light gives nothing
+      away, so the monsters roll.
 
-    The party is surprised on a 1 or 2. When the party carries no light and some living member
+    The party is surprised on a 1 or 2. When the party is unlit and some living member
     lacks infravision, it's surprised on 1 to 3. That's an adaptation, a place where osrlib
     chooses one interpretation of a rule the SRD leaves open. The
     [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists it as the
-    blind-party adaptation. The party doesn't roll when `party_aware` is True, which the session
+    blind-party adaptation. A party on a level lit by daylight is lit. The party doesn't roll when
+    `party_aware` is True, which the session
     passes after a successful listen.
 
     A surprised party faces a basilisk's petrifying gaze as the encounter opens:
@@ -717,9 +720,12 @@ def _open_encounter(
     opened = [instance for _, _, instances in groups for instance in instances]
     events: list[Event] = _attach_regeneration(session, opened)
     lit, _ = session.party_light()
+    # "Characters or monsters that carry a light in a dark environment are usually unable to surprise opponents".
+    # Daylight isn't a dark environment, so on a daylit level the party's light gives nothing away.
+    light_gives_party_away = lit and not _party_location._daylight(session)
 
     monsters_surprised = False
-    if not monsters_roll_surprise or monsters_aware or lit:
+    if not monsters_roll_surprise or monsters_aware or light_gives_party_away:
         events.append(SurpriseRolledEvent(side="monsters", threshold=2, roll=None, surprised=False))
     else:
         monster_roll = stream.randbelow(6) + 1

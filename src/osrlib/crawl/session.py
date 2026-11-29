@@ -1984,6 +1984,12 @@ class GameSession:
                 self.wandering_counter += 1
                 if self.wandering_counter >= exploration.wandering_interval(self):
                     self.wandering_counter = 0
+                    if not _party_location._level(self).wandering.enabled:
+                        # The level runs no checks, so the session rolls nothing and reports nothing. A forced door
+                        # here makes no noise, but a save whose adventure document was edited to turn this level's
+                        # checks off can still hold the flag set, so the interval clears it, as a check would.
+                        self.noise_since_check = False
+                        continue
                     check_events, encountered = exploration.wandering_check(self, resting=hidden)
                     events.extend(check_events)
                     if encountered:
@@ -2004,6 +2010,9 @@ class GameSession:
         [`DARKNESS_EFFECT_KINDS`][osrlib.crawl.session.DARKNESS_EFFECT_KINDS], on any living member,
         puts that light out while it lasts, because the spell's printed radius covers a whole
         marching party. Some darkness stops infravision as well.
+
+        On a level whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"daylight"`, the party is lit
+        without a light of its own, unless a darkness effect puts the light out as it would a torch.
 
         Returns:
             A pair: whether the party is lit, and whether infravision works. Infravision is
@@ -2053,6 +2062,8 @@ class GameSession:
         if darkness:
             blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
             return False, not blocks
+        if _party_location._daylight(self):
+            return True, True
         lit = any(
             effect.target_ref in living_ids and effect.definition.kind in LIGHT_EFFECT_KINDS
             for effect in self.ledger.effects
@@ -2065,7 +2076,8 @@ class GameSession:
         The wandering-monster chance goes up by 1 in 6 for a party that can be seen coming. osrlib treats the
         flame of a torch or lantern as the baseline for the printed chance, so only a
         light whose data gives its brightness as daylight counts here, which in the built-in catalog
-        means *continual light*. See
+        means the cleric's *continual light*. The magic-user's *continual light* is "not as bright as
+        daylight", so it doesn't count. See
         [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), the page
         that lists where osrlib settles an ambiguous rule or supplies a default.
 

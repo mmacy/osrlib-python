@@ -15,6 +15,17 @@ def _level(session):
     return session.adventure.dungeon(dungeon_id).level(level_number)
 
 
+def _daylight(session) -> bool:
+    """Whether the party stands on a dungeon level whose `light` is `"daylight"`. In town, it's False."""
+    location = _location(session)
+    if location.kind != "dungeon":
+        return False
+    try:
+        return _level(session).light == "daylight"
+    except ValueError:
+        return False
+
+
 def _dungeon_coords(session) -> tuple[str, int, Position]:
     """The dungeon location's fields, narrowed: callers run only while the party is in a dungeon."""
     location = _location(session)

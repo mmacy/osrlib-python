@@ -107,7 +107,10 @@ def _light_reveal(session) -> tuple[str | None, set[Position]]:
     automap can still show the glimpsed room after the party walks on. Torchlight
     fills the keyed room whole and spills through open doorways out to the light's
     radius. Walls, and shut or undiscovered doors, stop it. Empty unless the party
-    stands in a dungeon with a light burning.
+    stands in a dungeon with a light burning, or on a level lit by daylight
+    ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]). In daylight no light's
+    radius limits the reveal, so the party sees every cell that sight reaches from where it
+    stands, past corners included, and only walls and shut or undiscovered doors stop it.
 
     Returns:
         The `"{dungeon}:{level}"` explored-map key for the party's level and the
@@ -126,6 +129,7 @@ def _light_reveal(session) -> tuple[str | None, set[Position]]:
 
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
+    daylight = level.light == "daylight"
     living_ids = {member.id for member in session.party.living_members()}
     radius_cells = max(
         (
@@ -152,7 +156,7 @@ def _light_reveal(session) -> tuple[str | None, set[Position]]:
             neighbour = step(cell, direction)
             if neighbour in seen or not level.in_bounds(neighbour):
                 continue
-            within_reach = max(abs(neighbour[0] - origin[0]), abs(neighbour[1] - origin[1])) <= radius_cells
+            within_reach = daylight or max(abs(neighbour[0] - origin[0]), abs(neighbour[1] - origin[1])) <= radius_cells
             if not (within_reach or neighbour in in_room):
                 continue
             if not _sight_passes(session, level, location, cell, direction):

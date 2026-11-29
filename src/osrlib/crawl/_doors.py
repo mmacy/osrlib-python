@@ -213,8 +213,11 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     # Any attempt makes noise, so the noise flag marks the next wandering
-    # check. Only a *failed* attempt denies the party surprise (RAW).
-    session.noise_since_check = True
+    # check. Only a *failed* attempt denies the party surprise (RAW). On a level
+    # whose checks are off, there is no check for the noise to mark, so it isn't
+    # recorded and can't follow the party to another level.
+    if _level(session).wandering.enabled:
+        session.noise_since_check = True
     _learn_not_locked(edge, _materialize_door(session, command.direction))
     check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     x, y = _position(session)

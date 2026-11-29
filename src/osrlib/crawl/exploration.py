@@ -137,7 +137,7 @@ from osrlib.crawl._movement import (
     _handle_use_stairs,
 )
 from osrlib.crawl._odometer import _spend_turn
-from osrlib.crawl._party_location import _level, _location
+from osrlib.crawl._party_location import _daylight, _level, _location
 from osrlib.crawl._party_members import _consume_item, _find_item
 from osrlib.crawl._search import _handle_inspect_treasure, _handle_remove_treasure_trap, _handle_search
 from osrlib.crawl._spells import _handle_cast_spell, _handle_learn_spell, _handle_prepare_spells
@@ -712,13 +712,16 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     The chance in six starts from the level's chance and changes like this:
 
     - +1 for noise since the last check.
-    - +1 for light as bright as daylight.
+    - +1 for light as bright as daylight, except on a level that daylight lights already
+      ([`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]).
     - −1 while the party hides. Resting alone doesn't count. The OSE SRD lowers the chance only
       for a party that rests quietly in an out-of-the-way place, which it calls hiding. To have
       the party hide, send a [`Rest`][osrlib.crawl.commands.Rest] with `hidden` set.
 
     The chance is limited to the range 0 to 6. When it's 0, the check makes no random roll and
-    reports that no monsters came.
+    reports that no monsters came. On a level whose
+    [`WanderingSpec.enabled`][osrlib.crawl.dungeon.WanderingSpec.enabled] is `False`, the chance is 0
+    whatever the noise and light, and `advance_turns` doesn't call this function at all.
 
     The check, the roll on the encounter table, and the number of monsters use
     [`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM], one of the session's named
@@ -784,10 +787,15 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     from osrlib.crawl.session import WANDERING_STREAM
 
     level = _level(session)
+    if not level.wandering.enabled:
+        # The level turns its checks off, so the noise since the last check has nothing to raise.
+        session.noise_since_check = False
+        return [WanderingCheckEvent(chance=0, roll=None, encounter=False)], False
     chance = level.wandering.chance_in_six
     if session.noise_since_check:
         chance += 1
-    if session.bright_light():
+    if session.bright_light() and not _daylight(session):
+        # The SRD raises the chance for "bright light sources in a dark environment", and daylight isn't dark.
         chance += 1
     if resting:
         chance -= 1
