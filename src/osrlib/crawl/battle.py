@@ -2009,15 +2009,27 @@ descriptor in the built-in data and the reading for each.
 """
 
 
+_GROUND_SWARM_TEMPLATES = frozenset({"insect_swarm_2", "insect_swarm_3", "insect_swarm_4"})
+"""The built-in templates that move in their first mode although they have a flying mode.
+
+The OSE SRD's Insect Swarm page says "A swarm may be composed of creepers (e.g. spiders, ants, centipedes) or flyers
+(e.g. bees, hornets)", so whether a swarm flies depends on what it's made of, and the template doesn't say. These
+templates keep the ground rate they had before the flying rule. The adaptations register gives the reading.
+"""
+
+
 def _monster_movement_mode(template: MonsterTemplate) -> MovementMode:
     """The movement mode a monster closes, flees, and pursues in: the fastest one it can use in a dungeon.
 
     The usable modes are the one with no descriptor and those whose descriptor, ignoring case, is in
     `_DUNGEON_MOVEMENT_DESCRIPTORS`. When two usable modes are equally fast, the one printed first counts. A template
-    with no usable mode, such as one that only swims, moves in the first mode printed. `_encounter_rate`,
+    with no usable mode, such as one that only swims, moves in the first mode printed, and so does a built-in insect
+    swarm, as `_GROUND_SWARM_TEMPLATES` says. `_encounter_rate`,
     `_group_run_rate`, and through it every chase rule read this, so a monster moves at one rate in a battle and a
     chase. The call draws nothing.
     """
+    if template.id in _GROUND_SWARM_TEMPLATES:
+        return template.movement[0]
     usable = [
         mode
         for mode in template.movement

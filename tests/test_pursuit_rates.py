@@ -8,7 +8,8 @@ party, a distraction ended it, every pursuer dropped out, or 30 rounds passed.
 The contract these tests pin:
 
 - A monster moves in the fastest of its modes that works in a dungeon: the mode with no descriptor, `"flying"`, and
-  `"gliding"`. Swimming, `"in water"`, `"in webs"`, and `"in human form"` never count.
+  `"gliding"`. Swimming, `"in water"`, `"in webs"`, and `"in human form"` never count, and the built-in insect swarms
+  keep their ground rate.
 - The SRD's dungeon evasion rule decides who chases, for an `Evade`, a battle retreat, and every chase round: "Fleeing
   side faster: The evasion automatically succeeds, unless the fleeing side is forced to stop." A group pursues only
   while it runs at least as fast as the party, and a group whose running rate is 0 never pursues.
@@ -131,6 +132,16 @@ def test_a_swimming_mode_doesnt_count_in_a_dungeon():
     result = session.execute(hold(session))
 
     assert [event.distance_feet for event in result.events if isinstance(event, GroupMovedEvent)] == [40]
+
+
+@pytest.mark.parametrize("template_id", ["insect_swarm_2", "insect_swarm_3", "insect_swarm_4"])
+def test_an_insect_swarm_keeps_its_ground_rate(template_id):
+    """A swarm moves 30' (10') or 60' (20') flying, and may be creepers or flyers, so it closes 10' a round."""
+    session = battle(5, (template_id, 1), distance=60)
+
+    result = session.execute(hold(session))
+
+    assert [event.distance_feet for event in result.events if isinstance(event, GroupMovedEvent)] == [50]
 
 
 def test_bats_that_break_flee_at_their_flying_rate():

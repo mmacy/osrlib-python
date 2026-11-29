@@ -1148,7 +1148,7 @@ The compiled monster data has these descriptors:
 | Descriptor | Modes | Example | Counts in a dungeon | Reading |
 | --- | --- | --- | --- | --- |
 | None | 224 | `orc`, 120' (40') | Yes | The monster's ordinary movement. |
-| `flying` | 41 | `normal_bat`, 120' (40') flying | Yes | A flier crosses a room or a corridor in the air. |
+| `flying` | 41 | `normal_bat`, 120' (40') flying | Yes, except for an insect swarm | A flier crosses a room or a corridor in the air. The limits after this table say what osrlib doesn't model. |
 | `gliding` | 2 | `draco`, 210' (70') gliding | Yes | The draco has "skin flaps between legs that enable gliding" and "sometimes shelter in caves". The sea dragon's gliding is "Leap out of the water and glide for up to 6 rounds", which needs water, but its gliding and its swimming are both 180' (60'), so its rate is the same either way. |
 | `swimming` | 10 | `water_elemental_lesser`, 180' (60') swimming | No | osrlib doesn't model water in a dungeon. |
 | `in water` | 1 | `lizard_man`, 120' (40') in water | No | The same reading as swimming. |
@@ -1176,9 +1176,6 @@ In osrlib 2.17.0 and before, a monster always moved in its mode with no descript
 | `griffon` | 120' (40') | 360' (120') flying |
 | `harpy` | 60' (20') | 150' (50') flying |
 | `hippogriff` | 180' (60') | 360' (120') flying |
-| `insect_swarm_2` | 30' (10') | 60' (20') flying |
-| `insect_swarm_3` | 30' (10') | 60' (20') flying |
-| `insect_swarm_4` | 30' (10') | 60' (20') flying |
 | `large_roc` | 60' (20') | 480' (160') flying |
 | `manticore` | 120' (40') | 180' (60') flying |
 | `normal_bat` | 9' (3') | 120' (40') flying |
@@ -1193,6 +1190,14 @@ In osrlib 2.17.0 and before, a monster always moved in its mode with no descript
 | `white_dragon` | 90' (30') | 240' (80') flying |
 | `wraith` | 120' (40') | 240' (80') flying |
 | `wyvern` | 90' (30') | 240' (80') flying |
+
+osrlib doesn't model the space a flier needs, or the flight limits that two monster pages state:
+
+- osrlib has no ceiling height or passage width, so a flier moves at its flying rate in any space. A giant roc flies at 480' (160') and a red dragon at 240' (80') down a 10' corridor. The SRD has no text that limits flight indoors.
+- The Pixie page says "Limited flight: Small wings only allow 3 turns of flight. Must rest 1 turn after flying." osrlib doesn't count a pixie's turns of flight, so a pixie flies for a whole battle or chase.
+- The Insect Swarm page says "A swarm may be composed of creepers (e.g. spiders, ants, centipedes) or flyers (e.g. bees, hornets). Some swarms are capable of both types of movement (e.g. beetles, locusts)." The built-in templates don't say which kind a swarm is, so `insect_swarm_2`, `insect_swarm_3`, and `insect_swarm_4` move at their ground rate, 30' (10'), as they did in osrlib 2.17.0. A swarm of flyers therefore moves slower than its page allows. A swarm template that an adventure bundles follows the general rule, so its flying mode counts.
+
+[Issue #600](https://github.com/mmacy/osrlib-python/issues/600) asks the maintainer whether to model any of these.
 
 Locked by `test_pursuit_rates.py`, whose test of the descriptors fails when the compiled data gains a descriptor that this table doesn't read.
 
