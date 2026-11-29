@@ -291,6 +291,7 @@
     "doors": {
       "keep:1:3,0:west": {
         "discovered": false,
+        "known_not_locked": false,
         "open": true,
         "opened_by_party": false,
         "unlocked": false,

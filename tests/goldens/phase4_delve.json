@@ -1444,6 +1444,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1489,6 +1491,8 @@
         "waterskin": "waterskins"
       },
       "origin": "purchase",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1507,6 +1511,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1540,6 +1546,8 @@
         "waterskin": "waterskins"
       },
       "origin": "purchase",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1558,6 +1566,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1591,6 +1601,8 @@
         "waterskin": "waterskins"
       },
       "origin": "purchase",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1609,6 +1621,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1642,6 +1656,8 @@
         "waterskin": "waterskins"
       },
       "origin": "purchase",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1660,6 +1676,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1690,6 +1708,8 @@
         "waterskin": "waterskins"
       },
       "origin": "purchase",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2861,6 +2881,8 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2894,6 +2916,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2912,6 +2936,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2930,6 +2956,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2948,6 +2976,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2966,6 +2996,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3805,6 +3837,8 @@
       "item_names_plural": {},
       "reason": "battle.declaration.no_target",
       "target_id": null,
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3817,6 +3851,8 @@
       "item_names_plural": {},
       "reason": "battle.declaration.no_target",
       "target_id": null,
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3935,6 +3971,8 @@
         "valuable-0001": "pieces of jewellery",
         "valuable-0002": "pieces of jewellery"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -5395,6 +5433,8 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -5419,6 +5459,8 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -6575,7 +6617,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.15.0",
+    "engine_version": "2.16.0",
     "kind": "party",
     "payload": {
       "characters": [

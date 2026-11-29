@@ -134,6 +134,7 @@ from osrlib.core.items import (
     _movement_bands,
     _player_item_names,
     _scroll_spells,
+    _valuable_own_names,
     _with_article,
     magic_item_template,
     tracked_weight_coins,
@@ -151,7 +152,6 @@ from osrlib.core.spells import (
     caster_profile,
     minimum_caster_level,
 )
-from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES
 from osrlib.core.validation import Rejection
 from osrlib.crawl._doors import _door_reading, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
@@ -809,8 +809,8 @@ class EdgeView(_Model):
 
     - `exploration.lock.locked_out`, for a thief who failed to pick this lock and hasn't gained an experience level
       since. The refusal lifts when the thief's level rises above the level they failed at.
-    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and on a door with no lock
-      that stands open because the party opened it.
+    - `exploration.lock.not_locked`, for every thief, once the door has been unlocked, and once the party has learned
+      that a door with no lock isn't locked.
     - `exploration.lock.not_a_thief`, for a living member with no thief skills, including one who is paralysed,
       petrified, or asleep, and `exploration.lock.no_tools`, for a thief who carries no thieves' tools.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
@@ -818,15 +818,23 @@ class EdgeView(_Model):
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
-    The players can't see whether a door has a lock until play shows them, so the map answers for a door as for a
-    locked one until the party has unlocked it, or until it stands open because the party opened it with an
-    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or a [`ForceDoor`][osrlib.crawl.commands.ForceDoor], which a
-    locked door refuses. A `PickLock` at any other door with no lock can still get `exploration.lock.not_locked`.
-    That includes a door that started open, one the referee opened, and one the party opened and then closed,
-    because a referee's [`SetDoorState`][osrlib.crawl.commands.SetDoorState] can lock a door again. An `OpenDoor`
-    refused with `exploration.door.locked` is how the player learns that the door is locked. A door the party has
-    opened and that stands open gets the answer the command gives, in the command's order, so a thief there at a
-    door with no lock gets `exploration.lock.not_locked` even in the dark.
+    The players can't see whether a door has a lock until play shows them, so the map and the command answer for a
+    door as for a locked one until the party has learned otherwise. The party learns it when a thief unlocks the
+    door, and, for a door with no lock, when a thief's `PickLock` finds no lock, when an
+    [`OpenDoor`][osrlib.crawl.commands.OpenDoor] opens the door, or when a
+    [`ForceDoor`][osrlib.crawl.commands.ForceDoor] tries the door while it's stuck, whether or not it gives, because
+    both refuse a locked door. The session records
+    the last three in [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], so the answer
+    survives a save and a replay and stays after the door is shut. A `PickLock` at a door with no lock that the party
+    hasn't learned about is accepted: it rolls nothing, spends no time, and reports
+    `exploration.door.not_locked`, and from then on every thief here gets `exploration.lock.not_locked`. A door that
+    started open, or that the referee opened, teaches the party nothing. A referee's
+    [`SetDoorState`][osrlib.crawl.commands.SetDoorState] that sets `unlocked` to false locks a door with a lock again,
+    and the map then offers the pick again. It can't lock a door with no lock, so the party's record stays. An
+    `OpenDoor` refused with `exploration.door.locked` is how the player learns that the door is locked. The steps run
+    in the command's order, so a thief at a door known to have no lock gets `exploration.lock.not_locked` even in the
+    dark, and a thief at a door the party hasn't learned about gets `exploration.action.requires_light` in the dark,
+    whether the door has a lock or not.
 
     The map has an entry for every party member, the dead included, on each door of the party's cell while the
     session is in the `exploring` mode, and it's empty on every other edge and in every other mode, as
@@ -2196,9 +2204,10 @@ class PlayerView(_Model):
 
     It names no item whose id the view doesn't show. The player-visible item events, like
     [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent], list items by the same ids, and
-    each has its own `item_names` and `item_names_plural` for the ids it lists. An event's names come
-    from the same function as these, so an event names an id as a view built when the event happened
-    would. Read the event's names for an item the command used up, sold, or left behind on a trail,
+    each has its own `item_names` and `item_names_plural` for the ids it lists, and an event that can list
+    a gem or a piece of jewellery has `valuable_names` and `valuable_phrases` as well. An event's names
+    come from the same functions as these, so an event names an id as a view built when the event
+    happened would. Read the event's names for an item the command used up, sold, or left behind on a trail,
     because the view you build after the command doesn't name it."""
     item_names_plural: dict[str, str] = {}
     """What to call two or more of each item in `item_names`, with the same keys, like
@@ -2230,7 +2239,13 @@ class PlayerView(_Model):
     the inventory's `valuables` give the piece, without any spaces around it, and the string at the
     same place in the pile's [`items`][osrlib.crawl.views.PileView.items]. A piece in a pile the party
     doesn't know, or in a cache the party hasn't emptied, isn't a key, as it isn't one in `item_names`.
-    Every key here is also a key in `item_names`."""
+    Every key here is also a key in `item_names`.
+
+    The player-visible item events that can list a piece, such as
+    [`TreasureSoldEvent`][osrlib.crawl.events.TreasureSoldEvent], have their own `valuable_names` and
+    `valuable_phrases` for the pieces they list, from the same function as this map and `valuable_phrases`. Read them
+    for a piece the command sold, a referee removed, or a member dropped while fleeing, because the view you build after
+    the command doesn't name it."""
     valuable_phrases: dict[str, str] = {}
     """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed
     by the same instance id, like `{"valuable-0007": "the abbot's seal ring", "valuable-0008": "a silver altar
@@ -2737,11 +2752,11 @@ def _attempt_rejections(session) -> _AttemptRejections:
     for the doors of the party's cell, `_search_rejections` for the cell, and `_inspect_rejections` and
     `_remove_trap_rejections` for the caches that `_current_cache_handles` gives, the ones `features_here` lists.
     The checks share one `_Readings`, so the members, the light, the doors, and the caches here are each read once
-    per view. The pick-lock check gets `players_view`, so the view never shows the players that a door has no lock. The
-    function checks only the party's cell and its edges, so the cost doesn't grow with the map. An undiscovered
-    secret door, which the map shows as a wall, gets no entry, and `_explored_levels` sets the door fields only on
-    an edge it shows as a door. Outside the `exploring` mode there are no answers, because the commands are legal
-    only then. The call draws nothing and changes nothing.
+    per view. The pick-lock check reads only what the party has learned of each lock, so the view never shows the
+    players that a door has no lock before play has. The function checks only the party's cell and its edges, so
+    the cost doesn't grow with the map. An undiscovered secret door, which the map shows as a wall, gets no entry,
+    and `_explored_levels` sets the door fields only on an edge it shows as a door. Outside the `exploring` mode
+    there are no answers, because the commands are legal only then. The call draws nothing and changes nothing.
     """
     location = session.dungeon_state.location
     position = location.position
@@ -2762,7 +2777,7 @@ def _attempt_rejections(session) -> _AttemptRejections:
         if known is None:
             continue
         listens = _listen_rejections(readings, direction)
-        picks = _pick_lock_rejections(readings, direction, players_view=True)
+        picks = _pick_lock_rejections(readings, direction)
         doors[edge_key(position, direction)] = {
             "listen_rejections": {member_id: answer[1] for member_id, answer in listens.items()},
             "pick_lock_rejections": {member_id: answer[1] for member_id, answer in picks.items()},
@@ -3088,26 +3103,6 @@ def _pile_view(pile: DropPile) -> PileView:
     )
 
 
-_ARTICLES = frozenset({"the", "a", "an"})
-"""The first words that make a valuable's name a phrase already, in lowercase."""
-
-
-def _valuable_phrase(valuable: ValuableInstance) -> str:
-    """Return what to call a piece with a name of its own in the middle of a sentence.
-
-    The view uses the piece's `phrase`, trimmed, unless it's empty or only whitespace. Otherwise a name whose first
-    word is "the", "a", or "an" keeps its words with that first word in lowercase, and any other name gets its first
-    character in lowercase and the indefinite article in front. The name is trimmed first.
-    """
-    if phrase := valuable.phrase.strip():
-        return phrase
-    name = valuable.name.strip()
-    first = name.split(maxsplit=1)[0]
-    if first.lower() in _ARTICLES:
-        return first.lower() + name[len(first) :]
-    return _with_article(name[0].lower() + name[1:])
-
-
 def _item_names(
     session, piles: Iterable[DropPile]
 ) -> tuple[dict[str, str], dict[str, str], dict[str, str], dict[str, str]]:
@@ -3130,12 +3125,9 @@ def _item_names(
 
     def add_valuable(valuable: ValuableInstance) -> None:
         add(valuable.instance_id, *_player_item_names(valuable))
-        # A piece has a name of its own unless its trimmed name is empty or the one treasure generation gives its
-        # kind.
-        name = valuable.name.strip()
-        if name and name != _ROLLED_VALUABLE_NAMES[valuable.kind]:
-            valuable_names[valuable.instance_id] = name
-            valuable_phrases[valuable.instance_id] = _valuable_phrase(valuable)
+        own = _valuable_own_names(valuable)
+        if own is not None:
+            valuable_names[valuable.instance_id], valuable_phrases[valuable.instance_id] = own
 
     def add_magic_item(instance: MagicItemInstance, *, carried: bool) -> None:
         names_of_item = _player_item_names(instance)

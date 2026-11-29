@@ -131,6 +131,7 @@ class TestMilestoneBeats:
             "wedged": False,
             "discovered": False,
             "opened_by_party": True,
+            "known_not_locked": False,
         }
 
     def test_a_referee_opened_door_admits_passage_until_it_closes(self, golden):

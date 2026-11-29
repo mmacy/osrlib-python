@@ -6,6 +6,10 @@ player-visible item event has `item_names` and `item_names_plural`, keyed by the
 the function that names items for `PlayerView.item_names`, so an event and a view never name one id two ways, and an
 unidentified magic item has its masked name.
 
+The events that can list a gem or a piece of jewellery also have `valuable_names` and `valuable_phrases` (issue
+#419), from the function that gives `PlayerView.valuable_names` and `valuable_phrases`, so a client can word "Wren sells
+Ossor's Eye" from the event after the piece has left the view.
+
 Each name is the one the party knows when the event happens. Every test here plays a command and checks each item
 event in its result against the views from before and after the command: an id that an `ItemIdentifiedEvent` of the
 same command names has that event's `display_name`, an id the view after the command shows has that name, and any
@@ -35,6 +39,7 @@ from osrlib.crawl.commands import (
     GiveItems,
     GrantItem,
     MoveParty,
+    RemoveItem,
     ResolveBattleRound,
     SellTreasure,
     SpawnMonsters,
@@ -44,7 +49,16 @@ from osrlib.crawl.commands import (
     UseItem,
     WedgeDoor,
 )
-from osrlib.crawl.dungeon import AreaSpec, Direction, DungeonSpec, FeatureSpec, LevelSpec, ValuableSpec
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    FeatureSpec,
+    LevelSpec,
+    TrapEffect,
+    TrapSpec,
+    ValuableSpec,
+)
 from osrlib.crawl.events import (
     CurseRevealedEvent,
     ItemAcquiredEvent,
@@ -53,9 +67,11 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     ItemsGivenEvent,
     ItemsLeftBehindEvent,
+    ItemsRemovedEvent,
     ItemUsedEvent,
     LootDroppedEvent,
     TreasureSoldEvent,
+    player_copy,
 )
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.crawl.views import PlayerView
@@ -91,6 +107,13 @@ def _names(event: Event) -> tuple[dict[str, str], dict[str, str]]:
     return dict(event.item_names), dict(event.item_names_plural)
 
 
+def _valuable_names(event: Event) -> tuple[dict[str, str], dict[str, str]]:
+    """The own names and phrases an item event gives the valuables it lists, empty for an event that lists none."""
+    if not isinstance(event, VALUABLE_NAMED):
+        return {}, {}
+    return dict(event.valuable_names), dict(event.valuable_phrases)
+
+
 NAMED = (
     ItemAcquiredEvent,
     ItemConsumedEvent,
@@ -103,7 +126,20 @@ NAMED = (
     TreasureSoldEvent,
     CurseRevealedEvent,
     EquipmentDestroyedEvent,
+    ItemsRemovedEvent,
 )
+
+VALUABLE_NAMED = (
+    ItemAcquiredEvent,
+    ItemsDroppedEvent,
+    ItemsLeftBehindEvent,
+    ItemsGivenEvent,
+    LootDroppedEvent,
+    DeclarationFizzledEvent,
+    TreasureSoldEvent,
+    ItemsRemovedEvent,
+)
+"""The item events whose `item_ids` can list a gem or a piece of jewellery."""
 
 
 def _view(game: GameSession) -> PlayerView:
@@ -136,6 +172,18 @@ def assert_named_as_the_views(before: PlayerView, after: PlayerView, events: Ite
             else:
                 expected = (before.item_names[item_id], before.item_names_plural[item_id])
             assert (names[item_id], plurals[item_id]) == expected, (event, item_id)
+        # A piece the event lists has its own name and phrase exactly when the view after the command, or the view
+        # before it, has them. So no event names a piece that neither view names.
+        valuable_names, valuable_phrases = _valuable_names(event)
+        expected_names = {}
+        expected_phrases = {}
+        for item_id in ids:
+            for view in (after, before):
+                if item_id in view.valuable_names:
+                    expected_names[item_id] = view.valuable_names[item_id]
+                    expected_phrases[item_id] = view.valuable_phrases[item_id]
+                    break
+        assert (valuable_names, valuable_phrases) == (expected_names, expected_phrases), event
         checked.append(event)
     return checked
 
@@ -301,6 +349,129 @@ def test_treasure_sold_in_town_is_named_though_it_leaves_the_party():
 
     assert set(sold.item_names) == set(valuables)
     assert set(sold.item_names.values()) <= {"gem", "piece of jewellery"}
+
+
+# ---------------------------------------------------------------------- the valuables' own names (issue #419)
+
+SEAL_RING = ("The abbot's seal ring", "the abbot's seal ring")
+"""The name and the phrase of the shrine's named piece of jewellery."""
+
+
+def _seal_ring(game: GameSession) -> tuple[str, str]:
+    """The member who carries the abbot's seal ring, and its instance id."""
+    for member in game.party.members:
+        for valuable in member.inventory.valuables:
+            if valuable.name == SEAL_RING[0]:
+                return member.id, valuable.instance_id
+    raise AssertionError("nobody carries the seal ring")
+
+
+def test_a_take_names_a_named_piece_and_leaves_a_rolled_gem_to_its_kind():
+    game, events = _looted()
+    holder, ring = _seal_ring(game)
+
+    (taken,) = [event for event in events if isinstance(event, ItemAcquiredEvent) and ring in event.item_ids]
+    assert taken.character_id == holder
+    assert (dict(taken.valuable_names), dict(taken.valuable_phrases)) == ({ring: SEAL_RING[0]}, {ring: SEAL_RING[1]})
+    assert taken.item_names[ring] == "piece of jewellery", "the kind stays in item_names"
+    for event in events:
+        assert isinstance(event, ItemAcquiredEvent)
+        assert set(event.valuable_names) <= {ring}, "a rolled gem has no name of its own"
+
+
+def test_a_sale_names_the_piece_after_it_has_left_the_view():
+    game, _ = _looted()
+    assert game.execute(TravelToTown()).accepted
+    holder, ring = _seal_ring(game)
+
+    sold = _only(play(game, SellTreasure(item_ids=(ring,))), TreasureSoldEvent)
+
+    assert sold.character_id == holder
+    assert (dict(sold.valuable_names), dict(sold.valuable_phrases)) == ({ring: SEAL_RING[0]}, {ring: SEAL_RING[1]})
+    assert ring not in _view(game).valuable_names
+
+
+def test_a_give_a_drop_and_a_referee_removal_name_the_piece():
+    game, _ = _looted()
+    holder, ring = _seal_ring(game)
+    recipient = next(member.id for member in game.party.members if member.id != holder)
+
+    given = _only(play(game, GiveItems(character_id=holder, recipient_id=recipient, item_ids=(ring,))), ItemsGivenEvent)
+    dropped = _only(play(game, DropItems(character_id=recipient, item_ids=(ring,))), ItemsDroppedEvent)
+    retaken = [event for event in play(game, TakeTreasure(feature_id="pile")) if isinstance(event, ItemAcquiredEvent)]
+    holder_now, _ = _seal_ring(game)
+    removed = _only(play(game, RemoveItem(character_id=holder_now, item_id=ring)), ItemsRemovedEvent)
+
+    for event in (given, dropped, *retaken, removed):
+        if ring in _ids(event):
+            assert dict(event.valuable_phrases) == {ring: SEAL_RING[1]}, event
+    assert ring in _ids(removed) and ring not in _view(game).valuable_names
+
+
+def test_a_hand_over_of_a_named_piece_that_fizzles_names_it(monkeypatch):
+    """The piece stays with the giver, who has carried it in the view all along."""
+    from osrlib.core.items import ValuableInstance
+
+    game = fight()
+    tam = game.member(pf.named(game, "Tam"))
+    # Set-up: the battle fixture has no cache to take the piece from.
+    tam.inventory.valuables.append(
+        ValuableInstance(
+            instance_id="valuable-0099", kind="gem", name="Ossor's Eye", phrase="Ossor's Eye", value_gp=500
+        )
+    )
+    _kill_before_the_magic_phase(monkeypatch, "Hild")
+
+    events = play(game, ResolveBattleRound(declarations=pf.plan(game, hand(game, "valuable-0099"))))
+
+    fizzle = _only(events, DeclarationFizzledEvent)
+    assert fizzle.code == "battle.give.fizzled"
+    assert (dict(fizzle.valuable_names), dict(fizzle.valuable_phrases)) == (
+        {"valuable-0099": "Ossor's Eye"},
+        {"valuable-0099": "Ossor's Eye"},
+    )
+
+
+def _trapped_shrine() -> Adventure:
+    """The shrine's reliquary with a trap that kills every member who opens it, and a named gem inside."""
+    reliquary = FeatureSpec(
+        id="reliquary",
+        kind="treasure_cache",
+        description="A lead-lined reliquary.",
+        cell=(0, 0),
+        valuables=(ValuableSpec(kind="gem", name="Ossor's Eye", phrase="Ossor's Eye", value_gp=500),),
+        trap=TrapSpec(kind="treasure", trigger="open", affects="party", effect=TrapEffect(kills=True)),
+    )
+    level = LevelSpec(
+        number=1,
+        width=1,
+        height=1,
+        entrance=(0, 0),
+        areas=(AreaSpec(id="vault", name="Vault", cells=((0, 0),), features=(reliquary,)),),
+    )
+    return Adventure(
+        name="The Drowned Saint",
+        town=TownSpec(name="Threshold", travel_turns={"shrine": 1}),
+        dungeons=(DungeonSpec(id="shrine", name="The Shrine", levels=(level,)),),
+    )
+
+
+def test_a_treasure_trap_that_takes_the_party_names_nothing_in_the_cache():
+    """A sprung treasure trap's events name no item, and a cache the trap kept sealed is named by no event or view."""
+    for seed in range(40):
+        game = GameSession.new(build_party(), _trapped_shrine(), seed=seed)
+        assert game.execute(EnterDungeon(dungeon_id="shrine")).accepted
+        (feature,) = _view(game).explored[0].features
+        result = game.execute(TakeTreasure(feature_id=feature.id))
+        if not any(event.code == "exploration.trap.sprung" for event in result.events):
+            continue
+        assert result.accepted
+        assert not any(isinstance(event, VALUABLE_NAMED) for event in result.events)
+        shown = " ".join(copy.model_dump_json() for event in result.events if (copy := player_copy(event)) is not None)
+        assert "Ossor" not in shown
+        assert "Ossor" not in _view(game).model_dump_json()
+        return
+    pytest.fail("no seed sprang the trap")
 
 
 # ---------------------------------------------------------------------- gates, doors, and loot

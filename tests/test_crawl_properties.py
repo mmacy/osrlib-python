@@ -675,7 +675,7 @@ def test_the_player_view_never_leaks(seed, commands):
         ]
     # The attempt rejections answer only for the party's cell: the doors on its sides and the caches the feature
     # commands accept there. A door's lock is hidden until someone tries it, so `not_locked` appears only on a door
-    # the party has unlocked.
+    # the party has unlocked or has learned has no lock.
     assert set(parsed) == PLAYER_VIEW_KEYS
     location = session.dungeon_state.location
     party_edges = (
@@ -690,7 +690,8 @@ def test_the_player_view_never_leaks(seed, commands):
             for rejections in edge["pick_lock_rejections"].values():
                 if any(rejection["code"] == "exploration.lock.not_locked" for rejection in rejections):
                     door_ref = f"{level_view['dungeon_id']}:{level_view['level_number']}:{key_text}"
-                    assert session.dungeon_state.doors[door_ref].unlocked, door_ref
+                    door = session.dungeon_state.doors[door_ref]
+                    assert door.unlocked or door.known_not_locked or (door.open and door.opened_by_party), door_ref
         for feature_view in level_view["features"]:
             assert set(feature_view) == MAP_FEATURE_VIEW_KEYS
             if feature_view["inspect_rejections"] or feature_view["remove_trap_rejections"]:

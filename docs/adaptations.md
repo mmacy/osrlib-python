@@ -816,7 +816,7 @@ Every exploration command has a fixed cost in game time. A round is 10 seconds a
 | `LightSource` | One round, whether it lights or not. Each command makes at most one tinder attempt, RAW |
 | `Search`, `InspectTreasure`, `Rest(turn)` | One turn |
 | `RemoveTreasureTrap` | One turn, osrlib's choice of a symmetric cost, where RAW is silent |
-| `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work |
+| `PickLock` | One turn, osrlib's choice, where RAW is silent and the skill is delicate work. A pick at a door with no lock takes no time and no roll, osrlib's reading where RAW is silent |
 | `TakeTreasure` | One turn, RAW's turn for packing bags |
 | `MoveParty` | The odometer, for each cell |
 | A passage | The odometer, the cost of a step onto its landing cell |
@@ -863,6 +863,7 @@ Doors follow these rules:
 - A door the party opened swings shut once the party is in neither cell beside it, unless it's wedged. RAW's "likely to swing shut" becomes always, so a party that wants a door to stay open behind it has to wedge it.
 - A stuck door that was forced is stuck again once it shuts.
 - A failed attempt to pick a lock locks that thief out of that lock until the thief's next level.
+- A thief at a door with no lock finds that out at once, with no roll and no time spent, and the party remembers it. Opening the door, or trying to force it while it's stuck, teaches the party the same thing, because a locked door refuses both. RAW says nothing about picking a door with no lock, so this is osrlib's reading.
 - Each character may listen at a door once. Listening costs no time, and the engine rolls it whatever is behind the door.
 - Undead make no noise, so silence at a door doesn't say whether the room is empty. That's the rule that a result never reveals hidden state, applied to exploration.
 

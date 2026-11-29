@@ -106,7 +106,7 @@ from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.monsters import _regular_plural
 from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import EncumbranceMode, Ruleset
-from osrlib.core.treasure import MagicItemType, TreasureEntry
+from osrlib.core.treasure import _ROLLED_VALUABLE_NAMES, MagicItemType, TreasureEntry
 from osrlib.core.validation import Rejection
 
 # `osrlib.core.character` imports this module, and so do modules that `character` needs. So this module can't
@@ -2643,6 +2643,30 @@ def _with_article(name: str) -> str:
 _VALUABLE_NAMES = {"gem": ("gem", "gems"), "jewellery": ("piece of jewellery", "pieces of jewellery")}
 """What the players call a valuable of each kind, whatever name the piece has."""
 
+_ARTICLES = frozenset({"the", "a", "an"})
+"""The first words that make a valuable's name a phrase already, in lowercase."""
+
+
+def _valuable_own_names(valuable: ValuableInstance) -> tuple[str, str] | None:
+    """Return a piece's own name and its phrase for the middle of a sentence, or `None` when it has no name of its own.
+
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names], its `valuable_phrases`, and the
+    `valuable_names` and `valuable_phrases` of the player-visible item events all come from this function, so an event
+    and the view can't word a piece differently. A piece has no name of its own when its trimmed name is empty or is
+    the one treasure generation gives its kind. The phrase is the piece's trimmed `phrase` unless that's empty.
+    Otherwise a name whose first word is "the", "a", or "an" keeps its words with that first word in lowercase, and
+    any other name gets its first character in lowercase and the indefinite article in front.
+    """
+    name = valuable.name.strip()
+    if not name or name == _ROLLED_VALUABLE_NAMES[valuable.kind]:
+        return None
+    if phrase := valuable.phrase.strip():
+        return name, phrase
+    first = name.split(maxsplit=1)[0]
+    if first.lower() in _ARTICLES:
+        return name, first.lower() + name[len(first) :]
+    return name, _with_article(name[0].lower() + name[1:])
+
 
 def _player_item_names(item: ItemInstance | MagicItemInstance | ValuableInstance | ItemTemplate) -> tuple[str, str]:
     """Return what the players call one of an item and two or more of it, as the player view names it.
@@ -2694,6 +2718,38 @@ def _item_name_fields(
         if item_id not in names:
             names[item_id], plurals[item_id] = _player_item_names(item)
     return {"item_names": names, "item_names_plural": plurals}
+
+
+class _GoodsNameFields(_ItemNameFields):
+    """The name keywords of a player-visible item event that can list a gem or a piece of jewellery.
+
+    They are the `item_names` and `item_names_plural` of `_ItemNameFields`, with `valuable_names` and
+    `valuable_phrases`.
+    """
+
+    valuable_names: dict[str, str]
+    valuable_phrases: dict[str, str]
+
+
+def _goods_name_fields(
+    items: Iterable[ItemInstance | MagicItemInstance | ValuableInstance | ItemTemplate],
+) -> _GoodsNameFields:
+    """Return an item event's names, as `_item_name_fields` does, with the own names and phrases of its valuables.
+
+    `valuable_names` and `valuable_phrases` are keyed by the instance id of each gem or piece of jewellery in `items`
+    that has a name of its own, and they have the name and the phrase that `_valuable_own_names` gives it. A piece
+    with no name of its own isn't a key, as it isn't one in
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names].
+    """
+    items = list(items)
+    valuable_names: dict[str, str] = {}
+    valuable_phrases: dict[str, str] = {}
+    for item in items:
+        if isinstance(item, ValuableInstance) and item.instance_id not in valuable_names:
+            own = _valuable_own_names(item)
+            if own is not None:
+                valuable_names[item.instance_id], valuable_phrases[item.instance_id] = own
+    return {**_item_name_fields(items), "valuable_names": valuable_names, "valuable_phrases": valuable_phrases}
 
 
 def _shield_ac_parts(shield: AnyInstance | None, *, ascending: bool) -> tuple[int | None, int]:

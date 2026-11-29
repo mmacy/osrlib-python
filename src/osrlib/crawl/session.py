@@ -133,6 +133,7 @@ from osrlib.core.items import (
     Inventory,
     ItemInstance,
     MagicItemInstance,
+    _goods_name_fields,
     _item_name_fields,
 )
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatalog, MonsterInstance, spawn_monster
@@ -2580,7 +2581,7 @@ def _handle_remove_item(session: GameSession, command: RemoveItem) -> tuple[list
         ItemsRemovedEvent(
             character_id=_member_id(member),
             item_ids=item_ids,
-            **_item_name_fields([removed] if removed is not None else []),
+            **_goods_name_fields([removed] if removed is not None else []),
         )
     )
     return [], events
@@ -2786,7 +2787,7 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
                 item_ids=tuple(item_ids),
                 coins_gp_value=moved.value_gp,
                 coins=moved,
-                **_item_name_fields([*inventory.all_instances(), *inventory.valuables]),
+                **_goods_name_fields([*inventory.all_instances(), *inventory.valuables]),
             )
         )
     return events

@@ -457,7 +457,8 @@ class TestGatedCommands:
         session = door_gate_session(KEY_GATE, roster=(("Sable", "thief"),))
         session.execute(GrantItem(character_id="character-0001", item_id="thieves_tools"))
         result = session.execute(PickLock(character_id="character-0001", direction=Direction.EAST))
-        assert result.rejections[0].code == "exploration.lock.not_locked", "a thief is not a universal bypass"
+        # In the dark the pick is refused for want of light at a door with no lock, as at a locked one (#473).
+        assert [rejection.code for rejection in result.rejections] == ["exploration.action.requires_light"]
         locked = door_gate_session(KEY_GATE, locked=True, roster=(("Sable", "thief"),))
         locked.execute(GrantItem(character_id="character-0001", item_id="thieves_tools"))
         result = locked.execute(PickLock(character_id="character-0001", direction=Direction.EAST))

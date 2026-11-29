@@ -8,7 +8,7 @@ from osrlib.core.items import (
     Coins,
     ItemInstance,
     MagicItemInstance,
-    _item_name_fields,
+    _goods_name_fields,
     equip,
     unequip,
     validate_equip,
@@ -143,7 +143,7 @@ def _apply_give(session, giver, recipient, item_ids: tuple[str, ...], coins: Coi
             item_ids=tuple(item_ids),
             coins_gp_value=coins.value_gp,
             coins=coins,
-            **_item_name_fields(given),
+            **_goods_name_fields(given),
         )
     )
     return events
@@ -187,7 +187,7 @@ def _apply_drop(session, member, command: DropItems, *, to_pile: bool) -> list[E
             item_ids=tuple(command.item_ids),
             coins_gp_value=command.coins.value_gp,
             coins=command.coins,
-            **_item_name_fields(dropped),
+            **_goods_name_fields(dropped),
         )
     ]
 

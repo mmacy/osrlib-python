@@ -1530,6 +1530,8 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1560,6 +1562,8 @@
         "valuable-0005": "pieces of jewellery"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1584,6 +1588,8 @@
         "valuable-0006": "pieces of jewellery"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1611,6 +1617,8 @@
         "valuable-0003": "gems"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1638,6 +1646,8 @@
         "valuable-0004": "gems"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1750,6 +1760,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1768,6 +1780,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1786,6 +1800,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -1804,6 +1820,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2578,6 +2596,8 @@
         "valuable-0009": "gems",
         "waterskin": "waterskins"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2673,6 +2693,8 @@
         "waterskin": "waterskins"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2691,6 +2713,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2715,6 +2739,8 @@
         "valuable-0009": "gems"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -2742,6 +2768,8 @@
         "valuable-0008": "gems"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3583,6 +3611,8 @@
         "torch": "torches",
         "waterskin": "waterskins"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3769,6 +3799,8 @@
       "item_names_plural": {
         "valuable-0005": "pieces of jewellery"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3785,6 +3817,8 @@
       "item_names_plural": {
         "valuable-0006": "pieces of jewellery"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3807,6 +3841,8 @@
         "valuable-0003": "gems",
         "valuable-0009": "gems"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3832,6 +3868,8 @@
         "valuable-0007": "gems",
         "valuable-0008": "gems"
       },
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3894,6 +3932,8 @@
       "item_names": {},
       "item_names_plural": {},
       "recipient_id": "character-0004",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -3912,6 +3952,8 @@
       "item_names": {},
       "item_names_plural": {},
       "recipient_id": "character-0003",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4005,6 +4047,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4029,6 +4073,8 @@
         "jade-idol": "Jade Idols of the Barrow King"
       },
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4047,6 +4093,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4065,6 +4113,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "treasure",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4239,6 +4289,8 @@
       "item_names": {},
       "item_names_plural": {},
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     },
     {
@@ -4403,7 +4455,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.15.0",
+    "engine_version": "2.16.0",
     "kind": "party",
     "payload": {
       "characters": [

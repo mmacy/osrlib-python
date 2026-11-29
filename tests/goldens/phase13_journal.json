@@ -149,6 +149,8 @@
         "silver_dagger": "silver daggers"
       },
       "origin": "grant",
+      "valuable_names": {},
+      "valuable_phrases": {},
       "visibility": "player"
     }
   ],

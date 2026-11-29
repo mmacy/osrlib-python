@@ -13,7 +13,7 @@ from osrlib.core.items import (
     Coins,
     ItemInstance,
     MagicItemInstance,
-    _item_name_fields,
+    _goods_name_fields,
     _max_load_coins,
     _remove_by_identity,
     _treasure_room_coins,
@@ -425,7 +425,7 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
                 coins_gp_value=taken_coins.value_gp,
                 coins=taken_coins,
                 origin="treasure",
-                **_item_name_fields(taken_goods[index]),
+                **_goods_name_fields(taken_goods[index]),
             )
         )
     return events, leftovers, taken_cp, taken_valuables
@@ -476,7 +476,7 @@ def _leave_behind(session, leftovers: DropPile) -> list[Event]:
             item_ids=item_ids,
             coins_gp_value=leftovers.coins.value_gp,
             coins=leftovers.coins,
-            **_item_name_fields(_pile_goods(session.effective_equipment, leftovers)),
+            **_goods_name_fields(_pile_goods(session.effective_equipment, leftovers)),
         )
     ]
 
