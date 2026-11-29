@@ -74,6 +74,14 @@ __all__ = [
     "Interpreter",
 ]
 
+_MAX_ISSUED = 1_000
+"""The most commands the interpreter issues while it handles one command it didn't issue itself, notes included.
+
+The most any fixture adventure, example application, or osr-web adventure makes it issue for one command is 12, so the
+limit is far above play. It keeps a document whose triggers feed each other from running a command for minutes: two
+repeatable triggers with ten consequences each that set each other's flag issued 222,222 commands for one command
+without it."""
+
 _MAX_MATCH_DEPTH = 4
 """The deepest events a firing or a quest advancement still acts on. The events of a
 player's command are depth 0, and what a firing or a quest advancement issues is one
@@ -309,6 +317,15 @@ class Interpreter:
     nothing. It records a note for each command it would have issued instead, and changes no
     state, so a trigger that fires only once can still fire on a later event.
 
+    A chain of reactions also has a size limit. For one command you execute, the interpreter
+    issues at most 1,000 commands, its notes included. Every command issued before the limit
+    stands. At the limit it records one note, like `trigger a: set_flag not issued, the
+    interpreter issued 1000 commands for one command, the limit`, and issues nothing more for
+    that command. A trigger whose firing the limit held back hasn't fired, so a trigger that
+    fires only once can still fire on a later command. The most that any adventure osrlib or
+    osr-web ships makes the interpreter issue for one command is 12, so only a document whose
+    triggers feed each other reaches the limit.
+
     It returns no events, because the commands it executed already logged everything it
     caused, and it stores nothing between commands. Read what a trigger or a quest did from
     the command log, the journal, `session.fired_triggers`, and `session.quests`, all of
@@ -388,6 +405,8 @@ class Interpreter:
         self._triggers = session.adventure.triggers
         self._quests = session.adventure.quests
         self._depth = 0
+        self._issued = 0
+        self._capped = False
 
     def handle(self, events: Sequence[Event], state: dict) -> tuple[list[Event], dict]:
         """Check one command's events against the triggers and quests, and act on the matches.
@@ -406,6 +425,10 @@ class Interpreter:
                 does is a command it executed, and it stores nothing between commands.
         """
         depth = self._depth
+        if depth == 0:
+            # A command the interpreter didn't issue starts a new count.
+            self._issued = 0
+            self._capped = False
         for event in events:
             for trigger in self._triggers:
                 if not self._would_fire(trigger, event):
@@ -566,6 +589,20 @@ class Interpreter:
         """Execute one command on the trigger's or quest's behalf, stamped with its id.
 
         Commands are frozen, so the stamp is a copy, and the authored consequence in
-        the document is never touched.
+        the document is never touched. Past `_MAX_ISSUED` commands for one command, it issues nothing more: the first
+        command it holds back gets one note, and every command it held back counts as accepted with no events, so
+        none gets a drop note of its own.
         """
+        if self._issued >= _MAX_ISSUED:
+            if not self._capped:
+                self._capped = True
+                note = RecordNote(
+                    text=(
+                        f"{owner.label}: {command.command_type} not issued, the interpreter issued {_MAX_ISSUED} "
+                        "commands for one command, the limit"
+                    )
+                )
+                self._session.execute(note.model_copy(update={"source": owner.stamp}))
+            return CommandResult(accepted=True)
+        self._issued += 1
         return self._session.execute(command.model_copy(update={"source": owner.stamp}))

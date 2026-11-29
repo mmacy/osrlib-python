@@ -142,6 +142,8 @@ If the session rejects an individual consequence (for example, `SpawnNpcParty` d
 
 To prevent infinite trigger loops, `Interpreter` bounds reaction depth. Player commands execute at depth `0`, and each triggered or quest-driven command runs at `depth + 1`. At depth `5` or deeper, `Interpreter` suppresses further firings and logs a `RecordNote` instead of executing `MarkTriggerFired`, so a once-only trigger halted by the depth cap can still fire on a later turn.
 
+`Interpreter` also bounds the size of a cascade. For one command that it didn't issue itself, it issues at most 1,000 commands, its notes included. At the limit it records one `RecordNote` and issues nothing more for that command. Every command issued before the limit stands, and a trigger whose firing the limit held back counts as not fired. The adventures osrlib and osr-web ship never make it issue more than 12 commands for one command, so only triggers that feed each other, such as two repeatable triggers that each set the flag the other watches, reach the limit. Give such a pair a condition that stops it, such as a `FlagAtLeastCondition` on a count.
+
 ## Authoring a quest
 
 Add [`QuestSpec`][osrlib.crawl.quests.QuestSpec] entries to `Adventure.quests` to track multi-step objectives and rewards. The same registered [`Interpreter`][osrlib.crawl.interpreter.Interpreter] evaluates `Adventure.quests` in document order *after* checking all triggers for an event, so flag or item changes from a trigger are already in place when quest clauses run.
