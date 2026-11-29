@@ -125,7 +125,13 @@ from osrlib.crawl._doors import (
     _handle_wedge_door,
 )
 from osrlib.crawl._hauling import _handle_take_treasure
-from osrlib.crawl._items import _handle_drop_items, _handle_equip_item, _handle_give_items, _handle_unequip_item
+from osrlib.crawl._items import (
+    _handle_drop_items,
+    _handle_equip_item,
+    _handle_give_items,
+    _handle_take_items,
+    _handle_unequip_item,
+)
 from osrlib.crawl._light import _handle_extinguish_source, _handle_light_source
 from osrlib.crawl._magic_items import _handle_use_item
 from osrlib.crawl._movement import (
@@ -174,6 +180,7 @@ from osrlib.crawl.commands import (
     Rest,
     Search,
     SellTreasure,
+    TakeItems,
     TakeTreasure,
     TravelToTown,
     TurnParty,
@@ -957,6 +964,7 @@ _HANDLERS = {
     SellTreasure: _handle_sell_treasure,
     PurchaseHealing: _handle_purchase_healing,
     ExchangeCoins: _handle_exchange_coins,
+    TakeItems: _handle_take_items,
 }
 """The command classes this module handles, each mapped to the function that handles it.
 

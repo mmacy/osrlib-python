@@ -1,8 +1,12 @@
-"""The commands that drop, give, equip, and unequip items.
+"""The commands that drop, give, take, equip, and unequip items.
 
 A drop during an encounter and a battle's `give_item` declaration use the same checks and moves as these commands.
 """
 
+from typing import Any
+
+from osrlib.core.combat import incapacitated
+from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import (
     Coins,
@@ -18,7 +22,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl._hauling import _DENOMINATIONS, _add_to_pile
 from osrlib.crawl._magic_items import _attach_worn_item_effects, _release_instance_effects
 from osrlib.crawl._party_members import _consume_item, _grant_mundane, _member_able, _remove_instance
-from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, UnequipItem
+from osrlib.crawl.commands import DropItems, EquipItem, GiveItems, SessionMode, TakeItems, UnequipItem
 from osrlib.crawl.dungeon import DroppedItem, DropPile
 from osrlib.crawl.events import ItemsDroppedEvent, ItemsGivenEvent
 
@@ -96,13 +100,57 @@ def _handle_give_items(session, command: GiveItems) -> tuple[list[Rejection], li
     return [], events
 
 
-def _apply_give(session, giver, recipient, item_ids: tuple[str, ...], coins: Coins) -> list[Event]:
+def _take_rejections(session, taker_id: str, source_id: str) -> tuple[Any, Any, list[Rejection]]:
+    """The checks [`TakeItems`][osrlib.crawl.commands.TakeItems] makes of its two members, before the goods.
+
+    `_handle_take_items` asks this for its one pair, and the player view's `PlayerView.take_items_rejections` asks
+    it for every pair, so the view and the command can't disagree. The taker must be a party member who can act.
+    The source must be a party member who is dead, paralysed, or asleep, and not petrified, because a petrified
+    member's equipment is stone with them. A source who can act gives with `GiveItems` instead, and so does a taker
+    named as their own source, who can act by then. The call reads state and takes no draw.
+
+    Returns:
+        `(taker, source, [])` when both members pass, else `(None, None, rejections)`.
+    """
+    taker, rejections = _member_able(session, taker_id)
+    if rejections:
+        return None, None, rejections
+    try:
+        source = session.member(source_id)
+    except ValueError:
+        return None, None, [Rejection(code="session.command.unknown_member", params={"character": source_id})]
+    if has_condition(source, Condition.PETRIFIED):
+        return None, None, [Rejection(code="exploration.take.source_petrified", params={"character": source_id})]
+    if not incapacitated(source):
+        return None, None, [Rejection(code="exploration.take.source_able", params={"character": source_id})]
+    return taker, source, []
+
+
+def _handle_take_items(session, command: TakeItems) -> tuple[list[Rejection], list[Event]]:
+    taker, source, rejections = _take_rejections(session, command.character_id, command.from_id)
+    if rejections:
+        return rejections, []
+    rejections = _validate_carried(source, command.item_ids, command.coins)
+    if rejections:
+        return rejections, []
+    events = _apply_give(session, source, taker, command.item_ids, command.coins, code="exploration.item.taken")
+    if session.mode is SessionMode.ENCOUNTER:
+        from osrlib.crawl import encounter as encounter_module
+
+        events.extend(encounter_module._pass_round(session))
+    return [], events
+
+
+def _apply_give(
+    session, giver, recipient, item_ids: tuple[str, ...], coins: Coins, *, code: str = "exploration.item.given"
+) -> list[Event]:
     """Move the named goods and coins from giver to recipient, and take no time.
 
-    [`GiveItems`][osrlib.crawl.commands.GiveItems] and a battle's `give_item` declaration both hand
-    goods over through this, after their checks have passed. A given magic item releases any worn
-    effects first, then arrives unequipped in the recipient's pack. Mundane items merge into a like
-    stack, and coins move purse to purse.
+    [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems], and a battle's
+    `give_item` declaration hand goods over through this, after their checks have passed. A given magic item
+    releases any worn effects first, then arrives unequipped in the recipient's pack. Mundane items merge into a like
+    stack, and coins move purse to purse. `code` is the code of the `ItemsGivenEvent`: `exploration.item.taken` when
+    the recipient took the goods from a helpless giver.
     """
     events: list[Event] = []
     given: list = []
@@ -138,6 +186,7 @@ def _apply_give(session, giver, recipient, item_ids: tuple[str, ...], coins: Coi
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + moved)
     events.append(
         ItemsGivenEvent(
+            code=code,
             character_id=giver.id,
             recipient_id=recipient.id,
             item_ids=tuple(item_ids),

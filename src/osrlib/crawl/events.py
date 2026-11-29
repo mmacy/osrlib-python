@@ -885,26 +885,31 @@ class ItemsLeftBehindEvent(Event):
 class ItemsGivenEvent(Event):
     """Items or coins passed from one party member to another.
 
-    Emitted by [`GiveItems`][osrlib.crawl.commands.GiveItems], and by
+    Emitted by [`GiveItems`][osrlib.crawl.commands.GiveItems], by
+    [`TakeItems`][osrlib.crawl.commands.TakeItems], and by
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for a `give_item`
     declaration, which hands over one item in the party's magic phase. Update both members'
     inventories on screen when it arrives. Nothing enters or leaves the party, so
-    the party's total is unchanged.
+    the party's total is unchanged. The code identifies the member who acted: `exploration.item.given` when the giver
+    handed the goods over, and `exploration.item.taken` when the recipient took them from a giver who is dead,
+    paralysed, or asleep.
     """
 
-    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.given"})
-    """The only message code this event uses."""
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.given", "exploration.item.taken"})
+    """The message codes this event uses."""
 
     event_type: Literal["items_given"] = "items_given"
     """The event type, `items_given`, which identifies this class in serialized form."""
     code: str = "exploration.item.given"
-    """The message code, always `exploration.item.given`."""
+    """The message code: `exploration.item.given` for a hand-over by the giver, and `exploration.item.taken` for
+    goods that the recipient took with `TakeItems`. An event from a log that osrlib 2.16.0 or earlier wrote always
+    has `exploration.item.given`."""
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: the party arranged the handover."""
     character_id: str
-    """The member who handed the goods over."""
+    """The member the goods came from. Under `exploration.item.taken`, that's the helpless member, who didn't act."""
     recipient_id: str
-    """The member who took them."""
+    """The member who received them. Under `exploration.item.taken`, that's the member who took them and acted."""
     item_ids: tuple[str, ...] = ()
     """What was handed over, as catalog ids for mundane gear and instance ids for valuables and
     magic items."""

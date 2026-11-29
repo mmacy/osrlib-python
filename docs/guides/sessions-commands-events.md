@@ -67,7 +67,7 @@ Play commands follow the party's current phase:
 - **Town business** (`EnterDungeon`, `PurchaseEquipment`, `SellTreasure`, `PurchaseHealing`, `ExchangeCoins`): legal in `town`.
 - **Encounter actions** (`Parley`, `Evade`, `EngageBattle`, `Wait`, `TurnUndead`): legal in `encounter`.
 - **Combat rounds** (`ResolveBattleRound`): legal in `battle`.
-- **Item transfers**: `DropItems` works in `exploring` and `encounter` (allowing a fleeing party to drop treasure to distract pursuers). `GiveItems` works in `town`, `exploring`, and `encounter` (where handing over an item consumes the encounter round), whereas in `battle` a character transfers an item by submitting a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="give_item"`.
+- **Item transfers**: `DropItems` works in `exploring` and `encounter` (allowing a fleeing party to drop treasure to distract pursuers). `GiveItems` works in `town`, `exploring`, and `encounter` (where handing over an item consumes the encounter round), whereas in `battle` a character transfers an item by submitting a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="give_item"`. [`TakeItems`][osrlib.crawl.commands.TakeItems] works in the same three modes, with the same timing, and lets a member who can act take the goods of a member who is dead, paralysed, or asleep, such as the tinder box of a torch-bearer who has died. Its `character_id` is the taker, and `from_id` is the helpless member. Read [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] to offer it only for the pairs of members the session accepts.
 
 Commands move the session between modes as play progresses:
 

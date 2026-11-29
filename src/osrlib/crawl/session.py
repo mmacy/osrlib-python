@@ -2269,9 +2269,10 @@ class GameSession:
         """Move a dead member's magic items that made their save to a drop pile on the party's cell.
 
         [`destroy_equipment`][osrlib.core.combat.destroy_equipment] leaves those items in the dead member's
-        inventory. No command can reach them there, because a dead member can't give or drop anything. The
-        session moves them to the pile in the same command that killed the member, so the party picks them up
-        with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`. This happens
+        inventory. The session moves them to the pile in the same command that killed the member, so the party picks
+        them up with [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] and the feature id `"pile"`. The rest of
+        the dead member's goods stay in their inventory, and a living member takes them with
+        [`TakeItems`][osrlib.crawl.commands.TakeItems]. This happens
         only in a dungeon. A monster's saved items stay where they are, because a slain NPC adventurer's whole
         inventory goes to the pile when the encounter ends.
 

@@ -262,6 +262,7 @@ __all__ = [
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
+    "TakeItems",
     "TakeTreasure",
     "TravelToTown",
     "TurnParty",
@@ -1386,6 +1387,89 @@ class GiveItems(Command):
     """Coins to hand over, by denomination. The default hands over none. Coins move from the
     giver's purse to the recipient's, which is how a party evens out the weight after it takes
     a lot of treasure."""
+
+
+class TakeItems(Command):
+    """Take items and coins from a party member who can't act: one who is dead, paralysed, or asleep.
+
+    Use it when a member falls with goods the party needs, such as the only tinder box, or to strip
+    a sleeping member's pack before the party carries them. `character_id` is the member who takes
+    the goods and acts, and `from_id` is the helpless member. The goods change hands as a
+    [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
+    equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
+    effects first, and everything arrives unequipped in the taker's pack. The helpless member stays
+    in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
+    hand the goods back once they can act.
+
+    A member who can act hands goods over with `GiveItems` instead, and the session refuses them as
+    `from_id` with `exploration.take.source_able`. A petrified member's goods are refused with
+    `exploration.take.source_petrified`, because the OSE SRD's *flesh to stone* turns "a living
+    creature (including equipment) into stone". A cursed item whose curse has been revealed stays
+    with the member the curse binds, dead or not, so it's refused with `items.curse.stuck` until
+    *remove curse* lifts the curse. A cursed item whose curse hasn't been revealed is taken like any
+    other item, still cursed and unrevealed.
+
+    It's legal in town, while exploring, and during an encounter, with the same timing as
+    `GiveItems`. In town and while exploring, it takes no game time. During an encounter, it uses
+    up the encounter round, and the monsters then act on their reaction to the party, as for a
+    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round
+    of the pursuit. The session refuses it in a battle, which has no declaration that takes goods.
+
+    [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says,
+    for each pair of members, whether the session would refuse the pair now, from the same check
+    the command makes, so a character sheet can offer the hand-over only where it's legal.
+
+    Modes:
+        `town`, `exploring`, `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - a battle is underway, or the session has ended.
+        - `session.command.unknown_member` - `character_id` or `from_id` matches no party member.
+        - `session.command.member_incapacitated` - the taker can't act.
+        - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
+        - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
+        - `items.curse.stuck` - a cursed item whose curse has been revealed can't be taken.
+        - `exploration.item.not_carried` - the member in `from_id` doesn't carry one of the items,
+          or enough of the coins.
+
+    Events:
+        [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]s for the effects of an
+        equipped magic item, then an [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent] with
+        code `exploration.item.taken`, whose `character_id` is the member the goods came from and
+        whose `recipient_id` is the taker. In an encounter, the encounter round's events follow.
+        During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows
+        instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TakeItems
+
+        command = TakeItems(character_id="character-0002", from_id="character-0001", item_ids=("tinder_box", "torch"))
+        print(command.command_type)
+        # take_items
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
+
+    command_type: Literal["take_items"] = "take_items"
+    character_id: str
+    """The member who takes the goods, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. This
+    member acts, so they have to be alive and able to act. During an encounter, the taking is this
+    member's action for the round."""
+    from_id: str
+    """The member whose goods are taken, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. They
+    have to be dead, paralysed, or asleep, and not petrified."""
+    item_ids: tuple[str, ...] = ()
+    """What changes hands, one unit per entry, so repeat an id to take more than one. Name items the
+    same way as in [`GiveItems.item_ids`][osrlib.crawl.commands.GiveItems.item_ids]: a catalog id
+    for a mundane item, and a per-instance id for a magic item, a gem, or a piece of jewellery. The
+    session refuses a per-instance id named twice with `exploration.item.not_carried`."""
+    coins: Coins = Coins()
+    """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
+    purse to the taker's."""
 
 
 class LightSource(Command):
@@ -5102,6 +5186,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ExchangeCoins,
     SetCarryingTreasure,
     SetTrapState,
+    TakeItems,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

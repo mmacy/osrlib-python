@@ -477,6 +477,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.item.given": lambda event: (
         f"{event.character_id} gives " + _goods(event) + f" to {event.recipient_id}."
     ),
+    "exploration.item.taken": lambda event: (
+        f"{event.recipient_id} takes " + _goods(event) + f" from {event.character_id}."
+    ),
     "exploration.light.lit": lambda event: f"{event.character_id} lights a {event.source}.",
     "exploration.light.extinguished": lambda event: f"{event.character_id} extinguishes the {event.source}.",
     "exploration.light.failed": lambda event: f"{event.character_id} fumbles with the tinder box and gets no flame.",

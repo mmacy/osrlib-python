@@ -164,6 +164,7 @@ from osrlib.crawl._feature_handles import (
     _parse_cell_location,
     _session_feature_handles,
 )
+from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._readings import _Readings
@@ -172,7 +173,16 @@ from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import BattleDeclaration, Command, Evade, PurchaseHealing, Search, SessionMode, TurnUndead
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    Command,
+    Evade,
+    PurchaseHealing,
+    Search,
+    SessionMode,
+    TakeItems,
+    TurnUndead,
+)
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
@@ -1662,9 +1672,10 @@ class SuppliesView(_Model):
     [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN] rounds.
 
     Only the items that living members carry count, because a dead member's torch or ration is of use only after a
-    living member takes it.
-    Items in a dropped pile don't count either. In town the summary reports the same numbers as in a dungeon, and
-    you decide from [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When
+    living member takes it with [`TakeItems`][osrlib.crawl.commands.TakeItems], which
+    [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says the session would
+    accept. Items in a dropped pile don't count either. In town the summary reports the same numbers as in a dungeon,
+    and you decide from [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When
     every member is dead, every count is 0, every flag is false, and `food_short_first_ids` is empty.
     """
 
@@ -2317,6 +2328,29 @@ class PlayerView(_Model):
 
     A `PlayerView` that osrlib 2.10.0 built, such as a stored feed entry, has no `supplies`, and it validates with
     `supplies` set to `None`, so such a view has no supplies summary to show."""
+    take_items_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`TakeItems`][osrlib.crawl.commands.TakeItems] now, for each pair of party
+    members, keyed by the member the goods would come from and then by the member who would take them, each by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id], in marching order.
+
+    Read it on a member's character sheet to offer "take" only to the members who can take from that member, and to
+    show the reason to the others. Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models
+    with the `code` and `params` that a `TakeItems` from that member by that taker gets, from the same check the
+    command makes. An empty tuple means that the session accepts the pair. The check is of the two members, not of
+    the goods, so an accepted pair can still be refused for an item with `exploration.item.not_carried`, or with
+    `items.curse.stuck` for a cursed item whose curse has been revealed. The codes you'll meet are these:
+
+    - `exploration.take.source_able`, for every taker, under a member who can act. That member hands goods over
+      with [`GiveItems`][osrlib.crawl.commands.GiveItems] instead.
+    - `exploration.take.source_petrified`, for every taker who can act, under a member who has been turned to stone.
+    - `session.command.member_incapacitated`, for a taker who is dead, paralysed, petrified, or asleep. This check
+      comes first, so a taker who can't act gets it under every member.
+
+    Each member has an entry, the dead included, and each entry lists every other member. A member never takes from
+    themself, so a member isn't a key of their own entry. The map is filled in the `town`, `exploring`, and
+    `encounter` modes, and it's empty in every other mode, because the session refuses every `TakeItems` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.16.0 or earlier built validates with this map
+    empty."""
 
 
 class ExplorationCounters(_Model):
@@ -2748,7 +2782,23 @@ def build_player_view(session) -> PlayerView:
         quests=tuple(_quest_views(session)),
         encounter=_encounter_view(session),
         supplies=_supplies_view(session),
+        take_items_rejections=_take_items_rejections(session),
     )
+
+
+def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `take_items_rejections`, from `_take_rejections`, the check `TakeItems` makes of its members."""
+    if session.mode not in TakeItems.allowed_modes:
+        return {}
+    members = session.party.members
+    return {
+        source.id: {
+            taker.id: tuple(_take_rejections(session, taker.id, source.id)[2])
+            for taker in members
+            if taker is not source
+        }
+        for source in members
+    }
 
 
 _SEARCH_KINDS: tuple[str, ...] = get_args(Search.model_fields["kind"].annotation)

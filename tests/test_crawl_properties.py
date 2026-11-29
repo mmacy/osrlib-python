@@ -272,7 +272,7 @@ def command_strategy(*, include_pending: bool = False):
             if field_name == "command_type":
                 continue
             annotation = str(field.annotation)
-            if field_name in ("character_id", "recipient_id"):
+            if field_name in ("character_id", "recipient_id", "from_id"):
                 fields[field_name] = st.sampled_from(CHARACTER_IDS)
             elif field_name in ("item_id",):
                 fields[field_name] = st.sampled_from(ITEM_IDS)
@@ -561,6 +561,7 @@ PLAYER_VIEW_KEYS = {
     "quests",
     "encounter",
     "supplies",
+    "take_items_rejections",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 
