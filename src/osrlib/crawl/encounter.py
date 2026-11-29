@@ -1873,7 +1873,7 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
         # The check for the area has run for this stay, an encounter restored from an older save included.
         from osrlib.crawl import _arrival
 
-        _arrival._set_entry_checked(dungeon_state, area_ref)
+        _arrival._set_entry_checked(session, _party_area(session), met=True)
     record = dungeon_state.keyed_groups.get(area_ref)
     if record is None:
         if all_defeated and area_ref not in dungeon_state.resolved_encounters:
@@ -1941,6 +1941,15 @@ def _abandon_encounter(session) -> list[Event]:
     return events
 
 
+def _party_area(session):
+    """The area the party stands in, or None in a corridor or outside a dungeon."""
+    from osrlib.crawl._party_location import _level, _position
+
+    if session.dungeon_state.location.kind != "dungeon":
+        return None
+    return _level(session).area_at(_position(session))
+
+
 def _party_area_ref(session) -> str | None:
     """The area reference of the area the party stands in, or None in a corridor or outside a dungeon."""
     from osrlib.crawl._party_location import _area_ref, _level, _position
@@ -1985,7 +1994,7 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     )
     from osrlib.crawl import _arrival
 
-    _arrival._set_entry_checked(session.dungeon_state, _party_area_ref(session))
+    _arrival._set_entry_checked(session, _party_area(session), opens=False)
     events: list[Event] = [
         PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value)
     ]

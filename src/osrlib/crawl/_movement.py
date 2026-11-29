@@ -257,7 +257,7 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     events = _swing_shut_on_leave(session)
     session.mode = SessionMode.TOWN
     session.dungeon_state.location = PartyLocation(kind="town")
-    _set_entry_checked(session.dungeon_state, None)
+    _set_entry_checked(session, None)
     travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)

@@ -17,6 +17,7 @@ from osrlib.crawl.commands import (
     SessionMode,
 )
 from osrlib.crawl.dungeon import Direction, KeyedEncounter, KeyedMonster
+from osrlib.crawl.gates import FlagEqualsCondition
 from osrlib.crawl.session import GameSession
 
 EAST, WEST = Direction.EAST, Direction.WEST
@@ -375,13 +376,17 @@ class TestResolveArea:
         from osrlib.crawl.triggers import FlagSetPattern, TriggerSpec
         from osrlib.errors import ContentValidationError
 
-        for area_id in ("nowhere",):
+        for dungeon_id, level_number, area_id, named in (
+            ("den", 1, "nowhere", "nowhere"),
+            ("elsewhere", 1, "den", "elsewhere"),
+            ("den", 3, "den", "level 3"),
+        ):
             trigger = TriggerSpec(
                 id="freed",
                 when=FlagSetPattern(key="den.freed", value=True),
-                consequences=(ResolveArea(dungeon_id="den", level_number=1, area_id=area_id),),
+                consequences=(ResolveArea(dungeon_id=dungeon_id, level_number=level_number, area_id=area_id),),
             )
-            with pytest.raises(ContentValidationError, match=area_id):
+            with pytest.raises(ContentValidationError, match=named):
                 GameSession.new(build_party(), build_den_adventure(goblins(), triggers=(trigger,)), seed=7)
 
     def test_the_players_see_no_event(self):
@@ -1079,3 +1084,197 @@ def recorded_den_ids(game: GameSession) -> list[str]:
     return [
         monster_id for group in game.dungeon_state.keyed_groups.get(DEN_REF, ()) for monster_id in group.monster_ids
     ]
+
+
+# ---------------------------------------------------------------------- every entry decides the latch
+
+
+def two_rooms(b_encounter: KeyedEncounter | None, a_encounter: KeyedEncounter | None, *, triggers: tuple = ()):
+    """Two keyed rooms side by side, entered from the west.
+
+    ```text
+        x:  0    1   |2    3  |4    5  |6
+            ENT  cor D[B   B*][A   A*] cor
+    ```
+
+    B covers (2, 0) and (3, 0) with a chest on (3, 0), and A covers (4, 0) and (5, 0) with a chest on (5, 0). B and A
+    share an open edge, so the party can cross straight from one into the other, and a door stands on (1, 0)'s east.
+    """
+    from osrlib.core.items import Coins
+    from osrlib.crawl.adventure import Adventure, TownSpec
+    from osrlib.crawl.dungeon import AreaSpec, DoorSpec, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, edge_key
+
+    edges = {edge_key((x, 0), EAST): Edge(kind=EdgeKind.OPEN) for x in range(6)}
+    edges[edge_key((1, 0), EAST)] = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+
+    def room(area_id: str, cells, chest_cell, encounter):
+        chest = FeatureSpec(id=f"{area_id}chest", kind="treasure_cache", description=area_id, cell=chest_cell)
+        chest = chest.model_copy(update={"coins": Coins(gp=10)})
+        return AreaSpec(id=area_id, name=area_id, cells=cells, encounter=encounter, features=(chest,))
+
+    level = LevelSpec(
+        number=1,
+        width=7,
+        height=1,
+        edges=edges,
+        entrance=(0, 0),
+        areas=(room("b", ((2, 0), (3, 0)), (3, 0), b_encounter), room("a", ((4, 0), (5, 0)), (5, 0), a_encounter)),
+    )
+    return Adventure(
+        name="Two rooms",
+        town=TownSpec(name="Town", travel_turns={"w": 1}),
+        dungeons=(DungeonSpec(id="w", name="W", levels=(level,)),),
+        triggers=triggers,
+    )
+
+
+def room_chest(game: GameSession, description: str):
+    level = next(entry for entry in game.view(Visibility.PLAYER).explored if entry.level_number == 1)
+    return next(feature for feature in level.features if feature.description == description)
+
+
+def two_room_game(adventure, seed: int = 3) -> GameSession:
+    game = GameSession.new(build_party(), adventure, seed=seed)
+    assert game.execute(EnterDungeon(dungeon_id="w")).accepted
+    return game
+
+
+def through_the_door(game: GameSession) -> None:
+    from osrlib.crawl.commands import OpenDoor
+
+    assert game.execute(MoveParty(direction=EAST)).accepted
+    for _ in range(10):
+        game.execute(OpenDoor(direction=EAST))
+        if game.execute(MoveParty(direction=EAST)).accepted:
+            return
+    raise AssertionError("the door never opened")
+
+
+class TestEveryEntryDecidesTheLatch:
+    def test_an_evasion_back_into_a_room_whose_monsters_are_away_keeps_them_away(self):
+        from osrlib.crawl.commands import Evade, SetFlag, TakeTreasure
+
+        home = FlagEqualsCondition(key="b.home", value=True)
+        b_goblins = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="goblin", count_fixed=2),),
+            stance=ReactionResult.FRIENDLY,
+            aware=True,
+            requires=home,
+        )
+        a_goblins = goblins(stance=ReactionResult.UNCERTAIN, count=2)
+        for seed in range(1, 15):
+            game = two_room_game(two_rooms(b_goblins, a_goblins), seed)
+            assert game.execute(SetFlag(key="b.home", value=True)).accepted
+            through_the_door(game)
+            assert game.encounter is not None
+            assert game.execute(EndEncounter(outcome="parley")).accepted
+            assert game.execute(MoveParty(direction=WEST)).accepted
+            assert game.execute(SetFlag(key="b.home", value=False)).accepted
+            assert game.execute(MoveParty(direction=EAST)).accepted and game.encounter is None
+            assert game.execute(MoveParty(direction=EAST)).accepted
+            assert not room_chest(game, "b").guarded
+            assert game.execute(MoveParty(direction=EAST)).accepted
+            if game.encounter is None:
+                continue
+            assert game.execute(Evade(drop="none")).accepted
+            if game.dungeon_state.location.position != (3, 0):
+                continue
+            assert game.dungeon_state.entry_found_away == "w:1:b", "the move back decided B's monsters are away"
+            assert not room_chest(game, "b").guarded
+            assert game.execute(TakeTreasure(feature_id=room_chest(game, "b").id)).accepted
+            return
+        raise AssertionError("no seed evades from A back into B")
+
+    def test_an_evasion_back_into_a_room_whose_monsters_are_home_meets_them_on_the_next_step(self):
+        from osrlib.crawl.commands import Evade
+
+        b_goblins = goblins(stance=ReactionResult.UNCERTAIN, count=2)
+        a_goblins = goblins(stance=ReactionResult.UNCERTAIN, count=2)
+        adventure = two_rooms(b_goblins, a_goblins)
+        from osrlib.crawl.commands import PlaceParty
+        from osrlib.crawl.dungeon import PartyLocation
+
+        for seed in range(1, 15):
+            game = two_room_game(adventure, seed)
+            location = PartyLocation(kind="dungeon", dungeon_id="w", level_number=1, position=(3, 0), facing=EAST)
+            assert game.execute(PlaceParty(location=location)).accepted
+            assert game.execute(MoveParty(direction=EAST)).accepted and game.encounter.area_ref == "w:1:a"
+            assert game.execute(Evade(drop="none")).accepted
+            if game.dungeon_state.location.position != (3, 0):
+                continue
+            # B's monsters are home and unmet. No check runs on the move back, so B is left unrecorded and nothing
+            # guards its chest until the party's next step inside meets them.
+            assert game.dungeon_state.entry_checked_area is None
+            assert not room_chest(game, "b").guarded
+            assert game.execute(MoveParty(direction=WEST)).accepted
+            assert game.encounter is not None and game.encounter.area_ref == "w:1:b"
+            return
+        raise AssertionError("no seed evades from A back into B")
+
+    def test_after_a_placement_the_monsters_the_party_met_count_as_home_until_its_first_step(self):
+        from osrlib.crawl.commands import DropItems, GrantItem, PlaceParty, TakeTreasure
+        from osrlib.crawl.dungeon import PartyLocation
+        from osrlib.crawl.gates import HasItemCondition
+
+        b_goblins = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="goblin", count_fixed=2),),
+            stance=ReactionResult.FRIENDLY,
+            aware=True,
+            requires=HasItemCondition(item_id="lantern"),
+        )
+        game = two_room_game(two_rooms(b_goblins, None), 5)
+        member = game.party.members[0].id
+        assert game.execute(GrantItem(character_id=member, item_id="lantern")).accepted
+        through_the_door(game)
+        assert game.execute(EndEncounter(outcome="parley")).accepted
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        location = PartyLocation(kind="dungeon", dungeon_id="w", level_number=1, position=(3, 0), facing=EAST)
+        assert game.execute(PlaceParty(location=location)).accepted
+        assert game.execute(DropItems(character_id=member, item_ids=("lantern",))).accepted
+        assert room_chest(game, "b").guarded
+        result = game.execute(TakeTreasure(feature_id=room_chest(game, "b").id))
+        assert [rejection.code for rejection in result.rejections] == ["exploration.feature.guarded"]
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.encounter is None and game.dungeon_state.entry_found_away == "w:1:b"
+        assert not room_chest(game, "b").guarded, "the first step's check found them away"
+
+
+class TestAnEntryTriggerAndRequires:
+    def test_the_check_reads_requires_before_the_entry_trigger_fires(self):
+        from osrlib.crawl.commands import SetFlag
+        from osrlib.crawl.interpreter import Interpreter
+        from osrlib.crawl.triggers import AreaEnteredPattern, TriggerSpec
+
+        trigger = TriggerSpec(
+            id="lights-on",
+            when=AreaEnteredPattern(dungeon_id="den", level_number=1, area_id="den"),
+            consequences=(SetFlag(key="den.home", value="home"),),
+        )
+        game = GameSession.new(
+            build_party(), build_den_adventure(goblins(requires=flag_is()), triggers=(trigger,)), seed=3
+        )
+        game.register_listener(Interpreter(game))
+        assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+        enter_den(game)
+        assert game.flags.get("den.home") == "home"
+        assert game.encounter is None, "the flag the trigger set counts from the next entry"
+        assert game.execute(MoveParty(direction=WEST)).accepted
+        assert game.execute(MoveParty(direction=EAST)).accepted
+        assert game.encounter is not None
+
+    def test_an_entry_trigger_resolves_the_area_when_the_monsters_are_away(self):
+        from osrlib.crawl.commands import ResolveArea
+        from osrlib.crawl.interpreter import Interpreter
+        from osrlib.crawl.triggers import AreaEnteredPattern, TriggerSpec
+
+        trigger = TriggerSpec(
+            id="clear",
+            when=AreaEnteredPattern(dungeon_id="den", level_number=1, area_id="den"),
+            consequences=(ResolveArea(dungeon_id="den", level_number=1, area_id="den"),),
+        )
+        for encounter, resolved in ((goblins(requires=flag_is()), True), (goblins(), False)):
+            game = GameSession.new(build_party(), build_den_adventure(encounter, triggers=(trigger,)), seed=3)
+            game.register_listener(Interpreter(game))
+            assert game.execute(EnterDungeon(dungeon_id="den")).accepted
+            enter_den(game)
+            assert (DEN_REF in game.dungeon_state.resolved_encounters) is resolved
