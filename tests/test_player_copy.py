@@ -885,6 +885,21 @@ _allow(
     "AdventureCompletedEvent.name",
     "AdventureCompletedEvent.narrative",
 )
+_allow("a party member's id, never authored", "ItemsTakenEvent.character_id", "ItemsTakenEvent.from_id")
+_allow(
+    "a catalog id of the players' own gear, or an instance id for a valuable or magic item",
+    "ItemsTakenEvent.item_ids",
+)
+_allow(
+    "a name as the players see it, which keeps an unidentified item unidentified",
+    "ItemsTakenEvent.item_names",
+    "ItemsTakenEvent.item_names_plural",
+)
+_allow(
+    "a valuable's own name, for a piece a member carries, as for ItemsGivenEvent (issue #419)",
+    "ItemsTakenEvent.valuable_names",
+    "ItemsTakenEvent.valuable_phrases",
+)
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

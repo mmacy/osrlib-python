@@ -44,6 +44,7 @@ from osrlib.crawl.commands import (
     SellTreasure,
     SpawnMonsters,
     SpawnNpcParty,
+    TakeItems,
     TakeTreasure,
     TravelToTown,
     UseItem,
@@ -68,6 +69,7 @@ from osrlib.crawl.events import (
     ItemsGivenEvent,
     ItemsLeftBehindEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
     ItemUsedEvent,
     LootDroppedEvent,
     TreasureSoldEvent,
@@ -127,6 +129,7 @@ NAMED = (
     CurseRevealedEvent,
     EquipmentDestroyedEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
 )
 
 VALUABLE_NAMED = (
@@ -138,6 +141,7 @@ VALUABLE_NAMED = (
     DeclarationFizzledEvent,
     TreasureSoldEvent,
     ItemsRemovedEvent,
+    ItemsTakenEvent,
 )
 """The item events whose `item_ids` can list a gem or a piece of jewellery."""
 
@@ -306,6 +310,27 @@ def test_a_drop_and_a_give_name_what_moved():
 
     dropped = _only(play(game, DropItems(character_id=recipient, item_ids=(potion,))), ItemsDroppedEvent)
     assert (dict(dropped.item_names), dict(dropped.item_names_plural)) == ({potion: "potion"}, {potion: "potions"})
+
+
+def test_goods_taken_from_a_dead_member_are_named_as_a_give_names_them():
+    """An `ItemsTakenEvent` has a gift's goods fields, so a valuable's own name and a masked ring's name come too."""
+    game, _ = _looted()
+    holder, ring = _carried(game, "ring_of_weakness")
+    seal = next(
+        (member.id, piece.instance_id)
+        for member in game.party.members
+        for piece in member.inventory.valuables
+        if piece.name == "The abbot's seal ring"
+    )
+    kill(game.member(seal[0]))
+    if holder != seal[0]:
+        kill(game.member(holder))
+    taker = next(member.id for member in game.party.members if member.id not in (holder, seal[0]))
+    taken = _only(play(game, TakeItems(character_id=taker, from_id=seal[0], item_ids=(seal[1],))), ItemsTakenEvent)
+    assert (taken.character_id, taken.from_id) == (taker, seal[0])
+    assert dict(taken.valuable_names) == {seal[1]: "The abbot's seal ring"}
+    taken = _only(play(game, TakeItems(character_id=taker, from_id=holder, item_ids=(ring,))), ItemsTakenEvent)
+    assert dict(taken.item_names) == {ring: "ring"}
 
 
 def test_a_potion_drunk_unidentified_is_named_by_the_name_its_identification_gives():

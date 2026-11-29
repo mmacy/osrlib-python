@@ -81,6 +81,8 @@
   "exploration.party.bad_order": "The proposed marching order doesn't list exactly the party's current members.",
   "exploration.search.already_tried": "The character already searched here for this same kind of thing and can't try again.",
   "exploration.stairs.none": "The party tried to use stairs or a level transition at a location that has none.",
+  "exploration.take.source_able": "A character was told to take items or coins from a party member who can act, or from themselves. Only a member who is dead, paralysed, or asleep can have goods taken with `TakeItems`. A member who can act hands goods over with `GiveItems` instead. The `character` param names the member the goods would come from.",
+  "exploration.take.source_petrified": "A character was told to take items or coins from a party member who has been turned to stone. The member's equipment turned to stone with them, so nothing can be taken until *stone to flesh* restores them. The `character` param names the petrified member.",
   "exploration.transition.gate_refused": "The party tried to take a stair, trapdoor, or chute whose authored condition is not satisfied right now, such as an unpaid toll at the threshold. The refusal carries the adventure's own refusal text when its author wrote one.",
   "exploration.trap.already_resolved": "The party tried to disarm or remove a trap that has already been removed or has already sprung.",
   "exploration.trap.not_a_thief": "The character's class has no thief skills, so they can't find or remove traps on treasure.",

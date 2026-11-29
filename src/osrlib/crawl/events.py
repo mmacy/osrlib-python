@@ -134,6 +134,7 @@ __all__ = [
     "ItemsGivenEvent",
     "ItemsLeftBehindEvent",
     "ItemsRemovedEvent",
+    "ItemsTakenEvent",
     "JournalEntryAddedEvent",
     "LightEvent",
     "ListenedEvent",
@@ -939,6 +940,60 @@ class ItemsGivenEvent(Event):
     keys."""
 
 
+class ItemsTakenEvent(Event):
+    """Items or coins that a party member took from a member who is dead, paralysed, or asleep.
+
+    Emitted by [`TakeItems`][osrlib.crawl.commands.TakeItems]. `character_id` is the member who took the goods and
+    acted, and `from_id` is the helpless member they came from. Update both members' inventories on screen when it
+    arrives. Nothing enters or leaves the party, so the party's total is unchanged. The goods fields are those of
+    [`ItemsGivenEvent`][osrlib.crawl.events.ItemsGivenEvent], built the same way.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"exploration.item.taken"})
+    """The only message code this event uses."""
+
+    event_type: Literal["items_taken"] = "items_taken"
+    """The event type, `items_taken`, which identifies this class in serialized form."""
+    code: str = "exploration.item.taken"
+    """The message code, always `exploration.item.taken`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: a member of the party took the goods."""
+    character_id: str
+    """The member who took the goods, the one who acted."""
+    from_id: str
+    """The member the goods came from, who is dead, paralysed, or asleep and didn't act."""
+    item_ids: tuple[str, ...] = ()
+    """What was taken, as catalog ids for mundane gear and instance ids for valuables and magic items."""
+    coins_gp_value: int = 0
+    """The coins taken, as their value in gold pieces."""
+    coins: Coins = Coins()
+    """The same coins by denomination, so a client can show the exact amount, and every coin of a small amount that
+    `coins_gp_value` rounds down to zero."""
+    item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call one of each item in `item_ids`, keyed by the same id, such as
+    `{"tinder_box": "tinder box", "magic-item-0003": "potion"}`. Each name is the name that
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] has for that id, so an unidentified magic
+    item has its masked name and never its true name. The names are the ones the party knew when the event
+    happened."""
+    item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of each item in `item_names`, with the same keys, such as `{"torch": "torches"}`,
+    from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural]. Use it with a count of
+    your own."""
+    valuable_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The own name of each gem and piece of jewellery in `item_ids` that has one, keyed by the same id, such as
+    `{"valuable-0007": "Prior's chain of office"}`. Each name is the name that
+    [`PlayerView.valuable_names`][osrlib.crawl.views.PlayerView.valuable_names] has for that id, so a piece that the
+    treasure tables rolled isn't a key, and `item_names` names it by its kind. Both members are in the party, so the
+    views built before and after the command name the pieces too. It's empty on an event that lists no such
+    piece."""
+    valuable_phrases: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call each piece in `valuable_names` in the middle of a sentence, with its article and its case, keyed by
+    the same id, such as `{"valuable-0007": "the Prior's chain of office"}`, from
+    [`PlayerView.valuable_phrases`][osrlib.crawl.views.PlayerView.valuable_phrases]. Put it in place of the kind in a
+    sentence, as in "Sam takes the Prior's chain of office from Wren", and use `item_names` for the pieces that
+    aren't keys."""
+
+
 class LightEvent(Event):
     """A light source was lit, went out, failed to catch, or burned away.
 
@@ -979,6 +1034,24 @@ class LightEvent(Event):
     source: str
     """What is burning: `"torch"`, `"lantern"`, `"oil"` for a lit pool, `"sword"` for a blade that
     glows, or the effect kind for a light cast as a spell."""
+    tries: int | None = None
+    """The strikes of the tinder box that a [`LightSource`][osrlib.crawl.commands.LightSource] with `until_lit`
+    made, on the `exploration.light.lit` or `exploration.light.failed` event that closes the run, counting the strike
+    that lit. It's 0 when the source lit from a flame already burning in the party. It's `None` on every other event,
+    including the event of a `LightSource` without `until_lit`, which makes at most one strike, and on an event from a
+    log that osrlib 2.16.0 or earlier wrote."""
+    rounds: int | None = None
+    """The rounds the run of a `LightSource` with `until_lit` took, on the same event as `tries`, and `None` where
+    `tries` is. A strike takes a round, and lighting from a burning flame takes one too, so it's `tries`, or 1 when
+    `tries` is 0. Write "Wren lights a torch after 4 rounds" from it."""
+    stopped_by: Literal["limit", "interrupted"] | None = None
+    """Why a `LightSource` with `until_lit` stopped with no flame, on its closing `exploration.light.failed` event:
+
+    - `"limit"`: the strikes reached one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN].
+    - `"interrupted"`: the last strike's round passed with an event that the players see, which follows this event in
+      the result, or it changed the party's light or what the command needs, which the player view shows.
+
+    It's `None` on every other event."""
 
 
 class RestedEvent(Event):
@@ -3246,6 +3319,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CoinsExchangedEvent,
     CarryingTreasureSetEvent,
     TrapStateSetEvent,
+    ItemsTakenEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

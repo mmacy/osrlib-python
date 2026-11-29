@@ -262,6 +262,7 @@ __all__ = [
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
+    "TakeItems",
     "TakeTreasure",
     "TravelToTown",
     "TurnParty",
@@ -1388,6 +1389,88 @@ class GiveItems(Command):
     a lot of treasure."""
 
 
+class TakeItems(Command):
+    """Take items and coins from a party member who can't act: one who is dead, paralysed, or asleep.
+
+    Use it when a member falls with goods the party needs, such as the only tinder box, or to strip
+    a sleeping member's pack before the party carries them. `character_id` is the member who takes
+    the goods and acts, and `from_id` is the helpless member. The goods change hands as a
+    [`GiveItems`][osrlib.crawl.commands.GiveItems] from the helpless member would move them: an
+    equipped item, worn armour or a wielded weapon included, comes off, a magic item releases its
+    effects first, and everything arrives unequipped in the taker's pack. The helpless member stays
+    in the party, so *raise dead* and *cure light wounds* can still reach them, and the party can
+    hand the goods back once they can act.
+
+    A member who can act hands goods over with `GiveItems` instead, and the session refuses them as
+    `from_id` with `exploration.take.source_able`. A petrified member's goods are refused with
+    `exploration.take.source_petrified`, because the OSE SRD's *flesh to stone* turns "a living
+    creature (including equipment) into stone". A cursed item whose curse has been revealed stays
+    with the member the curse binds, dead or not, so it's refused with `items.curse.stuck` until
+    *remove curse* lifts the curse. A cursed item whose curse hasn't been revealed is taken like any
+    other item, still cursed and unrevealed.
+
+    It's legal in town, while exploring, and during an encounter, with the same timing as
+    `GiveItems`. In town and while exploring, it takes no game time. During an encounter, it uses
+    up the encounter round, and the monsters then act on their reaction to the party, as for a
+    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round
+    of the pursuit. The session refuses it in a battle, which has no declaration that takes goods.
+
+    [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says,
+    for each pair of members, whether the session would refuse the pair now, from the same check
+    the command makes, so a character sheet can offer the hand-over only where it's legal.
+
+    Modes:
+        `town`, `exploring`, `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - a battle is underway, or the session has ended.
+        - `session.command.unknown_member` - `character_id` or `from_id` matches no party member.
+        - `session.command.member_incapacitated` - the taker can't act.
+        - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
+        - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
+        - `items.curse.stuck` - a cursed item whose curse has been revealed can't be taken.
+        - `exploration.item.not_carried` - the member in `from_id` doesn't carry one of the items,
+          or enough of the coins.
+
+    Events:
+        [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent]s for the effects of an
+        equipped magic item, then an [`ItemsTakenEvent`][osrlib.crawl.events.ItemsTakenEvent],
+        whose `character_id` is the taker and whose `from_id` is the member the goods came from.
+        In an encounter, the encounter round's events follow. During a pursuit, a
+        [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TakeItems
+
+        command = TakeItems(character_id="character-0002", from_id="character-0001", item_ids=("tinder_box", "torch"))
+        print(command.command_type)
+        # take_items
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
+
+    command_type: Literal["take_items"] = "take_items"
+    character_id: str
+    """The member who takes the goods, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. This
+    member acts, so they have to be alive and able to act. During an encounter, the taking is this
+    member's action for the round."""
+    from_id: str
+    """The member whose goods are taken, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. They
+    have to be dead, paralysed, or asleep, and not petrified."""
+    item_ids: tuple[str, ...] = ()
+    """What changes hands, one unit per entry, so repeat an id to take more than one. Name items the
+    same way as in [`GiveItems.item_ids`][osrlib.crawl.commands.GiveItems.item_ids]: a catalog id
+    for a mundane item, and a per-instance id for a magic item, a gem, or a piece of jewellery. The
+    session refuses a per-instance id named twice with `exploration.item.not_carried`."""
+    coins: Coins = Coins()
+    """Coins to take, by denomination. The default takes none. Coins move from the helpless member's
+    purse to the taker's."""
+
+
 class LightSource(Command):
     """Light a torch or a lantern, or set fire to a dropped flask of oil (one round).
 
@@ -1396,6 +1479,14 @@ class LightSource(Command):
     attempt takes a round, whether or not it lights, as the OSE SRD's tinder box entry says.
     Lighting `oil_flask` sets fire to a flask already dropped on the party's cell, which
     makes a pool of burning oil there.
+
+    A command makes one strike unless it sets `until_lit`. With `until_lit`, the member keeps
+    striking, a round for each strike, until the source lights, until a round passes with an
+    event the players see or a change in what the command needs, or until the strikes reach one
+    turn of rounds,
+    [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN]. The strikes, the draws, the clock,
+    and the state afterwards are the ones that sending the command once for each strike, and
+    stopping at the same strike, would give.
 
     Modes:
         `town`, `exploring`
@@ -1417,7 +1508,21 @@ class LightSource(Command):
         An [`EffectAttachedEvent`][osrlib.core.events.EffectAttachedEvent] for the light's
         burn time, then a [`LightEvent`][osrlib.crawl.events.LightEvent] with code
         `exploration.light.lit`. A strike that doesn't light produces only a `LightEvent` with
-        code `exploration.light.failed`. One round passes either way.
+        code `exploration.light.failed`. One round passes either way, and the events of that
+        round follow. With `until_lit`, the strikes that failed before the last one produce no
+        events, and the `LightEvent` of the last strike states the strikes and the rounds in
+        `tries` and `rounds`. A run that stops unlit closes with an
+        `exploration.light.failed` event whose `stopped_by` says why, followed by the events of
+        the round that stopped it.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import LightSource
+
+        command = LightSource(character_id="character-0001", item_id="torch", until_lit=True)
+        print(command.model_dump(mode="json")["until_lit"])
+        # True
+        ```
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -1434,6 +1539,33 @@ class LightSource(Command):
     the party's cell, not one in the pack, so drop it with
     [`DropItems`][osrlib.crawl.commands.DropItems] first. The session refuses any other id with
     `exploration.light.not_a_source`."""
+    until_lit: bool = False
+    """Whether to keep striking the tinder box until the source lights, as one command. The default makes one strike,
+    as a command did before the field existed.
+
+    Each strike takes a round, and the member stops at the first of these:
+
+    - The source lights. The `exploration.light.lit` event has the strikes in `tries`.
+    - A round passes with an event that the players see, one for which
+      [`player_copy`][osrlib.crawl.events.player_copy] returns a copy, such as a light elsewhere burning out, a
+      condition ending, or the day's food and water. The `exploration.light.failed` event has
+      `stopped_by="interrupted"`, and the round's events follow it, so you can show what happened before you offer
+      the command again. A wounded member who wears a ring of regeneration heals every round, which the players see,
+      so while that lasts the run stops after each strike.
+    - A round changes what the command needs, with events only the referee sees: the party's light changes, as when
+      a *darkness* ends, or the command's checks would now refuse it or would light the source with no strike. The
+      run stops with `stopped_by="interrupted"` here too, and the player view shows the change.
+    - The events of a round that only the referee sees, such as an effect expiring with nothing else to show for it,
+      don't stop the run. They stay in the result in the order the rounds made them, before the closing event.
+    - The strikes reach one turn of rounds, [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN], with no
+      flame. The `exploration.light.failed` event has `stopped_by="limit"`. The chance of that is (4/6) to the
+      power of the turn's rounds.
+
+    No round of a `LightSource` makes a wandering-monster check, so no encounter opens during the run. While a
+    living member has a flame burning, the source lights at once with no strike, and the event has `tries` 0 and
+    `rounds` 1. An encounter or a battle refuses the command with `session.command.wrong_mode`, with or without
+    this field, because a member lights a source only outside them. A listener receives the run's events once,
+    after the run, where single commands would give it the event of each failed strike in turn."""
 
 
 class ExtinguishSource(Command):
@@ -5102,6 +5234,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ExchangeCoins,
     SetCarryingTreasure,
     SetTrapState,
+    TakeItems,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

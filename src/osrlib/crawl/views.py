@@ -164,6 +164,7 @@ from osrlib.crawl._feature_handles import (
     _parse_cell_location,
     _session_feature_handles,
 )
+from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._party_location import _can_travel_to_town, _level
 from osrlib.crawl._readings import _Readings
@@ -172,7 +173,16 @@ from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState
-from osrlib.crawl.commands import BattleDeclaration, Command, Evade, PurchaseHealing, Search, SessionMode, TurnUndead
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    Command,
+    Evade,
+    PurchaseHealing,
+    Search,
+    SessionMode,
+    TakeItems,
+    TurnUndead,
+)
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
@@ -196,7 +206,13 @@ from osrlib.crawl.encounter import (
     _group_kind,
     _turn_undead_rejections,
 )
-from osrlib.crawl.exploration import EXHAUSTED_KIND, FATIGUE_KIND, HEALING_SERVICES
+from osrlib.crawl.exploration import (
+    EXHAUSTED_KIND,
+    FATIGUE_KIND,
+    HEALING_SERVICES,
+    _carries_water,
+    _provisioned_members,
+)
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import (
     LIGHT_EFFECT_KINDS,
@@ -1653,19 +1669,22 @@ class QuestView(_Model):
 
 
 class SuppliesView(_Model):
-    """How long the party's light and food will last, counted from what the living members carry.
+    """How long the party's light and food will last, and who has no water, counted from what the living members carry.
 
     You get this from [`PlayerView.supplies`][osrlib.crawl.views.PlayerView.supplies]. osrlib computes each number
-    by the rules the session applies, so you can show "light left" and "food left" without knowing the burn time of
-    a torch or how the party eats. Every time is in rounds, as
+    by the rules the session applies, so you can show "light left", "food left", and who goes without water,
+    without knowing the burn time of a torch or how the party eats and drinks. Every time is in rounds, as
     [`MemberEffectView.remaining_rounds`][osrlib.crawl.views.MemberEffectView.remaining_rounds] is, and a turn is
     [`ROUNDS_PER_TURN`][osrlib.core.clock.ROUNDS_PER_TURN] rounds.
 
     Only the items that living members carry count, because a dead member's torch or ration is of use only after a
-    living member takes it.
-    Items in a dropped pile don't count either. In town the summary reports the same numbers as in a dungeon, and
-    you decide from [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When
-    every member is dead, every count is 0, every flag is false, and `food_short_first_ids` is empty.
+    living member takes it with [`TakeItems`][osrlib.crawl.commands.TakeItems], which
+    [`PlayerView.take_items_rejections`][osrlib.crawl.views.PlayerView.take_items_rejections] says the session would
+    accept. Items in a dropped pile don't count either. The food and water fields also leave out a petrified member,
+    whose rations and waterskin are stone, because the session neither feeds nor waters a statue. In town the summary
+    reports the same numbers as in a dungeon, and you decide from
+    [`PlayerView.location`][osrlib.crawl.views.PlayerView.location] whether to show them. When every member is dead,
+    every count is 0, every flag is false, and `food_short_first_ids` and `water_short_ids` are empty.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1744,6 +1763,26 @@ class SuppliesView(_Model):
     food_short_first_ids: tuple[str, ...]
     """The ids of the living members who carry the fewest rations, the count that sets `food_days`, in marching
     order. They go short first. It's empty when every member is dead."""
+    waterskins: int = 0
+    """The waterskins the living members carry. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with
+    this 0."""
+    water_short_ids: tuple[str, ...] = ()
+    """The ids of the living members who carry no waterskin and aren't petrified, in marching order. They go short of
+    water at the next daily check, and at every one after it until they carry a waterskin.
+
+    The session waters every living member at the start of each new day, as it feeds them, and a member who carries a
+    waterskin is watered every day. The waterskin is never used up, because osrlib doesn't track water by the pint,
+    so water has no quantity and no time left. That's why the water fields stop at this list and the count of
+    waterskins: there's no water counterpart of `food_days` or `food_days_shared`, and this list isn't a countdown.
+    It's empty when every living member carries a waterskin, where `food_short_first_ids` always names someone, and
+    it's empty when every member is dead.
+
+    In town nobody goes short, because a member with no waterskin is watered anyway, but the list still names the
+    members without one, as `food_days` still counts a member's own rations in town. The daily check counts
+    each member's days without water in
+    [`PlayerView.deprivation`][osrlib.crawl.views.PlayerView.deprivation] under `water_days`, which shows a member
+    only after they have gone short. A `SuppliesView` that osrlib 2.16.0 or earlier built validates with this
+    empty."""
 
 
 class SpellModeView(_Model):
@@ -2312,11 +2351,34 @@ class PlayerView(_Model):
     """The current encounter or battle's public state, or `None` when the party is not in
     one."""
     supplies: SuppliesView | None = None
-    """How long the party's light and food will last, as a
+    """How long the party's light and food will last, and who has no water, as a
     [`SuppliesView`][osrlib.crawl.views.SuppliesView]. The session always fills it in.
 
     A `PlayerView` that osrlib 2.10.0 built, such as a stored feed entry, has no `supplies`, and it validates with
     `supplies` set to `None`, so such a view has no supplies summary to show."""
+    take_items_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`TakeItems`][osrlib.crawl.commands.TakeItems] now, for each pair of party
+    members, keyed by the member the goods would come from and then by the member who would take them, each by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id], in marching order.
+
+    Read it on a member's character sheet to offer "take" only to the members who can take from that member, and to
+    show the reason to the others. Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models
+    with the `code` and `params` that a `TakeItems` from that member by that taker gets, from the same check the
+    command makes. An empty tuple means that the session accepts the pair. The check is of the two members, not of
+    the goods, so an accepted pair can still be refused for an item with `exploration.item.not_carried`, or with
+    `items.curse.stuck` for a cursed item whose curse has been revealed. The codes you'll meet are these:
+
+    - `exploration.take.source_able`, for every taker, under a member who can act. That member hands goods over
+      with [`GiveItems`][osrlib.crawl.commands.GiveItems] instead.
+    - `exploration.take.source_petrified`, for every taker who can act, under a member who has been turned to stone.
+    - `session.command.member_incapacitated`, for a taker who is dead, paralysed, petrified, or asleep. This check
+      comes first, so a taker who can't act gets it under every member.
+
+    Each member has an entry, the dead included, and each entry lists every other member. A member never takes from
+    themself, so a member isn't a key of their own entry. The map is filled in the `town`, `exploring`, and
+    `encounter` modes, and it's empty in every other mode, because the session refuses every `TakeItems` there with
+    `session.command.wrong_mode`. A `PlayerView` that osrlib 2.16.0 or earlier built validates with this map
+    empty."""
 
 
 class ExplorationCounters(_Model):
@@ -2748,7 +2810,23 @@ def build_player_view(session) -> PlayerView:
         quests=tuple(_quest_views(session)),
         encounter=_encounter_view(session),
         supplies=_supplies_view(session),
+        take_items_rejections=_take_items_rejections(session),
     )
+
+
+def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `take_items_rejections`, from `_take_rejections`, the check `TakeItems` makes of its members."""
+    if session.mode not in TakeItems.allowed_modes:
+        return {}
+    members = session.party.members
+    return {
+        source.id: {
+            taker.id: tuple(_take_rejections(session, taker.id, source.id)[2])
+            for taker in members
+            if taker is not source
+        }
+        for source in members
+    }
 
 
 _SEARCH_KINDS: tuple[str, ...] = get_args(Search.model_fields["kind"].annotation)
@@ -2871,7 +2949,12 @@ def _town_healing_mode_names(session) -> dict[str, dict[str, str]]:
     return names
 
 
-_TRACKED_SUPPLIES = frozenset({"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron"})
+_PROVISION_SUPPLIES = ("rations_standard", "rations_iron", "waterskin")
+"""The supplies the daily provisions step reads, which the summary counts only for the members it feeds."""
+
+_TRACKED_SUPPLIES = frozenset(
+    {"torch", "lantern", "oil_flask", "tinder_box", "rations_standard", "rations_iron", "waterskin"}
+)
 
 
 def _supplies_view(session) -> SuppliesView:
@@ -2898,6 +2981,8 @@ def _supplies_view(session) -> SuppliesView:
     totals = dict.fromkeys(_TRACKED_SUPPLIES, 0)
     usable = False
     member_rations: list[tuple[str, int]] = []
+    fed = _provisioned_members(session)
+    fed_ids = {member.id for member in fed}
     for member in living:
         counts = dict.fromkeys(_TRACKED_SUPPLIES, 0)
         for instance in member.inventory.all_instances():
@@ -2906,9 +2991,14 @@ def _supplies_view(session) -> SuppliesView:
             item_id = instance.template.id
             if item_id in counts:
                 counts[item_id] += instance.quantity
+        if member.id not in fed_ids:
+            # A statue's rations and waterskin are stone, and the daily step passes it by.
+            for item_id in _PROVISION_SUPPLIES:
+                counts[item_id] = 0
         for item_id, count in counts.items():
             totals[item_id] += count
-        member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
+        if member.id in fed_ids:
+            member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
         if not usable and not incapacitated(member):
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
@@ -2932,8 +3022,10 @@ def _supplies_view(session) -> SuppliesView:
         rations_standard=totals["rations_standard"],
         rations_iron=totals["rations_iron"],
         food_days=food_days,
-        food_days_shared=rations // len(living) if living else 0,
+        food_days_shared=rations // len(fed) if fed else 0,
         food_short_first_ids=tuple(member_id for member_id, count in member_rations if count == food_days),
+        waterskins=totals["waterskin"],
+        water_short_ids=tuple(member.id for member in fed if not _carries_water(member)),
     )
 
 

@@ -1,4 +1,4 @@
-"""The player view's supplies summary: light and food left, counted the way the session spends them."""
+"""The player view's supplies summary: light and food left, and who has no water, counted as the session spends them."""
 
 from copy import deepcopy
 
@@ -8,6 +8,7 @@ from crawl_fixtures import build_adventure, build_party
 from osrlib.core.clock import ROUNDS_PER_TURN, TimeUnit
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
+from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._light import _light_definition
 from osrlib.crawl.commands import (
     AdvanceTime,
@@ -313,6 +314,112 @@ class TestFood:
         events = consume_provisions(session)
         short = tuple(event.character_id for event in events if event.kind == "food" and "short" in event.code)
         assert short == summary.food_short_first_ids
+
+
+class TestWater:
+    """Who has no waterskin (#502).
+
+    The OSE SRD's Adventuring Gear page says a waterskin "holds up to 2 pints (1 quart) of liquid", and its Hazards
+    and Challenges page says "Characters who go without food or water for a whole day or longer may begin to suffer
+    penalties". osrlib doesn't track water by the pint, so a carried waterskin covers every day, and water has no
+    time left to report.
+    """
+
+    def test_the_members_with_no_waterskin_are_named_in_marching_order(self):
+        session = new_session()
+        grant(session, THIEF, "waterskin")
+        grant(session, MAGIC_USER, "waterskin", 2)
+        summary = supplies(session)
+        assert summary.waterskins == 3
+        assert summary.water_short_ids == (FIGHTER, CLERIC)
+
+    def test_a_party_that_all_carry_waterskins_has_nobody_short(self):
+        session = new_session()
+        for member_id in (FIGHTER, THIEF, CLERIC, MAGIC_USER):
+            grant(session, member_id, "waterskin")
+        assert supplies(session).water_short_ids == ()
+
+    def test_dead_members_do_not_count(self):
+        session = new_session()
+        grant(session, FIGHTER, "waterskin")
+        kill(session, THIEF)
+        kill(session, MAGIC_USER)
+        summary = supplies(session)
+        assert summary.water_short_ids == (CLERIC,)
+        for member_id in (FIGHTER, CLERIC):
+            kill(session, member_id)
+        summary = supplies(session)
+        assert (summary.waterskins, summary.water_short_ids) == (0, ())
+
+    def test_the_list_is_who_goes_short_at_the_next_day_and_every_day_after(self):
+        session = new_session()
+        grant(session, FIGHTER, "waterskin")
+        grant(session, CLERIC, "waterskin")
+        enter(session)
+        expected = supplies(session).water_short_ids
+        assert expected == (THIEF, MAGIC_USER)
+        for day in (1, 2):
+            result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+            assert result.accepted
+            short = tuple(
+                event.character_id
+                for event in result.events
+                if event.code == "exploration.provisions.short" and event.kind == "water"
+            )
+            assert short == expected, f"day {day}"
+            assert supplies(session).water_short_ids == expected, "the waterskin is never used up"
+        assert session.view(Visibility.PLAYER).deprivation[THIEF]["water_days"] == 2
+
+    def test_town_reports_the_same_water_numbers_though_nobody_goes_short_there(self):
+        session = new_session()
+        grant(session, FIGHTER, "waterskin")
+        in_town = supplies(session)
+        assert in_town.water_short_ids == (THIEF, CLERIC, MAGIC_USER)
+        events = consume_provisions(session)
+        assert not [event for event in events if event.kind == "water" and "short" in event.code]
+        enter(session)
+        assert supplies(session) == in_town
+
+    def test_a_summary_from_2_16_0_parses_with_no_water_fields(self):
+        document = supplies(new_session()).model_dump(mode="json")
+        del document["waterskins"], document["water_short_ids"]
+        restored = SuppliesView.model_validate(document)
+        assert (restored.waterskins, restored.water_short_ids) == (0, ())
+
+
+class TestStatues:
+    """A petrified member neither eats nor drinks, and the summary leaves the statue out (#565).
+
+    The OSE SRD's *flesh to stone* "Transforms a living creature (including equipment) into stone", so the statue's
+    rations and waterskin are stone with it.
+    """
+
+    @pytest.mark.parametrize("penalties", [False, True])
+    def test_a_statue_keeps_its_rations_and_its_days_without_food_and_water(self, penalties):
+        session = GameSession.new(
+            build_party(), build_adventure(wandering_chance=0), seed=5, ruleset=Ruleset(deprivation_penalties=penalties)
+        )
+        grant(session, MAGIC_USER, "rations_iron", 2)
+        for member_id in (FIGHTER, THIEF, CLERIC):
+            grant(session, member_id, "rations_iron", 2)
+            grant(session, member_id, "waterskin")
+        enter(session)
+        session.member(MAGIC_USER).conditions = (
+            *session.member(MAGIC_USER).conditions,
+            ActiveCondition(condition=Condition.PETRIFIED),
+        )
+        summary = supplies(session)
+        assert (summary.rations, summary.waterskins) == (6, 3)
+        assert summary.food_days == summary.food_days_shared == 2
+        assert summary.food_short_first_ids == (FIGHTER, THIEF, CLERIC)
+        assert summary.water_short_ids == ()
+        result = session.execute(AdvanceTime(n=1, unit=TimeUnit.DAY))
+        assert result.accepted
+        assert not [event for event in result.events if getattr(event, "character_id", None) == MAGIC_USER]
+        statue = session.member(MAGIC_USER)
+        assert statue.inventory.carried_item("rations_iron").quantity == 2
+        assert MAGIC_USER not in session.deprivation
+        assert not session.ledger.active_on(MAGIC_USER, "deprivation")
 
 
 class TestSerialization:
