@@ -1129,11 +1129,12 @@ class NpcPartyPolicy:
     comes up, the session checks it again with `validate_cast`. A spell that something earlier in the round made
     illegal, such as a *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
     memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at `magic.cast.fizzled` states
-    the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, the code
-    a player character's cast fizzles with. A policy of your own that declares a cast the rules refuse gets the same
-    fizzle. NPCs choose all their actions then, so an NPC whom the party puts to sleep, paralyses, or turns to stone
-    before the NPCs act does nothing that round. Every random choice comes from the
-    [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
+    the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, and one
+    whose target has turned invisible gives `battle.declaration.invisible_target`, the codes a player character's cast
+    fizzles with. The session skips a shot or a melee attack at a member who has turned invisible, and the skip takes no
+    draw. A policy of your own that declares a cast the rules refuse gets the same fizzle. NPCs choose all their actions
+    then, so an NPC whom the party puts to sleep, paralyses, or turns to stone before the NPCs act does nothing that
+    round. Every random choice comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
     Examples:
         ```python
@@ -5891,13 +5892,13 @@ def _ready(
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`).
     - A `melee` or an `npc_shoot` is by one whose state allows an attack: not weakened or blind (see
-      `_cannot_attack`).
-    - A `melee` has a `target_id` that's a living party member in the group's reach (see
+      `_cannot_attack`). Its target isn't invisible, because an invisible combatant can't be targeted.
+    - A `melee` has a `target_id` that's a living, visible party member in the group's reach (see
       `_reachable_front_rank`) or in `retreat_reach` for the group. The attacker stands in the monsters' front rank (see
       `_in_front_rank`), no ward or *protection from evil* bars it from the target (see `_reachable_targets`), and a
       monster's `routine` is one it can make (see `_routine`). An NPC adventurer ignores `routine`.
     - An `npc_shoot`, an `npc_cast`, or an `npc_drink` is by an NPC adventurer, not a monster.
-    - An `npc_shoot` has a `target_id` that's a living party member, and the NPC wields a missile weapon whose
+    - An `npc_shoot` has a `target_id` that's a living, visible party member, and the NPC wields a missile weapon whose
       long range reaches that member.
     - An `npc_drink` has an `item_id` that's a potion the NPC carries.
     - An `npc_cast` meets the conditions in `_npc_cast_ready`.
@@ -5925,7 +5926,7 @@ def _ready(
     if action.kind == "breath":
         return _Ready(actor) if monster and not validate_breath(actor) else None
     if action.kind == "melee":
-        target = _living_member(session, action.target_id)
+        target = _visible_member(session, action.target_id)
         if target is None or _cannot_attack(session, actor) or not _in_front_rank(session, actor, group):
             return None
         reach = {*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())}
@@ -5937,7 +5938,7 @@ def _ready(
     if monster:
         return None
     if action.kind == "npc_shoot":
-        target = _living_member(session, action.target_id)
+        target = _visible_member(session, action.target_id)
         if target is None or _cannot_attack(session, actor):
             return None
         if _npc_wielded(actor, missile=True, distance_feet=_member_distance(session, target.id, group)) is None:
@@ -5960,7 +5961,7 @@ def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
     memorized copy (see `disrupt_casting`). The `spell_mode` is a mode of that form, and the NPC's class casts
     spells. When the mode isn't an area mode, the `target_id`, if the action has one, names a creature the session
     knows. `_resolve_npc_cast` checks whether the rules allow the cast at that creature as it stands when the cast
-    comes up (see `_npc_cast_rejections`), so a declared cast at a target that has died since
+    comes up (see `_npc_cast_rejections`), so a declared cast at a target that has died or turned invisible since
     fizzles there.
     """
     from osrlib.core.spells import caster_profile
@@ -5988,6 +5989,16 @@ def _living_member(session, member_id: str | None):
         if member.id == member_id:
             return None if has_condition(member, Condition.DEAD) else member
     return None
+
+
+def _visible_member(session, member_id: str | None):
+    """Return the living party member with this id, or None when there's none or the member is invisible.
+
+    A monster's or an NPC adventurer's melee attack or shot needs a target it can see, because an invisible
+    combatant can't be targeted.
+    """
+    member = _living_member(session, member_id)
+    return None if member is None or has_condition(member, Condition.INVISIBLE) else member
 
 
 def _monster_block(
@@ -6254,9 +6265,13 @@ def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejec
 def _npc_target_rejection(session, target) -> Rejection | None:
     """Return why an NPC adventurer's cast can't name `target` now, or None when it can.
 
-    A dead target gets `magic.cast.unknown_target`, as a dead monster does on the party's side of a battle (see
-    `_party_members._spell_target`), where the NPC's enemies are the party members. So does a creature of the encounter
-    whose group has fled.
+    These are the checks a party member's cast declaration takes in a battle (see
+    `_party_members._named_spell_target`), from the NPC's side, where the party members are the enemy:
+
+    - A dead target gets `magic.cast.unknown_target`, as a dead monster does on the party's side. So does a creature
+      of the encounter whose group has fled.
+    - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on, the NPC itself
+      included.
 
     The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
     call reads state and takes no draw.
@@ -6265,9 +6280,7 @@ def _npc_target_rejection(session, target) -> Rejection | None:
         return None
     if has_condition(target, Condition.DEAD):
         return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    if _party_members._spell_target(session, target.id)[0] is None:
-        return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    return None
+    return _party_members._named_spell_target(session, target.id, in_battle=True)[2]
 
 
 def _resolve_npc_cast(
@@ -6281,8 +6294,8 @@ def _resolve_npc_cast(
     does.
 
     The policy declared the cast only when `_npc_cast_rejections` accepted it, but something earlier in the round can
-    change what the checks read, such as a *silence 15' radius* on the NPC, a target member who stepped out of range
-    or died, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
+    change what the checks read, such as a *silence 15' radius* on the NPC, a target member who stepped out of range,
+    died, or turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
     magic phase: the NPC loses the memorized copy, and a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first
     rejection code in `reason`.
     """

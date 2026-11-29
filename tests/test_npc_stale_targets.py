@@ -1,15 +1,18 @@
-"""An NPC adventurer's action whose target died earlier in the round (issue 467).
+"""An NPC adventurer's action whose target died or turned invisible earlier in the round (issues 467 and 469).
 
 NPC adventurers choose their actions when the round starts, and the target can change before the action comes up. A
 declared cast whose target has died fizzles with a `SpellDisruptedEvent` at `magic.cast.fizzled`, with
 `magic.cast.unknown_target` as its reason, and the NPC loses the memorized copy, as a party member's cast at a dead
-monster does.
+monster does. The OSE SRD's Combat page says "the intended target (a specific monster, character, object, or area of
+effect) must be visible to the caster", so a cast at a member who turned invisible fizzles with
+`battle.declaration.invisible_target`, the code a party member's cast at an invisible target fizzles with. A shot or
+a melee attack at an invisible member isn't made, by an NPC adventurer or by a monster, and takes no draw.
 """
 
 import pytest
 
 import positions_fixtures as pf
-from osrlib.core.events import SpellCastEvent, SpellDisruptedEvent
+from osrlib.core.events import AttackRolledEvent, SpellCastEvent, SpellDisruptedEvent
 from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import EngageBattle, SessionMode, SpawnNpcParty
@@ -166,3 +169,131 @@ def test_a_cure_declared_at_an_npc_the_party_kills_first_fizzles():
     assert _casts(events, cleric.id) == []
     assert _fizzles(events, cleric.id) == [("magic.cast.fizzled", "cure_light_wounds", "magic.cast.unknown_target")]
     assert _copies(cleric, "cure_light_wounds") == 0
+
+
+def _npc_kind(game, kind: str):
+    """The first NPC of the group that can take an action of `kind` at Hild: a shooter or one in melee reach."""
+    npcs = [game.combatant(npc_id) for npc_id in game.encounter.groups[0].monster_ids]
+    if kind == "npc_cast":
+        npc = next(npc for npc in npcs if npc.class_id in ("magic_user", "elf"))
+        _memorize(npc, "magic_missile")
+        return npc
+    if kind == "npc_shoot":
+        return next(
+            npc
+            for npc in npcs
+            if any("bow" in w.template.id or w.template.id == "sling" for w in npc.inventory.wielded)
+        )
+    return npcs[0]
+
+
+def _invisible_round(kind: str, *, invisible: bool):
+    """A round in which one NPC acts at Hild, and Wren first casts *invisibility* on Hild when `invisible` is set.
+
+    The party has to act first, so this takes the first seed where it wins initiative. With `invisible` off, Wren
+    holds, and the round is the control. A shot or a cast comes from 60', and a melee attack from 5'.
+    """
+    distance = 5 if kind == "melee" else 60
+    for seed in pf.SEEDS:
+        game = pf.session(seed, roster=(pf.HILD, pf.WREN), spells={"Wren": ("invisibility",)})
+        game.execute(SpawnNpcParty(party_kind="basic", distance_feet=distance))
+        if game.mode is SessionMode.ENCOUNTER:
+            game.execute(EngageBattle())
+        if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != distance:
+            continue
+        try:
+            npc = _npc_kind(game, kind)
+        except StopIteration:
+            continue
+        hild, wren = pf.named(game, "Hild"), pf.named(game, "Wren")
+        action = (
+            _cast(npc.id, hild) if kind == "npc_cast" else MonsterAction(monster_id=npc.id, kind=kind, target_id=hild)
+        )
+        game.action_policies[pf.group_id(game)] = Fixed(action)
+        declared = (
+            (pf.declare(wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(hild,)),)
+            if invisible
+            else ()
+        )
+        events = pf.play(game, *declared)
+        if pf.monsters_first(game, events):
+            continue
+        return game, npc, events
+    raise AssertionError(f"precondition: no seed had the party win initiative for a {kind}")
+
+
+@pytest.mark.parametrize("kind", ["npc_cast", "npc_shoot", "melee"])
+def test_the_control_round_has_the_npc_act_at_a_visible_member(kind):
+    game, npc, events = _invisible_round(kind, invisible=False)
+
+    if kind == "npc_cast":
+        assert len(_casts(events, npc.id)) == 1
+    else:
+        assert pf.attacks_by(events, npc.id)
+
+
+def test_a_cast_at_a_member_who_turned_invisible_fizzles_and_spends_the_copy():
+    game, npc, events = _invisible_round("npc_cast", invisible=True)
+
+    assert _casts(events, npc.id) == []
+    assert _fizzles(events, npc.id) == [("magic.cast.fizzled", "magic_missile", "battle.declaration.invisible_target")]
+    assert _copies(npc) == 0
+
+
+@pytest.mark.parametrize("kind", ["npc_shoot", "melee"])
+def test_a_shot_or_blow_at_a_member_who_turned_invisible_isnt_made(kind):
+    game, npc, events = _invisible_round(kind, invisible=True)
+
+    assert pf.attacks_by(events, npc.id) == []
+    assert not any(
+        isinstance(event, AttackRolledEvent) and event.defender_id == pf.named(game, "Hild") for event in events
+    )
+
+
+@pytest.mark.parametrize("kind", ["npc_shoot", "melee"])
+def test_a_skipped_shot_or_blow_takes_no_draw(kind):
+    """The round with the skipped action draws what the same round draws when the NPC holds instead."""
+    skipped, npc, _ = _invisible_round(kind, invisible=True)
+    held = pf.session(skipped.master_seed, roster=(pf.HILD, pf.WREN), spells={"Wren": ("invisibility",)})
+    held.execute(SpawnNpcParty(party_kind="basic", distance_feet=skipped.encounter.groups[0].distance_feet))
+    if held.mode is SessionMode.ENCOUNTER:
+        held.execute(EngageBattle())
+    hild, wren = pf.named(held, "Hild"), pf.named(held, "Wren")
+    held.action_policies[pf.group_id(held)] = Fixed(MonsterAction(monster_id=npc.id, kind="hold"))
+    pf.play(held, pf.declare(wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(hild,)))
+
+    assert pf.state_without_logs(skipped)["rng_streams"] == pf.state_without_logs(held)["rng_streams"]
+
+
+def test_a_goblin_whose_policy_names_an_invisible_member_doesnt_attack():
+    """A policy of your own that aims a goblin's melee at an invisible member gets no attack."""
+    game = pf.battle(roster=(pf.HILD, pf.WREN), distance=5, spells={"Wren": ("invisibility",)})
+    hild, wren = pf.named(game, "Hild"), pf.named(game, "Wren")
+    pf.hold_monsters(game)
+    pf.play(game, pf.declare(wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(hild,)))
+    goblins = game.encounter.groups[0].monster_ids
+    game.action_policies[pf.group_id(game)] = Fixed(
+        *(MonsterAction(monster_id=goblin, kind="melee", target_id=hild) for goblin in goblins)
+    )
+
+    events = pf.play(game)
+
+    assert pf.monster_attacks(game, events) == []
+
+
+def test_an_npc_cleric_doesnt_cure_an_invisible_npc():
+    """The default policy's cure passes over a wounded NPC who is invisible, and the NPC drinks its potion."""
+    from osrlib.core.effects import Condition, grant_condition
+    from test_npc_spell_picks import Logged, _cleric_and_wounded
+
+    game, cleric, wounded = _cleric_and_wounded()
+    grant_condition(wounded, Condition.INVISIBLE, None)
+    policy = Logged()
+    game.action_policies[pf.group_id(game)] = policy
+
+    pf.play(game)
+
+    assert not any(action.kind == "npc_cast" and action.target_id == wounded.id for action in policy.chosen)
+    assert ("npc_drink", "magic-item-9001") in [
+        (action.kind, action.item_id) for action in policy.chosen if action.monster_id == wounded.id
+    ]
