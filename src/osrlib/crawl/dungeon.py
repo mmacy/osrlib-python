@@ -1555,7 +1555,7 @@ class LevelSpec(_Model):
       [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] reports, so its members can
       search, read, and pick locks. A darkness effect on a member still puts the light out.
     - The party sees every cell that sight reaches from where it stands, with no limit from a light's radius.
-      Walls and shut doors still stop sight.
+      Walls, shut doors, and undiscovered secret doors still stop sight.
     - A light the party carries doesn't stop the party surprising monsters, and light as bright as daylight
       doesn't raise the wandering-monster chance, because those rules apply "in a dark environment".
     - A torch or a lantern still burns down when it's lit.
