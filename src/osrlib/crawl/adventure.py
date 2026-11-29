@@ -1072,6 +1072,26 @@ def _validate_bundled_treasure(adventure: Adventure, errors: list[str]) -> None:
             errors.append(f"bundled monster {template.id!r} has unknown treasure type {letter!r}")
 
 
+def _validate_disguises(monsters: MonsterCatalog, errors: list[str]) -> None:
+    """Check that each template's `appears_as` names another template of the catalog that isn't disguised itself.
+
+    The player view looks the template up for every disguised creature it shows, so a disguise has to name one.
+    """
+    ids = {template.id: template for template in monsters.monsters}
+    for template in monsters.monsters:
+        if template.appears_as is None:
+            continue
+        shown = ids.get(template.appears_as)
+        if template.appears_as == template.id:
+            errors.append(f"monster {template.id!r} appears as itself")
+        elif shown is None:
+            errors.append(f"monster {template.id!r} appears as unknown monster {template.appears_as!r}")
+        elif shown.appears_as is not None:
+            errors.append(
+                f"monster {template.id!r} appears as {shown.id!r}, which is disguised as {shown.appears_as!r} itself"
+            )
+
+
 def _validate_entrance(level: LevelSpec, owner: str, errors: list[str]) -> None:
     """Check that a level's entrance, when it has one, is on the grid. Entering the dungeon puts the party there."""
     if level.entrance is not None and not level.in_bounds(level.entrance):
@@ -1133,6 +1153,7 @@ def _play_reference_problems(
     """
     errors: list[str] = []
     _validate_bundled_treasure(adventure, errors)
+    _validate_disguises(monsters, errors)
     for dungeon in adventure.dungeons:
         for level in dungeon.levels:
             owner = f"{dungeon.id} level {level.number}"
@@ -1301,6 +1322,8 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
 
     It checks what the party meets and finds:
 
+    - Each bundled monster's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as], when it's set, names
+      another template of the catalog, and that template isn't disguised itself.
     - Each monster id in a keyed encounter resolves, and an encounter's fixed `alignment` is one the
       monster's template allows.
     - The monster ids in the level's `wandering.table`, when it has one, resolve.
@@ -1396,6 +1419,7 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
     errors.extend(spell_conflicts.lines("spell"))
     _validate_canonical_references(adventure, errors)
     _validate_bundled_treasure(adventure, errors)
+    _validate_disguises(effective, errors)
     for dungeon_id in adventure.town.travel_turns:
         if not any(dungeon.id == dungeon_id for dungeon in adventure.dungeons):
             errors.append(f"town travel names unknown dungeon {dungeon_id!r}")

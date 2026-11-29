@@ -168,6 +168,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -304,6 +305,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 11,
       "attack_roll_required": true,
       "attacks": [
@@ -443,6 +445,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -582,6 +585,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -735,6 +739,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -875,6 +880,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -1022,6 +1028,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -1173,6 +1180,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -1314,6 +1322,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -1445,6 +1454,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -1645,6 +1655,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -1831,6 +1842,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -1958,6 +1970,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -2092,6 +2105,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -2280,6 +2294,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -2430,6 +2445,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -2583,6 +2599,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -2780,6 +2797,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -2930,6 +2948,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 13,
       "attack_roll_required": true,
       "attacks": [
@@ -3103,6 +3122,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -3218,6 +3238,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -3349,6 +3370,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -3483,6 +3505,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -3626,6 +3649,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -3761,6 +3785,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -3885,6 +3910,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -4042,6 +4068,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -4217,6 +4244,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -4344,6 +4372,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -4481,6 +4510,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -4688,6 +4718,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -4825,6 +4856,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -4945,6 +4977,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -5084,6 +5117,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -5213,6 +5247,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -5353,6 +5388,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -5531,6 +5567,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -5736,6 +5773,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -5906,6 +5944,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -6040,6 +6079,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -6198,6 +6238,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -6308,6 +6349,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -6440,6 +6482,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [],
@@ -6562,6 +6605,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 14,
       "attack_roll_required": true,
       "attacks": [
@@ -6729,6 +6773,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -6875,6 +6920,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -7000,6 +7046,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -7141,6 +7188,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 11,
       "attack_roll_required": true,
       "attacks": [
@@ -7280,6 +7328,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -7419,6 +7468,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -7572,6 +7622,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -7724,6 +7775,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -7865,6 +7917,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -7985,6 +8038,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -8096,6 +8150,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -8235,6 +8290,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 11,
       "attack_roll_required": true,
       "attacks": [
@@ -8381,6 +8437,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -8527,6 +8584,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -8673,6 +8731,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -8841,6 +8900,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -9013,6 +9073,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -9168,6 +9229,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -9329,6 +9391,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -9498,6 +9561,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -9653,6 +9717,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -9790,6 +9855,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -9931,6 +9997,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -10060,6 +10127,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -10171,6 +10239,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -10279,6 +10348,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -10406,6 +10476,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 10,
       "attack_roll_required": true,
       "attacks": [
@@ -10538,6 +10609,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -10656,6 +10728,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -10781,6 +10854,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -10919,6 +10993,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -11057,6 +11132,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 14,
       "attack_roll_required": true,
       "attacks": [
@@ -11212,6 +11288,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -11325,6 +11402,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -11452,6 +11530,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -11570,6 +11649,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -11726,6 +11806,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -11894,6 +11975,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -12114,6 +12196,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -12285,6 +12368,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -12426,6 +12510,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -12613,6 +12698,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -12799,6 +12885,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": false,
       "attacks": [
@@ -12929,6 +13016,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -13063,6 +13151,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -13197,6 +13286,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -13333,6 +13423,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -13462,6 +13553,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -13645,6 +13737,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -13819,6 +13912,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -13993,6 +14087,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -14167,6 +14262,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -14341,6 +14437,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -14480,6 +14577,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -14609,6 +14707,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -14739,6 +14838,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -14882,6 +14982,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -15041,6 +15142,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -15170,6 +15272,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -15299,6 +15402,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -15428,6 +15532,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -15557,6 +15662,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -15686,6 +15792,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -15815,6 +15922,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -15944,6 +16052,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -16108,6 +16217,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -16279,6 +16389,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -16450,6 +16561,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -16586,6 +16698,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -16723,6 +16836,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -16884,6 +16998,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -17009,6 +17124,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -17152,6 +17268,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -17283,6 +17400,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -17415,6 +17533,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -17549,6 +17668,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -17702,6 +17822,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -17829,6 +17950,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -17963,6 +18085,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -18097,6 +18220,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -18217,6 +18341,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -18389,6 +18514,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 10,
       "attack_roll_required": true,
       "attacks": [
@@ -18532,6 +18658,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -18680,6 +18807,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -18832,6 +18960,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -18996,6 +19125,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -19132,6 +19262,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -19263,6 +19394,7 @@
         "usual": null
       },
       "always_attacks": true,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -19427,6 +19559,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -19568,6 +19701,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -19721,6 +19855,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -19850,6 +19985,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -20001,6 +20137,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -20144,6 +20281,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -20289,6 +20427,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -20461,6 +20600,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -20597,6 +20737,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": -1,
       "attack_roll_required": true,
       "attacks": [
@@ -20715,6 +20856,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -20840,6 +20982,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -20953,6 +21096,7 @@
         "usual": "lawful"
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": -1,
       "attack_roll_required": true,
       "attacks": [
@@ -21096,6 +21240,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -21223,6 +21368,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -21362,6 +21508,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -21499,6 +21646,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -21627,6 +21775,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -21761,6 +21910,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -21878,6 +22028,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -22056,6 +22207,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -22185,6 +22337,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -22328,6 +22481,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -22469,6 +22623,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -22640,6 +22795,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -22773,6 +22929,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -22903,6 +23060,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -23038,6 +23196,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -23159,6 +23318,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -23266,6 +23426,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -23395,6 +23556,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 10,
       "attack_roll_required": true,
       "attacks": [
@@ -23607,6 +23769,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -23779,6 +23942,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -23917,6 +24081,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -24042,6 +24207,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -24160,6 +24326,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -24296,6 +24463,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -24414,6 +24582,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -24538,6 +24707,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -24665,6 +24835,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -24815,6 +24986,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -24965,6 +25137,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -25176,6 +25349,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -25328,6 +25502,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -25478,6 +25653,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -25612,6 +25788,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -25765,6 +25942,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -25879,6 +26057,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [],
@@ -25970,6 +26149,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -26101,6 +26281,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -26226,6 +26407,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -26358,6 +26540,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -26514,6 +26697,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -26649,6 +26833,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 14,
       "attack_roll_required": true,
       "attacks": [
@@ -26796,6 +26981,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -26942,6 +27128,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -27099,6 +27286,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -27247,6 +27435,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -27393,6 +27582,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -27527,6 +27717,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -27690,6 +27881,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 10,
       "attack_roll_required": true,
       "attacks": [
@@ -27845,6 +28037,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -27993,6 +28186,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -28129,6 +28323,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -28284,6 +28479,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -28405,6 +28601,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -28525,6 +28722,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -28671,6 +28869,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -28791,6 +28990,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -28921,6 +29121,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -29050,6 +29251,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 8,
       "attack_roll_required": true,
       "attacks": [
@@ -29196,6 +29398,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -29356,6 +29559,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -29491,6 +29695,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -29620,6 +29825,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 13,
       "attack_roll_required": true,
       "attacks": [
@@ -29742,6 +29948,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -29951,6 +30158,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -30179,6 +30387,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -30407,6 +30616,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -30553,6 +30763,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -30670,6 +30881,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -30787,6 +30999,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 0,
       "attack_roll_required": true,
       "attacks": [
@@ -30923,6 +31136,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -31048,6 +31262,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -31184,6 +31399,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 11,
       "attack_roll_required": true,
       "attacks": [
@@ -31328,6 +31544,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 9,
       "attack_roll_required": true,
       "attacks": [
@@ -31472,6 +31689,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -31623,6 +31841,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -31816,6 +32035,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -32017,6 +32237,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -32209,6 +32430,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -32415,6 +32637,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 4,
       "attack_roll_required": true,
       "attacks": [
@@ -32614,6 +32837,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -32809,6 +33033,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 5,
       "attack_roll_required": true,
       "attacks": [
@@ -32984,6 +33209,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -33115,6 +33341,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [
@@ -33263,6 +33490,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 2,
       "attack_roll_required": true,
       "attacks": [
@@ -33398,6 +33626,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 7,
       "attack_roll_required": true,
       "attacks": [
@@ -33554,6 +33783,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 3,
       "attack_roll_required": true,
       "attacks": [
@@ -33692,6 +33922,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 6,
       "attack_roll_required": true,
       "attacks": [
@@ -33854,6 +34085,7 @@
         "usual": null
       },
       "always_attacks": false,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": false,
       "attacks": [
@@ -33985,6 +34217,7 @@
         "usual": null
       },
       "always_attacks": true,
+      "appears_as": null,
       "attack_bonus": 1,
       "attack_roll_required": true,
       "attacks": [

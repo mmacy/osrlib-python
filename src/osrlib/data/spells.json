@@ -6324,6 +6324,7 @@
             "usual": null
           },
           "always_attacks": false,
+          "appears_as": null,
           "attack_bonus": 0,
           "attack_roll_required": true,
           "attacks": [

@@ -596,6 +596,18 @@ A spell cast at a target that its category or an immunity excludes has no effect
 
 Locked by `test_casting.py::TestCastingPipeline::test_no_effect_still_consumes_the_copy` and `TestSleep`.
 
+### A disguise changes what the players are shown, not the rules
+
+A template that sets `MonsterTemplate.appears_as` is a creature disguised as the template it names, such as a doppelgänger seen as a goblin or a wight among bandits. The SRD's Doppelgänger page gives the creature "Shape stealing: Can adopt the form of any human-like creature (7’ tall or less) observed" and "Reversion: If killed, reverts to its original form." osrlib reads a disguise this way:
+
+- While the disguise holds, the players are shown the creature as the template it appears as, and nothing of its own: its group's label, the group's `family_id` and `categories` in the player view, and the `family_id` of the events that report the group (#302, #580). No refusal or candidate judgement reads a creature's categories, because a category gate resolves as no effect (see [Category and immunity gates resolve as no-effect, never as rejections](#category-and-immunity-gates-resolve-as-no-effect-never-as-rejections)), so none of them tells a disguised creature from the one it appears as. One function, `encounter._shown_template`, decides what the players are shown of a creature, and the view, the group labels, and the events all read it.
+- The rules act on the creature's own template: its Hit Dice, its armour class, its attacks, its saving throws, and its own categories, which spells, turning, and wards read. So the cleric is offered a turning against the "bandits" as against any bandits, and the turning reaches the wight. A *charm person* cast at the doppelgänger has no effect, as the page's "Spell immunity: Unaffected by sleep and charm spells" says.
+- A disguise doesn't hide what the players see happen once they act, and they can come to see through it from that, as they can at a table. That includes the result of a spell or a turning tried on the creature, the names of its attacks and their damage, and how far it moves.
+- The disguise ends when the creature dies, by the page's reversion rule, and death is the only end the session applies. A `MonsterRevealedEvent` follows the event that reports the death, and from then on the creature shows its own family and categories, so a group with a dead doppelgänger and a living one shows no family. The creature's `disguise_ended` keeps the end in a save. A referee has no command yet to end a disguise that the party has seen through before the creature dies.
+- An adventure whose template names no template of the catalog, its own id, or a template that is disguised itself is refused when it loads. A template that sets only `display_name` and `family_id` to another creature's, the way 2.18.0 wrote a disguise, still loads and shows its own categories.
+
+Locked by `test_disguise.py`.
+
 ### Sleep's mode arithmetic
 
 *Sleep* has two modes. Neither allows a saving throw, and neither affects undead.

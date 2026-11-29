@@ -1385,7 +1385,35 @@ class MonsterTemplate(_Model):
     leaves this out gets its `id` too. The player view shows the family id to the players, so a template
     that disguises one creature as another, like a doppelganger the players see as a goblin, sets this to
     the family the players should see, `"goblin"`. The players also see the template's `display_name`
-    and its `categories`.
+    and its `categories`, so a disguise written that way shows the creature's own categories. To disguise a creature
+    as another, set `appears_as` instead.
+    """
+
+    appears_as: str | None = None
+    """The id of the template that the players see this creature as, or `None` for a creature that isn't disguised.
+
+    Set it on a template you write to disguise one creature as another, like a doppelganger the players see as a
+    goblin: `"goblin"`. While the disguise holds, everything the player view and the players' copy of an event show
+    of the creature is what they'd show for a creature of that template: its group's
+    [`label`][osrlib.crawl.encounter.EncounterGroup.label], the
+    [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and
+    [`categories`][osrlib.crawl.views.EncounterGroupView.categories] of its group, and the `family_id` of the events
+    that report its group. The rules still act on this template: its Hit Dice, its attacks, its saving throws, and
+    its own `categories`, which spells, turning, and wards read. So what the players see happen, like a *sleep* that
+    doesn't take or a bite where a goblin would swing a weapon, can still give the creature away, as it can at a
+    table.
+
+    The disguise ends when the creature dies, because the OSE SRD's Doppelgänger page says "Reversion: If killed,
+    reverts to its original form." Death is the only end the session applies. From the creature's death on, the
+    players see this template's own names, family, and categories, and a
+    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] tells them so at the moment it dies. A
+    referee who rules that the party has seen through a disguise has no command to end it before that.
+
+    The id names a template of the session's catalog, built in or bundled in
+    [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters]. An adventure whose template names an id that
+    isn't in the catalog, its own id, or a template that is disguised itself is refused when it loads. A template
+    left at `None` behaves as before, so a disguise written with `display_name` and `family_id` alone still loads
+    and shows what it showed.
     """
 
     page: str
@@ -1493,7 +1521,9 @@ class MonsterTemplate(_Model):
     turning affects only `"undead"`.
 
     The player view shows them to the players, in
-    [`EncounterGroupView.categories`][osrlib.crawl.views.EncounterGroupView.categories].
+    [`EncounterGroupView.categories`][osrlib.crawl.views.EncounterGroupView.categories], unless the creature is
+    disguised with `appears_as`. Then the players see the categories of the template it appears as, and the rules
+    still read these.
     """
 
     intelligent: bool | None = None
@@ -1840,6 +1870,14 @@ class MonsterInstance(_Model):
     When it's above 0, it's less than the template's Hit Dice count, because a drain that would take the last Hit
     Die kills the creature instead. Setting a value at or above that count raises `pydantic.ValidationError`.
     """
+
+    disguise_ended: bool = False
+    """True once the disguise that the template's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as]
+    gives the creature has ended, which happens when the creature dies.
+
+    The session sets it at the end of the command in which the creature dies. From then on the players see the
+    creature as what it is, even if it's raised again. It's always False for a creature whose template isn't
+    disguised."""
 
     @model_validator(mode="after")
     def _hit_points_within_maximum(self) -> MonsterInstance:

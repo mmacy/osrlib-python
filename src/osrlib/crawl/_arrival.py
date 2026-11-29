@@ -697,7 +697,7 @@ def _spawn_keyed(session, area: AreaSpec, area_ref: str, events: list[Event]):
         template = session.effective_monsters.get(keyed.template_id)
         templates.append(template)
         instances = session.spawn(keyed.template_id, count, alignment=encounter.alignment, hit_points=keyed.hit_points)
-        groups.append((*encounter_module._group_labels(instances), instances))
+        groups.append((*encounter_module._group_labels(session, instances), instances))
         # Carried treasure is generated at spawn, one keyed line at a time in the order
         # the author listed them, and the lair hoard after that. Keep this order: it
         # fixes the draws on the treasure stream. An author who lists the room's treasure
@@ -760,7 +760,7 @@ def _keyed_survivors(session, area_ref: str):
                         )
                         if event.visibility is Visibility.REFEREE
                     )
-        groups.append((*encounter_module._group_labels(instances), instances))
+        groups.append((*encounter_module._group_labels(session, instances), instances))
         carried.append(
             (
                 {

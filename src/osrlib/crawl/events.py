@@ -152,6 +152,7 @@ __all__ = [
     "MonsterDefeatedEvent",
     "MonsterEscapedEvent",
     "MonsterDisintegratedEvent",
+    "MonsterRevealedEvent",
     "MonsterFledEvent",
     "MonstersLeftBehindEvent",
     "MonstersSpawnedEvent",
@@ -1545,6 +1546,48 @@ class ParleyUnansweredEvent(Event):
     character_id: str
     """The member who spoke, as [`Parley.character_id`][osrlib.crawl.commands.Parley.character_id] named
     them."""
+
+
+class MonsterRevealedEvent(Event):
+    """A disguised creature died and reverted to its true form in front of the party.
+
+    A template that sets [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] shows the players another
+    creature until it dies. The OSE SRD's Doppelgänger page says "Reversion: If killed, reverts to its original
+    form." The session emits this event in the command in which the creature dies, right after the
+    [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] that reports its death, and from that event on the
+    player view and the events show the creature as what it is. Events before it name the creature as what it
+    appeared to be, and events after it name its own family, so a stored log read in order stays consistent. The
+    group keeps its [`label`][osrlib.crawl.encounter.EncounterGroup.label], which names the group as the party first
+    saw it, and its family in the view becomes `None` once its members show more than one family.
+
+    The players see it, because the creature changes in front of them. Its fields state only what the creature now
+    shows: its own template's names, family, and categories, never the template's id.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.monster.revealed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["monster_revealed"] = "monster_revealed"
+    """The event type, `monster_revealed`, which identifies this class in serialized form."""
+    code: str = "encounter.monster.revealed"
+    """The message code, always `encounter.monster.revealed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the creature revert."""
+    monster_id: str
+    """The creature's session id, like `"monster-0001"`."""
+    group_id: str | None = None
+    """The id of the encounter group the creature belongs to, or `None` when it's in none."""
+    family_id: str
+    """The creature's own [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id], which the players now see."""
+    display_name: str
+    """The creature's own [`display_name`][osrlib.core.monsters.MonsterTemplate.display_name], like
+    `"doppelganger"`."""
+    display_name_plural: str = ""
+    """The creature's own [`display_name_plural`][osrlib.core.monsters.MonsterTemplate.display_name_plural]."""
+    apparent_family_id: str
+    """The family the creature showed until now, the `family_id` of the template it appeared as."""
+    categories: tuple[str, ...] = ()
+    """The creature's own [`categories`][osrlib.core.monsters.MonsterTemplate.categories]."""
 
 
 class EvasionEvent(Event):
@@ -3947,6 +3990,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     GroupMoraleSetEvent,
     JointSpellEvent,
     SleeperWokenEvent,
+    MonsterRevealedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

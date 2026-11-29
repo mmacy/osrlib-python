@@ -985,6 +985,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         if event.score is not None
         else f"Referee: group {event.group_id} checks morale at its own score again."
     ),
+    "encounter.monster.revealed": lambda event: (
+        f"{event.monster_id} dies and reverts to its true form: {event.display_name or event.family_id}."
+    ),
 }
 
 

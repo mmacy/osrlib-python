@@ -154,7 +154,7 @@ from osrlib.core.effects import Condition, has_condition, regeneration_definitio
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
 from osrlib.core.items import Coins, _goods_name_fields, _item_name_fields
-from osrlib.core.monsters import MonsterInstance, _regular_plural
+from osrlib.core.monsters import MonsterInstance, MonsterTemplate, _regular_plural
 from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validate_turn_undead
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
@@ -455,38 +455,75 @@ _ADVENTURER_LABELS = ("adventurer", "adventurers")
 """The label and plural of a party of NPC adventurers."""
 
 
-def _group_labels(instances: list, row_name: str = "") -> tuple[str, str]:
+def _shown_template(session, combatant) -> MonsterTemplate | None:
+    """Return the template whose names, family, and categories the players are shown for a creature.
+
+    It's `None` for an NPC adventurer. A monster whose template sets
+    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] is shown as the template that names, from the
+    session's catalog, while its disguise holds: until it dies, and never again once its `disguise_ended` is set.
+    Every other monster is shown as its own template, and so is a disguised one whose `appears_as` names no template
+    of the catalog, which only a creature your code spawned outside the catalog can have, because a session refuses
+    an adventure whose template names one. The player view, the labels of the groups the session makes, and the
+    events that report a group's family all read this function, so they can't show the same creature differently.
+    The rules read the creature's own template. The call reads state and takes no draw.
+    """
+    if not isinstance(combatant, MonsterInstance):
+        return None
+    template = combatant.template
+    if template.appears_as is None or combatant.disguise_ended or has_condition(combatant, Condition.DEAD):
+        return template
+    try:
+        return session.effective_monsters.get(template.appears_as)
+    except ValueError:
+        return template
+
+
+def _group_labels(session, instances: list, row_name: str = "") -> tuple[str, str]:
     """Return the label and plural the session gives a group it makes, as `EncounterGroup.label` describes.
 
     A party of NPC adventurers gets `_ADVENTURER_LABELS`. A group of monsters from one family gets the
     first member's display names, which every form of a family shares. A group from more than one
-    family gets `row_name` for both, because only a wandering monster row makes one.
+    family gets `row_name` for both, because only a wandering monster row makes one. Each monster counts as the
+    template the players are shown (see `_shown_template`), so a disguised group is labelled as what it appears to be.
     """
-    templates = [instance.template for instance in instances if isinstance(instance, MonsterInstance)]
-    if not templates:
+    templates = [_shown_template(session, instance) for instance in instances if isinstance(instance, MonsterInstance)]
+    shown = [template for template in templates if template is not None]
+    if not shown:
         return _ADVENTURER_LABELS
-    first = templates[0]
-    if all(template.family_id == first.family_id for template in templates):
+    first = shown[0]
+    if all(template.family_id == first.family_id for template in shown):
         return first.display_name, first.display_name_plural
     return row_name, row_name
 
 
 def _member_kind(combatant) -> tuple[str | None, tuple[str, ...]]:
-    """Return a group member's family id and categories. An NPC adventurer has no family and is a person."""
+    """Return a group member's own family id and categories, which the rules read. An NPC adventurer is a person.
+
+    A disguised monster's own kind is its template's, not what the players see (see `_shown_kind`).
+    """
     if isinstance(combatant, MonsterInstance):
         return combatant.template.family_id, combatant.template.categories
     return None, ("person",)
 
 
+def _shown_kind(session, combatant) -> tuple[str | None, tuple[str, ...]]:
+    """Return the family id and categories the players are shown for a group member (see `_shown_template`)."""
+    template = _shown_template(session, combatant)
+    if template is None:
+        return None, ("person",)
+    return template.family_id, template.categories
+
+
 def _group_kind(session, group) -> tuple[str | None, tuple[str, ...]]:
     """Return the family id and the categories that the player view shows for a group.
 
-    The family is the one every member's template shares, or `None` when the members come from more than one family
-    or include an NPC adventurer. The categories are those every member has. Both describe every member the players
-    saw, so the dead count too. [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] reads its `family_id`
-    and `categories` from here, and the events that report a group's creatures to the players read the same family.
+    The family is the one every member shows, or `None` when the members show more than one family or include an NPC
+    adventurer. The categories are those every member shows. Both describe every member the players saw, so the dead
+    count too, as what they are once their disguise has ended (see `_shown_kind`).
+    [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] reads its `family_id` and `categories` from here,
+    and the events that report a group's creatures to the players read the same family.
     """
-    kinds = [_member_kind(session.combatant(monster_id)) for monster_id in group.monster_ids]
+    kinds = [_shown_kind(session, session.combatant(monster_id)) for monster_id in group.monster_ids]
     first_family, first_categories = kinds[0]
     family_id = first_family if all(family == first_family for family, _ in kinds) else None
     categories = tuple(category for category in first_categories if all(category in other for _, other in kinds))
@@ -531,11 +568,15 @@ def _with_turning_groups(session, events: list[Event], candidates: list) -> list
     return shown
 
 
-def _plural_of(label: str, instances: list) -> str:
-    """Return the plural for a label passed to `start_encounter`, as `EncounterGroup.label_plural` describes."""
+def _plural_of(session, label: str, instances: list) -> str:
+    """Return the plural for a label passed to `start_encounter`, as `EncounterGroup.label_plural` describes.
+
+    A monster counts as the template the players are shown (see `_shown_template`).
+    """
     for instance in instances:
-        if isinstance(instance, MonsterInstance) and instance.template.display_name == label:
-            return instance.template.display_name_plural
+        template = _shown_template(session, instance)
+        if template is not None and template.display_name == label:
+            return template.display_name_plural
     return _regular_plural(label)
 
 
@@ -721,7 +762,7 @@ def start_encounter(
     """
     return _open_encounter(
         session,
-        groups=[(label, _plural_of(label, instances), instances) for label, instances in groups],
+        groups=[(label, _plural_of(session, label, instances), instances) for label, instances in groups],
         kind=kind,
         area_ref=area_ref,
         distance_feet=distance_feet,
@@ -913,7 +954,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
         followed by a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent].
     """
     events = _attach_regeneration(session, instances)
-    label, plural = _group_labels(instances)
+    label, plural = _group_labels(session, instances)
     group = EncounterGroup(
         id=session.allocator.allocate("group"),
         label=label,
