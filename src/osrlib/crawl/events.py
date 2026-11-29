@@ -3391,7 +3391,8 @@ class HitEffectDueEvent(Event):
     else, so this event tells you that a ruling is due and on whom. It draws nothing and changes
     nothing.
 
-    The session emits no event for an effect it applies, because the save, the condition, or the
+    The session emits no event for damage to a ship's hull, such as the giant squid's `1d10_hull_damage`, because a
+    creature has no hull. It emits no event for an effect it applies, because the save, the condition, or the
     drain that follows says what happened. It emits none after a hit that killed the target or
     turned it to stone.
     """

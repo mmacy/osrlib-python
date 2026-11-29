@@ -7652,6 +7652,12 @@ def _shot_rejected(session, monster, target, group, routine: int | None) -> bool
     return False
 
 
+_HULL_DAMAGE_SUFFIX = "_hull_damage"
+"""The ending of an attack effect's tag that damages a vessel's hull, such as the giant squid's `1d10_hull_damage`.
+
+A hit on a creature emits no `HitEffectDueEvent` for it, because only a ship has a hull.
+"""
+
 _HIT_EFFECT_KINDS = frozenset({"paralysis", "poison", "disease", "energy_drain", "petrification", "blindness"})
 """The attack effects battle applies when a monster hits. The adaptations register lists the others."""
 
@@ -7660,9 +7666,9 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
     """Apply each effect a monster's attack lists to the target the attack hit, or say that it's the referee's.
 
     The effects apply once for each hit, so a target hit by two paralysing claws saves twice. A dead
-    or petrified target takes none of them. For an effect the session doesn't apply (see `_hit_ability`),
-    a referee-visibility `HitEffectDueEvent` names the monster, the target, the attack, and the effect's tag, and
-    nothing is drawn.
+    or petrified target takes none of them. For an effect the session doesn't apply (see `_hit_ability`), other than
+    damage to a ship's hull (see `_HULL_DAMAGE_SUFFIX`), a referee-visibility `HitEffectDueEvent` names the monster,
+    the target, the attack, and the effect's tag, and nothing is drawn.
     """
     events: list[Event] = []
     for kind in attack.effects:
@@ -7671,6 +7677,8 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
         ability = _hit_ability(monster, kind)
         if ability is not None:
             events.extend(_apply_hit_effect(session, monster, target, kind, ability.params))
+        elif kind.endswith(_HULL_DAMAGE_SUFFIX):
+            continue  # damage to a vessel's hull, which a creature hasn't got
         else:
             events.append(
                 HitEffectDueEvent(monster_id=monster.id, target_id=target.id, attack_name=attack.name, effect=kind)

@@ -11,6 +11,7 @@ import pytest
 from osrlib.core.events import AttackRolledEvent, SavingThrowRolledEvent
 from osrlib.crawl.commands import ResolveBattleRound, SessionMode
 from osrlib.crawl.events import HitEffectDueEvent, player_copy
+from osrlib.data import load_monsters
 from osrlib.messages import format_message
 from test_battle import battle_session, hold_all
 
@@ -99,3 +100,29 @@ class TestAnEffectTheBattleLeavesToTheReferee:
         line = format_message(event)
         assert event.monster_id in line and event.target_id in line and "curse" in line
         assert not [copy for copy in map(player_copy, events) if copy is not None and "curse" in format_message(copy)]
+
+
+class TestHullDamageIsNoRulingOnACreature:
+    def test_a_giant_squid_names_its_constriction_and_not_its_hull_damage(self):
+        session = battle_session("squid_giant", count=1, distance=5, seed=3)
+        for member in session.party.members:
+            member.max_hp = member.current_hp = 400
+        events = _rounds_until(
+            session,
+            lambda events: any(hit.attack_name in ("large tentacle", "beak") for hit in _monster_hits(session, events)),
+        )
+
+        effects = {event.effect for event in _due(events)}
+        assert "constriction" in effects
+        assert not [effect for effect in effects if effect.endswith("_hull_damage")]
+
+    def test_every_hull_tag_in_the_catalog_has_the_ending_the_rule_reads(self):
+        tags = {
+            kind
+            for template in load_monsters().monsters
+            for routine in template.attacks
+            for attack in routine.attacks
+            for kind in attack.effects
+            if "hull" in kind
+        }
+        assert tags == {"1d10_hull_damage", "2_hull_damage", "6d6_hull_damage"}
