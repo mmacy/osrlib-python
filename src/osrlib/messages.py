@@ -129,8 +129,9 @@ def _defender(event: AttackRolledEvent) -> str:
 def _attack_hit(event: AttackRolledEvent) -> str:
     natural = " (natural 20)" if event.natural == 20 else ""
     verb = "back-stabs" if event.back_stab else "hits"
+    at_range = " at range" if event.missile else ""
     return (
-        f"{event.attacker_id} {verb} {_defender(event)} with {event.attack_name}: "
+        f"{event.attacker_id} {verb} {_defender(event)}{at_range} with {event.attack_name}: "
         f"rolled {event.roll}{event.modifier:+d} = {event.total}, needing {event.required}{natural}."
     )
 
@@ -138,8 +139,9 @@ def _attack_hit(event: AttackRolledEvent) -> str:
 def _attack_missed(event: AttackRolledEvent) -> str:
     natural = " (natural 1)" if event.natural == 1 else ""
     attempt = f"a back-stab on {_defender(event)}" if event.back_stab else _defender(event)
+    at_range = " at range" if event.missile else ""
     return (
-        f"{event.attacker_id} misses {attempt} with {event.attack_name}: "
+        f"{event.attacker_id} misses {attempt}{at_range} with {event.attack_name}: "
         f"rolled {event.roll}{event.modifier:+d} = {event.total}, needing {event.required}{natural}."
     )
 

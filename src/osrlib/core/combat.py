@@ -1525,6 +1525,7 @@ def attack_roll(
             defender_id=defender_id,
             attack_name=name,
             back_stab=back_stab is not None,
+            missile=missile,
             defender_retreating=context.defender_retreating,
         )
         return AttackRollResult(hit=True, auto=True, events=(event,))
@@ -1589,6 +1590,7 @@ def attack_roll(
         defender_ac=ac,
         natural=natural_override,
         back_stab=back_stab is not None,
+        missile=missile,
         defender_retreating=context.defender_retreating,
     )
     return AttackRollResult(

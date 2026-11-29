@@ -20,9 +20,10 @@ from osrlib.core.monsters import MissileSupply, MonsterAttack, spawn_monster
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.battle import MonsterAction, group_front_rank
-from osrlib.crawl.commands import AdvanceTime, ResolveBattleRound, SessionMode
+from osrlib.crawl.commands import AdvanceTime, BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.events import GroupMovedEvent
 from osrlib.data import load_monsters
+from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
 from test_battle import battle_session, hold_all
 
@@ -464,3 +465,40 @@ class TestTheDefaultPolicyShoots:
             return [event.model_dump(mode="json") for _ in range(3) for event in _hold(session)]
 
         assert play() == play()
+
+
+# ---------------------------------------------------------------------- the attack event
+
+
+class TestTheAttackEventSaysMissile:
+    def test_a_monsters_shot_is_a_missile_and_its_line_says_so(self):
+        session = _default("stone_giant")
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert [(event.attack_name, event.missile) for event in rolls] == [("boulder", True)]
+        assert " at range with boulder" in format_message(rolls[0])
+
+    def test_a_monsters_blow_is_not(self):
+        session = _default("stone_giant", distance=5)
+
+        rolls = _monster_rolls(session, _hold(session))
+
+        assert rolls and all(not event.missile for event in rolls)
+        assert all(" at range " not in format_message(event) for event in rolls)
+
+    @pytest.mark.parametrize(
+        ("member_id", "distance", "expected"),
+        [("character-0002", 40, ("Crossbow", True)), ("character-0001", 5, ("Sword", False))],
+    )
+    def test_a_members_shot_is_a_missile_and_a_blow_is_not(self, member_id, distance, expected):
+        session = battle_session("goblin", count=2, distance=distance, seed=3)
+        group = session.encounter.groups[0].id
+        attack = BattleDeclaration(character_id=member_id, action="attack", target_group_id=group)
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(attack,))))
+        assert result.accepted, [rejection.code for rejection in result.rejections]
+
+        rolls = [
+            event for event in result.events if isinstance(event, AttackRolledEvent) and event.attacker_id == member_id
+        ]
+        assert rolls and all((event.attack_name, event.missile) == expected for event in rolls)
