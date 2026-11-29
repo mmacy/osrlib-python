@@ -8,7 +8,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from osrlib.core.classes import detection_chance, detection_check, thief_skill_check
-from osrlib.core.clock import ROUNDS_PER_TURN
 from osrlib.core.events import Event, Visibility
 from osrlib.core.items import _item_name_fields
 from osrlib.core.spells import caster_profile
@@ -814,7 +813,9 @@ def _door_spell_rejections(session, spell_mode, targets) -> list[Rejection]:
     return rejections
 
 
-def _door_spell_outcome(session, door_effect: str, caster_id: str, caster_level: int, target_ref: str) -> list[Event]:
+def _door_spell_outcome(
+    session, spell, effect, *, reversed: bool, caster_id: str, caster_level: int, target_ref: str
+) -> list[Event]:
     """Apply a cast's door effect to the door `target_ref` names, and return the events.
 
     - *Knock* opens the door. The OSE SRD's page: "Causes locked, barred, secured, or stuck doors, gates, chests, and
@@ -823,14 +824,16 @@ def _door_spell_outcome(session, door_effect: str, caster_id: str, caster_level:
       applies again once the door shuts. A stuck door is stuck again once it shuts, as a forced one is. The door
       counts as opened by the party, so it swings shut behind it, and its gate's toll is paid and its trap checks run
       as for an `OpenDoor`.
-    - *Hold portal* holds the door shut for 2d6 turns, rolled on the effects stream, the stream that rolls spell
-      durations.
+    - *Hold portal* holds the door shut for the spell's duration, 2d6 turns for the built-in spell, rolled on the
+      effects stream, the stream that rolls spell durations. A spell that an adventure bundles with the same effect
+      holds the door for its own duration, with its per-level bonus, as an attached effect would last.
     - *Wizard lock* locks the door by magic for good, with the caster's id and level.
     """
     found = _spell_door(session, target_ref)
     if found is None:  # unreachable: `_door_spell_rejections` passed the target
         return []
     direction = found[0]
+    door_effect = effect.params.get("door_effect")
     edge = _level(session).edge(_position(session), direction)
     stored = _materialize_door(session, direction)
     x, y = _position(session)
@@ -855,11 +858,20 @@ def _door_spell_outcome(session, door_effect: str, caster_id: str, caster_level:
         events.extend(_door_trap_check(session, direction))
         return events
     if door_effect == "hold_portal":
+        from osrlib.core.clock import _ROUNDS_PER_UNIT, TimeUnit
         from osrlib.core.dice import roll
         from osrlib.core.effects import EFFECTS_STREAM
+        from osrlib.core.spells import _resolved_duration
 
-        turns = roll("2d6", session.streams.get(EFFECTS_STREAM)).total
-        stored.held_until_round = session.clock.rounds + turns * ROUNDS_PER_TURN
+        # The spell's template checked that its duration is a fixed length, as an attached effect's would be.
+        fields = _resolved_duration(spell, reversed, caster_level, effect.params)
+        if "duration_dice" in fields:
+            length = roll(fields["duration_dice"], session.streams.get(EFFECTS_STREAM)).total
+        else:
+            length = int(fields["duration_amount"])
+        stored.held_until_round = (
+            session.clock.rounds + max(0, length) * _ROUNDS_PER_UNIT[TimeUnit(fields["duration_unit"])]
+        )
         stored.hold_caster_level = caster_level
         stored.known_held = True
         code = "exploration.door.held"

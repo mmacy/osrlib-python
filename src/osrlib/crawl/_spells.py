@@ -313,10 +313,19 @@ def _cast_outcomes(
     if effect is not None and effect.kind == "door":
         caster_id = next(event.caster_id for event in result.events if isinstance(event, SpellCastEvent))
         level = caster_level if caster_level is not None else session.member(caster_id).level
-        door_effect = str(effect.params.get("door_effect"))
         for target in targets:
             if isinstance(target, str):
-                events.extend(_door_spell_outcome(session, door_effect, caster_id, level, target))
+                events.extend(
+                    _door_spell_outcome(
+                        session,
+                        spell,
+                        effect,
+                        reversed=result.reversed,
+                        caster_id=caster_id,
+                        caster_level=level,
+                        target_ref=target,
+                    )
+                )
     return events
 
 

@@ -694,3 +694,67 @@ def test_the_map_and_open_door_agree_at_a_knocked_wizard_lock():
     assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam] == ()
     result = session.execute(PickLock(character_id=tam, direction=Direction.NORTH))
     assert codes(result)[0] == "exploration.door.pick_failed"
+
+
+# ---------------------------------------------------------------------- spells an adventure bundles
+
+
+def _bundled(spell_id: str, **changes) -> dict:
+    from osrlib.data import load_spells
+
+    document = load_spells().get(spell_id).model_dump(mode="json")
+    document["id"] = "bundled_" + spell_id
+    for path, value in changes.items():
+        node = document
+        *parents, last = path.split(".")
+        for part in parents:
+            node = node[int(part)] if part.isdigit() else node[part]
+        node[last] = value
+    return document
+
+
+@pytest.mark.parametrize("mode", ["self", "area", "up_to_n"])
+def test_a_door_effect_must_target_one_door(mode):
+    from osrlib.core.spells import SpellTemplate
+
+    targeting = {"mode": mode}
+    if mode == "area":
+        targeting.update(shape="cube", dimensions={"side_feet": 10})
+    if mode == "up_to_n":
+        targeting["count"] = 2
+    with pytest.raises(ValidationError, match="targeting must be single"):
+        SpellTemplate.model_validate(_bundled("knock", **{"modes.0.targeting": targeting}))
+
+
+@pytest.mark.parametrize("duration", ["Instant", "Permanent", "Special"])
+def test_a_hold_needs_a_fixed_duration(duration):
+    from osrlib.core.spells import SpellTemplate
+
+    spec = {"kind": duration.lower(), "amount": None, "dice": None, "unit": None, "per_level": 0}
+    document = _bundled(
+        "hold_portal", duration=duration, duration_spec={**_bundled("hold_portal")["duration_spec"], **spec}
+    )
+    with pytest.raises(ValidationError, match="must be a fixed length"):
+        SpellTemplate.model_validate(document)
+
+
+def test_a_bundled_hold_lasts_its_own_duration():
+    from osrlib.core.spells import SpellTemplate
+
+    base = _bundled("hold_portal")
+    spec = {**base["duration_spec"], "dice": None, "amount": 3, "per_level": 1}
+    bundled = SpellTemplate.model_validate({**base, "duration": "3 turns +1 per level", "duration_spec": spec})
+    adventure = vault_adventure().model_copy(update={"spells": (bundled,)})
+    wren = character("Wren", "magic_user", level=4).model_copy(update={"spell_book": (bundled.id,)})
+    session = GameSession.new(Party(members=[character("Tam", "thief"), wren]), adventure, seed=5)
+    assert session.execute(Rest(kind="night")).accepted
+    caster = member(session, "Wren")
+    prepared = session.execute(PrepareSpells(character_id=caster, selections=(MemorizedSpell(spell_id=bundled.id),)))
+    assert prepared.accepted, prepared.rejections
+    assert session.execute(EnterDungeon(dungeon_id="vault")).accepted
+    clock = session.clock.rounds
+    result = session.execute(
+        CastSpell(character_id=caster, spell_id=bundled.id, mode="cast", targets=(ref(Direction.NORTH),))
+    )
+    assert result.accepted, result.rejections
+    assert door(session, Direction.NORTH).held_until_round == clock + (3 + 4) * ROUNDS_PER_TURN

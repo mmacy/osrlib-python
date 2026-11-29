@@ -313,7 +313,8 @@ DOOR_EFFECTS = frozenset({"knock", "hold_portal", "wizard_lock"})
 """The values of a `door` effect's `door_effect` param, which say what a crawl session does to the door.
 
 - `knock`: open the door, whether it's locked, stuck, or held, as *knock* does.
-- `hold_portal`: hold the door shut for the spell's duration, as *hold portal* does.
+- `hold_portal`: hold the door shut for the spell's duration, as *hold portal* does, rolled or fixed as the spell's
+  duration line says, with its per-level bonus.
 - `wizard_lock`: lock the door by magic for good, as *wizard lock* does.
 """
 
@@ -758,7 +759,9 @@ class SpellEffect(_Model):
     - `kill`: `permanent` and `destroy_equipment` are flags.
     - `dispel`: `survival_pct_per_level` is a whole number.
     - `restore_life`: `days_per_level_above` and `weakness_days` are whole numbers.
-    - `door`: `door_effect` is required and is one of [`DOOR_EFFECTS`][osrlib.core.spells.DOOR_EFFECTS].
+    - `door`: `door_effect` is required and is one of [`DOOR_EFFECTS`][osrlib.core.spells.DOOR_EFFECTS]. The mode's
+      targeting must be `single`, because the effect acts on the one door the cast names. For `hold_portal`, the
+      spell's duration must be a fixed length, such as *hold portal*'s 2d6 turns, because the hold lasts that long.
     - A missile mode, whose targeting is `up_to_n` and whose params have `missiles_base`: `missiles_base`,
       `missiles_step`, and `missiles_per_levels` are whole numbers, and `missiles_per_levels` isn't 0, because
       the missile count divides by it. The count can't fall below 1 at any caster level, so `missiles_base` is at
@@ -1235,6 +1238,18 @@ class SpellTemplate(_Model):
                     raise ValueError(f"the {form}{mode.key} mode's params can't be played: {detail}") from None
                 except (ContentValidationError, TypeError, ValueError) as error:
                     raise ValueError(f"the {form}{mode.key} mode's params can't be played: {error}") from None
+                if (
+                    not mode.manual
+                    and mode.effect is not None
+                    and mode.effect.kind == "door"
+                    and mode.effect.params.get("door_effect") == "hold_portal"
+                ):
+                    fields = _resolved_duration(self, bool(form), 1, mode.effect.params)
+                    if "duration_dice" not in fields and "duration_amount" not in fields:
+                        raise ValueError(
+                            f"the {form}{mode.key} mode holds a door for the spell's duration, which must be a fixed"
+                            f" length in rounds, turns, or days, not {self.duration!r}"
+                        )
         return self
 
     def range_spec_for(self, *, reversed: bool = False) -> RangeSpec:
@@ -3694,6 +3709,8 @@ def _check_mode_params(spell_id: str, mode: SpellMode) -> None:
         _missile_terms(params)
     if mode.manual:
         return
+    if effect.kind == "door" and (mode.targeting is None or mode.targeting.mode is not TargetingMode.SINGLE):
+        raise ValueError("a door effect acts on the one door its cast names, so its targeting must be single")
     _check_eligibility_params(params)
     check = _SPELL_EFFECT_PARAM_CHECKS.get(effect.kind)
     if check is not None:
