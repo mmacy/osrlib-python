@@ -909,9 +909,8 @@ class ForceDoor(Command):
           a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
           passes gets this code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
-          least 3 levels above its caster. A member who is breaks the hold in one round, with no roll, and the
-          command emits `exploration.door.hold_broken`. At a hold the party doesn't know of, the attempt is accepted
-          and fails as at a stuck door, with no roll.
+          least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
+          party doesn't know of, the attempt is accepted and fails as at a stuck door, with no roll.
         - `exploration.door.not_stuck` - the door isn't stuck. Open it with
           [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
         - `exploration.door.gate_refused` - the door has an authored
@@ -930,7 +929,9 @@ class ForceDoor(Command):
         `exploration.door.forced` on success, which includes the gate's success text
         when its author wrote one, or `exploration.door.stuck` on failure. A door that
         gives way is followed by the trap events of each door trap's spring check, as
-        for [`OpenDoor`][osrlib.crawl.commands.OpenDoor].
+        for [`OpenDoor`][osrlib.crawl.commands.OpenDoor]. A member who breaks a *hold portal* gets a `DoorEvent` with
+        code `exploration.door.hold_broken` instead of `exploration.door.forced`, then the trap events and the
+        events of the round the effort takes.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
