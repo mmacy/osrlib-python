@@ -19,6 +19,20 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     return member, []
 
 
+def _weakened_rejection(member) -> Rejection | None:
+    """The refusal of a class ability for a member weakened by *raise dead*, or `None` when the member isn't weakened.
+
+    The OSE SRD's Raise Dead page says the subject "cannot attack, cast spells, or use other class abilities" until
+    the weakness ends. Attacking, casting, and turning undead have codes of their own. A thief skill that the member
+    chooses to use, picking a lock, finding or removing a treasure trap, and hiding in shadows, gets
+    `session.command.member_weakened`, with the member's id as `character`. The call reads the member and takes no
+    draw.
+    """
+    if has_condition(member, Condition.WEAKENED):
+        return Rejection(code="session.command.member_weakened", params={"character": member.id})
+    return None
+
+
 def _movement_pct(session, member) -> int:
     """The percentage of their rate that a member's effects let them move at: 100, or less under a slowing effect.
 

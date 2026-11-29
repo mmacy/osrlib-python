@@ -17,7 +17,7 @@ from osrlib.crawl._arrival import _door_trap_check, _monsters_home
 from osrlib.crawl._gating import _gate_refusal, _gate_success, _pay_toll
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _area_ref, _edge_ref, _level, _position
-from osrlib.crawl._party_members import _consume_item, _consumed_item_id, _find_item, _member_able
+from osrlib.crawl._party_members import _consume_item, _consumed_item_id, _find_item, _member_able, _weakened_rejection
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl.commands import CloseDoor, ForceDoor, ListenAtDoor, OpenDoor, PickLock, WedgeDoor
 from osrlib.crawl.dungeon import Direction, DoorState, EdgeKind, door_ref, edge_ref, step
@@ -675,14 +675,17 @@ def _handle_listen_at_door(session, command: ListenAtDoor) -> tuple[list[Rejecti
 def _pick_lock_member_rejections(readings: _Readings, character_id: str) -> tuple[Any, tuple[Rejection, ...]]:
     """The first steps of the `PickLock` check, which read only the member.
 
-    They ask whether a living member is a thief, whether the member can act, and whether the member carries
-    thieves' tools, in that order. A living member who isn't a thief gets `exploration.lock.not_a_thief` even when
-    they can't act, and a dead member or an unknown id gets the refusal of `_member_able`.
+    They ask whether a living member is a thief, whether the member can act, whether *raise dead*'s weakness keeps
+    them from using a class ability, and whether the member carries thieves' tools, in that order. A living member
+    who isn't a thief gets `exploration.lock.not_a_thief` even when they can't act, and a dead member or an unknown id
+    gets the refusal of `_member_able`.
     """
     outsider = readings.living_non_thief(character_id)
     if outsider is not None:
         return outsider, (Rejection(code="exploration.lock.not_a_thief", params={"character": outsider.id}),)
     member, rejections = readings.able[character_id]
+    if not rejections and (weakened := _weakened_rejection(member)) is not None:
+        rejections = (weakened,)
     if not rejections and _find_item(member, "thieves_tools") is None:
         rejections = (Rejection(code="exploration.lock.no_tools", params={"character": member.id}),)
     return member, rejections

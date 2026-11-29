@@ -1051,6 +1051,8 @@ class PickLock(Command):
         - `exploration.lock.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.lock.not_locked` - the party knows the door has no lock left to pick: a thief unlocked it,
@@ -1185,6 +1187,8 @@ class InspectTreasure(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
           or matches no available treasure cache on this cell.
         - `exploration.feature.guarded` - the monsters the party has met in the cache's keyed area
@@ -1246,6 +1250,8 @@ class RemoveTreasureTrap(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_weakened` - the member is weakened by *raise dead*, which
+          keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
           with no trap, or names a trap the party hasn't found.
@@ -3263,7 +3269,8 @@ class BattleDeclaration(_Model):
     stand in the party's front rank: the first row of the ranks toward any group that hasn't fled
     and has a living member. The session judges that where the members will stand once the round's
     declared moves are made, as it judges a melee attack. It refuses a `hide` by a member whose
-    class has no thief skills with `battle.declaration.hide_not_a_thief`, and a `hide` from the
+    class has no thief skills with `battle.declaration.hide_not_a_thief`, a `hide` by a member
+    weakened by *raise dead* with `session.command.member_weakened`, and a `hide` from the
     front rank with `battle.declaration.hide_in_front_rank`, in that order, after the back-stab
     checks and the check of `move`. Each has the member's id as its `character` param.
 
@@ -3907,7 +3914,8 @@ class ResolveBattleRound(Command):
           [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab]
           gives the order in full.
         - Hide declarations: `battle.declaration.hide_not_a_thief` when the member's class
-          has no thief skills, and `battle.declaration.hide_in_front_rank` when the member will
+          has no thief skills, `session.command.member_weakened` when *raise dead*'s weakness
+          is on the member, and `battle.declaration.hide_in_front_rank` when the member will
           stand in the first row of the party's ranks toward a group still in the fight once
           the round's moves are made. The session checks them in that order, after the
           back-stab checks and the check of `move`, and each has the member's id as its

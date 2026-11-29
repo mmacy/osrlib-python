@@ -2542,12 +2542,16 @@ def _front_rows(session, placement: _Placement) -> frozenset[str]:
 def _hide_rejection(session, member, placement: _Placement) -> Rejection | None:
     """Return why a member can't declare `hide` where `placement` puts them, or None when they can.
 
-    A member whose class has no thief skills gets `battle.declaration.hide_not_a_thief`. A member in the first
-    row toward any group still in the fight (see `_front_rows`) gets `battle.declaration.hide_in_front_rank`. Both
-    have the member's id as `character`, and the checks come in that order. The call reads state and takes no draw.
+    A member whose class has no thief skills gets `battle.declaration.hide_not_a_thief`. A member weakened by *raise
+    dead* gets `session.command.member_weakened`. A member in the first row toward any group still in the fight (see
+    `_front_rows`) gets `battle.declaration.hide_in_front_rank`. Each has the member's id as `character`, and the
+    checks come in that order. The call reads state and takes no draw.
     """
     if not member.definition.thief_skills:
         return Rejection(code="battle.declaration.hide_not_a_thief", params={"character": member.id})
+    weakened = _party_members._weakened_rejection(member)
+    if weakened is not None:
+        return weakened
     if member.id in _front_rows(session, placement):
         return Rejection(code="battle.declaration.hide_in_front_rank", params={"character": member.id})
     return None

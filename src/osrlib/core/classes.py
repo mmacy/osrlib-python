@@ -77,7 +77,7 @@ from osrlib.core._params import _whole_number_param
 from osrlib.core._presentations import _attack_bonus_disagreement
 from osrlib.core.abilities import MAX_SCORE, MIN_SCORE, AbilityScore
 from osrlib.core.dice import ALLOWED_SIDES
-from osrlib.core.effects import kill
+from osrlib.core.effects import Condition, has_condition, kill
 from osrlib.core.events import Event, HitPointsReportedEvent, LevelDrainedEvent
 from osrlib.core.frozen import FrozenMap, _Model
 from osrlib.core.rng import RngStream
@@ -1207,9 +1207,12 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
     it returns. It reads the class's abilities, and a thief's skill row for listening, so you don't
     need to know which classes are better at which search.
 
-    - `"listening"`: the thief's `hear_noise` chance for a class with thief skills. Otherwise the
-      class's `listening_at_doors` ability, which the dwarf, the elf, and the halfling have at 2.
-      Otherwise 1.
+    - `"listening"`: the thief's `hear_noise` chance for a class with thief skills. A thief
+      weakened by *raise dead* listens at 1 instead, because the OSE SRD's Raise Dead page says the
+      subject "cannot attack, cast spells, or use other class abilities", and hear noise is a skill
+      the thief uses, while anyone can put an ear to a door. Otherwise the class's
+      `listening_at_doors` ability, which the dwarf, the elf, and the halfling have at 2: a
+      demihuman's keen senses, which the weakness leaves alone. Otherwise 1.
     - `"secret_doors"`: the class's `detect_secret_doors` ability, which the elf has at 2.
       Otherwise 1.
     - `"room_traps"`: the class's `detect_room_traps` ability, which the dwarf has at 2. Otherwise
@@ -1258,7 +1261,7 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
     """
     _check_definition(character, definition)
     if kind == "listening":
-        if definition.thief_skills:
+        if definition.thief_skills and not has_condition(character, Condition.WEAKENED):
             return definition.thief_skills[character.level - 1].hear_noise
         chance = _ability_chance(definition, "listening_at_doors")
         return chance if chance is not None else 1
