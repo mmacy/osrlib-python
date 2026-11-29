@@ -7,7 +7,7 @@ round the Subject Behaviour table decides what a subject does.
 import pytest
 
 from osrlib.core.clock import TimeUnit
-from osrlib.core.effects import Condition, EffectDefinition
+from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import Visibility
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.commands import (
@@ -134,3 +134,132 @@ class TestExploring:
         for member_id in MEMBERS[1:]:
             confuse(session, member_id)
         assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+
+
+def _saves(result, creature_id: str) -> list[str]:
+    return [
+        event.code
+        for event in result.events
+        if event.event_type == "saving_throw_rolled" and getattr(event, "target_id", None) == creature_id
+    ]
+
+
+class TestInBattle:
+    """`Confusion.md`: "May save versus spells each round to resist the spell's effect, acting with free will that
+    round if they make the save." A failed save, or none, voids the member's whole declaration, the move included."""
+
+    def _battle(self, seed=5, distance=40, count=2, template_id="goblin"):
+        from test_battle import battle_session
+
+        session = battle_session(template_id=template_id, distance=distance, seed=seed, count=count)
+        session.battle.monsters_hold_rounds = 1
+        return session
+
+    def test_a_confused_member_without_a_save_makes_no_move(self):
+        from osrlib.crawl.battle import member_distance_feet
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+        from test_battle import hold_all
+
+        session = self._battle()
+        confuse(session, "character-0001")
+        group = session.encounter.groups[0].id
+        before = member_distance_feet(session, "character-0001", group)
+        close = BattleDeclaration(character_id="character-0001", action="move", move="close", target_group_id=group)
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(close,))))
+        assert result.accepted, _codes(result)
+        assert member_distance_feet(session, "character-0001", group) == before
+        assert _saves(result, "character-0001") == []
+
+    def test_an_all_confused_party_has_no_formation_retreat(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+
+        session = self._battle()
+        for member_id in MEMBERS:
+            confuse(session, member_id)
+        distance = session.encounter.groups[0].distance_feet
+        retreat = tuple(
+            BattleDeclaration(character_id=member_id, action="move", move="retreat") for member_id in MEMBERS
+        )
+        result = session.execute(ResolveBattleRound(declarations=retreat))
+        assert result.accepted, _codes(result)
+        assert session.mode is SessionMode.BATTLE
+        assert session.encounter.groups[0].distance_feet == distance
+
+    def test_the_members_with_free_will_retreat_and_carry_a_confused_member(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+
+        session = self._battle(distance=60)
+        confuse(session, "character-0004")
+        declarations = (
+            *(BattleDeclaration(character_id=member_id, action="move", move="retreat") for member_id in MEMBERS[:3]),
+            BattleDeclaration(character_id="character-0004", action="hold"),
+        )
+        result = session.execute(ResolveBattleRound(declarations=declarations))
+        assert result.accepted, _codes(result)
+        assert session.battle is None
+        assert any(event.event_type == "battle_ended" and event.code == "battle.ended.fled" for event in result.events)
+
+    def test_a_save_gives_free_will_for_that_round_only(self):
+        from osrlib.crawl.battle import member_distance_feet
+        from osrlib.crawl.commands import AwardXP, BattleDeclaration, ResolveBattleRound
+        from test_battle import hold_all
+
+        seen = set()
+        for seed in range(1, 60):
+            session = self._battle(seed=seed, distance=60)
+            for _ in range(2):
+                session.execute(AwardXP(character_id="character-0001", amount=2500))
+            assert session.member("character-0001").level == 3
+            confuse(session, "character-0001")
+            group = session.encounter.groups[0].id
+            before = member_distance_feet(session, "character-0001", group)
+            close = BattleDeclaration(character_id="character-0001", action="move", move="close", target_group_id=group)
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(close,))))
+            assert result.accepted, _codes(result)
+            (save,) = _saves(result, "character-0001")
+            moved = member_distance_feet(session, "character-0001", group) < before
+            assert moved is (save == "combat.save.passed"), seed
+            # The confusion lasts its 12 rounds whatever the save, and the member saves again next round.
+            assert has_condition(session.member("character-0001"), Condition.CONFUSED)
+            if session.battle is not None:
+                again = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+                assert len(_saves(again, "character-0001")) == 1
+            seen.add(save)
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}
+
+    def test_a_confused_monster_that_saves_acts_by_its_policy(self):
+        from osrlib.crawl.battle import ScriptedPolicy
+        from osrlib.crawl.commands import ResolveBattleRound
+        from test_battle import hold_all
+
+        seen = set()
+        for seed in range(1, 80):
+            session = self._battle(seed=seed, distance=5, count=1, template_id="ogre")
+            session.battle.monsters_hold_rounds = 0
+            group = session.encounter.groups[0]
+            ogre = group.monster_ids[0]
+            confuse(session, ogre)
+            chosen: list[list[str]] = []
+
+            class Recording:
+                def __init__(self, log: list[list[str]]):
+                    self.log = log
+
+                def choose(self, session, group, stream):
+                    actions = ScriptedPolicy().choose(session, group, stream)
+                    self.log.append([action.monster_id for action in actions])
+                    return actions
+
+            session.action_policies[group.id] = Recording(chosen)
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+            saves = _saves(result, ogre)
+            if not saves or not chosen:
+                continue
+            assert (ogre in chosen[0]) is (saves[0] == "combat.save.passed"), seed
+            assert has_condition(session.combatant(ogre), Condition.CONFUSED)
+            seen.add(saves[0])
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}

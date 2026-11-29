@@ -300,7 +300,16 @@ class Condition(_StrEnum):
 
     CONFUSED = "confused"
     """Acting at random. Apart from immunity, no core rule reads it. The battle procedure in
-    [`osrlib.crawl.battle`][osrlib.crawl.battle] chooses the creature's action, so you don't."""
+    [`osrlib.crawl.battle`][osrlib.crawl.battle] chooses the creature's action, so you don't.
+
+    In a battle in a [`GameSession`][osrlib.crawl.session.GameSession], a confused party member still declares, and
+    the session accepts any declaration from them, because the OSE SRD gives a subject of 2+1 HD or more a save each
+    round, "acting with free will that round if they make the save". The save comes at the start of the round. A
+    member who makes it carries out their declaration, all of it. A member who fails it, or who gets none at 2 HD or
+    lower, has the whole declaration voided, the move included, and acts by the behaviour table. So tell the player
+    that a confused member's order may not be followed. The save gives free will for that round only, and the
+    confusion lasts its duration. Outside a battle, the session refuses a confused member as the one who acts in a
+    command, with `session.command.member_confused`."""
 
     WEAKENED = "weakened"
     """Drained of strength. The creature can't attack or cast, and no healing restores its hit points. *Raise

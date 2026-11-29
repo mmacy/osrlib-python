@@ -839,6 +839,9 @@ class GameSession:
         # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
         # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
         self._rolled_traps: set[str] = set()
+        # The confused combatants who made this battle round's confusion save, so act with free will until the round
+        # ends (see `battle._confusion_saves`). Empty between rounds. A save doesn't include it.
+        self._free_will: frozenset[str] = frozenset()
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See
