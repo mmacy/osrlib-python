@@ -243,5 +243,80 @@
     "id": "wererat",
     "reason": "Intelligence hand-curated: the stat block has no intelligence row, and the wererat's SRD entry says 'Intelligent, humanoid rats', so it is intelligent.",
     "set": { "intelligent": true }
+  },
+  {
+    "id": "cloud_giant",
+    "reason": "The OSE SRD's Giant page gives the cloud giant's boulder one limit, '- **Boulder throwing:** Up to 200’.', and no range bands, so the boulder reaches 200' with no range bonus or penalty.",
+    "set": { "attacks.1.attacks.0.range_feet": 200 }
+  },
+  {
+    "id": "fire_giant",
+    "reason": "The OSE SRD's Giant page gives the fire giant's boulder one limit, '- **Boulder throwing:** Up to 200’.', and no range bands, so the boulder reaches 200' with no range bonus or penalty.",
+    "set": { "attacks.1.attacks.0.range_feet": 200 }
+  },
+  {
+    "id": "frost_giant",
+    "reason": "The OSE SRD's Giant page gives the frost giant's boulder one limit, '- **Boulder throwing:** Up to 200’.', and no range bands, so the boulder reaches 200' with no range bonus or penalty.",
+    "set": { "attacks.1.attacks.0.range_feet": 200 }
+  },
+  {
+    "id": "stone_giant",
+    "reason": "The OSE SRD's Giant page gives the stone giant's boulder one limit, '- **Boulder throwing:** Up to 300’.', and no range bands, so the boulder reaches 300' with no range bonus or penalty.",
+    "set": { "attacks.1.attacks.0.range_feet": 300 }
+  },
+  {
+    "id": "cyclops",
+    "reason": "The OSE SRD's Cyclops page gives the rock one limit, '- **Rock throwing:** Up to 200’.', and no range bands, so the rock reaches 200' with no range bonus or penalty.",
+    "set": { "attacks.1.attacks.0.range_feet": 200 }
+  },
+  {
+    "id": "manticore",
+    "reason": "The OSE SRD's Manticore page says '- **Tail spikes:** 180’ range. 24 in total; 2 regrow each day.' The range is one limit, so the spikes reach 180' with no range bonus or penalty, and the manticore has a supply of 24 spikes that regains 2 each day. A spike is a small missile, which protection from normal missiles blocks, unlike the 'hurled boulders' that spell's page names.",
+    "set": { "attacks.1.attacks.0.range_feet": 180, "attacks.1.attacks.0.small_missile": true, "attacks.1.attacks.0.supply": {"total": 24, "regrows_per_day": 2} }
+  },
+  {
+    "id": "spitting_cobra",
+    "reason": "The OSE SRD's Snake page says of the spitting cobra '- **Blinding spit:** Range: 6’.', so the spit reaches 6'.",
+    "set": { "attacks.0.attacks.0.range_feet": 6 }
+  },
+  {
+    "id": "cave_locust",
+    "reason": "The OSE SRD's Cave Locust page says '- **Spit:** Used defensively. 10’ range. Target treated as AC 9 [10].', so the spit reaches 10' and is rolled against AC 9 whatever the target wears.",
+    "set": { "attacks.2.attacks.0.range_feet": 10, "attacks.2.attacks.0.target_ac": 9 }
+  },
+  {
+    "id": "ape_white",
+    "reason": "The OSE SRD's White Ape page prints '1 × thrown rock (1d6)' and gives no range, and its weapons table has no thrown rock ('Sling stones' are a sling's ammunition). osrlib invents no range, so the thrown rock has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "rock_living_statue",
+    "reason": "The OSE SRD's Living Statue page says the rock living statue is a 'Stony crust filled with magma which they shoot from their fingertips.' and prints '2 × magma jet (2d6)' with no range. osrlib invents no range, so the magma jets have none and are rolled at 5' as melee attacks, as before.",
+    "set": { "attacks.0.attacks.0.range_feet": null }
+  },
+  {
+    "id": "freshwater_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "saltwater_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "swamp_termite",
+    "reason": "The OSE SRD's Water Termite page says '- **Irritant spray:** Above water; maximum once a turn. Can spray one target: **save versus poison** or stunned for 1 turn.' and gives no range. osrlib invents no range, so the spray has none and stays a routine that only a game's own policy names, rolled at 5' as before.",
+    "set": { "attacks.1.attacks.0.range_feet": null }
+  },
+  {
+    "id": "oil_beetle",
+    "reason": "The OSE SRD's Giant Beetle page says of the oil beetle '-  **Oil spray:** Use when attacked. Targets one opponent within 5’.', so the spray reaches only as far as melee and has no range.",
+    "set": { "attacks.0.attacks.1.range_feet": null }
+  },
+  {
+    "id": "cyclops",
+    "reason": "The OSE SRD's Cyclops page says '- **Attack penalty:** -2 penalty on all hit rolls, due to limited depth perception.', so every attack roll the cyclops makes, with its club or a thrown rock, takes -2.",
+    "set": { "abilities.0.manual": false, "abilities.0.params": {"attack_bonus": -2} }
   }
 ]

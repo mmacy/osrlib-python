@@ -125,6 +125,7 @@ __all__ = [
     "Element",
     "EnergyDefense",
     "IdAllocator",
+    "MissileSupply",
     "MonsterAbility",
     "MonsterAttack",
     "MonsterCatalog",
@@ -376,6 +377,27 @@ class MonsterHitDice(_Model):
         return self
 
 
+class MissileSupply(_Model):
+    """How many missiles a monster carries for an attack, and how many it regains each day.
+
+    Read it from [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply]. The manticore's entry in the
+    OSE SRD says "24 in total; 2 regrow each day", so its tail spike has a total of 24 and regrows 2 a day. Each
+    missile the monster throws or shoots in battle spends one, as
+    [`MonsterInstance.missiles_spent`][osrlib.core.monsters.MonsterInstance.missiles_spent] counts. Frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    total: int = Field(ge=1, le=1000)
+    """How many missiles the monster has when it's spawned, and the most it can have, from 1 to 1,000."""
+
+    regrows_per_day: int = Field(default=0, ge=0, le=1000)
+    """How many spent missiles the monster regains each time the session's clock starts a new day, from 0 to 1,000.
+
+    The day turns over when [`GameClock.days`][osrlib.core.clock.GameClock.days] goes up, every 8,640 rounds, the
+    same moment at which the party eats a day's rations."""
+
+
 class MonsterAttack(_Model):
     """One attack a monster makes: its name, how often it's made, how much it hurts, and what else it does.
 
@@ -427,12 +449,60 @@ class MonsterAttack(_Model):
     with the same tag. It returns `None` when the template has no ability with that tag.
     """
 
+    range_feet: int | None = Field(default=None, ge=1, le=1000)
+    """How far the attack reaches, in feet, for an attack the monster throws, shoots, or spits, or `None` for one
+    that strikes only in melee.
+
+    The OSE SRD gives a monster's missile attack one limit, not the short, medium, and long bands of a missile weapon,
+    so the attack is possible up to this distance and takes no range bonus or penalty. Beyond it, the attack isn't
+    possible. In the built-in catalog it's set from the monster's entry: 200 for the cloud, fire, and frost giants'
+    boulders ("Boulder throwing: Up to 200'"), 300 for the stone giant's, 200 for the cyclops's rock, 180 for the
+    manticore's tail spikes, 6 for the spitting cobra's spit, and 10 for the cave locust's spit. The white ape's
+    thrown rock has none, because its entry gives no range. The player view never shows it.
+    """
+
+    small_missile: bool = False
+    """True when the attack is a small missile, which *protection from normal missiles* blocks.
+
+    The OSE SRD's spell protects against "small, non-magical missiles (e.g. no protection is granted against hurled
+    boulders or enchanted missiles)". In the built-in catalog only the manticore's tail spikes are small missiles. A
+    boulder or a rock isn't, and neither is a spit. It needs a `range_feet`.
+    """
+
+    target_ac: int | None = Field(default=None, ge=-10, le=9)
+    """The descending armour class the attack is rolled against whatever the target wears, from -10 to 9, or `None`
+    to roll against the target's own. The ascending value is 19 less this, as for every armour class in osrlib.
+
+    The OSE SRD's cave locust page says of its spit "Target treated as AC 9 [10]", so the spit has 9. The value
+    takes the place of everything that sets or improves the target's armour class: armour, a shield, a *shield*
+    spell, a ring of protection's aura, and the like. What changes the attack roll itself still applies, such as
+    cover the referee passes as a situational modifier, the +2 against a retreating target, or *bless*, because the
+    page sets the armour class and says nothing of the roll. The player view never shows it.
+    """
+
+    supply: MissileSupply | None = None
+    """How many of these missiles the monster carries, or `None` when the supply has no limit, as for a boulder.
+
+    In the built-in catalog only the manticore's tail spikes have one (see
+    [`MissileSupply`][osrlib.core.monsters.MissileSupply]). A battle spends one for each spike the monster throws,
+    and a monster with none left doesn't use the routine. It needs a `range_feet`, and a template can give a supply
+    to one attack at most. The player view never shows it.
+    """
+
     @field_validator("damage")
     @classmethod
     def _damage_must_parse(cls, value: str | None) -> str | None:
         if value is not None:
             parse(value)
         return value
+
+    @model_validator(mode="after")
+    def _small_missile_has_a_range(self) -> MonsterAttack:
+        if self.small_missile and self.range_feet is None:
+            raise ValueError(f"the {self.name!r} attack is a small missile but has no range_feet")
+        if self.supply is not None and self.range_feet is None:
+            raise ValueError(f"the {self.name!r} attack has a supply of missiles but no range_feet")
+        return self
 
 
 class RoutineUse(_StrEnum):
@@ -451,7 +521,8 @@ class RoutineUse(_StrEnum):
     chooses what each monster does in a round. It reads this value to decide whether it may pick
     the routine for a round of melee. The default policy,
     [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy], picks with equal chance among a
-    monster's `PRIMARY` and `ALTERNATIVE` routines. A policy of your own can pick any routine by
+    monster's `PRIMARY` and `ALTERNATIVE` routines for a melee, and shoots with a routine whose attacks have a
+    range, whatever its label. A policy of your own can pick any routine by
     its index in [`MonsterAction.routine`][osrlib.crawl.battle.MonsterAction.routine].
     """
 
@@ -466,12 +537,14 @@ class RoutineUse(_StrEnum):
     """
 
     SITUATIONAL = "situational"
-    """A routine the SRD ties to a situation osrlib doesn't model. The default policy never picks it.
+    """A routine the SRD ties to a situation osrlib doesn't model. The default policy never picks it for a melee.
 
     The situation can be a range, a charge, a chance to trample, water, a ship, a form, or what the
     monster carries. Examples are an elephant's trample, a giant's thrown boulder, and a sperm
     whale's ram against a ship. A policy of your own can name the routine when your game decides the
-    situation applies. Battle then rolls its attacks as melee attacks.
+    situation applies. Battle then rolls its attacks as melee attacks. A routine whose attacks all have a
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as the giant's boulder, is the exception: the
+    default policy shoots with it from where the group stands, in a `"shoot"` action.
     """
 
     SPECIAL = "special"
@@ -751,6 +824,8 @@ class MonsterAbility(_Model):
     - `"paralysis"`, `"poison"`, `"disease"`, `"petrification"`, and `"blindness"`, when a
       monster's attack hits.
     - `"averting_eyes"`, for the bonus a gazer gets against a creature that averts its eyes.
+    - `"attack_penalty"`, whose `attack_bonus` param is added to every attack roll the monster makes, melee and
+      thrown, such as the cyclops's -2 for "limited depth perception".
     - `"hate_the_sun"`, for the −1 to an orc's or a goblin's attack rolls on a level lit by daylight, or in the
       light of the cleric's *continual light*.
     - `"surprise"`, when its `params` have `meets_gaze`. Every character the monster surprises
@@ -806,6 +881,8 @@ class MonsterAbility(_Model):
       again in the Nth round after the round it died in. It gets back up with 1 hit point at the end of the round
       before, so a roll of 1 has it up at the end of the round it died in.
     - `surprise`: `meets_gaze` is a flag, unless the ability is `manual`, which a battle never reads.
+    - `attack_penalty`: `attack_bonus` is a whole number from -20 to 20, unless the ability is `manual`, which a
+      battle never reads.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
     isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
@@ -821,7 +898,7 @@ class MonsterAbility(_Model):
         if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
             # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
             return self
-        if self.tag == "surprise" and self.manual:
+        if self.tag in ("surprise", "attack_penalty") and self.manual:
             # A battle reads a surprise's gaze only from an ability that isn't manual.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
@@ -848,6 +925,57 @@ def _hit_effect_ability(template: MonsterTemplate, tag: str) -> MonsterAbility |
     [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] check covers exactly the abilities it can return.
     """
     return next((ability for ability in template.abilities if ability.tag == tag and _applies_on_hit(ability)), None)
+
+
+def _missile_supply(template: MonsterTemplate) -> MissileSupply | None:
+    """Return the supply of the template's one attack that has one, or None when no attack has a supply."""
+    return next(
+        (attack.supply for routine in template.attacks for attack in routine.attacks if attack.supply is not None),
+        None,
+    )
+
+
+def _missiles_left(monster: MonsterInstance, day: int) -> int | None:
+    """Return how many missiles the monster has on the clock's `day`, or None when its template has no supply.
+
+    Every day after `missiles_day` gives back the supply's `regrows_per_day`, up to what was spent. It reads state
+    and changes nothing.
+    """
+    supply = _missile_supply(monster.template)
+    if supply is None:
+        return None
+    regrown = supply.regrows_per_day * max(0, day - monster.missiles_day)
+    return supply.total - max(0, monster.missiles_spent - regrown)
+
+
+def _spend_missile(monster: MonsterInstance, day: int) -> None:
+    """Spend one of the monster's missiles on the clock's `day`, counting what has regrown since `missiles_day` first.
+
+    Raises:
+        ValueError: If the template has no supply, or the monster has none left on `day`.
+    """
+    left = _missiles_left(monster, day)
+    if left is None or left < 1:
+        raise ValueError(f"{monster.id} has no missile to spend")
+    supply = _missile_supply(monster.template)
+    assert supply is not None
+    monster.missiles_spent = supply.total - left + 1
+    monster.missiles_day = max(day, monster.missiles_day)
+
+
+def _settle_breath(monster: MonsterInstance, day: int) -> None:
+    """Start the monster's count of breaths again when the clock's `day` is later than the day it counted them on.
+
+    A monster with no breaths counted changes nothing. One with breaths counted and no `breath_day`, from a save
+    made before the field, takes `day` as the day it counted them on.
+    """
+    if monster.breath_uses_today == 0:
+        return
+    if monster.breath_day is None:
+        monster.breath_day = day
+    elif day > monster.breath_day:
+        monster.breath_uses_today = 0
+        monster.breath_day = day
 
 
 def _breath_damage_rolls(params: Mapping[str, Any]) -> bool:
@@ -956,6 +1084,22 @@ def _check_paralysis(params: Mapping[str, Any]) -> None:
     _flag_param(params, "attacks_others")
 
 
+def _attack_penalty_bonus(params: Mapping[str, Any]) -> int:
+    """Return an `attack_penalty` ability's `attack_bonus`, the amount added to the monster's attack rolls.
+
+    Raises:
+        ValueError: If the param isn't a whole number from -20 to 20.
+    """
+    bonus = _whole_number_param(params, "attack_bonus")
+    if not -20 <= bonus <= 20:
+        raise ValueError(f"the attack_bonus param has to be from -20 to 20, got {bonus}")
+    return bonus
+
+
+def _check_attack_penalty(params: Mapping[str, Any]) -> None:
+    _attack_penalty_bonus(params)
+
+
 def _check_surprise(params: Mapping[str, Any]) -> None:
     _flag_param(params, "meets_gaze")
 
@@ -1014,6 +1158,7 @@ def _check_regeneration(params: Mapping[str, Any]) -> None:
 
 
 _PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
+    "attack_penalty": _check_attack_penalty,
     "breath_weapon": _check_breath_weapon,
     "disease": _disease_definition,
     "energy_drain": _energy_drain_terms,
@@ -1287,6 +1432,13 @@ class MonsterTemplate(_Model):
         return value or info.data.get("id", "")
 
     @model_validator(mode="after")
+    def _one_missile_supply_at_most(self) -> MonsterTemplate:
+        supplied = [attack.name for routine in self.attacks for attack in routine.attacks if attack.supply is not None]
+        if len(supplied) > 1:
+            raise ValueError(f"{self.id} gives a supply of missiles to more than one attack: {supplied}")
+        return self
+
+    @model_validator(mode="after")
     def _ac_present_when_rolled_against(self) -> MonsterTemplate:
         has_ac = self.ac is not None and self.ac_ascending is not None
         if self.attack_roll_required and not has_ac:
@@ -1513,8 +1665,33 @@ class MonsterInstance(_Model):
 
     [`resolve_breath`][osrlib.core.combat.resolve_breath] adds 1 each time when the breath has a
     daily limit. The limit is the `uses_per_day` param of the template's `breath_weapon` ability,
-    which is 3 for a dragon. A breath weapon with no `uses_per_day` has no daily limit.
+    which is 3 for a dragon. A breath weapon with no `uses_per_day` has no daily limit. A battle sets it back to 0
+    when the monster's group acts on a day after `breath_day`.
     """
+
+    breath_day: int | None = Field(default=None, ge=0)
+    """The day of the session's clock, as [`GameClock.days`][osrlib.core.clock.GameClock.days] counts it, on which
+    `breath_uses_today` was counted, or `None` when it hasn't breathed since osrlib had the field.
+
+    A battle sets it each time the monster uses a breath weapon with a daily limit. When the monster's group comes
+    to act on a later day, the battle sets `breath_uses_today` back to 0, so a dragon breathes three times a day
+    rather than three times in all. A monster from a save made before osrlib had the field, with breaths spent,
+    counts them as spent on the day the battle first sees it, so it keeps them until the next day starts.
+    """
+
+    missiles_spent: int = Field(default=0, ge=0)
+    """How many missiles of its template's supply it had spent on `missiles_day`, for a monster whose attack has a
+    [`MonsterAttack.supply`][osrlib.core.monsters.MonsterAttack.supply], such as the manticore's tail spikes. 0 for
+    every other monster.
+
+    A battle adds 1 for each missile the monster throws or shoots. Each day the session's clock starts after
+    `missiles_day` gives back the supply's `regrows_per_day`, so the monster has `total` less what it spent and hasn't
+    regrown. A save from before osrlib had the field loads with nothing spent.
+    """
+
+    missiles_day: int = Field(default=0, ge=0)
+    """The day of the session's clock, as [`GameClock.days`][osrlib.core.clock.GameClock.days] counts it, on which
+    `missiles_spent` was last counted. A battle sets it when the monster throws or shoots."""
 
     drained_hd: int = Field(default=0, ge=0)
     """How many Hit Dice have been drained from it, which [`drain_monster_hd`][osrlib.core.combat.drain_monster_hd]
@@ -1528,6 +1705,12 @@ class MonsterInstance(_Model):
     def _hit_points_within_maximum(self) -> MonsterInstance:
         if self.current_hp > self.max_hp:
             raise ValueError(f"current hp {self.current_hp} exceeds max hp {self.max_hp}")
+        supply = _missile_supply(self.template)
+        if self.missiles_spent and (supply is None or self.missiles_spent > supply.total):
+            raise ValueError(
+                f"missiles_spent {self.missiles_spent} is more than the template's supply of "
+                f"{supply.total if supply is not None else 0}"
+            )
         if self.drained_hd and self.drained_hd >= self.template.hit_dice.count:
             raise ValueError(
                 f"drained_hd {self.drained_hd} leaves no Hit Die of the template's {self.template.hit_dice.count}"

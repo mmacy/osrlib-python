@@ -126,6 +126,7 @@ __all__ = [
     "GroupMovedEvent",
     "HealingPurchasedEvent",
     "HideAttemptedEvent",
+    "HitEffectDueEvent",
     "HoardGeneratedEvent",
     "ItemAcquiredEvent",
     "ItemConsumedEvent",
@@ -3379,6 +3380,47 @@ class TrapStateSetEvent(Event):
     which the command makes the party forget when `state` is `"armed"`."""
 
 
+class HitEffectDueEvent(Event):
+    """A monster's hit has an effect that the session doesn't apply, so the referee rules on it.
+
+    Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] right after the
+    hit's [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] and its damage, once for
+    each such effect the attack lists, and once for each hit. A sprite's spell lists `curse`,
+    a rust monster's touch lists `rusting`, and a giant rat's bite lists `disease`, whose
+    ability is `manual`. The session applies the six kinds in the adaptations register and nothing
+    else, so this event tells you that a ruling is due and on whom. It draws nothing and changes
+    nothing.
+
+    The session emits no event for damage to a ship's hull, such as the giant squid's `1d10_hull_damage`, because a
+    creature has no hull. It emits no event for an effect it applies, because the save, the condition, or the
+    drain that follows says what happened. It emits none after a hit that killed the target or
+    turned it to stone.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.hit_effect.due"})
+    """The only message code this event uses."""
+
+    event_type: Literal["hit_effect_due"] = "hit_effect_due"
+    """The event type, `hit_effect_due`, which identifies this class in serialized form."""
+    code: str = "battle.hit_effect.due"
+    """The message code, always `battle.hit_effect.due`."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the effect's tag, such as `charm`, would tell the players what the hit
+    does before the referee rules on it."""
+    monster_id: str
+    """The entity id of the monster that hit."""
+    target_id: str
+    """The entity id of the creature the monster hit: a party member, or another monster that a
+    confused monster attacked."""
+    attack_name: str
+    """The name of the monster's attack that hit, as the hit's `AttackRolledEvent.attack_name`
+    gives it, such as `"spell"`."""
+    effect: str
+    """The effect's tag from the attack's
+    [`MonsterAttack.effects`][osrlib.core.monsters.MonsterAttack.effects], such as `"curse"`. The
+    monster's ability with the same tag, when it has one, holds the description to rule from."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3453,6 +3495,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     TrapStateSetEvent,
     ItemsTakenEvent,
     PartyColumnsSetEvent,
+    HitEffectDueEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

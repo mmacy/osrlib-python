@@ -1,0 +1,1252 @@
+{
+ "engine_version": "2.16.0",
+ "kind": "save",
+ "payload": {
+  "adventure": {
+   "description": "A two-level test dungeon.",
+   "dungeons": [
+    {
+     "id": "delve",
+     "levels": [
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           1,
+           1
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [],
+         "id": "pit_room",
+         "name": "Dusty cell",
+         "trap": {
+          "affects": "triggerer",
+          "effect": {
+           "condition": null,
+           "condition_duration_amount": null,
+           "condition_duration_dice": null,
+           "condition_duration_unit": null,
+           "damage_dice": null,
+           "fall_feet": 10,
+           "kills": false,
+           "manual": null,
+           "poison": false,
+           "save": null,
+           "transition": null,
+           "volley_dice": null
+          },
+          "kind": "room",
+          "trigger": "enter"
+         },
+         "treasure": null
+        },
+        {
+         "cells": [
+          [
+           2,
+           1
+          ],
+          [
+           3,
+           1
+          ],
+          [
+           2,
+           2
+          ],
+          [
+           3,
+           2
+          ]
+         ],
+         "description": "Bones and bedrolls.",
+         "encounter": {
+          "alignment": null,
+          "aware": false,
+          "hoard": true,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 2,
+            "template_id": "goblin"
+           }
+          ],
+          "stance": null
+         },
+         "features": [
+          {
+           "cell": [
+            3,
+            2
+           ],
+           "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 200,
+            "pp": 0,
+            "sp": 0
+           },
+           "description": "An iron-bound chest.",
+           "id": "chest",
+           "item_ids": [
+            "holy_water"
+           ],
+           "kind": "treasure_cache",
+           "magic_item_ids": [],
+           "referee_notes": "",
+           "trap": {
+            "affects": "triggerer",
+            "effect": {
+             "condition": null,
+             "condition_duration_amount": null,
+             "condition_duration_dice": null,
+             "condition_duration_unit": null,
+             "damage_dice": null,
+             "fall_feet": null,
+             "kills": true,
+             "manual": null,
+             "poison": true,
+             "save": {
+              "category": "death",
+              "modifier": 0,
+              "on_save": "negates"
+             },
+             "transition": null,
+             "volley_dice": null
+            },
+            "kind": "treasure",
+            "trigger": "open"
+           },
+           "valuables": []
+          }
+         ],
+         "id": "room_a",
+         "name": "Guard room",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "1,1:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,1:north": {
+         "door": {
+          "kind": "normal",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": true
+         },
+         "kind": "door"
+        },
+        "2,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,1:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "4,1:west": {
+         "door": {
+          "kind": "secret",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false
+         },
+         "kind": "door"
+        },
+        "4,2:north": {
+         "door": {
+          "kind": "normal",
+          "locked": true,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false
+         },
+         "kind": "door"
+        }
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "features": [],
+       "guidance": "",
+       "height": 4,
+       "number": 1,
+       "transitions": [
+        {
+         "kind": "stairs_down",
+         "position": [
+          4,
+          1
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "east",
+         "to_level_number": 2,
+         "to_position": [
+          0,
+          0
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 0,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 5
+      },
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           2,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": {
+          "alignment": null,
+          "aware": true,
+          "hoard": true,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 3,
+            "template_id": "skeleton"
+           }
+          ],
+          "stance": null
+         },
+         "features": [],
+         "id": "crypt",
+         "name": "Crypt",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        }
+       },
+       "entrance": null,
+       "features": [],
+       "guidance": "",
+       "height": 3,
+       "number": 2,
+       "transitions": [
+        {
+         "kind": "stairs_up",
+         "position": [
+          0,
+          0
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "west",
+         "to_level_number": 1,
+         "to_position": [
+          4,
+          1
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 0,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 3
+      }
+     ],
+     "name": "The Delve"
+    }
+   ],
+   "hooks": [],
+   "items": [],
+   "monsters": [],
+   "name": "The Test Delve",
+   "party": null,
+   "quests": [],
+   "spells": [],
+   "town": {
+    "description": "",
+    "healing_prices": {},
+    "name": "Threshold",
+    "services": [
+     "inn",
+     "trader"
+    ],
+    "travel_turns": {
+     "delve": 6
+    }
+   },
+   "triggers": []
+  },
+  "allocator": {
+   "counters": {
+    "character": 4,
+    "effect": 1,
+    "group": 1,
+    "monster": 1
+   }
+  },
+  "battle": {
+   "advance_feet": {},
+   "arrived_round": {},
+   "concentration": {},
+   "fired_last_round": [],
+   "hiding": {},
+   "melee_engagements": {},
+   "monsters_hold_rounds": 0,
+   "morale": {
+    "passed": {}
+   },
+   "morale_acted": {},
+   "round": 0,
+   "started_round": 361
+  },
+  "clock_rounds": 361,
+  "command_log": [
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "torch",
+    "quantity": 6,
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "tinder_box",
+    "quantity": 1,
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "sword",
+    "quantity": 1,
+    "source": null
+   },
+   {
+    "character_id": "character-0002",
+    "command_type": "grant_item",
+    "item_id": "crossbow",
+    "quantity": 1,
+    "source": null
+   },
+   {
+    "character_id": "character-0002",
+    "command_type": "grant_item",
+    "item_id": "crossbow_bolts",
+    "quantity": 1,
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "equip_item",
+    "item_id": "sword",
+    "source": null
+   },
+   {
+    "character_id": "character-0002",
+    "command_type": "equip_item",
+    "item_id": "crossbow",
+    "source": null
+   },
+   {
+    "command_type": "enter_dungeon",
+    "dungeon_id": "delve",
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "light_source",
+    "item_id": "torch",
+    "source": null
+   },
+   {
+    "command_type": "engage_battle",
+    "source": null
+   }
+  ],
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "dungeon_state": {
+   "doors": {},
+   "emptied_caches": [],
+   "explored": {
+    "delve:1": [
+     [
+      0,
+      0
+     ]
+    ]
+   },
+   "found_traps": [],
+   "found_tricks": [],
+   "generated_caches": {},
+   "generated_lair_hoards": [],
+   "generated_treasure_areas": [],
+   "inspect_attempts": {},
+   "listen_attempts": {},
+   "location": {
+    "dungeon_id": "delve",
+    "facing": "north",
+    "kind": "dungeon",
+    "level_number": 1,
+    "position": [
+     0,
+     0
+    ]
+   },
+   "lock_failures": {},
+   "piles": {},
+   "removal_attempts": {},
+   "removed_traps": [],
+   "resolved_encounters": [],
+   "search_attempts": {},
+   "seen": {
+    "delve:1": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      0
+     ]
+    ]
+   },
+   "sprung_traps": [],
+   "trap_doors": {},
+   "unnoticed_traps": []
+  },
+  "encounter": {
+   "area_ref": null,
+   "evading": false,
+   "groups": [
+    {
+     "distance_feet": 5,
+     "fled": false,
+     "fleeing": false,
+     "group_treasure": null,
+     "id": "group-0001",
+     "label": "cyclops",
+     "label_plural": "cyclopes",
+     "member_treasure": {},
+     "monster_ids": [
+      "monster-0001"
+     ]
+    }
+   ],
+   "hostile_deadline": 1,
+   "kind": "spawned",
+   "monsters_skip_rounds": 0,
+   "monsters_surprised": false,
+   "party_surprised": false,
+   "pursuit": null,
+   "round": 0,
+   "stance": "hostile",
+   "started_round": 361
+  },
+  "event_log": [
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch"
+    ],
+    "item_names": {
+     "torch": "torch"
+    },
+    "item_names_plural": {
+     "torch": "torches"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "tinder_box"
+    ],
+    "item_names": {
+     "tinder_box": "tinder box"
+    },
+    "item_names_plural": {
+     "tinder_box": "tinder boxes"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "sword"
+    ],
+    "item_names": {
+     "sword": "sword"
+    },
+    "item_names_plural": {
+     "sword": "swords"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0002",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "crossbow"
+    ],
+    "item_names": {
+     "crossbow": "crossbow"
+    },
+    "item_names_plural": {
+     "crossbow": "crossbows"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0002",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "crossbow_bolts"
+    ],
+    "item_names": {
+     "crossbow_bolts": "crossbow bolt"
+    },
+    "item_names_plural": {
+     "crossbow_bolts": "crossbow bolts"
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "code": "exploration.location.entered",
+    "display_name": "The Delve",
+    "dungeon_id": null,
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "delve",
+    "location_kind": "dungeon",
+    "narrative": null,
+    "transition_ref": null,
+    "via": "entrance",
+    "visibility": "player"
+   },
+   {
+    "code": "effects.effect.attached",
+    "effect_id": "effect-0001",
+    "event_type": "effect_attached",
+    "expires_round": 720,
+    "kind": "light",
+    "target_ref": "character-0001",
+    "visibility": "referee"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.light.lit",
+    "event_type": "light",
+    "source": "torch",
+    "visibility": "player"
+   },
+   {
+    "advance_feet": {
+     "character-0001": 0,
+     "character-0002": 0,
+     "character-0003": 0,
+     "character-0004": 0
+    },
+    "code": "battle.started",
+    "event_type": "battle_started",
+    "group_distance_feet": {
+     "group-0001": 5
+    },
+    "group_member_ids": {
+     "group-0001": [
+      "monster-0001"
+     ]
+    },
+    "visibility": "player"
+   },
+   {
+    "code": "battle.ranks.changed",
+    "event_type": "party_ranks_changed",
+    "front_rank": [
+     "character-0001",
+     "character-0002"
+    ],
+    "group_front_ranks": {
+     "group-0001": [
+      "character-0001",
+      "character-0002"
+     ]
+    },
+    "ranks": [
+     [
+      "character-0001",
+      "character-0002"
+     ],
+     [
+      "character-0003",
+      "character-0004"
+     ]
+    ],
+    "visibility": "player"
+   }
+  ],
+  "exploration": {
+   "alerted_areas": [],
+   "heard_areas": [],
+   "last_prepared_sleep": {},
+   "noise_since_check": false,
+   "odometer_thirds": 0,
+   "provisions_day": 0,
+   "sleep_count": 0,
+   "turns_since_rest": 0,
+   "wandering_counter": 0
+  },
+  "fired_triggers": [],
+  "flags": {},
+  "journal": [],
+  "ledger": {
+   "effects": [
+    {
+     "attached_round": 360,
+     "caster_level": null,
+     "definition": {
+      "condition": null,
+      "dispellable": false,
+      "duration_amount": 6,
+      "duration_dice": null,
+      "duration_unit": "turn",
+      "expiry": null,
+      "kind": "light",
+      "modifiers": [],
+      "params": {
+       "brightness": "flame",
+       "light_radius_feet": 30,
+       "source": "torch"
+      },
+      "permanent": false,
+      "stacking": "stack",
+      "tick": null,
+      "tick_interval_rounds": 1
+     },
+     "effect_id": "effect-0001",
+     "expires_round": 720,
+     "state": {},
+     "target_ref": "character-0001"
+    }
+   ]
+  },
+  "listener_state": {},
+  "master_seed": 5,
+  "mode": "battle",
+  "monsters": [
+   {
+    "alignment": "chaotic",
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 51,
+    "drained_hd": 0,
+    "id": "monster-0001",
+    "last_damaged_round": null,
+    "max_hp": 51,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Attack penalty",
+       "params": {},
+       "prose": "-2 penalty on all hit rolls, due to limited depth perception.",
+       "tag": "attack_penalty"
+      },
+      {
+       "manual": true,
+       "name": "Rock throwing",
+       "params": {},
+       "prose": "Up to 200\u2019.",
+       "tag": "rock_throwing"
+      },
+      {
+       "manual": true,
+       "name": "Slow-witted",
+       "params": {},
+       "prose": "Can be tricked by clever PCs.",
+       "tag": "slow_witted"
+      },
+      {
+       "manual": true,
+       "name": "Curse",
+       "params": {},
+       "prose": "1-in-20 cyclops can place a curse on a character once a week. Save versus spells or be afflicted by a curse of the referee\u2019s choosing. (Maximum possible effects: -2 penalty to saves, -4 penalty to hit, an ability score reduced by 50%.)",
+       "tag": "curse"
+      }
+     ],
+     "ac": 5,
+     "ac_alternates": [],
+     "ac_ascending": 14,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "attack_bonus": 9,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": false,
+         "by_weapon_modifier": 0,
+         "count": 1,
+         "damage": "3d10",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "club"
+        }
+       ],
+       "use": "primary"
+      },
+      {
+       "attacks": [
+        {
+         "by_weapon": false,
+         "by_weapon_modifier": 0,
+         "count": 1,
+         "damage": "3d6",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "rock"
+        }
+       ],
+       "use": "situational"
+      }
+     ],
+     "categories": [],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "cyclops",
+     "display_name_plural": "cyclopes",
+     "family_id": "cyclops",
+     "hit_dice": {
+      "asterisks": 1,
+      "average_hp": 58,
+      "count": 13,
+      "die": 8,
+      "fixed_hp": null,
+      "modifier": 0
+     },
+     "id": "cyclops",
+     "intelligent": null,
+     "intro": "20\u2019 tall humanoids with a single, central eye. Dwell in caves, alone or in small groups. Cultivate grapes and raise sheep.",
+     "morale": 9,
+     "morale_alternates": [],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 30,
+       "rate_feet": 90
+      }
+     ],
+     "name": "Cyclops",
+     "number_appearing": {
+      "dungeon": {
+       "dice": null,
+       "fixed": 1,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "1d4",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Cyclops.md",
+     "saves": {
+      "save_as": "13",
+      "values": {
+       "breath": 5,
+       "death": 4,
+       "paralysis": 6,
+       "spells": 8,
+       "wands": 5
+      }
+     },
+     "thac0": 10,
+     "treasure": {
+      "extra_gp": 5000,
+      "letters": [
+       "E"
+      ],
+      "multiplier": 1,
+      "parenthetical": [],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 2300,
+     "xp_notes": []
+    }
+   }
+  ],
+  "npcs": [],
+  "party": {
+   "members": [
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "fighter",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0001",
+     "inventory": {
+      "items": [
+       {
+        "instance_type": "item",
+        "quantity": 5,
+        "template": {
+         "capacity_coins": null,
+         "combat": {
+          "damage": "1d4",
+          "missile_ranges": null,
+          "qualities": [
+           "melee"
+          ]
+         },
+         "cost_gp": 1,
+         "display_name": "torch",
+         "display_name_plural": "torches",
+         "id": "torch",
+         "item_type": "gear",
+         "lot_size": 6,
+         "name": "Torches (6)",
+         "overrides_applied": [
+          "display_name",
+          "display_name_plural"
+         ],
+         "params": {
+          "brightness": "flame",
+          "burn_turns": 6,
+          "light_radius_feet": 30
+         }
+        }
+       },
+       {
+        "instance_type": "item",
+        "quantity": 1,
+        "template": {
+         "capacity_coins": null,
+         "combat": null,
+         "cost_gp": 3,
+         "display_name": "tinder box",
+         "display_name_plural": "tinder boxes",
+         "id": "tinder_box",
+         "item_type": "gear",
+         "lot_size": 1,
+         "name": "Tinder box (flint & steel)",
+         "overrides_applied": [],
+         "params": {
+          "light_chance_in_six": 2
+         }
+        }
+       }
+      ],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [
+       {
+        "instance_type": "item",
+        "quantity": 1,
+        "template": {
+         "cost_gp": 10,
+         "damage": "1d8",
+         "display_name": "sword",
+         "display_name_plural": "swords",
+         "id": "sword",
+         "item_type": "weapon",
+         "material": "standard",
+         "missile_ranges": null,
+         "name": "Sword",
+         "overrides_applied": [],
+         "qualities": [
+          "melee"
+         ],
+         "weight_coins": 60
+        }
+       }
+      ],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Brakk",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "thief",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0002",
+     "inventory": {
+      "items": [
+       {
+        "instance_type": "item",
+        "quantity": 1,
+        "template": {
+         "cost_gp": 10,
+         "display_name": "crossbow bolt",
+         "display_name_plural": "crossbow bolts",
+         "id": "crossbow_bolts",
+         "item_type": "ammunition",
+         "lot_size": 30,
+         "material": "standard",
+         "name": "Crossbow bolts (case of 30)",
+         "overrides_applied": [],
+         "weight_coins": 0
+        }
+       }
+      ],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [
+       {
+        "instance_type": "item",
+        "quantity": 1,
+        "template": {
+         "cost_gp": 30,
+         "damage": "1d6",
+         "display_name": "crossbow",
+         "display_name_plural": "crossbows",
+         "id": "crossbow",
+         "item_type": "weapon",
+         "material": "standard",
+         "missile_ranges": {
+          "long": {
+           "max_feet": 240,
+           "min_feet": 161
+          },
+          "medium": {
+           "max_feet": 160,
+           "min_feet": 81
+          },
+          "short": {
+           "max_feet": 80,
+           "min_feet": 5
+          }
+         },
+         "name": "Crossbow",
+         "overrides_applied": [],
+         "qualities": [
+          "missile",
+          "reload",
+          "slow",
+          "two_handed"
+         ],
+         "weight_coins": 50
+        }
+       }
+      ],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Sable",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "cleric",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0003",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Wynn",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 13
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "magic_user",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0004",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Elara",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [
+      "sleep"
+     ],
+     "stat_modifiers": [],
+     "xp": 0
+    }
+   ]
+  },
+  "quests": {},
+  "rng_streams": {
+   "effects": {
+    "inc": 83995303103106262482337783037166368733,
+    "state": 170194833506817835568259385413023180433
+   },
+   "encounter": {
+    "inc": 57943169611451452228835391287084372337,
+    "state": 172764904339602528208410216383489716142
+   },
+   "exploration": {
+    "inc": 269095684900290733882654074497360977979,
+    "state": 326511980434197825347280913209979596328
+   },
+   "monster_spawn": {
+    "inc": 103278327086388763394310268375056240821,
+    "state": 117648520199626476716613463071478791156
+   }
+  },
+  "ruleset": {
+   "ability_score_method": "3d6",
+   "aoe_friendly_fire": true,
+   "back_stab_needs_both_skills": true,
+   "deprivation_penalties": false,
+   "encumbrance": "basic",
+   "failed_trap_removal_springs": true,
+   "formation_width_limit": true,
+   "hd5_counts_as_magical": false,
+   "hp_reroll_at_first_level": false,
+   "individual_initiative": false,
+   "magic_item_death_save": true,
+   "max_hp_at_first_level": false,
+   "thac0_arithmetic": false,
+   "variable_weapon_damage": true,
+   "weapon_reload": false,
+   "xp_award_timing": "on_return"
+  },
+  "treasure_snapshot_cp": 0
+ },
+ "schema_version": 4
+}

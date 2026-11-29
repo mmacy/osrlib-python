@@ -6336,7 +6336,11 @@
                   "effects": [],
                   "fixed_damage": null,
                   "fixed_damage_options": [],
-                  "name": "bite"
+                  "name": "bite",
+                  "range_feet": null,
+                  "small_missile": false,
+                  "supply": null,
+                  "target_ac": null
                 }
               ],
               "use": "primary"

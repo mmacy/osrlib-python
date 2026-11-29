@@ -364,6 +364,19 @@ class AttackRolledEvent(Event):
     [`GameSession`][osrlib.crawl.session.GameSession] makes that attack for a member who declares
     [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab]."""
 
+    missile: bool = False
+    """True when the attack was a shot, a thrown weapon, a thrown flask, or a monster's missile attack, and False for
+    a blow in melee.
+
+    [`attack_roll`][osrlib.core.combat.attack_roll] sets it from the same decision that gives the attack its range
+    modifier and spares a helpless defender the automatic hit, so it never disagrees with how the attack was
+    resolved. A party member's or an NPC adventurer's attack with a missile weapon, and a melee-and-missile weapon
+    thrown past 5', are missiles. A monster's attack is a missile when it has a
+    [`range_feet`][osrlib.core.monsters.MonsterAttack.range_feet], such as a giant's boulder or a manticore's tail
+    spike, and is made past 5', or when its
+    [`AttackContext.monster_missile`][osrlib.core.combat.AttackContext.monster_missile] is set.
+    Read it to word the attack as a throw or a shot rather than a swing."""
+
     defender_retreating: bool = False
     """True when the defender was retreating, so your game can word the attack as a blow at a combatant who turned to
     run.

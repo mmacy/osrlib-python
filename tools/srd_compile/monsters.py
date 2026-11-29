@@ -184,6 +184,13 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     # "A hit causes permanent blindness (save vs poison)." The spit's attack lists the `blindness`
     # effect, and battle applies it under this tag.
     ("Snake.md", "Spitting Cobra", "Blinding spit"): ("blindness", {}, False),
+    # A missile attack's range, and the manticore's supply of spikes, are fields of the attack that an override
+    # sets from these bullets, and battle plays them, so the bullets aren't left to the referee. The cave locust's
+    # spit stays manual: battle plays its range, and its stench and its "Target treated as AC 9 [10]" are the
+    # referee's.
+    ("Giant.md", None, "Boulder throwing"): ("boulder_throwing", {}, False),
+    ("Cyclops.md", None, "Rock throwing"): ("rock_throwing", {}, False),
+    ("Manticore.md", None, "Tail spikes"): ("tail_spikes", {}, False),
     # The sea snake's slow-acting onset interacts with *neutralize poison* (25% failure
     # after onset): referee territory; the tarantella's dance and the giant
     # centipede's sickness are not death outcomes. All three stay manual.
