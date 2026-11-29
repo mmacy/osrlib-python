@@ -24,6 +24,13 @@ player_group = player_view.encounter.groups[0]
 assert (player_group.label, player_group.family_id, player_group.categories) == ("goblin", "goblin", ("person",))
 assert player_group.count == 1
 assert "current_hp" not in player_group.model_dump()
+
+# Send the players' copy of each event, and nothing for a referee event.
+copies = [player_copy(event) for event in result.events]
+player_events = [copy for copy in copies if copy is not None]
+assert [copy.code for copy in player_events] == [
+    event.code for event in result.events if event.visibility is Visibility.PLAYER
+]
 ```
 
 ## Read character sheets and masked magic items
@@ -100,7 +107,7 @@ The example shows two of the services in `town_healing_rejections`. In it, the f
 
 `PlayerView` exposes explored dungeon geometry through [`ExploredLevelView`][osrlib.crawl.views.ExploredLevelView] and [`EdgeView`][osrlib.crawl.views.EdgeView]: every cell the party has visited, every cell previously illuminated by the party's light (stored in [`DungeonState.seen`][osrlib.crawl.dungeon.DungeonState.seen] for automapping), and cells currently lit from the party's position. Undiscovered secret doors appear as plain walls. A door's [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state] is `"found"`, `"sprung"`, or `"removed"` once the party knows that a room trap of an area beside the door springs when someone opens it. It's `"removed"` once a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed the trap. The door shows the trap when a [`Search`][osrlib.crawl.commands.Search] found the trap through that door, when opening that door sprang it, or when the party has walked the trapped area's cell beside the door. So a door shows a trap the party found from the corridor before anyone enters the room, and the view shows it again after a reconnect or a restored save. A trapped room's other doors stay `None` until the party walks the room's cell beside them, and the field never names or describes the room.
 
-Each level also reports the authored areas the party entered, with only walked area cells. An entered area's `trap_state` is `"found"` or `"sprung"` once the party has found or sprung the room's trap, `"removed"` once a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed a trap the party knows of, and `None` before, so a room whose trap the party hasn't met looks like a room without one. The player view shows the current state of every trap the party knows of, for all three states, and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap the party knows of changes what the players see, and arming it makes the party forget the trap and gives back the attempts the members spent on it. A ruling on a trap the party doesn't know of changes nothing in the player view. When areas overlap, the first area in the level's list owns the shared cell and only that owner can enter through it. A known custom feature or treasure cache appears as a [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] on its visible cell. An area-bound feature appears after the party enters that area, and a construction trick appears only after search marks it in `found_tricks`. An explicit feature on a shared cell belongs to the owning area only. Use the feature's opaque `id` in `feature_id`; the feature list never exposes the authored or generated raw id. The events use the same handles. A [`TrapEvent`][osrlib.crawl.events.TrapEvent] about a treasure trap has its cache's handle in `feature_id`, and a [`SearchCompletedEvent`][osrlib.crawl.events.SearchCompletedEvent] has the handles of the construction tricks it found in `feature_ids`. Match them against `MapFeatureView.id` to tell which listed feature an event is about. The fields list the safe kind, description, location, area id after entry, trap state (`"found"`, `"sprung"`, or `"removed"`), and `emptied`, which is true for an authored treasure cache the party has emptied. They never include cache contents, trap or trigger mechanics, destinations, gates, or an unannounced secret. An emptied cache stays in the list under the same `id`, so you can draw it opened, but `TakeTreasure` refuses it with `exploration.feature.emptied`. The description is the author's [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description], written for the players, and the feature's [`referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] never appear in the player view. [Describe a treasure cache for the players](authoring-custom-content.md#describe-a-treasure-cache-for-the-players) shows how to write each field.
+Each level also reports the authored areas the party entered, with only walked area cells. An entered area's `trap_state` is `"found"` or `"sprung"` once the party has found or sprung the room's trap, `"removed"` once a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed a trap the party knows of, and `None` before, so a room whose trap the party hasn't met looks like a room without one. The player view shows the current state of every trap the party knows of, for all three states, and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap the party knows of changes what the players see, and arming it makes the party forget the trap and gives back the attempts the members spent on it. A ruling on a trap the party doesn't know of changes nothing in the player view. When areas overlap, the first area in the level's list owns the shared cell and only that owner can enter through it. A known custom feature or treasure cache appears as a [`MapFeatureView`][osrlib.crawl.views.MapFeatureView] on its visible cell. An area-bound feature appears after the party enters that area, and a construction trick appears only after search marks it in `found_tricks`. An explicit feature on a shared cell belongs to the owning area only. Use the feature's opaque `id` in `feature_id`; the feature list never exposes the authored or generated raw id. The events use the same handles. A [`TrapEvent`][osrlib.crawl.events.TrapEvent] about a treasure trap has its cache's handle in `feature_id`, and a [`SearchCompletedEvent`][osrlib.crawl.events.SearchCompletedEvent] has the handles of the construction tricks it found in `feature_ids`. Match them against `MapFeatureView.id` to tell which listed feature an event is about. A room trap's `TrapEvent` identifies its area by an opaque `area:` handle in `area_handle`, and each entered area shows the same value in [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle]. The fields list the safe kind, description, location, area id after entry, trap state (`"found"`, `"sprung"`, or `"removed"`), and `emptied`, which is true for an authored treasure cache the party has emptied. They never include cache contents, trap or trigger mechanics, destinations, gates, or an unannounced secret. An emptied cache stays in the list under the same `id`, so you can draw it opened, but `TakeTreasure` refuses it with `exploration.feature.emptied`. The description is the author's [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description], written for the players, and the feature's [`referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] never appear in the player view. [Describe a treasure cache for the players](authoring-custom-content.md#describe-a-treasure-cache-for-the-players) shows how to write each field.
 
 Generated area caches appear after their cells become known. The session removes a generated cache when the party takes it, so the cache leaves the list. A generated cache's `area_id` names the area that owns its cell once the party has entered that area. A generated lair cache stays out of the view and refuses feature commands until the party resolves the area's keyed encounter. [`TransitionView`][osrlib.crawl.views.TransitionView] exposes the kind and safe position of each transition on a known cell, but not its destination or gate. `ExploredLevelView.entrance` appears only when the party knows the entrance cell, and `PlayerView.can_travel_to_town` is true only when the party can issue [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from there. Known dropped piles stay in `PlayerView.piles`. Each [`PileView`][osrlib.crawl.views.PileView] lists its things twice, in the same order: `items` as display strings like `"holy_water×2"`, and `contents` as [`PileItemView`][osrlib.crawl.views.PileItemView] entries with the id and the count, which you name from `PlayerView.item_names`.
 
@@ -138,7 +145,25 @@ The preview judges a candidate at each target separately, not by how many target
 
 ## Filter events, quests, and the journal
 
-If your front end streams or narrates events from `CommandResult.events` or `session.event_log`, filter on `event.visibility == Visibility.PLAYER` before showing anything to players. Most events (such as movement, opening doors, and attack damage) use `Visibility.PLAYER`. Referee-only rolls (such as morale checks, reaction rolls, wandering-monster checks, secret detection rolls, and [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent]) use `Visibility.REFEREE`.
+If your front end streams or narrates events from `CommandResult.events` or `session.event_log`, pass each event to [`player_copy`][osrlib.crawl.events.player_copy] and show the players only the copy it returns. Most events (such as movement, opening doors, and attack damage) use `Visibility.PLAYER`. Referee-only rolls (such as morale checks, reaction rolls, wandering-monster checks, secret detection rolls, and [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent]) use `Visibility.REFEREE`, and `player_copy` returns `None` for them, so the players get one copy for each player event, in log order:
+
+```{.python .no-run}
+# Send the players' copy of each event, and nothing for a referee event.
+copies = [player_copy(event) for event in result.events]
+player_events = [copy for copy in copies if copy is not None]
+assert [copy.code for copy in player_events] == [
+    event.code for event in result.events if event.visibility is Visibility.PLAYER
+]
+```
+
+A player event can contain an id that the adventure's author wrote for something the player view doesn't show the players yet, so filtering on `visibility` alone isn't enough. The copy blanks each such field and leaves the rest unchanged:
+
+- [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] identifies a room the party may not have entered, or a cache by its authored id. Read [`area_handle`][osrlib.crawl.events.TrapEvent.area_handle] for a room trap and [`feature_id`][osrlib.crawl.events.TrapEvent.feature_id] for a treasure trap. An area handle matches [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] once the party walks into the room, and [`direction`][osrlib.crawl.events.TrapEvent.direction] says which door a trap found or sprung at a door is behind.
+- [`SearchCompletedEvent.found`][osrlib.crawl.events.SearchCompletedEvent.found] lists authored area and feature ids. Read [`found_handles`][osrlib.crawl.events.SearchCompletedEvent.found_handles], which has the same entries in the same order with each id replaced by its handle.
+- [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] identifies the creature's true template, and its `xp` follows from the template's Hit Dice. Read [`family_id`][osrlib.crawl.events.MonsterDefeatedEvent.family_id], the family the players saw.
+- Each outcome in [`UndeadTurnedEvent.types`][osrlib.core.events.UndeadTurnedEvent.types] has the template, the turning table column, and the threshold, which reveal the kind's Hit Dice. Read [`family_id`][osrlib.core.events.TurningTypeOutcome.family_id] and `outcome`.
+
+The copy is the same event class with the same `code` and `visibility`, so your renderer handles it as it handles the event, and [`format_message`][osrlib.messages.format_message] leaves the blanked fields out of the line. After [`load_game`][osrlib.persistence.load_game], an entry of `session.event_log` whose event type this version of osrlib has no class for is a plain `dict`. `player_copy` returns `None` for such an entry unless its `visibility` is `"player"`, and otherwise a dict with only its `event_type`, `code`, and `visibility`. Keep the events themselves, with every authored id, for your referee's screen, your logs, and your saves.
 
 Authored triggers, notes, and quests follow the same visibility boundary:
 
@@ -174,7 +199,7 @@ When a quest activates, reveals an objective, completes an objective, or finishe
 
 ## Enforce visibility on the server
 
-In a networked game, treat the player/referee split as an authority boundary. Keep `GameSession` and `RefereeView` on the server: accept a command per request, call `session.execute(command)` on the server, and return only `session.view(Visibility.PLAYER)` along with events filtered to `Visibility.PLAYER`. Give each new session an independent random `player_handle_key` of at least 32 bytes, and persist it in the server-side save so restored sessions resolve the same handles. Sending `RefereeView`, a save, or running `GameSession` on an untrusted client exposes referee state, the master seed, and the key. See [The FastAPI pattern](../front-ends/fastapi-pattern.md) for a reference HTTP server layout.
+In a networked game, treat the player/referee split as an authority boundary. Keep `GameSession` and `RefereeView` on the server: accept a command per request, call `session.execute(command)` on the server, and return only `session.view(Visibility.PLAYER)` along with the copy of each event that `player_copy` returns. Give each new session an independent random `player_handle_key` of at least 32 bytes, and persist it in the server-side save so restored sessions resolve the same handles. Sending `RefereeView`, a save, or running `GameSession` on an untrusted client exposes referee state, the master seed, and the key. See [The FastAPI pattern](../front-ends/fastapi-pattern.md) for a reference HTTP server layout.
 
 ## The complete example
 
@@ -195,6 +220,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
 )
 from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.interpreter import Interpreter
 from osrlib.crawl.narrative import NarrativeBlock
 from osrlib.crawl.party import Party
@@ -259,6 +285,13 @@ player_group = player_view.encounter.groups[0]
 assert (player_group.label, player_group.family_id, player_group.categories) == ("goblin", "goblin", ("person",))
 assert player_group.count == 1
 assert "current_hp" not in player_group.model_dump()
+
+# Send the players' copy of each event, and nothing for a referee event.
+copies = [player_copy(event) for event in result.events]
+player_events = [copy for copy in copies if copy is not None]
+assert [copy.code for copy in player_events] == [
+    event.code for event in result.events if event.visibility is Visibility.PLAYER
+]
 
 # A trigger fires: it is marked, it writes a journal beat, and the referee annotates it.
 session.execute(MarkTriggerFired(trigger_id="lever-east"))

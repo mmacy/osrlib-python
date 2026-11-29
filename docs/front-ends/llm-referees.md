@@ -118,13 +118,14 @@ Events never contain engine-generated English prose. Instead, every event provid
 Separate the context you pass to private referee adjudication from the context you pass to player-facing narration:
 
 - **Referee adjudication**: Pass `session.view(Visibility.REFEREE)` and unfiltered `result.events` so the referee model sees hidden rolls, monster hit points, and flags.
-- **Player-facing narration**: Filter events to `event.visibility is Visibility.PLAYER` and pass `session.view(Visibility.PLAYER)` so hidden surprise totals, reaction rolls, and monster hit points cannot leak into prose shown to players.
+- **Player-facing narration**: Pass each event through [`player_copy`][osrlib.crawl.events.player_copy] and pass `session.view(Visibility.PLAYER)`, so hidden surprise totals, reaction rolls, monster hit points, and authored ids of places and creatures the party hasn't been shown cannot leak into prose shown to players.
 
-When you want a default English summary alongside (or instead of) the raw event dicts, call [`format_message`][osrlib.messages.format_message] on the player-visible events, which formats each event and appends any authored narrative beat attached to it:
+When you want a default English summary alongside (or instead of) the raw event dicts, call [`format_message`][osrlib.messages.format_message] on the players' copies, which formats each event and appends any authored narrative beat attached to it:
 
 ```{.python .no-run}
-# Filter to Visibility.PLAYER before generating player-facing narration.
-player_lines = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+# Send the players' copy of each event, never the event itself.
+copies = [player_copy(event) for event in result.events]
+player_lines = [format_message(copy) for copy in copies if copy is not None]
 print("\n".join(player_lines))
 # Encounter: 2 goblins at 30'.
 # The monsters' bearing: indifferent.
@@ -184,7 +185,7 @@ from osrlib.crawl.commands import (
     parse_command,
 )
 from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
-from osrlib.crawl.events import ALL_EVENT_CLASSES, AnyEvent
+from osrlib.crawl.events import ALL_EVENT_CLASSES, AnyEvent, player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError
@@ -298,8 +299,9 @@ codes = [event.code for event in result.events]
 assert "session.monsters.spawned" in codes
 assert any(event.visibility is Visibility.REFEREE for event in result.events)
 
-# Filter to Visibility.PLAYER before generating player-facing narration.
-player_lines = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+# Send the players' copy of each event, never the event itself.
+copies = [player_copy(event) for event in result.events]
+player_lines = [format_message(copy) for copy in copies if copy is not None]
 print("\n".join(player_lines))
 # Encounter: 2 goblins at 30'.
 # The monsters' bearing: indifferent.
@@ -324,5 +326,5 @@ assert [e.model_dump(mode="json") for e in rerun.events] == [e.model_dump(mode="
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - authoring quests, triggers, narrative beats, and narrator `guidance`.
 - [Views and visibility](../guides/views-and-visibility.md) - comparing `RefereeView` and `PlayerView` fields.
 - [Determinism, saves, and replay](../guides/determinism-saves-replay.md) - saving sessions and replaying `command_log` under a fixed seed.
-- [The FastAPI pattern](fastapi-pattern.md) - serving untrusted player clients with `Visibility.PLAYER` filtering.
+- [The FastAPI pattern](fastapi-pattern.md) - serving untrusted player clients the players' copy of each event.
 - [The message code reference](../reference/message-codes.md) - event message codes and default English templates.

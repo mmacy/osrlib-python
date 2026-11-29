@@ -1,6 +1,6 @@
 """The player's copy of an event leaves out the authored ids the player view hides (#511, #441, #322, #513).
 
-A player-visibility event can carry an id an adventure's author wrote for something the players haven't been shown:
+A player-visibility event can contain an id an adventure's author wrote for something the players haven't been shown:
 the area behind a door, a cache the view lists only under its `feature:` handle, or the true template of a creature
 they saw as another. `player_copy` returns the event with those fields blank, and the events carry opaque handles and
 family ids beside them so a client can still join each event to the view. The tests first reproduce each leak of the

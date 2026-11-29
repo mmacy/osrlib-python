@@ -312,7 +312,7 @@ def _trap(event: Any) -> str:
 def _finds(event: Any) -> list[str]:
     """What a search found, from `found`, or from `found_handles` with each handle left out when `found` is blank.
 
-    A player's copy of the event has `found` empty. Its `found_handles` entries keep their kind and any door's
+    A player's copy of the event has `found` empty. Its `found_handles` entries still have their kind and any door's
     direction, which is what the line prints: `room_trap:north` for a trap behind the north door.
     """
     if event.found:
@@ -645,8 +645,8 @@ def format_message(event: Event) -> str:
     read. If you're showing the result to a player, format the copy that
     [`player_copy`][osrlib.crawl.events.player_copy] returns instead, and skip the events it
     returns `None` for. The copy leaves out the referee-only events and blanks the authored ids
-    a player event can carry, and the line for a copy leaves the blanked fields out. A
-    defeated monster's line, for one, names the family the players saw rather than its
+    a player event can contain, and the line for a copy leaves the blanked fields out. A
+    defeated monster's line, for one, shows the family the players saw rather than its
     template.
 
     A session's `event_log` can also contain plain dicts. After

@@ -7,7 +7,7 @@ instances of the classes here and of the kernel classes in
 [`osrlib.core.events`][osrlib.core.events]. Read them in order. Each event's `visibility`
 specifies whether the players may see it or only the referee may. Before you show an event to a
 player, pass it to [`player_copy`][osrlib.crawl.events.player_copy], which leaves out the
-referee-only ones and blanks the authored ids that a player event can carry. Turn each one into a line with
+referee-only ones and blanks the authored ids that a player event can contain. Turn each one into a line with
 [`format_message`][osrlib.messages.format_message] or with a renderer of your own that
 switches on the event's `code`. The session also appends the same objects to
 `GameSession.event_log`, and [`save_game`][osrlib.persistence.save_game] writes that log
@@ -593,7 +593,7 @@ class TrapEvent(Event):
     stores the same reference in its lists of found, sprung, and removed traps, so a trap that has
     sprung or been removed stays that way.
 
-    The last part is an authored id, which can name an area the party hasn't entered or a cache that
+    The last part is an authored id, which can identify an area the party hasn't entered or a cache that
     the player view lists only under its handle. The player's copy of the event that
     [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `area_handle`
     for a room trap and `feature_id` for a treasure trap instead."""
@@ -629,7 +629,7 @@ class TrapEvent(Event):
 
     It's the [`EnteredAreaView.handle`][osrlib.crawl.views.EnteredAreaView.handle] under which the
     player view lists the area once the party has entered it. A trap found or sprung through a door
-    names an area the party may not have entered yet, so the view may not list the handle until the
+    identifies an area the party may not have entered yet, so the view may not list the handle until the
     party walks in. Until then, `direction` says which door the trap is behind. An event recorded by
     osrlib 2.14.1 or earlier has this field `None`."""
 
@@ -1785,7 +1785,7 @@ class MonsterDefeatedEvent(Event):
     template_id: str
     """What it was: a monster catalog id, or `"npc:<class id>"` for a defeated NPC adventurer.
 
-    The template can be one the players never saw, like a doppelganger they saw as a goblin, or a
+    The template can be one the players never saw, such as a doppelganger they saw as a goblin, or a
     veteran whose level they couldn't tell. The player's copy of the event that
     [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty. Read `family_id`
     instead."""
@@ -1795,7 +1795,7 @@ class MonsterDefeatedEvent(Event):
     """What it's worth: the monster catalog's printed award, or the level-based award for an NPC
     adventurer.
 
-    The award follows from the template's Hit Dice, so it can tell the players what `template_id` does.
+    The award follows from the template's Hit Dice, so it reveals as much about the creature as `template_id`.
     The player's copy of the event has it `0`. The party's share reaches the players later, in an
     [`AdventureXpAwardEvent`][osrlib.crawl.events.AdventureXpAwardEvent] or the
     [`XpAwardedEvent`][osrlib.crawl.events.XpAwardedEvent] of each survivor, as a total for every
@@ -3015,9 +3015,9 @@ _WITHHELD_FROM_PLAYERS: dict[type[Event], dict[str, object]] = {
 """The fields that `player_copy` blanks in a player event, and the value each one gets, by event class.
 
 A dotted name reaches into each model of a tuple field: `"types.column"` is the `column` of every entry of `types`.
-Each field here holds an authored id, or a value that names one, that the player view hides. The test that checks the
-event catalog for leaks reads this table, so a new field of a player event is either listed here or on that test's
-allowlist."""
+Each field here contains an authored id, or a value that identifies one, that the player view hides. The test that
+checks the event catalog for leaks reads this table, so a new field of a player event is either listed here or on that
+test's allowlist."""
 
 _RECORD_FIELDS = ("event_type", "code", "visibility")
 """The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
@@ -3055,10 +3055,10 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     [`GameSession.event_log`][osrlib.crawl.session.GameSession.event_log]. Send the copy it returns, and send nothing
     when it returns `None`. Keep the event itself for your referee's screen, your logs, and your saves.
 
-    A player event can carry an id that an adventure's author wrote, for something the player view doesn't show the
+    A player event can contain an id that an adventure's author wrote, for something the player view doesn't show the
     players: the area beyond a door they haven't opened, a cache the view lists only under its handle, or the true
-    template of a monster they saw as something else. The copy blanks each such field and keeps every other field as
-    it is:
+    template of a monster they saw as something else. The copy blanks each such field and leaves every other field
+    unchanged:
 
     - [`TrapEvent.trap_ref`][osrlib.crawl.events.TrapEvent.trap_ref] is empty. Read `area_handle` for a room trap
       and `feature_id` for a treasure trap.
@@ -3076,11 +3076,11 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     class your own program defined, because its fields are your program's, unless the class subclasses one of the
     classes above, whose fields the copy blanks as it does theirs.
 
-    The function returns `None` exactly when the event's `visibility` is
+    For an event, the function returns `None` exactly when its `visibility` is
     [`Visibility.REFEREE`][osrlib.core.events.Visibility], so the players get one copy for each player event, in the
     order of the log. It draws nothing, reads no session, and doesn't change the event.
 
-    A session restored with [`load_game`][osrlib.persistence.load_game] keeps an entry whose event type this
+    A session restored with [`load_game`][osrlib.persistence.load_game] leaves an entry whose event type this
     version of osrlib has no class for as the plain `dict` it was in the save. For a dict whose `visibility` is
     `"player"`, the function returns a new dict with only its `event_type`, `code`, and `visibility`, because osrlib
     can't tell which of its other fields are safe to show. It returns `None` for any other dict, including one with

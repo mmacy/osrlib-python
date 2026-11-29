@@ -27,7 +27,9 @@ more parts separated by dots, like `combat.attack.hit`, and it identifies the ou
 
 Every event has a visibility, because in B/X the referee makes some rolls out of the players' sight. Monster hit
 points and morale rolls are for the referee only. Filter on [`Visibility`][osrlib.core.events.Visibility] before you
-show a log to a player, or let [`GameSession.view`][osrlib.crawl.session.GameSession.view] do it for you.
+show a log to a player, or let [`GameSession.view`][osrlib.crawl.session.GameSession.view] do it for you. A player
+event can also carry an id that the players haven't been shown, such as the true template in a turning outcome, so
+in a session, send the players the copy that [`player_copy`][osrlib.crawl.events.player_copy] returns.
 
 The events can gain fields and types without breaking your program. Within a `schema_version`, the version stamp
 of the saved format, events only gain fields and types. osrlib ignores an unknown field rather than rejecting it,
@@ -118,7 +120,9 @@ class Visibility(_StrEnum):
     Every event has one of these values, because in B/X the referee makes some rolls behind a screen. Filter
     a log on it before you show anything to a player, or call
     [`GameSession.view`][osrlib.crawl.session.GameSession.view], which builds the players' view and the referee's
-    view for you. A narrator that plays the referee reads every event.
+    view for you. [`player_copy`][osrlib.crawl.events.player_copy] reads it too: it returns `None` for a referee
+    event and the copy of a player event you can send to the players. A narrator that plays the referee reads every
+    event.
 
     A serialized event contains the lowercase value. The values stay fixed within a `schema_version`, the version
     stamp of the saved format.
@@ -1406,7 +1410,7 @@ class TurningTypeOutcome(_Model):
     template_id: str
     """The monster template's content id, like `"skeleton"`.
 
-    The template can be one the players never saw, like a form of a creature whose Hit Dice they can't tell. The
+    The template can be one the players never saw, such as a form of a creature whose Hit Dice they can't tell. The
     player's copy of the event that [`player_copy`][osrlib.crawl.events.player_copy] returns has this field empty.
     Read `family_id` instead."""
 
@@ -1423,7 +1427,7 @@ class TurningTypeOutcome(_Model):
 
     threshold: int | None = None
     """The 2d6 total the cleric needed for this kind. `None` when the table has an automatic result instead of
-    a number. The threshold at the cleric's level names the column, so the player's copy of the event has it
+    a number. The threshold at the cleric's level identifies the column, so the player's copy of the event has it
     `None`."""
 
     family_id: str | None = None

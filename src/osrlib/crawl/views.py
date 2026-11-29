@@ -912,7 +912,7 @@ class EnteredAreaView(_Model):
     [`TrapEvent.area_handle`][osrlib.crawl.events.TrapEvent.area_handle] and the room-trap entries of
     [`SearchCompletedEvent.found_handles`][osrlib.crawl.events.SearchCompletedEvent.found_handles] carry
     for a trap in this area. Match an event's handle against it to find the area the event is about. An
-    event can carry the handle of an area the party hasn't entered, and the view lists that area, with
+    event can contain the handle of an area the party hasn't entered, and the view lists that area, with
     its handle, from the first view built after the party walks in. A `PlayerView` that osrlib 2.14.1 or
     earlier built validates with this field empty."""
     trap_state: Literal["found", "sprung", "removed"] | None = None

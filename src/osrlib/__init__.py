@@ -93,12 +93,12 @@ import json
 
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
-from osrlib.core.events import Visibility
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, MoveParty, SessionMode
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
@@ -125,10 +125,11 @@ session = GameSession.new(party, adventure, seed=7, ruleset=rules)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 assert session.mode is SessionMode.EXPLORING
 
-# Commands in, events out: filter to player-visible events before rendering.
+# Commands in, events out: send the players their copy of each event.
 result = session.execute(MoveParty(direction=Direction.EAST))
 assert result.accepted
-lines = [format_message(event) for event in result.events if event.visibility is Visibility.PLAYER]
+copies = [player_copy(event) for event in result.events]
+lines = [format_message(copy) for copy in copies if copy is not None]
 print(lines[0])
 # The party moves to (1, 0), facing east.
 

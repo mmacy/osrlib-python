@@ -6,7 +6,7 @@
 
 Call [`GameSession.new`][osrlib.crawl.session.GameSession.new] to validate the adventure, assign each party member a session ID, and start the party in `town` at round 0. Each player or referee action is one `session.execute(command)` call (movement, searches, and combat rounds advance the game clock, whereas town or inspection actions consume no in-game time).
 
-When a command is legal, `execute` updates session state, appends the command to `session.command_log`, appends the resulting [`Event`][osrlib.core.events.Event] instances to `session.event_log`, and runs registered listeners in registration order. Events contain structured fields, a `visibility`, and a message code rather than rendered English prose. Filter to `Visibility.PLAYER` before rendering output for players, and pass each event to [`format_message`][osrlib.messages.format_message] when you want a default English line:
+When a command is legal, `execute` updates session state, appends the command to `session.command_log`, appends the resulting [`Event`][osrlib.core.events.Event] instances to `session.event_log`, and runs registered listeners in registration order. Events contain structured fields, a `visibility`, and a message code rather than rendered English prose. Pass each event to [`player_copy`][osrlib.crawl.events.player_copy] before rendering output for players, and pass each copy it returns to [`format_message`][osrlib.messages.format_message] when you want a default English line:
 
 ```{.python .no-run}
 session = GameSession.new(party, adventure, seed=7)
@@ -16,7 +16,8 @@ assert session.mode is SessionMode.EXPLORING
 moved = session.execute(MoveParty(direction=Direction.EAST))
 assert moved.accepted
 assert moved.events[0].code == "exploration.party.moved"
-lines = [format_message(event) for event in moved.events if event.visibility is Visibility.PLAYER]
+copies = [player_copy(event) for event in moved.events]
+lines = [format_message(copy) for copy in copies if copy is not None]
 assert lines == ["The party moves to (1, 0), facing east."]
 ```
 
@@ -144,7 +145,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import AddJournalEntry, EnterDungeon, MoveParty, SessionMode, parse_command
 from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
-from osrlib.crawl.events import parse_any_event
+from osrlib.crawl.events import parse_any_event, player_copy
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError
@@ -184,7 +185,8 @@ assert session.mode is SessionMode.EXPLORING
 moved = session.execute(MoveParty(direction=Direction.EAST))
 assert moved.accepted
 assert moved.events[0].code == "exploration.party.moved"
-lines = [format_message(event) for event in moved.events if event.visibility is Visibility.PLAYER]
+copies = [player_copy(event) for event in moved.events]
+lines = [format_message(copy) for copy in copies if copy is not None]
 assert lines == ["The party moves to (1, 0), facing east."]
 
 rounds_before = session.clock.rounds
