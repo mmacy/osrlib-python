@@ -1138,15 +1138,16 @@ class NpcPartyPolicy:
     NPCs declare their spells at the start of the round. An attack that hits or a failed saving throw can disrupt an
     NPC's spell, as it can a player character's, because the OSE SRD's rule applies to both sides. When an NPC's spell
     comes up, the session checks it again with `validate_cast`. A spell that something earlier in the round made
-    illegal, such as a *silence 15' radius* on the caster, fizzles as a player character's does: the NPC loses the
-    memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at `magic.cast.fizzled` states
-    the rejection code in its `reason`. A spell whose target has died since gives `magic.cast.unknown_target`, and one
-    whose target has turned invisible gives `battle.declaration.invisible_target`, the codes a player character's cast
-    fizzles with. The session skips a shot or a melee attack at a member who has turned invisible, and the skip takes no
-    draw. The session declares a cast that a policy of your own chooses only when the rules allow it as the round
-    starts, so a cast the rules refuse then isn't declared, and the NPC keeps the copy. NPCs choose all their actions
-    then, so an NPC whom the party puts to sleep, paralyses, or turns to stone before the NPCs act does nothing that
-    round. Every random choice comes from the [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
+    illegal, such as a target member's retreat out of the spell's range, fizzles as a player character's does: the NPC
+    loses the memorized copy, and a [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent] at
+    `magic.cast.fizzled` states the rejection code in its `reason`. A spell whose target has died since gives
+    `magic.cast.unknown_target`, and one whose target has turned invisible gives `battle.declaration.invisible_target`,
+    the codes a player character's cast fizzles with. The session skips a shot or a melee attack at a member who has
+    turned invisible, and the skip takes no draw. The session declares a cast that a policy of your own chooses only
+    when the rules allow it as the round starts, so a cast the rules refuse then isn't declared, and the NPC keeps the
+    copy. NPCs choose all their actions then, so an NPC whom the party puts to sleep, paralyses, or turns to stone
+    before the NPCs act does nothing that round. Every random choice comes from the
+    [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM].
 
     Examples:
         ```python
