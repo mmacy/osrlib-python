@@ -1510,7 +1510,15 @@ class KeyedMonster(_Model):
     [`KeyedGroupState.line`][osrlib.crawl.dungeon.KeyedGroupState.line]. A template with no such alternate,
     such as a skeleton's, checks at its usual score whatever `leader_line` says. The encounter refuses a line that leads
     itself, a leader that isn't one of its lines, and a chain of leaders that comes back to a line it started from,
-    when the document loads. The players never see this field: they see the monsters stand or run."""
+    when the document loads, and the line refuses a boolean. The players never see this field: they see the monsters
+    stand or run."""
+
+    @field_validator("leader_line", mode="before")
+    @classmethod
+    def _leader_line_is_no_boolean(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError(f"leader_line has to be a whole number, got {value!r}")
+        return value
 
     @field_validator("count_dice")
     @classmethod

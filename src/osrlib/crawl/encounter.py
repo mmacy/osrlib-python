@@ -1394,15 +1394,17 @@ def _group_pursues(session, group: EncounterGroup) -> bool:
     """Whether the group gives chase to a party that runs: the one test for a pursuer.
 
     A group pursues when it hasn't fled, isn't fleeing after a failed morale check, has a living member who is neither
-    turned nor afraid, and has a living member able to move. `_handle_evade` and `_pursuit_round` ask this, and so
-    does the battle when the party retreats from it.
+    turned nor afraid, has a living member able to move, and has a morale score other than 2, its template's or a
+    referee's ruling. The SRD says "A score of 2: Means the monster will not fight", so such a group doesn't chase.
+    `_handle_evade` and `_pursuit_round` ask this, and so does the battle when the party retreats from it.
     """
-    from osrlib.crawl.battle import _group_all_shaken
+    from osrlib.crawl.battle import _group_all_shaken, _group_morale_score
 
     return (
         not group.fled
         and not group.fleeing
         and not _group_all_shaken(session, group)
+        and _group_morale_score(session, group) != 2
         and _group_can_pursue(session, group)
     )
 

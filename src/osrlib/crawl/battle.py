@@ -3673,10 +3673,14 @@ def _flee_if_unwilling(session, group) -> list[Event]:
     """Send a group whose morale score is 2 out of the battle, because the SRD says it won't fight.
 
     The group runs as it enters the battle: when the battle starts, or when a referee's spawn adds
-    it to a battle that's already running. It gets away at once, so the `MonsterEscapedEvent` comes
-    right after its `MonsterFledEvent`.
+    it to a battle that's already running, and at once when a referee's ruling sets its score to 2 during a battle.
+    It gets away at once, so the `MonsterEscapedEvent` comes right after its `MonsterFledEvent`. A group that has held
+    two morale checks in the battle stays, because the SRD says "If a monster makes two successful morale checks in
+    an encounter, it will fight until killed".
     """
     if group.fled or _group_morale_score(session, group) != 2:
+        return []
+    if session.battle is not None and session.battle.morale.passed.get(group.id, 0) >= 2:
         return []
     group.fled = True
     fields = _group_fields(session, group)
@@ -8157,8 +8161,9 @@ def _led(session, group) -> bool:
     """Whether a group's keyed leader still stands, for a morale alternate in `_LEADER_CONDITIONS`.
 
     The group's line has to name a `KeyedMonster.leader_line`. The leader stands while a monster of that line, by
-    the area's record, is in a group of the encounter that neither flees nor has fled, and isn't dead. The call draws
-    nothing.
+    the area's record, isn't dead and is in a group of the encounter that hasn't fled and doesn't run, by the test
+    `_group_runs` makes: a group that failed morale, or whose living members are all turned or afraid, runs. The call
+    draws nothing.
     """
     keyed = _keyed_line(session, group)
     if keyed is None:
@@ -8172,7 +8177,7 @@ def _led(session, group) -> bool:
     return any(
         monster_id in leaders and not has_condition(session.combatant(monster_id), Condition.DEAD)
         for other in session.encounter.groups
-        if not other.fled and not other.fleeing
+        if not other.fled and not _group_runs(session, other)
         for monster_id in other.monster_ids
     )
 

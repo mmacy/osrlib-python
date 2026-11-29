@@ -595,3 +595,50 @@ def test_every_alternate_condition_in_the_data_is_decided_by_a_fact():
         alternate.condition for template in load_monsters().monsters for alternate in template.morale_alternates
     }
     assert conditions == decided
+
+
+class TestReviewFindings:
+    def test_a_ruling_of_2_leaves_a_group_that_held_two_checks(self):
+        session = _keyed_session([KeyedMonster(template_id="goblin", count_fixed=6)])
+        (goblins,) = session.encounter.groups
+        session.battle.morale.passed[goblins.id] = 2
+        result = session.execute(SetGroupMorale(group_id=goblins.id, score=2))
+        assert [event.code for event in result.events] == ["battle.morale.ruled"]
+        assert not goblins.fled
+
+    def test_an_afraid_leader_leads_no_longer(self):
+        from osrlib.core.effects import Condition, EffectDefinition
+        from positions_fixtures import attach
+
+        session = _keyed_session(
+            [
+                KeyedMonster(template_id="orc", count_fixed=4, leader_line=1),
+                KeyedMonster(template_id="orc", count_fixed=1),
+            ],
+            seed=3,
+        )
+        followers, leader = session.encounter.groups
+        attach(
+            session,
+            EffectDefinition(kind="probe_fear", condition=Condition.AFRAID, duration_unit="round", duration_amount=10),
+            leader.monster_ids[0],
+        )
+        kill(session.combatant(followers.monster_ids[0]))
+        assert _checks(_round(session), followers)[:1] == [6]
+
+    def test_a_leader_line_refuses_a_boolean(self):
+        with pytest.raises(ValidationError):
+            KeyedMonster(template_id="orc", count_fixed=1, leader_line=True)
+
+    def test_a_group_ruled_to_2_stops_chasing(self):
+        from osrlib.crawl.commands import Evade, Wait
+        from test_pursuit_rates import encounter
+
+        session = encounter(3, ("normal_wolf", 2), distance=200)
+        (wolves,) = session.encounter.groups
+        session.execute(Evade(drop="none"))
+        if session.encounter is None or session.encounter.pursuit is None:
+            pytest.skip("precondition: the wolves chase")
+        assert session.execute(SetGroupMorale(group_id=wolves.id, score=2)).accepted
+        codes = [event.code for event in session.execute(Wait()).events]
+        assert "encounter.pursuit.escaped" in codes
