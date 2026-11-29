@@ -294,7 +294,10 @@ class ItemAcquiredPattern(_Model):
 class MonsterDefeatedPattern(_Model):
     """A pattern that matches a monster of `template_id` being slain or routed.
 
-    Slain and routed both count as defeated, and the pattern matches either one. The engine
+    Slain and routed both count as defeated, and with `outcome=None`, the default, the pattern
+    matches either one. A monster that fled the battle, and an undead monster a cleric turned,
+    counts as routed. Set `outcome="slain"` for a reward that the party earns only by killing the
+    monster. The engine
     reports each defeat with a
     [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] when the encounter
     closes, not when the monster falls. A trigger on a boss therefore fires after the
@@ -307,7 +310,7 @@ class MonsterDefeatedPattern(_Model):
 
         beaten = MonsterDefeatedPattern(template_id="ogre")
         print(beaten.model_dump(mode="json"))
-        # {'pattern_type': 'monster_defeated', 'template_id': 'ogre'}
+        # {'pattern_type': 'monster_defeated', 'template_id': 'ogre', 'outcome': None}
         ```
     """
 
@@ -320,6 +323,11 @@ class MonsterDefeatedPattern(_Model):
     """The id of the monster to watch for, from the monster catalog, which is the built-in
     monsters plus the adventure's bundled monsters. It's the catalog id, not an instance id,
     so every monster of that kind matches."""
+    outcome: Literal["slain", "routed"] | None = None
+    """The defeat to match, as the `outcome` of the
+    [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]: `"slain"`, `"routed"`, or
+    `None` for either. Added in osrlib 2.17.0. An older release ignores the field and matches
+    either outcome."""
 
 
 class FlagSetPattern(_Model):

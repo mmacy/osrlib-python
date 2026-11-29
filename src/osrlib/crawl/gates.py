@@ -46,6 +46,13 @@ Gates, triggers, and quest clauses all use the same conditions.
   value. You write flags with [`SetFlag`][osrlib.crawl.commands.SetFlag].
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: a party member has an
   active effect of a given kind. Use it when the party has to invoke an item, not only carry it.
+- [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: a session flag holds a whole
+  number at least as large as a given value. You count with
+  [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] and test the count with this condition.
+
+Every condition has a `negate` field. With `negate=True`, the condition holds exactly when it would
+fail without it, so a gate can refuse a party that carries something, and a trigger can wait for a
+flag that hasn't been written.
 
 Gates and locks are separate. A lock is a rules mechanic, with dice and a record of which
 characters have tried it. A gate is an authored condition with no state. To open a door that has
@@ -62,7 +69,7 @@ shows how to build all three in an adventure you can run.
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from osrlib.core.character import Character
 from osrlib.core.effects import EffectsLedger
@@ -72,6 +79,7 @@ from osrlib.crawl.narrative import NarrativeBlock
 __all__ = [
     "ConditionSpec",
     "EffectActiveCondition",
+    "FlagAtLeastCondition",
     "FlagEqualsCondition",
     "GateSpec",
     "HasItemCondition",
@@ -125,6 +133,18 @@ class HasItemCondition(_Model):
     open. Only a gate can charge a toll. In a trigger's or a quest's conditions, `True` fails
     validation with a pydantic `ValidationError`, because a trigger or a quest reacts to
     something that has already happened, and there's no attempt to charge."""
+    negate: bool = False
+    """Whether the condition holds when no member carries the item, instead of when one does.
+    `True` together with `consumes=True` fails validation with a pydantic `ValidationError`,
+    because the party can't pay a toll with an item it doesn't carry. Added in osrlib 2.17.0.
+    An older release ignores the field and tests for the item."""
+
+    @model_validator(mode="after")
+    def _a_negated_condition_takes_no_toll(self) -> HasItemCondition:
+        """A toll is taken from the member who carries the item, and a negated condition holds when nobody does."""
+        if self.negate and self.consumes:
+            raise ValueError(f"a negated has_item condition on {self.item_id!r} cannot consume the item")
+        return self
 
 
 class FlagEqualsCondition(_Model):
@@ -137,13 +157,18 @@ class FlagEqualsCondition(_Model):
     that was never written equals nothing, not even `False`, and a stored `True` doesn't
     match an authored `1`.
 
+    With `negate=True`, the condition holds when the flag doesn't equal `value`, and that includes
+    a flag that was never written. So a negated condition on `crypt.portcullis` with the value
+    `"raised"` holds from the start of the session until a [`SetFlag`][osrlib.crawl.commands.SetFlag]
+    writes `"raised"`.
+
     Examples:
         ```python
         from osrlib.crawl.gates import FlagEqualsCondition
 
         raised = FlagEqualsCondition(key="crypt.portcullis", value="raised")
         print(raised.model_dump())
-        # {'condition_type': 'flag_equals', 'key': 'crypt.portcullis', 'value': 'raised'}
+        # {'condition_type': 'flag_equals', 'key': 'crypt.portcullis', 'value': 'raised', 'negate': False}
         ```
     """
 
@@ -157,6 +182,10 @@ class FlagEqualsCondition(_Model):
     value: str | int | bool
     """The value the flag has to have. Values of different types are never equal, so write
     the same type that the [`SetFlag`][osrlib.crawl.commands.SetFlag] for this flag writes."""
+    negate: bool = False
+    """Whether the condition holds when the flag doesn't equal `value`, an unwritten flag included,
+    instead of when it does. Added in osrlib 2.17.0. An older release ignores the field and tests
+    for equality."""
 
 
 class EffectActiveCondition(_Model):
@@ -174,7 +203,7 @@ class EffectActiveCondition(_Model):
 
         warded = EffectActiveCondition(kind="ward_of_the_deep")
         print(warded.model_dump())
-        # {'condition_type': 'effect_active', 'kind': 'ward_of_the_deep'}
+        # {'condition_type': 'effect_active', 'kind': 'ward_of_the_deep', 'negate': False}
         ```
     """
 
@@ -188,18 +217,67 @@ class EffectActiveCondition(_Model):
     [`EffectDefinition`][osrlib.core.effects.EffectDefinition] you wrote. Effect kinds
     come from data, not from a fixed list, so osrlib doesn't check this value against a
     catalog. A misspelled kind never matches."""
+    negate: bool = False
+    """Whether the condition holds when no member has an active effect of `kind`, instead of when
+    one does. Added in osrlib 2.17.0. An older release ignores the field and tests for the effect."""
+
+
+class FlagAtLeastCondition(_Model):
+    """A condition that holds when a session flag holds a whole number of at least `value`.
+
+    Use it with [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] to count things, like the
+    skeletons the party has destroyed: a trigger on each defeat adds one to a flag, and another
+    trigger, a gate, or a quest objective tests the count with this condition. Only a stored `int`
+    counts. A flag that was never written, a string, and a `bool` never satisfy it, because the
+    engine never treats `True` as `1`, as [`flag_values_equal`][osrlib.crawl.gates.flag_values_equal]
+    describes. `value` is at least 1, so an unwritten flag fails the condition whether you read it as
+    no count or as a count of 0.
+
+    With `negate=True`, the condition holds when the flag holds fewer than `value`, or holds no whole
+    number at all.
+
+    Added in osrlib 2.17.0. An older release refuses a document that contains this condition when
+    it loads, because the `flag_at_least` condition type is unknown there.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.gates import FlagAtLeastCondition, condition_holds
+
+        all_eight = FlagAtLeastCondition(key="crypt.skeletons_destroyed", value=8)
+        print(condition_holds(all_eight, members=[], flags={"crypt.skeletons_destroyed": 8}, ledger=EffectsLedger()))
+        # True
+        print(condition_holds(all_eight, members=[], flags={"crypt.skeletons_destroyed": 7}, ledger=EffectsLedger()))
+        # False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["flag_at_least"] = "flag_at_least"
+    """The discriminator value, `flag_at_least`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    key: str = Field(min_length=1)
+    """The name of the flag to read, as it appears in `session.flags`."""
+    value: StrictInt = Field(ge=1, le=1_000_000)
+    """The smallest count that satisfies the condition, from 1 to 1,000,000. It has to be an
+    `int`: a `bool` or a string fails validation."""
+    negate: bool = False
+    """Whether the condition holds when the flag holds fewer than `value`, or no whole number at
+    all, instead of when it holds at least `value`."""
 
 
 ConditionSpec = Annotated[
-    HasItemCondition | FlagEqualsCondition | EffectActiveCondition,
+    HasItemCondition | FlagEqualsCondition | EffectActiveCondition | FlagAtLeastCondition,
     Field(discriminator="condition_type"),
 ]
 """The condition union, discriminated on `condition_type`.
 
 Its members are [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]
 (`has_item`), [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]
-(`flag_equals`), and
-[`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`).
+(`flag_equals`),
+[`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`), and
+[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`).
 Annotate a field with this alias when you write your own model that contains authored
 conditions. Pydantic then picks the member from the `condition_type` value in the
 document. The `condition_type` values are part of the document format, so a later release can
@@ -310,7 +388,8 @@ def condition_holds(
     The call draws no dice, advances no clock, and changes nothing. It searches the party
     in marching order and each inventory in order, so the same state always gives the same
     answer. It checks every party member, living or dead, because the party carries its
-    dead and their packs.
+    dead and their packs. When the condition has `negate=True`, the function returns the
+    opposite of what it would return for the same condition without it.
 
     Args:
         condition: The condition to evaluate, one member of
@@ -334,12 +413,26 @@ def condition_holds(
         # False
         ```
     """
+    return _holds_unnegated(condition, members=members, flags=flags, ledger=ledger) != condition.negate
+
+
+def _holds_unnegated(
+    condition: ConditionSpec,
+    *,
+    members: Sequence[Character],
+    flags: Mapping[str, str | int | bool],
+    ledger: EffectsLedger,
+) -> bool:
+    """Evaluate a condition as if its `negate` were false."""
     if isinstance(condition, HasItemCondition):
         return any(member.inventory.carried_item(condition.item_id) is not None for member in members)
     if isinstance(condition, FlagEqualsCondition):
         if condition.key not in flags:
             return False
         return flag_values_equal(flags[condition.key], condition.value)
+    if isinstance(condition, FlagAtLeastCondition):
+        stored = flags.get(condition.key)
+        return isinstance(stored, int) and not isinstance(stored, bool) and stored >= condition.value
     return any(member.id is not None and ledger.active_on(member.id, condition.kind) for member in members)
 
 

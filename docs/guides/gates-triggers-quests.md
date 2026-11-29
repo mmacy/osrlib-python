@@ -28,6 +28,9 @@ The engine evaluates `GateSpec.condition` against live session state each time t
 - [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]: checks whether any party member carries or equips an item matching `item_id` (resolved against the equipment catalog, bundled `Adventure.items`, or the magic-item catalog, see [authoring custom content](authoring-custom-content.md)). Setting `consumes=True` turns the gate into a toll: each time `OpenDoor` opens the closed door (or the party crosses the gated transition), the engine removes one matching item from the first carrying member in marching order and emits [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] before the door or arrival event (walking through an already-open door consumes nothing, whereas closing and reopening the door consumes another item). Because coins are not catalog items, represent a coin toll with a bundled token item instead.
 - [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]: checks whether `session.flags[key]` strictly equals `value` (set via [`SetFlag`][osrlib.crawl.commands.SetFlag]). Missing keys never match `False`, and `True` does not match `1`.
 - [`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition]: checks whether any party member currently has an active effect of the specified kind (useful when an item or spell must be active rather than in a pack).
+- [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: checks whether `session.flags[key]` holds an `int` of at least `value`. A missing key, a string, and a `bool` never satisfy it. Use it to test a count that [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] keeps, as [Counting with a flag](#counting-with-a-flag) shows.
+
+Every condition takes `negate=True`, which makes it hold exactly when it would otherwise fail. A negated `FlagEqualsCondition` holds while the flag is unset, so a gate can stay open until a trigger writes the flag, and a negated `HasItemCondition` refuses a party that carries the item. A negated `HasItemCondition` can't set `consumes=True`, because the party can't pay a toll with an item nobody carries, and the document fails to load. `negate` and `FlagAtLeastCondition` were added in osrlib 2.17.0. An older osrlib ignores `negate` and tests the condition as if it weren't negated, and it refuses a document that contains a `FlagAtLeastCondition`.
 
 When a gate condition fails, `execute` rejects the command with `exploration.door.gate_refused` or `exploration.transition.gate_refused`, includes `narrative.refusal` in `Rejection.params`, and consumes no RNG draws, time, or items.
 
@@ -82,12 +85,36 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`LevelEnteredPattern`][osrlib.crawl.triggers.LevelEnteredPattern]: matches when the party arrives on a dungeon level via stairs or from town.
 - [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern] and [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]: match dungeon entry (`dungeon_id`) or town entry (no fields required).
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, `GrantItem`, or another party member.
-- [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
-- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches [`SetFlag`][osrlib.crawl.commands.SetFlag] for `key` (and `value`, or any value when `value=None`).
+- [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
+- [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
-Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`.
+Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`. There is no "or" condition. To fire on either of two things, write one trigger for each.
+
+### Counting with a flag
+
+To make something happen after several events, such as when the party destroys all eight skeletons in a crypt, count the events in a flag. A repeatable trigger adds one to the flag with [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] on each defeat, and a second trigger watches the flag's writes and fires once the count reaches eight:
+
+```{.python .no-run}
+count_skeletons = TriggerSpec(
+    id="count-skeletons",
+    when=MonsterDefeatedPattern(template_id="skeleton", outcome="slain"),
+    repeatable=True,
+    consequences=(IncrementFlag(key="crypt.skeletons_destroyed"),),
+)
+crypt_cleansed = TriggerSpec(
+    id="crypt-cleansed",
+    when=FlagSetPattern(key="crypt.skeletons_destroyed"),
+    conditions=(FlagAtLeastCondition(key="crypt.skeletons_destroyed", value=8),),
+    consequences=(SetFlag(key="crypt.cleansed", value=True),),
+    narrative=NarrativeBlock(journal="The last of the crypt's dead lies still."),
+)
+```
+
+`IncrementFlag` treats a flag that was never written as 0, so the first defeat stores 1. Each increment emits a [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the new count, which is what `crypt-cleansed` matches. A battle that destroys several skeletons ends with one `MonsterDefeatedEvent` for each, so the count goes up once for each skeleton, and `crypt-cleansed` fires on the write that reaches eight. With `outcome="slain"`, a skeleton that a cleric turned doesn't count, because it isn't destroyed. A quest objective can test the same count: give its `TriggerClause` the `FlagSetPattern` and the `FlagAtLeastCondition`.
+
+`IncrementFlag` refuses a flag that holds a string or a `bool` with `session.command.flag_not_a_count`, and the interpreter drops that consequence with a note, so give a counter its own key.
 
 ### Consequences, selectors, and visibility
 
@@ -97,7 +124,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 2. Each command in `consequences`, in authored order.
 3. [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry] with `narrative.journal` (if set).
 
-`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
+`consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, and `EndEncounter`.
 
 Because character IDs are assigned per session, consequence commands that target a character must use a selector string rather than a literal character ID (literal IDs fail adventure validation):
 

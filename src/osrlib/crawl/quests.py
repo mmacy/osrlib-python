@@ -87,7 +87,7 @@ class TriggerClause(_Model):
             conditions=(HasItemCondition(item_id="holy_water"),),
         )
         print(walked_home_carrying_it.model_dump(mode="json")["conditions"])
-        # [{'condition_type': 'has_item', 'item_id': 'holy_water', 'consumes': False}]
+        # [{'condition_type': 'has_item', 'item_id': 'holy_water', 'consumes': False, 'negate': False}]
         ```
     """
 

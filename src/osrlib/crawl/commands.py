@@ -188,7 +188,7 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Annotated, ClassVar, Literal, Self, Union
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import ConfigDict, Field, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
@@ -240,6 +240,7 @@ __all__ = [
     "HealMember",
     "HealingService",
     "IdentifyItem",
+    "IncrementFlag",
     "InspectTreasure",
     "LearnSpell",
     "LightSource",
@@ -4890,6 +4891,75 @@ class SetFlag(Command):
     once a lever has been pulled is a flag set here, and a gate on the door that tests it."""
 
 
+class IncrementFlag(Command):
+    """Referee: add to a session flag that holds a count, like the skeletons the party has destroyed.
+
+    The session adds `by` to the flag's value and stores the sum. A flag that was never written
+    counts as 0, so the first increment stores `by`. Use it as a trigger's consequence to count
+    events one at a time, and test the count with a
+    [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]. The guide
+    [Gates, triggers, and quests](https://mmacy.github.io/osrlib-python/guides/gates-triggers-quests/)
+    shows a quest objective that completes when the party has destroyed every skeleton in a crypt.
+
+    The command is legal in every mode, `game_over` and `victory` included, as
+    [`SetFlag`][osrlib.crawl.commands.SetFlag] is. Added in osrlib 2.17.0. An older release refuses a
+    document whose consequences contain this command when it loads, because the `increment_flag`
+    command type is unknown there.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.flag_not_a_count` - the flag holds a string or a `bool`, not a whole
+          number. The rejection includes the flag's key.
+
+    Events:
+        [`FlagSetEvent`][osrlib.crawl.events.FlagSetEvent] with the key and the new count, so a
+        [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern] reacts to an increment as it does to a
+        `SetFlag`.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import IncrementFlag, SetFlag
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+
+        rules = Ruleset()
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Threshold"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+        session.execute(IncrementFlag(key="crypt.skeletons_destroyed"))
+        session.execute(IncrementFlag(key="crypt.skeletons_destroyed", by=2))
+        print(session.flags)
+        # {'crypt.skeletons_destroyed': 3}
+
+        session.execute(SetFlag(key="crypt.lever", value="pulled"))
+        refused = session.execute(IncrementFlag(key="crypt.lever"))
+        print(refused.rejections[0].code)
+        # session.command.flag_not_a_count
+        ```
+    """
+
+    command_type: Literal["increment_flag"] = "increment_flag"
+    key: str = Field(min_length=1)
+    """The flag's name. The flag has to be unset or hold an `int`."""
+    by: StrictInt = Field(default=1, ge=1, le=1_000_000)
+    """How much to add, from 1 to 1,000,000. It has to be an `int`: a `bool` or a string fails
+    validation. The default is 1."""
+
+
 class SpawnMonsters(Command):
     """Referee: create monsters at a distance from the party, in a new encounter or the open one.
 
@@ -5929,6 +5999,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetMemberCondition,
     ClearMemberCondition,
     SetHiddenState,
+    IncrementFlag,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -5979,6 +6050,7 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     RemoveCoins,
     SetTrapState,
     SetHiddenState,
+    IncrementFlag,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -6036,7 +6108,8 @@ ConsequenceCommand = Annotated[
     | RemoveItem
     | RemoveCoins
     | SetTrapState
-    | SetHiddenState,
+    | SetHiddenState
+    | IncrementFlag,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

@@ -171,6 +171,7 @@ from osrlib.crawl.commands import (
     GrantItem,
     HealMember,
     IdentifyItem,
+    IncrementFlag,
     MarkTriggerFired,
     PlaceParty,
     RecordNote,
@@ -2963,6 +2964,14 @@ def _handle_set_flag(session: GameSession, command: SetFlag) -> tuple[list[Rejec
     return [], [FlagSetEvent(key=command.key, value=command.value)]
 
 
+def _handle_increment_flag(session: GameSession, command: IncrementFlag) -> tuple[list[Rejection], list[Event]]:
+    stored = session.flags.get(command.key, 0)
+    if isinstance(stored, bool) or not isinstance(stored, int):
+        return [Rejection(code="session.command.flag_not_a_count", params={"key": command.key})], []
+    session.flags[command.key] = stored + command.by
+    return [], [FlagSetEvent(key=command.key, value=stored + command.by)]
+
+
 def _handle_mark_trigger_fired(session: GameSession, command: MarkTriggerFired) -> tuple[list[Rejection], list[Event]]:
     # The fired marks record whether a trigger has fired, so a repeat mark adds
     # nothing. The event is emitted every time, because a repeatable trigger's every
@@ -3629,6 +3638,7 @@ _REFEREE_HANDLERS = {
     SetDoorState: _handle_set_door_state,
     SetTrapState: _handle_set_trap_state,
     SetHiddenState: _hidden._handle_set_hidden_state,
+    IncrementFlag: _handle_increment_flag,
     IdentifyItem: _handle_identify_item,
     PlaceParty: _handle_place_party,
     AdvanceTime: _handle_advance_time,

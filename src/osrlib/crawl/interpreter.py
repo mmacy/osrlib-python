@@ -175,8 +175,12 @@ def _matches_item_acquired(pattern: ItemAcquiredPattern, event: Event, session: 
 
 
 def _matches_monster_defeated(pattern: MonsterDefeatedPattern, event: Event) -> bool:
-    """A monster of that template was defeated: slain or routed alike."""
-    return isinstance(event, MonsterDefeatedEvent) and event.template_id == pattern.template_id
+    """A monster of that template was defeated, with the pattern's outcome when it names one."""
+    return (
+        isinstance(event, MonsterDefeatedEvent)
+        and event.template_id == pattern.template_id
+        and (pattern.outcome is None or event.outcome == pattern.outcome)
+    )
 
 
 def _matches_flag_set(pattern: FlagSetPattern, event: Event) -> bool:
