@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from osrlib.core._params import _optional_whole_number_param
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.items import ItemInstance, ItemTemplate, MagicItemInstance, ValuableInstance, _remove_by_identity
@@ -16,6 +17,31 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     if incapacitated(member):
         return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
     return member, []
+
+
+def _movement_pct(session, member) -> int:
+    """The percentage of their rate that a member's effects let them move at: 100, or less under a slowing effect.
+
+    An effect slows its bearer with a `movement_multiplier_pct` param, such as the weakness that *raise dead* leaves,
+    whose 50 is the OSE SRD's "move at half the normal rate". The smallest such param on the member counts, because
+    two slowing effects don't slow the member twice. The call reads the ledger and takes no draw.
+    """
+    percentages = [
+        value
+        for effect in session.ledger.active_on(member.id)
+        if (value := _optional_whole_number_param(effect.definition.params, "movement_multiplier_pct")) is not None
+    ]
+    return min(percentages, default=100)
+
+
+def _member_movement_rate(session, member) -> int:
+    """How far a party member moves in one exploration turn, in feet: their rate for their load, slowed by effects.
+
+    It's [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] under the session's ruleset,
+    times `_movement_pct`, rounded down. The party's exploration and running rates, a member's encounter rate in a
+    battle, and the player view's `MemberView.movement_rate_feet` all read this, so they agree.
+    """
+    return member.movement_rate(session.ruleset) * _movement_pct(session, member) // 100
 
 
 def _living_member(session, character_id: str) -> Any:

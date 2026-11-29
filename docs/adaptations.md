@@ -704,7 +704,7 @@ The revived character:
 
 - Has 1 hp, and a weakness effect that lasts 14 days of elapsed time. That simplifies "two full weeks of bed rest", because tracking rest belongs to the session. A game that wants strict bed rest can extend or release the effect through the ledger.
 - Can't attack, cast, or turn undead while the weakness lasts, because RAW bans "other class abilities" too.
-- Moves at half rate, through a marker param that the session reads.
+- Moves at half rate. The weakness effect has the param `movement_multiplier_pct` of 50, and every rate the session moves a member by reads it: the member's movement rate in the player view and its encumbrance bands, the party's exploration rate, the party's running rate in an evasion or a chase, and the member's encounter rate in a battle. The party moves at its slowest living member's rate, so a weakened member slows the whole party, as the rule for the slowest member already says. The halving comes after encumbrance and before *haste*'s doubling, and the deprivation penalty's halving under `deprivation_penalties` applies to the halved rate. Locked by `test_raise_dead_weakness_rate.py`.
 - Can't be healed by *any* source, because RAW says the subject "has 1 hit point" until the recovery completes, and no magical healing shortens it. The hit point returns to normal recovery when the weakness ends.
 
 Used against undead, the spell destroys a creature that fails its save, permanently, like turning's `D`. Locked by `test_casting.py::TestCuresAndRestoration::test_raise_dead_level_seven_allows_zero_days`.

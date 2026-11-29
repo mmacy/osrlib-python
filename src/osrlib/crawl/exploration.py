@@ -146,7 +146,7 @@ from osrlib.crawl._movement import (
 )
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _daylight, _level, _location
-from osrlib.crawl._party_members import _consume_item, _find_item
+from osrlib.crawl._party_members import _consume_item, _find_item, _member_movement_rate
 from osrlib.crawl._search import _handle_inspect_treasure, _handle_remove_treasure_trap, _handle_search
 from osrlib.crawl._spells import _handle_cast_spell, _handle_learn_spell, _handle_prepare_spells
 from osrlib.crawl._town import (
@@ -356,7 +356,7 @@ def exploration_rate(session) -> int:
     """
     rates = []
     for member in session.party.living_members():
-        rate = member.movement_rate(session.ruleset)
+        rate = _member_movement_rate(session, member)
         if session.ruleset.deprivation_penalties:
             state = session.deprivation.get(member.id)
             if state is not None and state.worst >= 2:

@@ -2044,7 +2044,7 @@ def _encounter_rate(member_or_monster, session) -> int:
     """Encounter (per-round) rate: printed rate ÷ 3, in the monster's mode from `_monster_movement_mode`."""
     if isinstance(member_or_monster, MonsterInstance):
         return _monster_movement_mode(member_or_monster.template).encounter_rate_feet
-    return member_or_monster.movement_rate(session.ruleset) // 3
+    return _party_members._member_movement_rate(session, member_or_monster) // 3
 
 
 def _haste_multiplier(session, entity_id: str, key: str) -> int:
@@ -7633,7 +7633,7 @@ def _group_run_rate(session, group) -> int:
     combatant = session.combatant(group.monster_ids[0])
     living = _living_monsters(session, group)
     if getattr(combatant, "definition", None) is not None:
-        rate = min(member.movement_rate(session.ruleset) for member in living) if living else 0
+        rate = min(_party_members._member_movement_rate(session, member) for member in living) if living else 0
     else:
         rate = _monster_movement_mode(combatant.template).rate_feet
     return rate * _side_move_multiplier(session, living)
