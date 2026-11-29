@@ -5028,14 +5028,16 @@ def _validate_magic_item_declaration(
         light_rejections = _light._requires_light(session, member, infravision_suffices=False)
         if light_rejections:
             return light_rejections
+        spell_scroll = not template.cursed and "spell_count" in template.params
+        if spell_scroll and not _scroll_spells(instance):
+            # Play removes a spent scroll, so only a save made elsewhere can hold one.
+            return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
         if not instance.identified and not judge_contents:
             # Every kind of scroll the party hasn't identified takes the same checks, of what the players know.
             return _unidentified_scroll_rejections(session, declaration, member)
-        if template.cursed or "spell_count" not in template.params:
+        if not spell_scroll:
             return []
         remaining = _scroll_spells(instance)
-        if not remaining:
-            return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
         definition = member.definition
         from osrlib.core.spells import caster_profile
 

@@ -1425,9 +1425,11 @@ class TestAScrollDeclarationIsJudgedAtTheScrollsLevel:
 
         reader = session.member("character-0004")  # the magic-user
         reader.level = 6  # three missiles from memory; one off a 1st-level scroll
+        # Identified, so the declaration is judged by the scroll's spell before the round (#394).
         scroll = MagicItemInstance(
             instance_id="magic-item-9001",
             template_id="spell_scroll_1",
+            identified=True,
             state={"spell_list": "magic_user", "spells": ("magic_missile",)},
         )
         reader.inventory.items.append(scroll)
