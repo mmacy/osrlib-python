@@ -480,7 +480,8 @@ class TestResolvingTheArea:
         assert "encounter.started" in codes(result.events)
         assert game.mode is SessionMode.ENCOUNTER
         assert game.encounter.area_ref == GUARDROOM_REF
-        assert set(game.encounter.groups[0].monster_ids).isdisjoint(first_guards)
+        # The same guards are back: the area keeps the monsters it spawned.
+        assert game.encounter.groups[0].monster_ids == first_guards
 
     @pytest.mark.parametrize("mode", LIVE_MODES)
     @pytest.mark.parametrize("outcome", OUTCOMES)
@@ -496,13 +497,15 @@ class TestResolvingTheArea:
         assert game.dungeon_state.resolved_encounters == [GUARDROOM_REF]
 
     def test_the_flag_resolves_the_area_through_the_same_path_as_end_encounter(self):
-        # The flag adds one thing to a plain close: the area's reference, once.
+        # The flag adds two things to a plain close: the area's reference, once, and the end of the area's record
+        # of its monsters.
         by_command, by_kernel = new_game(), new_game()
         walk_into_guardroom(by_command)
         walk_into_guardroom(by_kernel)
         assert by_command.execute(end("parley", resolve_area=True)).accepted
         encounter_module.end_encounter(by_kernel, "parley")
         by_kernel.dungeon_state.resolved_encounters.append(GUARDROOM_REF)
+        del by_kernel.dungeon_state.keyed_groups[GUARDROOM_REF]
         for game in (by_command, by_kernel):
             assert game.execute(RecordNote(text="The toll is paid.")).accepted
         assert state_but_the_logs(by_command) == state_but_the_logs(by_kernel)

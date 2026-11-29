@@ -1041,7 +1041,8 @@ class InspectTreasure(Command):
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
-          or matches no available treasure cache on this cell.
+          or matches no available treasure cache on this cell. A cache you wrote in a keyed area
+          whose monsters remain isn't available: they guard it until the area is resolved.
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to inspect a cache.
         - `exploration.search.already_tried` - this member already inspected
@@ -1099,7 +1100,8 @@ class RemoveTreasureTrap(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, matches no available trapped cache on this cell, names a cache
-          with no trap, or names a trap the party hasn't found.
+          with no trap, or names a trap the party hasn't found. A cache you wrote in a keyed
+          area whose monsters remain isn't available: they guard it until the area is resolved.
         - `exploration.trap.already_resolved` - the trap was already removed or has
           already sprung.
         - `exploration.action.requires_light` - the party has no light. Infravision
@@ -1187,7 +1189,8 @@ class TakeTreasure(Command):
         - `session.command.member_incapacitated` - the recipient can't act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
-          pile on it.
+          pile on it. A cache you wrote in a keyed area whose monsters remain isn't available:
+          they guard it until the area is resolved, whatever their stance.
         - `exploration.feature.emptied` - the cache has already been emptied.
 
     Events:
@@ -2788,6 +2791,11 @@ class Evade(Command):
         The clock then advances by the time the encounter took, with the usual
         [`LightEvent`][osrlib.crawl.events.LightEvent] and
         [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent] events for that time.
+        When the party got away from a keyed area's monsters, last comes a
+        [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] for its move back to the cell
+        it stepped into the area from, which takes no time and runs no trap or encounter checks.
+        A party that came into the area by a stair, a passage, or a slide has no such cell and
+        stays where it is. The monsters it ran from are there the next time it walks in.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -4578,9 +4586,10 @@ class EndEncounter(Command):
     emits no [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], because the
     `EncounterEndedEvent` closes both. To know the fight is over, check the session's mode.
 
-    The monsters keyed to an area of the adventure come back each time the party walks into
-    the area, until every one of them is slain or driven off. To stop them coming back, set
-    `resolve_area` to `True`, which marks the area resolved. The command is legal only while
+    The monsters keyed to an area of the adventure that are still standing stay in the area, and
+    the encounter opens with them again the next time the party walks in, until every one of them
+    is slain or driven off. The party stays where it is. To clear the area, set `resolve_area` to
+    `True`, which marks the area resolved and forgets its monsters. The command is legal only while
     an encounter is open, so you can't use it to resolve an area after its encounter has
     closed.
 
@@ -4620,9 +4629,10 @@ class EndEncounter(Command):
     that let it go, or a pursuit that you call off."""
     resolve_area: bool = False
     """Whether to mark the area the encounter came from as resolved, so its keyed monsters don't
-    appear when the party next walks in. With `False`, the default, the area stays unresolved,
-    and its monsters are back the next time the party enters it. A wandering or spawned
-    encounter didn't come from an area, so the flag does nothing for it."""
+    appear when the party next walks in and no longer guard its treasure caches. With `False`, the
+    default, the area stays unresolved, and the monsters still standing are there the next time the
+    party enters it. A wandering or spawned encounter didn't come from an area, so the flag does
+    nothing for it."""
 
 
 class SetDoorState(Command):

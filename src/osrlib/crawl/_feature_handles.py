@@ -124,6 +124,12 @@ def _dungeon_state_reference_problems(session) -> list[str]:
     for ref in state.piles:
         if _parse_cell_location(session, ref) is None:
             problems.append(f"drop pile key {ref!r} names no cell of the adventure")
+    for ref in state.keyed_groups:
+        parsed_area = _area_at_ref(session, ref)
+        if parsed_area is None or parsed_area[2].encounter is None:
+            problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
+    if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
+        problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
     return problems
 
 
@@ -209,6 +215,19 @@ def _cache_available(session, cache: GeneratedCache) -> bool:
     return True
 
 
+def _guarded_here(session, dungeon_id: str, level_number: int, position: Position) -> bool:
+    """Return whether the cell's area has a keyed encounter that isn't resolved, so its monsters guard its caches.
+
+    The feature commands then refuse an authored treasure cache on the cell with `exploration.feature.unknown`, as
+    they refuse a lair hoard that `_lair_cache_available` keeps hidden, and the player view's `features_here` leaves
+    the cache out. The map still shows the cache, because the party can see it.
+    """
+    area = session.adventure.dungeon(dungeon_id).level(level_number).area_at(position)
+    if area is None or area.encounter is None:
+        return False
+    return f"{dungeon_id}:{level_number}:{area.id}" not in session.dungeon_state.resolved_encounters
+
+
 def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     location = session.dungeon_state.location
     if location.dungeon_id is None or location.level_number is None:
@@ -216,7 +235,10 @@ def _current_feature_candidates(session) -> list[_ResolvedFeature]:
     dungeon_id = location.dungeon_id
     level_number = location.level_number
     candidates = []
+    guarded = _guarded_here(session, dungeon_id, level_number, location.position)
     for feature in _features_here(session):
+        if guarded and feature.kind == "treasure_cache":
+            continue
         ref = _feature_ref(session, feature)
         candidates.append(
             _ResolvedFeature(

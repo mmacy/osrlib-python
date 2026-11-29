@@ -10,7 +10,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from crawl_fixtures import build_adventure, build_blade_adventure, build_party
+from crawl_fixtures import build_adventure, build_blade_adventure, build_party, without_guards
 from osrlib.core.character import party_to_document
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
@@ -47,7 +47,9 @@ THIEF = "character-0002"
 
 
 def _session(seed: int = 5, *, adventure=None) -> GameSession:
-    session = GameSession.new(build_party(), adventure or build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(
+        build_party(), adventure or without_guards(build_adventure(wandering_chance=0)), seed=seed
+    )
     for item_id in ("torch", "tinder_box"):
         assert session.execute(GrantItem(character_id="character-0001", item_id=item_id, quantity=6)).accepted
     assert session.execute(GrantItem(character_id=THIEF, item_id="thieves_tools")).accepted
@@ -401,7 +403,7 @@ def test_a_replay_of_the_command_log_reproduces_the_trap_states():
     replayed = replay_game(
         11,
         party_to_document(build_party().members),
-        build_adventure(wandering_chance=0),
+        without_guards(build_adventure(wandering_chance=0)),
         Ruleset(),
         list(session.command_log),
     )

@@ -3324,8 +3324,10 @@ def _handle_end_encounter(session: GameSession, command: EndEncounter) -> tuple[
         return [Rejection(code="encounter.none_active")], []
     area_ref = state.area_ref
     events = encounter_module.end_encounter(session, command.outcome)
-    if command.resolve_area and area_ref is not None and area_ref not in session.dungeon_state.resolved_encounters:
-        session.dungeon_state.resolved_encounters.append(area_ref)
+    if command.resolve_area and area_ref is not None:
+        session.dungeon_state.keyed_groups.pop(area_ref, None)
+        if area_ref not in session.dungeon_state.resolved_encounters:
+            session.dungeon_state.resolved_encounters.append(area_ref)
     return [], events
 
 

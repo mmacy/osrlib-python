@@ -103,6 +103,16 @@ def place(session, position, facing=Direction.EAST, level_number=1, dungeon_id="
     )
 
 
+def place_at_chest(session) -> None:
+    """Put the party on the guard room's chest with the room's goblins already gone.
+
+    The goblins guard the chest while the room is unresolved, so these tests of the chest's own rules mark the room
+    resolved, as a party that slew the goblins would find it, without the battle's draws.
+    """
+    place(session, (3, 2))
+    session.dungeon_state.resolved_encounters.append("delve:1:room_a")
+
+
 class TestOdometer:
     def test_unexplored_cells_cost_thirty_and_explored_ten(self):
         session = quiet_session()
@@ -386,7 +396,7 @@ class TestTreasureTraps:
     def build_at_chest(self, seed: int = 4):
         session = quiet_session(seed=seed)
         entered(session)
-        place(session, (3, 2))
+        place_at_chest(session)
         return session
 
     def test_inspect_and_remove_are_thief_only(self):
@@ -445,7 +455,7 @@ class TestFailedTrapRemoval:
         # On seed 5 the thief's skill roll is 87 against a 10% chance, so the removal fails.
         session = quiet_session(seed=5, ruleset=Ruleset(failed_trap_removal_springs=springs))
         entered(session)
-        place(session, (3, 2))
+        place_at_chest(session)
         session.dungeon_state.found_traps.append(CHEST_TRAP)
         thief = session.party.member("character-0002")
         hp_before = thief.current_hp
@@ -685,7 +695,7 @@ class TestTreasureDistribution:
         # Seed 9 rolls the 2-in-6 spring: the character who reaches in takes it.
         session = quiet_session(seed=9)
         entered(session)
-        place(session, (3, 2))
+        place_at_chest(session)
         result = session.execute(TakeTreasure(feature_id="chest", recipient_id="character-0003"))
         assert result.accepted
         sprung = next(event for event in result.events if event.code == "exploration.trap.sprung")
@@ -757,7 +767,7 @@ class TestAuthoredMagicItems:
         session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
         session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
         entered(session)
-        place(session, (3, 2))
+        place_at_chest(session)
         return session
 
     def carried_magic(self, session) -> list[MagicItemInstance]:
@@ -1994,7 +2004,7 @@ class TestAcquisitionOrigin:
     def test_a_treasure_share_is_treasure(self):
         session = quiet_session(seed=4)
         entered(session)
-        place(session, (3, 2))
+        place_at_chest(session)
         result = session.execute(TakeTreasure(feature_id="chest"))
         assert result.accepted
         acquired = [event for event in result.events if event.code == "exploration.item.acquired"]

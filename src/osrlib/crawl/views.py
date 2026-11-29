@@ -2079,7 +2079,8 @@ class PlayerView(_Model):
     `feature_id` against the same caches, so a cache that isn't listed here is refused with
     `exploration.feature.unknown`. It's empty unless the session is exploring, because the commands
     are legal only then. A custom feature or a construction trick is never listed, because no
-    command acts on one.
+    command acts on one. An authored cache in a keyed area whose monsters remain isn't listed,
+    because they guard it until the area is resolved. The map still shows it.
 
     A command can still refuse a listed cache for another reason. `TakeTreasure` refuses an emptied
     cache with `exploration.feature.emptied`, which

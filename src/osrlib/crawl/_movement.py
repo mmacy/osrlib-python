@@ -69,7 +69,7 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
     events.extend(_room_trap_check(session))
-    events.extend(_keyed_encounter_check(session))
+    events.extend(_keyed_encounter_check(session, entered_from=position))
     events.extend(_accrue_movement(session, 10 if explored_before else 30))
     return [], events
 
@@ -188,6 +188,7 @@ def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejecti
     events = _swing_shut_on_leave(session)
     session.mode = SessionMode.TOWN
     session.dungeon_state.location = PartyLocation(kind="town")
+    session.dungeon_state.entry_checked_area = None
     travel = session.adventure.town.travel_turns.get(location.dungeon_id, 0)
     travel_events, _ = session.advance_turns(travel, field=False)
     events.extend(travel_events)

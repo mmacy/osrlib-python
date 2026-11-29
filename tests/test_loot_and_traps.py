@@ -297,12 +297,16 @@ def lair_session(seed: int = 7) -> GameSession:
 
 
 def visit_and_evade(session: GameSession):
-    """Step into the lair, slip away from whatever is there, and return the step's events."""
+    """Step into the lair, slip away from whatever is there, and return the step's events.
+
+    A party that evades goes back to the cell it stepped in from, so it ends outside the lair.
+    """
     result = session.execute(MoveParty(direction=Direction.EAST))
     assert result.accepted
     assert session.dungeon_state.location.position == (1, 0)
     if session.encounter is not None:
         encounter_module.end_encounter(session, "evaded")
+        assert session.dungeon_state.location.position == (0, 0)
     assert session.mode is SessionMode.EXPLORING
     return result.events
 
@@ -319,7 +323,7 @@ def first_visit(seed: int = 7):
     hoards = [event for event in events if event.code == "treasure.hoard.generated"]
     assert len(hoards) == 1, "the scenario needs a lair whose first visit rolls a hoard"
     assert any(event.code == "encounter.started" for event in events)
-    leave(session)
+    assert session.dungeon_state.location.position == (0, 0)
     return session, hoards[0]
 
 
@@ -402,22 +406,37 @@ def shared_cache_features(session: GameSession):
     return {feature.id: feature for feature in level.features}
 
 
+def defeat_the_orcs(session: GameSession) -> None:
+    """Reopen the lair with a step out and back in, and slay every orc, which resolves the area."""
+    assert session.execute(MoveParty(direction=Direction.WEST)).accepted
+    assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+    for group in session.encounter.groups:
+        for monster_id in group.monster_ids:
+            kill(session.monsters[monster_id])
+    encounter_module.end_encounter(session, "victory")
+    assert "crypt:1:lair" in session.dungeon_state.resolved_encounters
+
+
 class TestWorldKnownCaches:
     def test_authored_and_generated_area_caches_remain_independently_actionable(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
-
-        authored = session.execute(TakeTreasure(feature_id=authored_id))
-        assert authored.accepted, [rejection.code for rejection in authored.rejections]
-        assert set(session.dungeon_state.generated_caches) == {area_cache_id, lair_cache_id}
+        encounter_module.end_encounter(session, "parley")
+        # The orcs still guard the authored coffer, and the area's rolled treasure isn't guarded.
+        guarded = session.execute(TakeTreasure(feature_id=authored_id))
+        assert [rejection.code for rejection in guarded.rejections] == ["exploration.feature.unknown"]
 
         area = session.execute(TakeTreasure(feature_id=area_cache_id))
         assert area.accepted, [rejection.code for rejection in area.rejections]
         assert set(session.dungeon_state.generated_caches) == {lair_cache_id}
 
+        defeat_the_orcs(session)
+        authored = session.execute(TakeTreasure(feature_id=authored_id))
+        assert authored.accepted, [rejection.code for rejection in authored.rejections]
+        assert set(session.dungeon_state.generated_caches) == {lair_cache_id}
+
     def test_public_generated_handle_takes_only_its_cache(self):
         session, _, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
         handle = next(
             feature.id for feature in shared_cache_features(session).values() if feature.kind == "generated_cache"
         )
@@ -443,7 +462,7 @@ class TestWorldKnownCaches:
 
     def test_projecting_generated_caches_is_read_only_and_deterministic(self):
         session, _, _, _ = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
         before = copy.deepcopy(session_state(session))
         first = session.view(Visibility.PLAYER)
         second = session.view(Visibility.PLAYER)
@@ -466,10 +485,10 @@ class TestWorldKnownCaches:
         assert "pile" not in {feature.id for feature in unresolved_features}
         assert "piles" not in next(entry for entry in unresolved.explored if entry.level_number == 1).model_dump()
 
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
         assert len(shared_cache_features(session)) == 2
-        restored_evaded = load_game(json.loads(json.dumps(save_game(session))))
-        assert shared_cache_features(restored_evaded) == shared_cache_features(session)
+        restored_parleyed = load_game(json.loads(json.dumps(save_game(session))))
+        assert shared_cache_features(restored_parleyed) == shared_cache_features(session)
 
         victory, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
         for group in victory.encounter.groups:
@@ -509,7 +528,7 @@ class TestWorldKnownCaches:
 
     def test_take_treasure_rejects_an_unresolved_lair_cache_after_evasion_without_mutation(self):
         session, _, _, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
         before = copy.deepcopy(session_state(session))
 
         result = session.execute(TakeTreasure(feature_id=lair_cache_id))
@@ -520,7 +539,7 @@ class TestWorldKnownCaches:
 
     def test_inspect_rejects_an_unresolved_lair_cache_without_a_roll_or_mutation(self):
         session, _, _, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
         before = copy.deepcopy(session_state(session))
 
         result = session.execute(InspectTreasure(character_id="character-0001", feature_id=lair_cache_id))
@@ -531,12 +550,13 @@ class TestWorldKnownCaches:
 
     def test_ambiguous_raw_id_rejects_while_each_handle_resolves(self):
         session, authored_id, area_cache_id, lair_cache_id = shared_cache_session()
-        encounter_module.end_encounter(session, "evaded")
+        encounter_module.end_encounter(session, "parley")
+        defeat_the_orcs(session)
         cache = session.dungeon_state.generated_caches.pop(area_cache_id)
         session.dungeon_state.generated_caches[authored_id] = cache
         features = tuple(shared_cache_features(session).values())
         authored = next(feature for feature in features if feature.kind == "treasure_cache")
-        generated = next(feature for feature in features if feature.kind == "generated_cache")
+        generated = [feature for feature in features if feature.kind == "generated_cache"]
         before = copy.deepcopy(session_state(session))
 
         ambiguous = session.execute(TakeTreasure(feature_id=authored_id))
@@ -545,8 +565,10 @@ class TestWorldKnownCaches:
         assert [rejection.code for rejection in ambiguous.rejections] == ["exploration.feature.unknown"]
         assert session_state(session) == before
         assert session.execute(TakeTreasure(feature_id=authored.id)).accepted
-        assert session.execute(TakeTreasure(feature_id=generated.id)).accepted
-        assert set(session.dungeon_state.generated_caches) == {lair_cache_id}
+        assert set(session.dungeon_state.generated_caches) == {authored_id, lair_cache_id}
+        for feature in generated:
+            assert session.execute(TakeTreasure(feature_id=feature.id)).accepted
+        assert session.dungeon_state.generated_caches == {}
 
     def test_feature_prefixed_raw_authored_id_never_falls_back(self):
         raw_id = "feature:authored"
@@ -588,7 +610,7 @@ class TestWorldKnownCaches:
             caches[cache_id].pop("origin")
             caches[cache_id].pop("lair_area_ref")
         restored = load_game(document)
-        encounter_module.end_encounter(restored, "evaded")
+        encounter_module.end_encounter(restored, "parley")
 
         visible = shared_cache_features(restored)
         assert [feature.kind for feature in visible.values()] == ["treasure_cache"]
