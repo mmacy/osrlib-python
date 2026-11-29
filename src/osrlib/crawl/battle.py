@@ -4024,16 +4024,17 @@ def _living_target_rejection(session, member, creature, group, *, missile: bool)
     The member has to see the creature, and a melee blow has to reach it: the creature must stand in its group's front
     rank (see `_in_front_rank`), the first living members as many as the formation width allows, which are the ones
     the party's melee reaches. A missile reaches any member of the group, at the group's range, which
-    `validate_attack` checks. The refusals have the code `battle.declaration.unknown_target`, with the member's id as
-    `character`, the creature's id as `target`, and a `reason`: `"invisible"` when the creature is invisible, and
-    `"out_of_reach"` for a melee blow at a creature behind its group's front rank. The player view shows that a group
+    `validate_attack` checks. An invisible creature gets `battle.declaration.invisible_target`, with its id as
+    `target`, the code a spell aimed at it gets. A melee blow at a creature behind its group's front rank gets
+    `battle.declaration.unknown_target`, with the member's id as `character`, the creature's id as `target`, and the
+    reason `"out_of_reach"`. The player view shows that a group
     has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal names which one, as a
     spell's refusal of an invisible target does. The front rank follows the order of the view's `members`. The call
     reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
     if has_condition(creature, Condition.INVISIBLE):
-        return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "invisible"})
+        return Rejection(code="battle.declaration.invisible_target", params={"target": creature.id})
     if not missile and not _in_front_rank(session, creature, group):
         return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
     return None

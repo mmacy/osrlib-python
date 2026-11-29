@@ -3436,12 +3436,13 @@ class BattleDeclaration(_Model):
 
     The session refuses an `attack` or a flask with `battle.declaration.unknown_target`, whose
     `reason` param is `"count"` for more than one id, `"not_in_group"` for an id that isn't a
-    creature of the group, `"back_stab"` for a back-stab at a fallen creature, `"invisible"` for an
-    invisible living creature, and `"out_of_reach"` for a melee blow at a living creature behind its
-    group's front rank. To learn which creatures a member can strike, judge the attack in
+    creature of the group, `"back_stab"` for a back-stab at a fallen creature, and `"out_of_reach"`
+    for a melee blow at a living creature behind its group's front rank. An invisible living
+    creature gets `battle.declaration.invisible_target`, as a spell aimed at it does. To learn which
+    creatures a member can strike, judge the attack in
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round] with a
-    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`,
-    at the ids of the group's members.
+    [`BattleCandidate`][osrlib.crawl.battle.BattleCandidate] whose `target_field` is `"targets"`, at
+    the ids of the group's members.
 
     Three other declarations read one id from this field. The session refuses a declaration of
     one of them with any other number of ids with `battle.declaration.target_count`, whose

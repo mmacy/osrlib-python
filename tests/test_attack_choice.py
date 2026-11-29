@@ -91,10 +91,7 @@ class TestANamedMonster:
         attach(game, INVISIBLE, second)
 
         assert refused(game, at(game, HILD[0], second)) == [
-            (
-                "battle.declaration.unknown_target",
-                {"character": named(game, HILD[0]), "target": second, "reason": "invisible"},
-            )
+            ("battle.declaration.invisible_target", {"target": second, "character": named(game, HILD[0])})
         ]
 
     def test_a_thrown_flask_lands_on_the_named_monster(self):
