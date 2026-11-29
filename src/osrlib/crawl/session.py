@@ -2872,7 +2872,13 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
             valuable.value_gp * 100 for valuable in member.inventory.valuables
         )
     # Whatever the member still carries leaves with them, and so does every effect on them. An
-    # effect the member cast on another member targets that other member, so it stays.
+    # effect the member cast on another member targets that other member, so it stays. Each light still burning on
+    # the member when the effects go is one the party loses, so each gets an event after the removal's.
+    departing_lights = [
+        str(effect.definition.params.get("source", effect.definition.kind))
+        for effect in session.ledger.effects
+        if effect.target_ref == member_id and effect.definition.kind in LIGHT_EFFECT_KINDS
+    ]
     session.ledger.effects = [effect for effect in session.ledger.effects if effect.target_ref != member_id]
     session.death_records.pop(member_id, None)
     session.deprivation.pop(member_id, None)
@@ -2880,6 +2886,10 @@ def _handle_remove_member(session: GameSession, command: RemoveMember) -> tuple[
     session.party.members = [other for other in session.party.members if other is not member]
     _retire_member_id(session, member_id)
     events.append(MemberRemovedEvent(character_id=member_id, name=member.name, given_to=command.give_to))
+    events.extend(
+        LightEvent(code="exploration.light.left_party", character_id=member_id, source=source)
+        for source in departing_lights
+    )
     return [], events
 
 

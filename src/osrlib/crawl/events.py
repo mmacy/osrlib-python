@@ -1090,8 +1090,9 @@ class LightEvent(Event):
     """A light source was lit, went out, failed to catch, or burned away.
 
     Emitted by [`LightSource`][osrlib.crawl.commands.LightSource],
-    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource], and
-    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows. The session
+    [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource],
+    [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows, and
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] for a member with a light burning on them. The session
     also emits the expiry form whenever a light runs out as time passes, which can happen
     inside any command that passes time.
 
@@ -1109,11 +1110,15 @@ class LightEvent(Event):
             "exploration.light.extinguished",
             "exploration.light.failed",
             "exploration.light.expired",
+            "exploration.light.left_party",
         }
     )
     """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
-    purpose, `.failed` when a tinder box doesn't catch, and `.expired` when a burning source runs
-    out on the clock."""
+    purpose, `.failed` when a tinder box doesn't catch, `.expired` when a burning source runs
+    out on the clock, and `.left_party` when a [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes out a
+    member with a light burning on them. The `.left_party` event comes after the
+    [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each light, and its `character_id` is
+    the member who left."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
