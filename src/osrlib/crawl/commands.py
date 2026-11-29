@@ -1516,6 +1516,7 @@ class DropItems(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
@@ -1585,6 +1586,7 @@ class GiveItems(Command):
         - `session.command.member_incapacitated` - the giver or the recipient can't
           act.
         - `session.command.member_confused` - the giver or the recipient is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the giver or the recipient is afraid and fleeing.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
@@ -1668,6 +1670,7 @@ class TakeItems(Command):
         - `session.command.unknown_member` - `character_id` or `from_id` matches no party member.
         - `session.command.member_incapacitated` - the taker can't act.
         - `session.command.member_confused` - the taker is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the taker is afraid and fleeing.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
@@ -1750,6 +1753,7 @@ class WakeMember(Command):
         - `session.command.unknown_member` - `character_id` or `target_id` matches no party member.
         - `session.command.member_incapacitated` - the member who acts can't act.
         - `session.command.member_confused` - the member who acts is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member who acts is afraid and fleeing.
         - `party.member.dead` - the member in `target_id` is dead.
         - `exploration.wake.target_petrified` - the member in `target_id` has been turned to stone.
         - `exploration.wake.not_asleep` - the member in `target_id` isn't asleep, or is the member who acts.
@@ -2386,6 +2390,7 @@ class UseItem(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
         - `items.use.not_usable` - the item is identified and has no use, or the member's class
@@ -3043,6 +3048,7 @@ class Parley(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the speaker can't act.
         - `session.command.member_confused` - the speaker is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the speaker is afraid and fleeing.
 
     Events:
         [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
@@ -3284,6 +3290,7 @@ class TurnUndead(Command):
           the member can act.
         - `session.command.member_incapacitated` - the member can't act.
         - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
         - `magic.turning.caster_incapacitated` - a condition on the member prevents
           the attempt.
 
@@ -3414,6 +3421,13 @@ class BattleDeclaration(_Model):
     Only `attack` and `move` take a `move`. The session refuses a `cast` that sets one with
     `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `wake`, `hide`,
     or `hold` that sets one with `battle.declaration.move_not_combinable`.
+
+    A member who is afraid, as [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] shows, flees: the
+    OSE SRD's *cause fear* makes its target "flee for the duration", and a wand of fear's creatures "flee from the
+    wielder of the wand at maximum speed". The only declaration the session accepts from them is a `move` with
+    `move="retreat"`, or a `hold` when they can't move, as a member caught in a *web* can't. Any other declaration
+    gets `battle.declaration.member_afraid`. When every other declarer retreats too, the party retreats as a
+    formation and the battle ends in flight. Otherwise the frightened member falls back alone each round.
 
     `gaze_defense` goes with any action. It guards the member against a petrifying gaze, like
     a basilisk's or a medusa's, for this round only. Its values are `avert_eyes` and `mirror`.
@@ -4070,6 +4084,9 @@ class ResolveBattleRound(Command):
 
         - Any action: `battle.declaration.no_mirror` when the member declares a
           `gaze_defense` of `mirror` and carries no mirror.
+        - Any declaration by a member who is afraid, except a `move` with `move="retreat"`, or a `hold` with no
+          move when the member can't move: `battle.declaration.member_afraid`, before every other check of the
+          declaration. A frightened member flees, as the OSE SRD's *cause fear* and wand of fear say.
         - Move declarations: `battle.declaration.missing_move`,
           `battle.declaration.unknown_group`, and `battle.declaration.cannot_move`.
         - A `move` set on an action that can't take it: `battle.declaration.cast_cannot_move`

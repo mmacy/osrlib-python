@@ -277,7 +277,10 @@ class Condition(_StrEnum):
     """Panicked by a fear effect. *Remove fear* cures it. When the fear is magical, the subject first saves versus
     spells at +1 for each level of the curing caster, and keeps the fear if the save fails. The battle procedure in
     [`osrlib.crawl.battle`][osrlib.crawl.battle] counts a monster group as routed when every living member is
-    afraid or `turned`."""
+    afraid or `turned`, and splits the afraid members off a group that fights on, to run. A party member who is afraid
+    flees too: in a battle the only declaration the session accepts from them is a retreat, or a hold when they can't
+    move, and while an encounter is open no command can name them as the one who acts. While exploring, with nothing
+    to flee from, the fear limits nothing until it ends."""
 
     FEEBLEMINDED = "feebleminded"
     """Unable to think clearly enough to cast. [`validate_cast`][osrlib.core.spells.validate_cast] rejects the

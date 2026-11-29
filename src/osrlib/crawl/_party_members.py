@@ -8,6 +8,19 @@ from osrlib.core.items import ItemInstance, ItemTemplate, MagicItemInstance, Val
 from osrlib.core.validation import Rejection
 
 
+def _afraid(creature) -> bool:
+    """Whether a creature is in the grip of fear and must flee, for the party's members and the monsters alike.
+
+    The OSE SRD's *cause fear* "Causes a target within 120’ to flee for the duration", and its wand of fear's
+    creatures "will flee from the wielder of the wand at maximum speed". It's the `afraid` condition, from any
+    source: a spell, a device, or a referee's [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition]. A
+    monster that is afraid breaks away from its group and runs (see `battle._shaken`). A party member is a player's
+    character, so the fear limits what the player can order instead: in a battle only a retreat, and in an encounter
+    no command that the member carries out. The call reads state and takes no draw.
+    """
+    return has_condition(creature, Condition.AFRAID)
+
+
 def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     """Return the party member a command names to act, or the reason they can't, as a `(member, rejections)` pair.
 
@@ -19,6 +32,9 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
     3. Outside a battle, `session.command.member_confused` for a confused member. The OSE SRD's Confusion page says
        its subjects "become unable to control their actions", so a confused member can't be told to do anything. In
        a battle the behaviour table chooses a confused member's action instead.
+    4. While an encounter is open and no battle is, `session.command.member_afraid` for a member who is afraid (see
+       `_afraid`), because the member is fleeing. In a battle the fear limits the member's declaration instead, and
+       while exploring there is nothing to flee from, so the fear limits nothing.
 
     Each rejection has the member's id as `character`. The call reads state and takes no draw.
     """
@@ -30,6 +46,8 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
         return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
     if session.battle is None and has_condition(member, Condition.CONFUSED):
         return None, [Rejection(code="session.command.member_confused", params={"character": character_id})]
+    if session.battle is None and session.encounter is not None and _afraid(member):
+        return None, [Rejection(code="session.command.member_afraid", params={"character": character_id})]
     return member, []
 
 

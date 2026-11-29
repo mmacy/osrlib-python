@@ -1328,6 +1328,21 @@ Locked by `test_member_positions.py`, the line's move by `test_member_positions.
 
 Locked by `test_member_positions.py::TestTheRanksTowardAGroup`, `test_move_and_attack.py::TestTheFrontRankAfterTheMoves`, `test_battle_player_view.py::TestThePositionsInThePlayerView`, and `test_battle_ranks.py`.
 
+#### A frightened member flees
+
+The SRD's *cause fear* "Causes a target within 120’ to flee for the duration unless they save versus spells", and a wand of fear's creatures "will flee from the wielder of the wand at maximum speed". Monsters that are afraid already break away and run. A party member is a player's character, so osrlib reads the fear as a limit on the player's orders instead of an action the session takes for the player:
+
+- In a battle, the only declaration the session accepts from an afraid member is `action="move"` with `move="retreat"`, the full-rate run that "maximum speed" names. A member who can't move, such as one caught in a *web*, may only `hold`. Any other declaration gets `battle.declaration.member_afraid` before every other check, so the round's preview and each `BattleCandidate` judgement give the same answer. The member's `MemberView.conditions` shows `afraid`.
+- The session requires the declaration rather than replacing it, as confusion's table replaces one, because the fear's outcome is fixed, not rolled. A client can then offer the one choice, and the command log records what the member did.
+- A frightened member who retreats alone falls back their full rate each round, takes the retreat's +2 to be hit, and loses their shield's AC, as any lone retreat does. They stay on the range track, and the party line follows the rule it always does, so a party whose other members hold doesn't move back with them. When the fear ends, the member can close again.
+- When every declarer retreats, the frightened members because they must and the others by choice, the party retreats as a formation, and the battle ends in flight with the evasion's test at the slowest member's rate. A party in which every member is afraid always does this.
+- A member who becomes afraid during a round, such as one the party's own wand of fear catches under `aoe_friendly_fire`, makes none of the round's later attacks, casts, or item uses.
+- Outside a battle, while an encounter is open, an afraid member can't be the one who acts in any command, such as `Parley`, `TurnUndead`, `UseItem`, `GiveItems`, `TakeItems`, `WakeMember`, or `DropItems`, and the session refuses them with `session.command.member_afraid`. `Evade`, `Wait`, and `EngageBattle` are the party's commands and are unaffected. A battle that opens applies the battle rule.
+- While exploring, with no encounter open, there's nothing to flee from, so the fear limits nothing. It runs out by the clock or ends with *remove fear*, and it applies again if an encounter opens while it lasts.
+- The fear is the `afraid` condition from any source, a referee's `SetMemberCondition` included. One test of it, `_afraid`, serves the party and the monsters. The two sides differ on purpose in what it does: a monster's group splits and the frightened members run off the track, while a party member retreats by declaration and stays on it. No monster in the compiled data frightens the party with an ability the battle applies. The lycanthropes' wolfsbane and the rats' and orcs' fears are manual abilities the referee resolves.
+
+Locked by `test_afraid_member.py`.
+
 #### The party chooses how many stand abreast
 
 The Party Organisation page makes the formation the players' choice: "players may decide to move in a two-column formation, with well-armoured characters in front, weaker characters in the middle, and a rear guard. The group may define different standard marching orders for common situations (e.g. standard exploration, combat, opening doors, searching, etc.)". Without a choice, a party stands as many abreast as the space allows, so in an open room a party of six stands in one rank and every member can be attacked in the first round ([#496](https://github.com/mmacy/osrlib-python/issues/496)).

@@ -4205,12 +4205,36 @@ def _check_declaration(
     The second item is the pre-phase's decision between a missile and a melee attack (see `_check_attack`), or
     None when the checks refuse the declaration before they make it, or when the declaration isn't an `attack`.
     """
-    refused = _back_stab_rejection(session, declaration, member) or _combination_rejection(declaration)
+    refused = (
+        _afraid_rejection(declaration, member)
+        or _back_stab_rejection(session, declaration, member)
+        or _combination_rejection(declaration)
+    )
     if refused is not None:
         return [refused], None
     if declaration.action == "attack":
         return _check_attack(session, declaration, member, placement or _placement(session))
     return _check_action(session, declaration, member, placement), None
+
+
+def _afraid_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
+    """Return why a frightened member can't make this declaration, or None when they can.
+
+    A member who is afraid (see `_afraid`) flees: the OSE SRD's *cause fear* makes its target "flee for the duration",
+    and a wand of fear's creatures "flee from the wielder of the wand at maximum speed". So the only declaration the
+    session accepts from them is a `move` with `move="retreat"`, the run at full rate, or a `hold` with no move when
+    they can't move, as a member caught in a *web* can't. Anything else gets `battle.declaration.member_afraid`, with
+    the member's id as `character`, before every other check. The call reads state and takes no draw.
+    """
+    if not _party_members._afraid(member):
+        return None
+    if cannot_move(member):
+        allowed = declaration.action == "hold" and declaration.move is None
+    else:
+        allowed = declaration.action == "move" and declaration.move == "retreat"
+    if allowed:
+        return None
+    return Rejection(code="battle.declaration.member_afraid", params={"character": member.id})
 
 
 def _check_attack(
@@ -5900,7 +5924,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     tail = len(events)
     if session.battle is not None:
         for member, declaration, missile in slow_attacks:
-            if incapacitated(member):
+            if incapacitated(member) or _party_members._afraid(member):
                 continue
             # A slow melee attack faces the melee step's check again, where the member stands now. So does a
             # staff's charged strike, the one `use_item` declaration that comes here, and a slow shot faces the
@@ -6439,7 +6463,8 @@ def _party_attacks(
         staff = _strike_staff(member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
-        if incapacitated(member) or _by_table(session, member):
+        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+        if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
         if declaration.action == "use_item" and staff is None:
             if member.inventory.magic_item(declaration.item_id or "") is not None:
@@ -7212,7 +7237,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
             checked = len(events)
         if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
             continue
-        if incapacitated(member) or _by_table(session, member):
+        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+        if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
         if declaration.action == "give_item":
             _stop_hiding(session, member.id)
@@ -8279,8 +8305,13 @@ def _leave_helpless_behind(session, group) -> list[Event]:
 
 
 def _shaken(combatant) -> bool:
-    """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one."""
-    return has_condition(combatant, Condition.TURNED) or has_condition(combatant, Condition.AFRAID)
+    """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one.
+
+    Fear is `_afraid`, the one test the party's side reads too (see `_afraid_rejection`). The two sides differ on
+    purpose in what the fear makes them do: a monster's group splits and the frightened members run off the range
+    track, while a party member, whom a player controls, has to declare a retreat each round and stays on the track.
+    """
+    return has_condition(combatant, Condition.TURNED) or _party_members._afraid(combatant)
 
 
 def _split_off_shaken(session) -> list[Event]:
