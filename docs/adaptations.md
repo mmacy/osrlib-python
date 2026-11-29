@@ -1642,7 +1642,7 @@ The SRD says a basilisk or a medusa that sees its reflection saves or turns to s
 
 An effect in a later attack routine applies when battle resolves that routine. The spitting cobra's poison bite is an alternative routine, so under the default policy the cobra bites in about half the rounds it fights and spits in the rest. The vampire's charming gaze is a special routine, which battle never rolls, so the referee applies it.
 
-The session applies only the six kinds above and the petrifying gaze. It emits no event for an effect it doesn't apply, so the referee applies the attack effects and gazes below from the monster's description, when the attack hits:
+The session applies only the six kinds above and the petrifying gaze. The referee applies the attack effects and gazes below from the monster's description. When a hit carries one of these attack effects, the session emits a referee-visibility [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] at `battle.hit_effect.due` right after the hit, once for each effect and each hit. The event names the monster, the target, the attack, and the effect's tag, so you know that a ruling is due and on whom. It draws nothing and changes nothing. The players don't see it, because a tag such as `charm` would tell them what the hit does before the referee rules. No event comes for a gaze the session doesn't apply, or for a `special` routine such as the vampire's charming gaze, because battle never rolls those as attacks ([#500](https://github.com/mmacy/osrlib-python/issues/500)):
 
 - `1d10_heat`: bronze golem.
 - `1d10_hull_damage`: lesser sea serpent, giant squid.
@@ -1670,7 +1670,7 @@ The session applies only the six kinds above and the petrifying gaze. It emits n
 - `stun`: bull shark, freshwater termite, saltwater termite, swamp termite.
 - `unconsciousness`: giant vampire bat.
 
-Locked by `test_monster_attack_effects.py`.
+Locked by `test_monster_attack_effects.py`, and the referee's event by `test_hit_effect_due.py`.
 
 ### The session's context
 

@@ -715,6 +715,10 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.name} leaves the party"
         + (f", and {event.given_to} takes their belongings." if event.given_to else ".")
     ),
+    "battle.hit_effect.due": lambda event: (
+        f"Referee: {event.monster_id}'s {event.attack_name} hit {event.target_id} with {event.effect}, "
+        "which the session leaves to you."
+    ),
 }
 
 

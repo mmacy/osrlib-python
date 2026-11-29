@@ -194,7 +194,9 @@ During a round, the session also applies these rules without a command for them:
 - When a monster's attack hits, the session applies the effects the attack lists: paralysis,
   poison, mummy rot, energy drain, petrification, and the spitting cobra's blindness. Each effect
   gets the saving throw the OSE SRD gives for it, if any. The adaptations register lists the
-  effects the session leaves to the referee.
+  effects the session leaves to the referee. When a hit carries one of those, a referee-visibility
+  [`HitEffectDueEvent`][osrlib.crawl.events.HitEffectDueEvent] names the monster, the target, and
+  the effect's tag, so the referee knows that a ruling is due.
 - A petrifying gaze, like the basilisk's or the medusa's, reaches each member in the gazer's
   group's front rank who stands within 5' of it, once a round. The gaze takes no attack roll.
   [`resolve_gaze`][osrlib.core.combat.resolve_gaze] skips a member who is averting their eyes,
@@ -458,6 +460,7 @@ from osrlib.crawl.events import (
     FallenStruckEvent,
     GroupMovedEvent,
     HideAttemptedEvent,
+    HitEffectDueEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
     MonsterEscapedEvent,
@@ -7467,10 +7470,12 @@ _HIT_EFFECT_KINDS = frozenset({"paralysis", "poison", "disease", "energy_drain",
 
 
 def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[Event]:
-    """Apply each effect a monster's attack lists to the target the attack hit.
+    """Apply each effect a monster's attack lists to the target the attack hit, or say that it's the referee's.
 
     The effects apply once for each hit, so a target hit by two paralysing claws saves twice. A dead
-    or petrified target takes none of them.
+    or petrified target takes none of them. For an effect the session doesn't apply (see `_hit_ability`),
+    a referee-visibility `HitEffectDueEvent` names the monster, the target, the attack, and the effect's tag, and
+    nothing is drawn.
     """
     events: list[Event] = []
     for kind in attack.effects:
@@ -7479,6 +7484,10 @@ def _apply_hit_effects(session, monster, target, attack: MonsterAttack) -> list[
         ability = _hit_ability(monster, kind)
         if ability is not None:
             events.extend(_apply_hit_effect(session, monster, target, kind, ability.params))
+        else:
+            events.append(
+                HitEffectDueEvent(monster_id=monster.id, target_id=target.id, attack_name=attack.name, effect=kind)
+            )
     return events
 
 

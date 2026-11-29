@@ -190,6 +190,9 @@ def sample_event(event_class, code):
         ),
         "QuestCompletedEvent": dict(quest_id="the-idol", name="The Jade Idol", narrative="The bells answer."),
         "AdventureCompletedEvent": dict(quest_id="the-idol"),
+        "HitEffectDueEvent": dict(
+            monster_id="monster-0001", target_id="character-0001", attack_name="spell", effect="curse"
+        ),
     }
     return event_class(code=code, **samples[event_class.__name__])
 
