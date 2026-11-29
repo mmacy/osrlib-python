@@ -203,7 +203,6 @@ from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import _spawn_count_dice
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
-from osrlib.crawl.gates import _FLAG_COUNT_LIMIT
 from osrlib.errors import ContentValidationError
 
 __all__ = [
@@ -4979,7 +4978,7 @@ class IncrementFlag(Command):
     command_type: Literal["increment_flag"] = "increment_flag"
     key: str = Field(min_length=1)
     """The flag's name. The flag has to be unset or hold an `int`."""
-    by: StrictInt = Field(default=1, ge=1, le=_FLAG_COUNT_LIMIT)
+    by: StrictInt = Field(default=1, ge=1, le=1_000_000)
     """How much to add, from 1 to 1,000,000. It has to be an `int`: a `bool` or a string fails
     validation. The default is 1."""
 

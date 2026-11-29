@@ -231,6 +231,14 @@ class TestIncrementFlag:
         ]
         assert session.flags["n"] == 1_000_000
 
+    def test_the_ceiling_is_the_largest_count_a_condition_can_test(self):
+        from osrlib.crawl.gates import _FLAG_COUNT_LIMIT
+
+        assert FlagAtLeastCondition(key="n", value=_FLAG_COUNT_LIMIT).value == _FLAG_COUNT_LIMIT
+        assert IncrementFlag(key="n", by=_FLAG_COUNT_LIMIT).by == _FLAG_COUNT_LIMIT
+        with pytest.raises(ValidationError):
+            FlagAtLeastCondition(key="n", value=_FLAG_COUNT_LIMIT + 1)
+
     @pytest.mark.parametrize("by", [0, -1, True, "1", 1_000_001])
     def test_by_is_a_whole_number_from_one_to_a_million(self, by):
         with pytest.raises(ContentValidationError, match="increment_flag.by"):

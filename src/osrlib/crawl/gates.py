@@ -258,7 +258,7 @@ class FlagAtLeastCondition(_Model):
     includes this condition, and you never set it yourself."""
     key: str = Field(min_length=1)
     """The name of the flag to read, as it appears in `session.flags`."""
-    value: StrictInt = Field(ge=1, le=_FLAG_COUNT_LIMIT)
+    value: StrictInt = Field(ge=1, le=1_000_000)
     """The smallest count that satisfies the condition, from 1 to 1,000,000. It has to be an
     `int`: a `bool` or a string fails validation."""
     negate: bool = False
