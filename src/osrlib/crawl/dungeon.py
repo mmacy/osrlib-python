@@ -2042,13 +2042,14 @@ class DoorState(_Model):
 
     held_until_round: int | None = Field(default=None, ge=0)
     """The game round, on the session clock's `rounds` count, at which a *hold portal* on the door ends, or `None` for
-    a door that has never been held. The door is held while the clock reads less than this. A cast of *hold portal*
-    sets it 2d6 turns ahead, rolled on the effects stream when the spell is cast, and a referee's
+    a door that isn't held. The door is held while the clock reads less than this. A cast of *hold portal* sets it
+    ahead by the spell's duration, rolled on the effects stream when the spell is cast, and a referee's
     [`SetDoorState`][osrlib.crawl.commands.SetDoorState] sets it with `held_turns`. A *knock*, a member who breaks the
     hold with [`ForceDoor`][osrlib.crawl.commands.ForceDoor], a *dispel magic* at a cell beside the door, and a
-    `SetDoorState` with `held_turns=0` end the hold and set it back to `None`, and so does the clock reaching it, which emits a
-    [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended`: a player event when the party knew
-    of the hold, and a referee event otherwise.
+    `SetDoorState` with `held_turns=0` end the hold and set it back to `None`, and so does the clock reaching it,
+    which emits a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended`: a player event when
+    the party knew of the hold, and a referee event otherwise. A cast sets it for the spell's duration, which is 2d6
+    turns for the built-in spell.
 
     A hold the party knows of refuses [`OpenDoor`][osrlib.crawl.commands.OpenDoor] and `ForceDoor` with
     `exploration.door.held`. A hold the party doesn't know of plays as a stuck door: `OpenDoor` is refused with
