@@ -17,7 +17,7 @@ from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.creature import Creature
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
-from osrlib.core.events import Event, SavingThrowRolledEvent, SpellCastEvent
+from osrlib.core.events import Event, SavingThrowRolledEvent, SpellCastEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import (
     MAGIC_STREAM,
@@ -41,6 +41,7 @@ from osrlib.crawl._doors import _dispel_doors, _door_spell_outcome, _door_spell_
 from osrlib.crawl._party_location import _cell_ref, _location
 from osrlib.crawl._party_members import _living_member, _member_able, _named_spell_target
 from osrlib.crawl.commands import CastSpell, LearnSpell, PrepareSpells
+from osrlib.crawl.events import DoorEvent
 
 
 def _handle_prepare_spells(session, command: PrepareSpells) -> tuple[list[Rejection], list[Event]]:
@@ -243,10 +244,34 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
         stream=session.streams.get(MAGIC_STREAM),
         effects_stream=session.streams.get(EFFECTS_STREAM),
     )
-    events = list(result.events)
-    events.extend(_cast_outcomes(session, spell, result, targets))
+    events = _cast_events(session, spell, result, targets)
     events.extend(session.advance_rounds(1))
     return [], events
+
+
+_DISPELLED_DOOR_CODES = frozenset({"exploration.door.hold_ended", "exploration.door.wizard_lock_dispelled"})
+
+
+def _cast_events(session, spell: SpellTemplate, result: CastResult, targets, *, caster_level: int | None = None):
+    """The kernel's events for a cast outside a battle followed by `_cast_outcomes`' events.
+
+    A *dispel magic* that the kernel found nothing to end in the ledger reports `magic.cast.no_effect`. When it ends a
+    hold or a wizard lock on a door that the party knew of, the players see that, so the cast reports
+    `magic.cast.cast` instead. One that ends only a hold or a lock the party didn't know of keeps `no_effect`, the
+    report of a cast that ended nothing, so the code tells the players nothing they don't see.
+    """
+    outcomes = _cast_outcomes(session, spell, result, targets, caster_level=caster_level)
+    worked = any(
+        isinstance(event, DoorEvent) and event.code in _DISPELLED_DOOR_CODES and event.visibility is Visibility.PLAYER
+        for event in outcomes
+    )
+    events: list[Event] = []
+    for event in result.events:
+        if worked and isinstance(event, SpellCastEvent) and event.code == "magic.cast.no_effect":
+            event = event.model_copy(update={"code": "magic.cast.cast"})
+        events.append(event)
+    events.extend(outcomes)
+    return events
 
 
 def _cast_context(session, targets, *, in_combat: bool, distance_feet: int | None = None) -> CastContext:

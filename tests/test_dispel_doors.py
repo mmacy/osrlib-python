@@ -103,3 +103,21 @@ def test_a_dispel_where_no_door_is_held_or_locked_draws_nothing_more():
     assert result.accepted
     assert door_codes(result) == []
     assert save_game(plain) != before  # the copy is spent and a round passes
+
+
+def test_a_dispel_that_ends_a_known_hold_reports_a_cast_that_worked():
+    session = wizard()
+    cast(session, "hold_portal", Direction.NORTH)
+    result = dispel(session)
+    cast_codes = [event.code for event in result.events if event.code.startswith("magic.cast.")]
+    assert cast_codes == ["magic.cast.cast"]
+
+
+def test_a_dispel_that_ends_only_an_unknown_hold_reports_no_effect():
+    session = wizard()
+    hold = SetDoorState(dungeon_id="vault", level_number=1, x=1, y=1, direction=Direction.NORTH, held_turns=9)
+    assert session.execute(hold).accepted
+    result = dispel(session)
+    cast_codes = [event.code for event in result.events if event.code.startswith("magic.cast.")]
+    assert cast_codes == ["magic.cast.no_effect"]
+    assert [code for code, _ in door_codes(result)] == ["exploration.door.hold_ended"]

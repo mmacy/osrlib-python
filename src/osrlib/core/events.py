@@ -1534,6 +1534,10 @@ class MagicDispelledEvent(Event):
     higher-level caster gets a roll to survive, with a better chance the
     wider the gap in levels, so one dispel can end some effects and leave others. Each effect that ended also has
     an [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent], before this event.
+
+    The ids are those of effects in the [`EffectsLedger`][osrlib.core.effects.EffectsLedger]. A crawl session keeps a
+    *hold portal* and a *wizard lock* in a door's state, not in the ledger, so they have no id here, and a dispel that
+    ends one reports it in a door event after this one.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"magic.dispel.resolved"})
