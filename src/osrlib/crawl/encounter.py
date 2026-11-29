@@ -1298,13 +1298,16 @@ def _party_run_rate(session) -> int:
     The members who can act carry the ones who are paralysed, petrified, or asleep at the party's rate (see the
     adaptations register). A party with no living member able to act, or with a living member caught in a *web*, is
     forced to stop, so its rate is 0. `Evade` refuses such a party, so the party gets this rate for those reasons only
-    during a pursuit that's already running, and the pursuers then close the gap at their rate.
+    during a pursuit that's already running, and the pursuers then close the gap at their rate. The rate doubles when
+    every living member is hasted, as the battle's formation move does, because the OSE SRD's Haste page says
+    "Subjects’ maximum movement rates are doubled".
     """
     from osrlib.crawl import exploration
+    from osrlib.crawl.battle import _party_move_multiplier
 
     if _nobody_able_to_act(session) or _entangled_member(session) is not None:
         return 0
-    return exploration.exploration_rate(session)
+    return exploration.exploration_rate(session) * _party_move_multiplier(session)
 
 
 def _group_can_pursue(session, group: EncounterGroup) -> bool:

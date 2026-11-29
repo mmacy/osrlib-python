@@ -21,7 +21,7 @@ The stock party runs at 120' a round. Under detailed encumbrance, a member who c
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
-from osrlib.core.effects import kill
+from osrlib.core.effects import EffectDefinition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
@@ -342,3 +342,73 @@ def test_an_npc_band_runs_at_its_slowest_living_members_rate():
     result = session.execute(Evade(drop="none"))
 
     assert codes(result)[:2] == ["encounter.evasion.pursuit", "encounter.pursuit.round"]
+
+
+# ---------------------------------------------------------------------- #592: haste in an evasion and a chase
+
+HASTE = EffectDefinition(kind="haste", params={"attacks_multiplier": 2, "movement_multiplier": 2})
+
+
+def haste(session: GameSession, *entity_ids: str) -> None:
+    for entity_id in entity_ids:
+        session.ledger.attach(
+            HASTE, entity_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
+        )
+
+
+def hasted_party(session: GameSession, *, skip: int = 0) -> None:
+    """Haste every living member but the last `skip` in marching order."""
+    members = session.party.living_members()
+    haste(session, *(member.id for member in members[: len(members) - skip]))
+
+
+def test_a_hasted_party_outruns_orcs_at_once():
+    """Every member hasted runs at 240', faster than the orcs' 120', so the evasion succeeds."""
+    session = encounter(1, ("orc", 2), distance=60)
+    hasted_party(session)
+
+    result = session.execute(Evade(drop="none"))
+
+    assert codes(result)[:2] == ["encounter.evasion.succeeded", "encounter.ended"]
+
+
+def test_a_hasted_partys_retreat_from_orcs_gets_away_at_once():
+    session = battle(1, ("orc", 2), distance=20)
+    hasted_party(session)
+
+    result = session.execute(retreat(session))
+
+    fled = codes(result).index("battle.ended.fled")
+    assert codes(result)[fled + 1] == "encounter.evasion.succeeded"
+    assert session.mode is SessionMode.EXPLORING
+
+
+def test_a_party_with_one_member_unhasted_runs_at_its_slowest_members_rate():
+    """One member without haste runs at 120', so the party does too, and the orcs chase it."""
+    session = encounter(1, ("orc", 2), distance=60)
+    hasted_party(session, skip=1)
+
+    result = session.execute(Evade(drop="none"))
+
+    assert codes(result)[:2] == ["encounter.evasion.pursuit", "encounter.pursuit.round"]
+
+
+def test_hasted_goblins_keep_pace_with_the_party():
+    """Goblins run at 60', doubled to 120' by haste, as fast as the party, so they chase it."""
+    session = encounter(1, ("goblin", 2), distance=60)
+    haste(session, *session.encounter.groups[0].monster_ids)
+
+    result = session.execute(Evade(drop="none"))
+
+    assert codes(result)[:2] == ["encounter.evasion.pursuit", "encounter.pursuit.round"]
+    assert session.encounter.pursuit.gap_feet == 60
+
+
+def test_hasted_goblins_close_at_twice_their_encounter_rate():
+    """Goblins close 20' a round, and 40' with haste on every one of them."""
+    session = battle(5, ("goblin", 2), distance=60)
+    haste(session, *session.encounter.groups[0].monster_ids)
+
+    result = session.execute(hold(session))
+
+    assert [event.distance_feet for event in result.events if isinstance(event, GroupMovedEvent)] == [20]
