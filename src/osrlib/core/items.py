@@ -91,6 +91,7 @@ print(torches.quantity, inventory.purse.gp, movement_rate_feet(inventory, Rulese
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
+from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -2935,12 +2936,16 @@ def treasure_weight_coins(inventory: Inventory) -> int:
     equipment, like the mundane kind, rather than as treasure. That way basic encumbrance
     measures what the rules mean by it: how much loot is being hauled out.
 
-    A character who has a bag of holding keeps their treasure in it. The bag takes up to
-    10,000 coins of weight, and a bag with anything in it weighs 600 coins, the weight the
-    SRD gives for a full bag. Treasure past the bag's capacity weighs what it weighs. With
-    two bags, the character fills one before starting the next, so 15,000 coins weigh
-    1,200. The [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
-    records this ruling.
+    A character puts treasure in an identified bag of holding when that makes the load
+    lighter, so each bag weighs the smaller of what it holds and 600 coins, the weight the
+    SRD states for a full bag. A bag takes up to 10,000 coins of weight, and treasure past
+    its capacity weighs what it weighs. With two bags, the character fills one before
+    starting the next, so 15,000 coins weigh 1,200. An unidentified bag holds nothing, so
+    the weight never shows what an unidentified item is. In a session, the engine identifies
+    a bag the first time the treasure outside its carrier's identified bags weighs more than
+    600 coins, under every encumbrance option. The
+    [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) records this
+    ruling.
 
     Call [`tracked_weight_coins`][osrlib.core.items.tracked_weight_coins] instead when you
     want whatever the ruleset in play tracks.
@@ -2964,18 +2969,32 @@ def treasure_weight_coins(inventory: Inventory) -> int:
         # 290
         ```
 
-        With a bag of holding, 5,000 gold pieces weigh what the full bag weighs:
+        With an identified bag of holding, 5,000 gold pieces weigh what the full bag weighs,
+        and 300 gold pieces weigh 300:
 
         ```python
         from osrlib.core.items import CoinPurse, Inventory, MagicItemInstance, treasure_weight_coins
 
-        bag = MagicItemInstance(instance_id="magic-item-0001", template_id="bag_of_holding")
-        inventory = Inventory(purse=CoinPurse(gp=5000), items=[bag])
-        print(treasure_weight_coins(inventory))
+        bag = MagicItemInstance(instance_id="magic-item-0001", template_id="bag_of_holding", identified=True)
+        print(treasure_weight_coins(Inventory(purse=CoinPurse(gp=5000), items=[bag])))
         # 600
+        print(treasure_weight_coins(Inventory(purse=CoinPurse(gp=300), items=[bag])))
+        # 300
         ```
     """
-    return _packed_weight(_loose_treasure_coins(inventory), _bags_of_holding(inventory))
+    return _treasure_weight(inventory, unidentified_bags=False)
+
+
+def _treasure_weight(inventory: Inventory, *, unidentified_bags: bool) -> int:
+    """Return what the character's treasure weighs, in coins, packed in their bags of holding.
+
+    Args:
+        inventory: The inventory to weigh.
+        unidentified_bags: Whether the bags the party hasn't identified take treasure too. The haul spreader counts
+            them, because a bag that a haul makes lighter is identified at the end of the same command.
+    """
+    bags = _bags_of_holding(inventory, unidentified=unidentified_bags)
+    return _packed_weight(_loose_treasure_coins(inventory), bags)
 
 
 def _loose_treasure_coins(inventory: Inventory) -> int:
@@ -3002,44 +3021,126 @@ _TREASURE_CATEGORIES = frozenset(
 """The magic item categories that weigh as treasure, from the SRD's encumbrance table, and never as equipment."""
 
 
-def _bags_of_holding(inventory: Inventory) -> list[tuple[int, int]]:
-    """Return the capacity and the loaded weight, in coins, of each bag of holding the character has.
+@cache
+def _bag_template_ids() -> frozenset[str]:
+    """Return the ids of the magic item templates that are bags of holding, from the built-in catalog.
 
-    A bag is a magic item whose template params have both `capacity_coins` and `loaded_weight_coins`.
-    The bags come in inventory order, which is the order the character fills them in.
+    A bag of holding's template has both `capacity_coins` and `loaded_weight_coins` params. The bag of devouring
+    looks the same to the party, but its template has neither param, so it's never in the set. An adventure can't
+    add a magic item, so the built-in catalog is the only one, and the set is built once.
+    """
+    from osrlib.data import load_magic_items
+
+    return frozenset(
+        template.id
+        for template in load_magic_items().items
+        if "capacity_coins" in template.params and "loaded_weight_coins" in template.params
+    )
+
+
+def _is_bag_of_holding(instance: MagicItemInstance) -> bool:
+    """Return whether the item is a bag of holding."""
+    return instance.template_id in _bag_template_ids()
+
+
+def _bag_figures(instance: MagicItemInstance) -> list[tuple[int, int]]:
+    """Return the capacity and the full weight, in coins, of each bag in the stack, one entry for each bag."""
+    params = magic_item_template(instance).params
+    return [(_int_param(params, "capacity_coins"), _int_param(params, "loaded_weight_coins"))] * instance.quantity
+
+
+def _bags_of_holding(inventory: Inventory, *, unidentified: bool = False) -> list[tuple[int, int]]:
+    """Return the capacity and the full weight, in coins, of each bag of holding the character has.
+
+    The bags come in inventory order, which is the order the character fills them in. Only identified bags count,
+    because an unidentified bag holds nothing, unless `unidentified` is true.
     """
     bags: list[tuple[int, int]] = []
     for instance in inventory.all_instances():
-        if isinstance(instance, MagicItemInstance):
-            params = magic_item_template(instance).params
-            if "capacity_coins" in params and "loaded_weight_coins" in params:
-                bag = (_int_param(params, "capacity_coins"), _int_param(params, "loaded_weight_coins"))
-                bags.extend([bag] * instance.quantity)
+        if isinstance(instance, MagicItemInstance) and (unidentified or instance.identified):
+            if _is_bag_of_holding(instance):
+                bags.extend(_bag_figures(instance))
     return bags
 
 
 def _packed_weight(loose: int, bags: list[tuple[int, int]]) -> int:
-    """Return what `loose` coins of treasure weigh once the character puts as much as fits in the bags."""
+    """Return what `loose` coins of treasure weigh once the character packs it in the bags to make it lightest.
+
+    Each bag takes up to its capacity and weighs the smaller of what it holds and its full weight. Filling one bag
+    before starting the next gives the lightest load, because a bag that holds less than its full weight saves
+    nothing. A load never weighs more with a bag than without one.
+    """
     weight = 0
     for capacity, loaded in bags:
         if loose <= 0:
             break
-        loose -= min(loose, capacity)
-        weight += loaded
+        taken = min(loose, capacity)
+        loose -= taken
+        weight += min(taken, loaded)
     return weight + loose
 
 
-def _treasure_room_coins(inventory: Inventory, mode: EncumbranceMode, wanted: int) -> int:
+def _bags_to_identify(inventory: Inventory) -> list[MagicItemInstance]:
+    """Return the unidentified bags of holding that would take the character's treasure, in inventory order.
+
+    A bag takes treasure when the treasure that the identified bags don't hold weighs more than the bag's full
+    weight of 600 coins, because only then does the bag make the treasure lighter. Taking treasure is using the bag,
+    and the first use of a magic item identifies it, so these are the bags the session identifies. The answer
+    doesn't depend on the encumbrance option, because it's about what the party learns of the item, not about a
+    load. Each bag returned counts as identified for the bags after it.
+
+    Args:
+        inventory: The inventory to check. It isn't changed.
+
+    Returns:
+        The bags to identify, empty for a character with no unidentified bag of holding.
+    """
+    candidates = [
+        instance
+        for instance in inventory.all_instances()
+        if isinstance(instance, MagicItemInstance) and not instance.identified and _is_bag_of_holding(instance)
+    ]
+    if not candidates:
+        return []
+    loose = _loose_treasure_coins(inventory)
+    known = _bags_of_holding(inventory)
+    found: list[MagicItemInstance] = []
+    for instance in candidates:
+        with_bag = [*known, *_bag_figures(instance)]
+        if _packed_weight(loose, with_bag) < _packed_weight(loose, known):
+            found.append(instance)
+            known = with_bag
+    return found
+
+
+def _room_left_coins(inventory: Inventory, mode: EncumbranceMode) -> int | None:
+    """Return how many more coins of treasure the character can take and still move, or `None` under `none`.
+
+    Only identified bags of holding count, so the answer never shows what an unidentified item is. Past the
+    maximum load every coin a character carries is in a bag, so the maximum load plus the bags' capacity is more
+    than any character can take, and the search stops there.
+    """
+    if mode is EncumbranceMode.NONE:
+        return None
+    ceiling = _max_load_coins(inventory, mode) + sum(capacity for capacity, _ in _bags_of_holding(inventory)) + 1
+    return _treasure_room_coins(inventory, mode, ceiling)
+
+
+def _treasure_room_coins(
+    inventory: Inventory, mode: EncumbranceMode, wanted: int, *, unidentified_bags: bool = False
+) -> int:
     """Return how many more coins, up to `wanted`, the character can take and stay within the maximum load.
 
-    It isn't the maximum load minus the weight carried, because of a bag of holding. The first coin in an
-    empty bag adds the bag's loaded weight, and the coins after it add nothing until the bag is full. Adding
-    coins never makes the load lighter, so the function searches for the largest number that fits.
+    It isn't the maximum load minus the weight carried, because of a bag of holding. Once a bag holds its full
+    weight of 600 coins, the coins after it add nothing until the bag is full. Adding coins never makes the load
+    lighter, so the function searches for the largest number that fits.
 
     Args:
         inventory: The inventory that takes the coins.
         mode: The encumbrance mode in play. Under `none`, nothing is weighed and the answer is `wanted`.
         wanted: The most coins on offer.
+        unidentified_bags: Whether the bags the party hasn't identified take coins too, as they do for the haul
+            spreader.
 
     Returns:
         The number of coins, from 0 to `wanted`.
@@ -3049,7 +3150,7 @@ def _treasure_room_coins(inventory: Inventory, mode: EncumbranceMode, wanted: in
     limit = _max_load_coins(inventory, mode)
     equipment = equipment_weight_coins(inventory) if mode is EncumbranceMode.DETAILED else 0
     loose = _loose_treasure_coins(inventory)
-    bags = _bags_of_holding(inventory)
+    bags = _bags_of_holding(inventory, unidentified=unidentified_bags)
 
     def fits(coins: int) -> bool:
         return equipment + _packed_weight(loose + coins, bags) <= limit
@@ -3160,11 +3261,17 @@ def tracked_weight_coins(inventory: Inventory, mode: EncumbranceMode) -> int:
         # 0 300
         ```
     """
+    return _tracked_weight(inventory, mode, unidentified_bags=False)
+
+
+def _tracked_weight(inventory: Inventory, mode: EncumbranceMode, *, unidentified_bags: bool) -> int:
+    """Return the weight the encumbrance mode counts, in coins, with or without the unidentified bags of holding."""
     if mode is EncumbranceMode.NONE:
         return 0
+    treasure = _treasure_weight(inventory, unidentified_bags=unidentified_bags)
     if mode is EncumbranceMode.BASIC:
-        return treasure_weight_coins(inventory)
-    return treasure_weight_coins(inventory) + equipment_weight_coins(inventory)
+        return treasure
+    return treasure + equipment_weight_coins(inventory)
 
 
 _BASIC_RATES: dict[ArmourCategory | None, tuple[int, int]] = {

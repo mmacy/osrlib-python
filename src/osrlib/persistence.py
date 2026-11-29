@@ -114,6 +114,7 @@ from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import EffectsLedger
 from osrlib.core.frozen import _Model
+from osrlib.core.items import _bags_to_identify
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
@@ -587,7 +588,20 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     an NPC adventurer's stack embeds takes the display names of the session's catalog, as
     [`ItemInstance.template`][osrlib.core.items.ItemInstance.template] describes, so the gear in a
     save that osrlib 2.7.0 wrote is named as a new session names it, and the next save writes those
-    names. A save that this osrlib wrote loads to a session that saves the same document again.
+    names. A save that this osrlib wrote loads to a session that saves the same document again, except in the case
+    the next paragraph describes.
+
+    Up to 2.16.0, an unidentified bag of holding took its carrier's treasure, so a save from 2.16.0 or before can
+    hold an unidentified bag whose carrier's treasure weighs more than 600 coins outside the identified bags. The
+    call identifies each such bag as it loads, by the rule the session applies after every command, so the member
+    weighs what the save showed and can move as before. No event records this identification, so the restored
+    `event_log` has no [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] for that bag, and a
+    client that rebuilds what the party knows from the log takes the bag's name from the view. A
+    [`replay_game`][osrlib.persistence.replay_game] of the same command log starts from the party before any
+    command and identifies the bag at its first accepted command after the treasure passes 600 coins, with the
+    event, so the replay and the load agree that the bag is identified. The same rule applies to a save written
+    before a session's first accepted command whose party came in with such a bag, and that save loads with the
+    bag identified.
 
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
@@ -756,11 +770,25 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
+        _identify_packed_bags(session)
     except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise
         raise ContentValidationError(f"save payload failed validation: {error}") from error
     return session
+
+
+def _identify_packed_bags(session: GameSession) -> None:
+    """Identify each member's bag of holding that a save from 2.16.0 or before had already filled, with no event.
+
+    Up to 2.16.0, an unidentified bag of holding took its carrier's treasure, so the party had already used the bag.
+    The bags identified here are the ones the session would identify after a command, by the same rule. No event
+    records it, because the command that used the bag ran in the older engine, and the view after the load shows
+    the weight that the save showed.
+    """
+    for member in session.party.members:
+        for bag in _bags_to_identify(member.inventory):
+            bag.identified = True
 
 
 def replay_game(

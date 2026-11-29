@@ -163,7 +163,9 @@ def with_bags(coins: int, bags: int = 1):
 
     inventory = Inventory(purse=CoinPurse(gp=coins))
     for number in range(bags):
-        inventory.items.append(MagicItemInstance(instance_id=f"magic-item-900{number}", template_id="bag_of_holding"))
+        inventory.items.append(
+            MagicItemInstance(instance_id=f"magic-item-900{number}", template_id="bag_of_holding", identified=True)
+        )
     return inventory
 
 
@@ -172,7 +174,7 @@ def with_bags(coins: int, bags: int = 1):
     [
         (5000, 0, 5000),
         (0, 1, 0),
-        (1, 1, 600),
+        (1, 1, 1),
         (5000, 1, 600),
         (10000, 1, 600),
         (10500, 1, 1100),
@@ -191,7 +193,7 @@ def with_bags(coins: int, bags: int = 1):
     ],
 )
 def test_a_bag_of_holding_takes_the_treasure_its_carrier_has(coins, bags, weight):
-    """The SRD: up to 10,000 coins of weight go in the bag, and a full bag weighs 600 coins."""
+    """The SRD: up to 10,000 coins of weight go in the bag, and a full bag weighs 600 coins, or less."""
     from osrlib.core.items import treasure_weight_coins
 
     assert treasure_weight_coins(with_bags(coins, bags)) == weight

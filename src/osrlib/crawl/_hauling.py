@@ -16,9 +16,9 @@ from osrlib.core.items import (
     _goods_name_fields,
     _max_load_coins,
     _remove_by_identity,
+    _tracked_weight,
     _treasure_room_coins,
     magic_item_template,
-    tracked_weight_coins,
     usable_by_class,
     validate_equip,
 )
@@ -167,8 +167,14 @@ member) and never refuses a load."""
 
 
 def _carry_load(member, ruleset) -> int:
-    """Return the carried weight in coins that `_distribute_haul` compares carriers by."""
-    return tracked_weight_coins(member.inventory, _SPREAD_MODES[ruleset.encumbrance])
+    """Return the carried weight in coins that `_distribute_haul` compares carriers by.
+
+    The spreader counts every bag of holding, identified or not. A bag lightens a load only once it holds more than
+    its full weight of 600 coins, and the session identifies a bag that lightens its carrier's load at the end of the
+    command. So an unidentified bag changes the spread only when the same command identifies it, and a spread that
+    leaves a bag unidentified is the spread without the bag.
+    """
+    return _tracked_weight(member.inventory, _SPREAD_MODES[ruleset.encumbrance], unidentified_bags=True)
 
 
 def _within_max_load(member, ruleset) -> bool:
@@ -181,7 +187,7 @@ def _within_max_load(member, ruleset) -> bool:
     if ruleset.encumbrance is EncumbranceMode.NONE:
         return True
     mode = ruleset.encumbrance
-    return tracked_weight_coins(member.inventory, mode) <= _max_load_coins(member.inventory, mode)
+    return _tracked_weight(member.inventory, mode, unidentified_bags=True) <= _max_load_coins(member.inventory, mode)
 
 
 def _can_use(member, instance) -> bool:
@@ -332,7 +338,10 @@ def _spread_coins(carriers, ruleset, coins: Coins) -> tuple[list[dict[str, int]]
         total = getattr(coins, denomination)
         if not total:
             continue
-        headrooms = [_treasure_room_coins(member.inventory, ruleset.encumbrance, total) for member in carriers]
+        headrooms = [
+            _treasure_room_coins(member.inventory, ruleset.encumbrance, total, unidentified_bags=True)
+            for member in carriers
+        ]
         shares = _even_shares(headrooms, total)
         for index, share in enumerate(shares):
             if not share:

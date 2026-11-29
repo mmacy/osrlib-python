@@ -85,7 +85,9 @@ def test_the_overloaded_fighter_from_the_play_test_exchanges_coins_and_can_move_
     session = _maintainers_fighter()
     before = _member(session, FIGHTER)
     assert before.movement_rate_feet == 0
-    assert before.encumbrance == EncumbranceView(mode="basic", carried_coins=2790, max_load_coins=1600)
+    assert before.encumbrance == EncumbranceView(
+        mode="basic", carried_coins=2790, max_load_coins=1600, treasure_room_coins=0
+    )
 
     result = _accept(session, ExchangeCoins(character_id=FIGHTER, coins=Coins(gp=1903, sp=887), into="fewest"))
 

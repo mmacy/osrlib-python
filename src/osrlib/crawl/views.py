@@ -133,6 +133,7 @@ from osrlib.core.items import (
     _max_load_coins,
     _movement_bands,
     _player_item_names,
+    _room_left_coins,
     _scroll_spells,
     _valuable_own_names,
     _with_article,
@@ -277,8 +278,11 @@ class EncumbranceView(_Model):
     miscellaneous magic items weigh nothing themselves. Under detailed encumbrance, enchanted armour weighs half its
     mundane base, cursed or not, so the weight never shows a curse. Worn gauntlets of ogre power raise every band
     and the maximum load by 1,000 coins under detailed encumbrance. Wearing the gauntlets identifies them, and
-    `effective_strength` shows their effect too. The weight also counts a bag of holding's effect on the treasure in
-    it, whether or not the party has identified the bag.
+    `effective_strength` shows their effect too. An identified bag of holding takes the member's treasure when that
+    makes the load lighter, so each bag weighs the smaller of what it holds and 600 coins. An unidentified bag holds
+    nothing, so until the session identifies it, every number here is what it would be with any other unidentified
+    miscellaneous item. The session identifies a bag at the end of the first command after which the treasure outside
+    the member's identified bags weighs more than 600 coins.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -304,6 +308,20 @@ class EncumbranceView(_Model):
     member from the "Without Treasure" rate to the "Carrying Treasure" rate for their armour. Under the other
     options it has no effect. A referee sets it with
     [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure]."""
+    treasure_room_coins: int | None = None
+    """How many more coins of treasure the member can take and still move, or `None` under `none`, where no load
+    limit applies. A gem, a piece of jewellery, or a potion counts by its weight in coins, like a coin. It's 0 when
+    one more coin of treasure would overload the member.
+
+    It isn't `max_load_coins` minus `carried_coins` when the member has an identified bag of holding, because the
+    coins in a bag past its first 600 add nothing to the load. So a member with an identified bag can carry exactly
+    `max_load_coins` and still have room, which the bag's free space gives. Use it to warn before a sale or an
+    exchange. For a member who can move now and has no unidentified bag of holding, the command leaves the member
+    able to move exactly when the treasure weight it adds, less the treasure weight it takes away, is at most this.
+    An unidentified bag isn't counted, so until the session identifies the bag, the room is what the member would
+    have without it. A warning built on it can then report an overload that doesn't happen, because the same
+    command makes the bag take the treasure and identifies it, but it never misses one. A view from 2.16.0 or
+    before has `None` here."""
 
 
 class MemberView(_Model):
@@ -3546,6 +3564,7 @@ def _encumbrance_view(session, member) -> EncumbranceView:
             for up_to, rate in _movement_bands(inventory, mode)
         ),
         carrying_treasure=member.carrying_treasure,
+        treasure_room_coins=_room_left_coins(inventory, mode),
     )
 
 

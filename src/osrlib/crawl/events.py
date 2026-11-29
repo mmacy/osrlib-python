@@ -2254,6 +2254,14 @@ class ItemIdentifiedEvent(Event):
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound], and when the
     referee identifies it with [`IdentifyItem`][osrlib.crawl.commands.IdentifyItem].
 
+    A bag of holding is identified the first time it takes treasure: when the treasure that its carrier's identified
+    bags don't hold weighs more than 600 coins, under every encumbrance option. The session checks for that after
+    every accepted command, so any accepted command after which it holds emits this event, such as
+    [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], [`GrantCoins`][osrlib.crawl.commands.GrantCoins], or
+    [`SellTreasure`][osrlib.crawl.commands.SellTreasure]. A command whose trigger or quest reward grants treasure
+    has the event in its result too, from the nested command. The event comes after the command's other events,
+    ahead of a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
+
     Before this, player-visible events contain the item's `instance_id` and its masked name, such as
     `"potion"`, in their `item_names`. After it, you can show the party the name of the item whose
     catalog id is `template_id`, and the item events that follow name it by `display_name`.
