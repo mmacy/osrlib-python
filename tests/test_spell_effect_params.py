@@ -51,6 +51,7 @@ ELIGIBILITY_KEYS = (
 ATTACHED_KEYS = (
     "attacks_multiplier",
     "movement_multiplier",
+    "movement_multiplier_pct",
     "bars_melee_from",
     "radius_feet",
     "light_radius_feet",
@@ -856,6 +857,10 @@ def _built_in_document(spell_id: str, mode_key: str, patch: dict[str, object], *
         ),
         ("raise_dead", "destroy_undead", False, {"undead_only": "yes"}, "undead_only param has to be true or false"),
         ("magic_missile", "missiles", False, {"missiles_step": True}, "missiles_step param has to be a whole number"),
+        ("haste", "haste", False, {"movement_multiplier_pct": "abc"}, "movement_multiplier_pct param"),
+        ("haste", "haste", False, {"movement_multiplier_pct": True}, "movement_multiplier_pct param"),
+        ("haste", "haste", False, {"movement_multiplier_pct": 0}, "has to be from 1 to 100"),
+        ("haste", "haste", False, {"movement_multiplier_pct": 101}, "has to be from 1 to 100"),
     ],
 )
 def test_a_spell_param_play_cant_read_is_refused_with_the_mode_and_key(spell_id, mode_key, reversed, patch, message):

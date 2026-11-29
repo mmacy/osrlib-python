@@ -2,9 +2,8 @@
 
 from typing import Any
 
-from osrlib.core._params import _optional_whole_number_param
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import Condition, has_condition
+from osrlib.core.effects import Condition, _movement_pct_param, has_condition
 from osrlib.core.items import ItemInstance, ItemTemplate, MagicItemInstance, ValuableInstance, _remove_by_identity
 from osrlib.core.validation import Rejection
 
@@ -49,7 +48,7 @@ def _movement_pct(session, member) -> int:
     percentages = [
         value
         for effect in session.ledger.active_on(member.id)
-        if (value := _optional_whole_number_param(effect.definition.params, "movement_multiplier_pct")) is not None
+        if (value := _movement_pct_param(effect.definition.params)) is not None
     ]
     if has_condition(member, Condition.WEAKENED):
         percentages.append(_WEAKENED_PCT)
