@@ -570,12 +570,14 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
         return (Rejection(code="exploration.lock.wizard_locked"),), {}
     # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, or the party
     # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked.
-    # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party` and a referee can't
-    # lock a door with no lock. A save from osrlib 2.16.0 or earlier has `opened_by_party` on such a door and no
-    # record. A door that started open or that the referee opened tells them nothing. A door with a lock reads only
-    # `unlocked`, which a referee's SetDoorState can clear.
+    # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party`. A save from osrlib
+    # 2.16.0 or earlier has `opened_by_party` on such a door and no record. A door that started open or that the
+    # referee opened tells them nothing. A door with a lock reads only `unlocked`, which a referee's SetDoorState can
+    # clear. A wizard lock the party doesn't know of locks the door whatever they learned of its ordinary lock, as
+    # OpenDoor says, so the shortcut is skipped and the pick takes the masked path of `_handle_pick_lock`.
     lock_seen = state.known_not_locked or state.opened_by_party
-    if (lock_seen and not edge.door.locked) or state.unlocked:
+    unknown_wizard_lock = state.wizard_lock_level is not None
+    if not unknown_wizard_lock and ((lock_seen and not edge.door.locked) or state.unlocked):
         return (Rejection(code="exploration.lock.not_locked"),), {}
     return (), readings.session.dungeon_state.lock_failures.get(ref, {})
 
@@ -594,8 +596,10 @@ def _pick_lock_rejections(readings: _Readings, direction: Direction) -> dict[str
 
     Whether a door is locked is authored and hidden: the players learn it by trying the door. The lock check reads
     only what the party has learned, so the view and the command give the same answer at a door with a lock and at
-    one without until the party learns which it is. A door counts as not locked once its state is `unlocked`, or once
-    the door has no lock and the party has learned that: its state is `known_not_locked` or `opened_by_party`. Every
+    one without until the party learns which it is. A door with no wizard lock counts as not locked once its state is
+    `unlocked`, or once the door has no lock and the party has learned that: its state is `known_not_locked` or
+    `opened_by_party`. A door with a wizard lock that the party knows of gets `exploration.lock.wizard_locked`, and
+    one whose wizard lock the party doesn't know of counts as locked. Every
     other door counts as locked, including a door that started open or that the referee opened. At a door with no
     lock that counts as locked, the handler accepts the pick and reports that the door isn't locked, with no roll and
     no time spent.

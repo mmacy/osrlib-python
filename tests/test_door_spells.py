@@ -680,3 +680,17 @@ def test_a_referee_hold_on_a_known_hold_stays_known():
     assert edge_view(session).door_held is True
     referee_hold(session, level=2, turns=4)
     assert edge_view(session).door_held is True
+
+
+def test_the_map_and_open_door_agree_at_a_knocked_wizard_lock():
+    """An authored wizard lock on a door with no lock: knock, shut, and the map offers the pick that fails."""
+    session = game(north=DoorSpec(wizard_lock_level=12))
+    assert cast(session, "knock", Direction.NORTH).accepted
+    assert session.execute(CloseDoor(direction=Direction.NORTH)).accepted
+    assert [r.code for r in session.execute(OpenDoor(direction=Direction.NORTH)).rejections] == [
+        "exploration.door.locked"
+    ]
+    tam = member(session, "Tam")
+    assert edge_view(session, NORTH_DOOR).pick_lock_rejections[tam] == ()
+    result = session.execute(PickLock(character_id=tam, direction=Direction.NORTH))
+    assert codes(result)[0] == "exploration.door.pick_failed"
