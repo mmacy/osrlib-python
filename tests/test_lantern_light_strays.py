@@ -177,3 +177,40 @@ class TestGivingATorch:
         assert next(event for event in second.events if isinstance(event, ItemsGivenEvent)).lit_item_ids == ("torch",)
         assert (self.torches(game, wren), self.torches(game, hild)) == (0, 1)
         assert game.view(Visibility.PLAYER).supplies.light_burning_rounds > 0
+
+
+def test_a_battle_hand_over_gives_the_burning_torch_when_no_unlit_one_is_left():
+    game = pf.battle(distance=60, light=True)
+    pf.hold_monsters(game)
+    hild, osric = pf.named(game, "Hild"), pf.named(game, "Osric")
+    unlit = game.member(hild).inventory.carried_item("torch")
+    if unlit is not None:
+        assert game.execute(RemoveItem(character_id=hild, item_id="torch", quantity=unlit.quantity)).accepted
+    assert game.member(hild).inventory.carried_item("torch") is None, "precondition: only the burning torch is left"
+    declaration = pf.declare(hild, "give_item", item_id="torch", targets=(osric,))
+    events = pf.play(game, declaration)
+    (given,) = [event for event in events if isinstance(event, ItemsGivenEvent)]
+    assert (given.item_ids, given.lit_item_ids) == (("torch",), ("torch",))
+    torches = [e for e in game.ledger.effects if e.definition.params.get("source") == "torch"]
+    assert [effect.target_ref for effect in torches] == [osric]
+    assert game.party_light()[0]
+
+
+def test_no_more_lights_leave_than_lanterns_did():
+    """With more held lights than lanterns in the middle of a command, a give moves at most one light per lantern.
+
+    No command reaches this state today: the reviewer's probe takes a lantern out by hand before the give. The
+    check keeps the count true if a path to it appears.
+    """
+    from osrlib.core.items import Coins
+    from osrlib.crawl import _items, _party_members
+
+    game = pf.session(1)
+    wren, hild = pf.named(game, "Wren"), pf.named(game, "Hild")
+    assert game.execute(GrantItem(character_id=wren, item_id="lantern", quantity=2)).accepted
+    grant(game, wren, "oil_flask", "oil_flask", "tinder_box")
+    lit(game, wren)
+    lit(game, wren)
+    _party_members._consume_item(game.member(wren), "lantern")
+    _items._apply_give(game, game.member(wren), game.member(hild), ("lantern",), Coins())
+    assert (len(lantern_lights(game, wren)), len(lantern_lights(game, hild))) == (1, 1)

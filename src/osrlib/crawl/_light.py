@@ -466,14 +466,15 @@ def _lights_that_left(session, member, lanterns_left: int, *, burning_first: boo
 
     With `burning_first`, as when a companion takes a helpless member's goods, each lantern that leaves is a burning
     one while the member has one. Otherwise the member chooses, as when they give or drop, and an unlit spare goes
-    before a burning lantern, so the lights leave only once the unlit lanterns are gone.
+    before a burning lantern, so the lights leave only once the unlit lanterns are gone. Either way, no more lights
+    leave than lanterns did.
     """
     held = _held_lanterns(session, member)
     if burning_first:
         count = min(lanterns_left, len(held))
     else:
-        unlit = _lanterns_carried(member) + lanterns_left - len(held)
-        count = min(len(held), max(0, lanterns_left - unlit))
+        unlit = max(0, _lanterns_carried(member) + lanterns_left - len(held))
+        count = min(len(held), lanterns_left, max(0, lanterns_left - unlit))
     return held[len(held) - count :] if count > 0 else []
 
 

@@ -1152,7 +1152,10 @@ class Search(Command):
     """The member who searches, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. The
     chance depends on the member's class, so match the searcher to `kind`. An elf finds secret
     doors on 2 in 6. A dwarf finds room traps and construction tricks on 2 in 6. Every other
-    class has 1 in 6 for secret doors and room traps, and no chance at construction tricks."""
+    class has 1 in 6 for secret doors and room traps, and no chance at construction tricks. A
+    member weakened by *raise dead* has the chance of any class whatever their own class, because
+    the better chances are class abilities. A search with no chance makes no roll, but it still uses
+    up the member's attempt at that kind on the cell and takes the turn."""
     kind: Literal["secret_doors", "room_traps", "construction"]
     """Which kind of hidden feature to look for. `secret_doors` checks the four sides of the
     party's cell, and the cell for hidden caches and hidden transitions. `room_traps` checks the

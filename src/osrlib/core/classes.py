@@ -1278,10 +1278,8 @@ def detection_chance(character: osrlib.core.character.Character, definition: Cla
     if kind == "room_traps":
         chance = _ability_chance(definition, "detect_room_traps")
         return chance if chance is not None else 1
-    if kind == "construction":
-        chance = _ability_chance(definition, "detect_construction_tricks")
-        return chance if chance is not None else 0
-    raise ValueError(f"unknown detection kind {kind!r}")
+    chance = _ability_chance(definition, "detect_construction_tricks")
+    return chance if chance is not None else 0
 
 
 class DrainResult(_Model):

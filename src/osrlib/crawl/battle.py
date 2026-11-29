@@ -4882,13 +4882,14 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
        `session.command.member_incapacitated` when the recipient can't act. Both have the giver's id as
        `character` and the recipient's id as `target`.
     4. `items.curse.stuck` for a magic item whose curse has been revealed, and `exploration.item.not_carried`
-       for an item the giver doesn't carry, or a declaration with no `item_id`.
+       for an item the giver doesn't carry, or a declaration with no `item_id`. A torch burning in the giver's
+       hand counts as a torch they carry, as for `GiveItems`, and goes only when no unlit torch is left.
     5. `battle.declaration.member_out_of_reach` when the two members stand farther than 5' apart in
        `placement` (see `_reach_rejection`).
 
     The recipient is None when there are rejections. The call reads state and takes no draw.
     """
-    from osrlib.crawl import _items
+    from osrlib.crawl import _items, _light
 
     recipient_id, rejections = _sole_target(declaration, giver.id, required=True)
     if recipient_id is None:
@@ -4902,7 +4903,8 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
             rejection.model_copy(update={"params": {**rejection.params, "character": giver.id, "target": recipient_id}})
             for rejection in rejections
         ]
-    rejections = _items._validate_carried(giver, (declaration.item_id or "",), Coins())
+    burning = {"torch": len(_light._burning_torches(session, giver.id))}
+    rejections = _items._validate_carried(giver, (declaration.item_id or "",), Coins(), burning=burning)
     if rejections:
         return None, rejections
     out_of_reach = _reach_rejection(placement, giver.id, recipient.id)

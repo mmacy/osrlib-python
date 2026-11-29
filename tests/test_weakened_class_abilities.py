@@ -117,3 +117,24 @@ def test_a_referees_weakened_halves_movement_as_the_spell_does():
     assert next(m for m in game.view(Visibility.PLAYER).party if m.id == wren).movement_rate_feet == 120
     assert game.execute(SetMemberCondition(character_id=wren, condition=Condition.WEAKENED)).accepted
     assert next(m for m in game.view(Visibility.PLAYER).party if m.id == wren).movement_rate_feet == 60
+
+
+def test_a_weakened_dwarfs_construction_search_makes_no_roll_but_spends_the_attempt_and_the_turn():
+    from osrlib.crawl.commands import Search
+
+    game = pf.session(1, roster=(("Dain", "dwarf"),), light=True)
+    dain = pf.named(game, "Dain")
+    assert game.execute(SetMemberCondition(character_id=dain, condition=Condition.WEAKENED)).accepted
+    stream_before = json.dumps(save_game(game)["payload"]["rng_streams"], sort_keys=True, default=str)
+    clock = game.clock.rounds
+    result = game.execute(Search(character_id=dain, kind="construction"))
+    assert result.accepted, result.rejections
+    assert game.clock.rounds > clock
+    (rolled,) = [event for event in result.events if event.event_type == "detection_rolled"]
+    assert rolled.chance == 0 and not rolled.passed
+    streams = save_game(game)["payload"]["rng_streams"]
+    assert json.dumps(streams.get("exploration"), sort_keys=True, default=str) == json.dumps(
+        json.loads(stream_before).get("exploration"), sort_keys=True, default=str
+    )
+    again = game.execute(Search(character_id=dain, kind="construction"))
+    assert [rejection.code for rejection in again.rejections] == ["exploration.search.already_tried"]
