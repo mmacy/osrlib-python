@@ -255,8 +255,9 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
             trap_ref = _area_ref(session, candidate.id)
             if trap_ref not in (*state.found_traps, *state.sprung_traps, *state.removed_traps):
                 state.found_traps.append(trap_ref)
-                if direction_found is not None and candidate.trap is not None and candidate.trap.trigger == "open":
-                    # Only a door trap is on its door. A threshold trap is on the floor beyond, so no door shows it.
+                if direction_found is not None:
+                    # A door trap is recorded at its door. A threshold trap is recorded at the side it was found
+                    # across, which tells the view the cell beyond holds the trap.
                     _record_trap_door(session, trap_ref, _edge_ref(session, direction_found))
                 bearing = None if direction_found is None else direction_found.value
                 door = f":{bearing}" if bearing is not None else ""

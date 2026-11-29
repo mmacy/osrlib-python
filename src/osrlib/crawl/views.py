@@ -192,6 +192,7 @@ from osrlib.crawl.dungeon import (
     EdgeKind,
     PartyLocation,
     Position,
+    _edge_ref_parts,
     _level_key_parts,
     _pile_goods,
     cell_ref,
@@ -787,14 +788,17 @@ class EdgeView(_Model):
     """Whether the door has been wedged with an iron spike. `None` on an edge that is not
     a door."""
     trap_state: Literal["found", "sprung", "removed"] | None = None
-    """The state of a room trap the party knows is on this door, with the values and meaning of
+    """The state of a room trap the party knows of beyond this edge, with the values and meaning of
     [`MapFeatureView.trap_state`][osrlib.crawl.views.MapFeatureView.trap_state]: `"found"` once a
     [`Search`][osrlib.crawl.commands.Search] has found it, `"sprung"` once it has gone off, and `"removed"` once a
     referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed it.
 
-    Only a room trap that springs when someone opens a door of its area
-    ([`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] `"open"`) shows on a door, and only
-    on a door of the trapped area where the party has learned of the trap:
+    Two kinds of room trap show on an edge: a door's own trap, and a trap on the floor of the threshold the
+    edge leads into.
+
+    A room trap that springs when someone opens a door of its area
+    ([`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] `"open"`) shows on a door of the trapped area
+    where the party has learned of the trap:
 
     - the door a `Search` found the trap through, which is the door in the
       [`TrapEvent.direction`][osrlib.crawl.events.TrapEvent.direction] of the find. The edge is the
@@ -807,10 +811,22 @@ class EdgeView(_Model):
       area whose trap the party also knows of, where the rule below for two known traps decides.
 
     A trapped area's other doors stay `None` until the party walks the area's cell beside them,
-    because the party can't yet know that they lead into the same area. When a door has known traps
-    of the areas on both of its sides, `"removed"` wins over `"sprung"`, and `"sprung"` wins over
-    `"found"`. The field never names or describes the area. It's `None` on every edge that isn't a
-    door, including an undiscovered secret door, which the view shows as a wall."""
+    because the party can't yet know that they lead into the same area.
+
+    A room trap that springs when the party walks into its area (`trigger` `"enter"`) shows on an edge the
+    party can see across, which is an open side or a door that stands open, when the cell beyond is a cell of the
+    trapped area that the party knows holds the trap. The party knows that of a cell where a `Search` found the
+    trap from the cell beside it, as the [`TrapEvent.direction`][osrlib.crawl.events.TrapEvent.direction] of the
+    find states, and of each cell of the area that the party has walked. The edge shows the trap from either side,
+    from any cell beside that cell, and after a save is loaded. A shut door shows nothing of a trap on the floor
+    beyond it, and shows it again once it stands open. A side between two cells of the trapped area shows nothing,
+    because it's inside the room, and the area's other openings show nothing either, because the party can't yet
+    know that they lead into the same room.
+
+    When an edge has more than one known trap, `"removed"` wins over `"sprung"`, and `"sprung"` wins over
+    `"found"`. The field never names or describes the area. It's `None` on an edge with no trap the party knows
+    of, on a wall, and on an undiscovered secret door, which the view shows as a wall. A `PlayerView` that osrlib
+    2.16.0 or earlier built validates unchanged."""
     listen_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse a [`ListenAtDoor`][osrlib.crawl.commands.ListenAtDoor] at this door now, for each
     party member, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id].
@@ -978,7 +994,8 @@ class EnteredAreaView(_Model):
     hasn't entered shows here once the party walks in. Before then, the door shows it in
     [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A trap that springs on entry and
     that a [`Search`][osrlib.crawl.commands.Search] found on the threshold, from the cell beside the
-    area, shows here once the party walks in, and no door shows it before then.
+    area, shows here once the party walks in. Before then, the edge the party found it across shows it in
+    `EdgeView.trap_state`.
 
     A trap with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set shows `"sprung"` once it has gone
     off, though it armed itself again and still rolls, because the party saw it spring and hasn't found it."""
@@ -3444,6 +3461,52 @@ def _door_trap_states(
     return doors, cells
 
 
+def _threshold_trap_cells(
+    session, dungeon_id: str, level_number: int, level, walked_by_area: dict[str, tuple[Position, ...]]
+) -> dict[Position, tuple[AreaSpec, _TrapState]]:
+    """The cells the party knows hold one level's enter-trigger room traps, each with its area and known state.
+
+    [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state] states the rule. A cell is here when it is a
+    walked cell of the trapped area, the cells `walked_by_area` lists for the area, or the cell beyond an edge that
+    `DungeonState.trap_doors` records for the trap, where a `room_traps` search found it on the threshold. The
+    trap covers its whole area, but only these cells are ones the party knows to be in it, so the other cells of
+    the area stay out and the map doesn't show the room's extent. A trap the party knows nothing about has no cell.
+    """
+    cells: dict[Position, tuple[AreaSpec, _TrapState]] = {}
+    prefix = f"{dungeon_id}:{level_number}:"
+    for area in level.areas:
+        if area.trap is None or area.trap.trigger != "enter":
+            continue
+        trap_state = _trap_state(session, prefix + area.id, True)
+        if trap_state is None:
+            continue
+        known = list(walked_by_area.get(area.id, ()))
+        for ref in session.dungeon_state.trap_doors.get(prefix + area.id, ()):
+            _, _, position, side = _edge_ref_parts(ref)
+            known.extend(cell for cell in (position, step(position, Direction(side))) if level.area_at(cell) is area)
+        for cell in known:
+            current = cells.get(cell)
+            if current is None or _TRAP_STATE_RANK[trap_state] > _TRAP_STATE_RANK[current[1]]:
+                cells[cell] = (area, trap_state)
+    return cells
+
+
+def _threshold_trap_state(
+    level, threshold_cells: dict[Position, tuple[AreaSpec, _TrapState]], cell: Position, direction: Direction
+) -> _TrapState | None:
+    """The known state of an enter-trigger trap on a known cell across `direction`'s side of `cell`.
+
+    Only a trap seen from outside its area counts: a side between two cells of one area is inside the room. The
+    caller passes only a side the party can see across, an open side or an open door.
+    """
+    strongest: dict[str, _TrapState] = {}
+    for near, far in ((cell, step(cell, direction)), (step(cell, direction), cell)):
+        known = threshold_cells.get(far)
+        if known is not None and level.area_at(near) is not known[0]:
+            _merge_trap_state(strongest, "edge", known[1])
+    return strongest.get("edge")
+
+
 def _merge_trap_state(states: dict, key, trap_state: _TrapState) -> None:
     """Set `states[key]` to `trap_state` unless it already holds a state that outranks it."""
     current = states.get(key)
@@ -3616,6 +3679,7 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
             if transition.kind == "passage" and transition.side is not None
         }
         door_traps = _door_trap_states(session, dungeon_id, level_number, level, walked_by_area)
+        threshold_cells = _threshold_trap_cells(session, dungeon_id, level_number, level, walked_by_area)
         edges: dict[str, EdgeView] = {}
         for cell in visible:
             for direction in Direction:
@@ -3632,12 +3696,27 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
                     if edge.door.kind == "secret" and (state is None or not state.discovered):
                         edges[key_text] = _PLAIN_EDGE_VIEWS["wall"]
                         continue
+                    door_open = bool(state.open) if state is not None else edge.door.starts_open
+                    trap_state = _door_trap_state(door_traps, key_text, cell, direction)
+                    if door_open and threshold_cells:
+                        beyond = _threshold_trap_state(level, threshold_cells, cell, direction)
+                        if beyond is not None:
+                            strongest: dict[str, _TrapState] = {} if trap_state is None else {"edge": trap_state}
+                            _merge_trap_state(strongest, "edge", beyond)
+                            trap_state = strongest["edge"]
                     edges[key_text] = EdgeView(
                         kind="door",
-                        door_open=bool(state.open) if state is not None else edge.door.starts_open,
+                        door_open=door_open,
                         door_wedged=bool(state.wedged) if state is not None else False,
-                        trap_state=_door_trap_state(door_traps, key_text, cell, direction),
+                        trap_state=trap_state,
                         **doors.get(key_text, {}),
+                    )
+                elif edge.kind is EdgeKind.OPEN and threshold_cells:
+                    trap_state = _threshold_trap_state(level, threshold_cells, cell, direction)
+                    edges[key_text] = (
+                        _PLAIN_EDGE_VIEWS["open"]
+                        if trap_state is None
+                        else EdgeView(kind="open", trap_state=trap_state)
                     )
                 else:
                     edges[key_text] = _PLAIN_EDGE_VIEWS[edge.kind.value]

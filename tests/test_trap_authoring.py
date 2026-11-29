@@ -342,10 +342,13 @@ def test_a_search_finds_an_entry_trap_across_an_open_edge_before_the_party_steps
     assert find.direction == "east"
     found = [event for result in results for event in result.events if event.code == "exploration.trap.found"]
     assert [event.direction for event in found] == ["east"]
+    # The open side the party found the trap across shows it, before the party steps in.
+    assert edge_trap_state(session, edge_key((1, 0), Direction.EAST)) == "found"
     assert spring_rolls(session.execute(MoveParty(direction=Direction.EAST))) == []
     assert area_trap_state(session, "pit") == "found"
-    # A trap found across an open edge isn't a door trap, so no door records it.
-    assert state(session).trap_doors == {}
+    # From the pit's other side, the open side into the pit shows it too, because the party knows that cell.
+    assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+    assert edge_trap_state(session, edge_key((3, 0), Direction.WEST)) == "found"
 
 
 def test_a_search_finds_an_entry_trap_through_an_open_door_but_not_a_shut_one():
@@ -381,8 +384,9 @@ def test_a_shut_door_hides_the_threshold_and_a_spent_attempt_stays_spent_when_it
     assert session.execute(Search(character_id=other, kind="room_traps")).accepted
 
 
-def test_a_found_threshold_trap_stays_found_after_the_door_shuts_and_no_door_shows_it():
-    session = None
+def test_a_found_threshold_trap_shows_on_the_open_door_it_lies_beyond_and_not_on_a_shut_one():
+    """The view shows a found threshold trap on the door while the door stands open, after a save and load too."""
+    door = edge_key((1, 0), Direction.SOUTH)
     for seed in range(80):
         session = hall_session(seed, cellar=_trap(chance_in_six=6))
         place(session, (1, 0))
@@ -392,12 +396,137 @@ def test_a_found_threshold_trap_stays_found_after_the_door_shuts_and_no_door_sho
             break
     else:
         raise AssertionError("no seed finds the cellar")
+    assert edge_trap_state(session, door) == "found"
+    session = load_game(json.loads(json.dumps(save_game(session))))
+    assert edge_trap_state(session, door) == "found"
     assert session.execute(CloseDoor(direction=Direction.SOUTH)).accepted
     assert CELLAR in state(session).found_traps
-    assert edge_trap_state(session, "1,1:north") is None
+    assert edge_trap_state(session, door) is None
     assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+    assert edge_trap_state(session, door) == "found"
     assert spring_rolls(session.execute(MoveParty(direction=Direction.SOUTH))) == []
     assert area_trap_state(session, "cellar") == "found"
+    assert edge_trap_state(session, door) == "found"
+
+
+def test_a_party_that_has_not_found_a_threshold_trap_sees_nothing_of_it():
+    """With the trap unfound, the whole player view is the view of the same level with no trap."""
+    trapped = hall_session(4, cellar=_trap(), pit=_trap())
+    bare = hall_session(4)
+    for session in (trapped, bare):
+        place(session, (1, 0))
+        assert session.execute(OpenDoor(direction=Direction.SOUTH)).accepted
+    assert edge_trap_state(trapped, edge_key((1, 0), Direction.SOUTH)) is None
+    assert edge_trap_state(trapped, edge_key((1, 0), Direction.EAST)) is None
+    assert trapped.view(Visibility.PLAYER) == bare.view(Visibility.PLAYER)
+
+
+def test_a_referee_ruling_on_a_found_threshold_trap_shows_on_its_edge():
+    """The edge shows the trap's current state while the party knows of it, and nothing once it's armed again."""
+    session, _ = _search_until_found(range(80), PIT, at=(1, 0), pit=_trap())
+    edge = edge_key((1, 0), Direction.EAST)
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="disarmed")).events
+    assert edge_trap_state(session, edge) == "removed"
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="sprung")).events
+    assert edge_trap_state(session, edge) == "sprung"
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="armed")).events
+    assert edge_trap_state(session, edge) is None
+    assert state(session).trap_doors == {}
+
+
+def test_a_trap_the_referee_springs_unnoticed_shows_on_no_edge():
+    session = hall_session(1, pit=_trap())
+    place(session, (1, 0))
+    assert session.execute(SetTrapState(dungeon_id="hall", level_number=1, area_id="pit", state="sprung")).events
+    assert edge_trap_state(session, edge_key((1, 0), Direction.EAST)) is None
+
+
+def _room_level(*, area_cells, open_sides=(), doors=(), entrance=(0, 0), width=3, height=3) -> Adventure:
+    """A level with one enter-trapped area over `area_cells`, open between the `open_sides` pairs."""
+    edges: dict[str, Edge] = {}
+    for position, direction in open_sides:
+        edges[edge_key(position, direction)] = Edge(kind=EdgeKind.OPEN)
+    for position, direction, spec in doors:
+        edges[edge_key(position, direction)] = Edge(kind=EdgeKind.DOOR, door=spec)
+    level = LevelSpec(
+        number=1,
+        width=width,
+        height=height,
+        edges=edges,
+        areas=(AreaSpec(id="room", name="Room", cells=area_cells, trap=_trap()),),
+        entrance=entrance,
+        wandering=WanderingSpec(chance_in_six=0),
+    )
+    return Adventure(
+        name="The Room",
+        description="One trapped room.",
+        town=TownSpec(name="Threshold", travel_turns={"hall": 1}),
+        dungeons=(DungeonSpec(id="hall", name="Hall", levels=(level,)),),
+    )
+
+
+def _room_session(adventure, at):
+    """A session whose party, standing at `at`, has found the room's trap, and the searches that found it."""
+    for seed in range(80):
+        session = GameSession.new(build_party(), adventure, seed=seed)
+        for item_id in ("torch", "tinder_box"):
+            assert session.execute(GrantItem(character_id="character-0001", item_id=item_id, quantity=20)).accepted
+        assert session.execute(EnterDungeon(dungeon_id="hall")).accepted
+        place(session, at)
+        results = search_all(session)
+        if "hall:1:room" in state(session).found_traps:
+            return session, results
+    raise AssertionError("no seed finds the room's trap")
+
+
+def test_a_threshold_find_marks_only_the_edges_into_the_cell_it_was_found_on():
+    """A three-cell room found from one threshold doesn't show the rest of the room's openings on the map."""
+    open_sides = [((0, y), Direction.EAST) for y in range(3)]
+    open_sides += [
+        ((0, 0), Direction.SOUTH),
+        ((0, 1), Direction.SOUTH),
+        ((1, 0), Direction.SOUTH),
+        ((1, 1), Direction.SOUTH),
+    ]
+    adventure = _room_level(area_cells=((1, 0), (1, 1), (1, 2)), open_sides=open_sides)
+    session, _ = _room_session(adventure, (0, 0))
+    place(session, (0, 1))
+    place(session, (0, 2))
+    assert edge_trap_state(session, edge_key((0, 0), Direction.EAST)) == "found"
+    assert edge_trap_state(session, edge_key((0, 1), Direction.EAST)) is None
+    assert edge_trap_state(session, edge_key((0, 2), Direction.EAST)) is None
+    # The side between two of the room's cells is inside the room.
+    assert edge_trap_state(session, edge_key((1, 0), Direction.SOUTH)) is None
+
+
+def test_a_room_beside_the_searched_cell_on_two_sides_is_found_once_across_the_first_side():
+    """The search walks the sides in `Direction` order (north, east, south, west), so the find names east."""
+    open_sides = [
+        ((0, 0), Direction.EAST),
+        ((0, 0), Direction.SOUTH),
+        ((1, 0), Direction.SOUTH),
+        ((0, 1), Direction.EAST),
+    ]
+    adventure = _room_level(area_cells=((1, 0), (0, 1), (1, 1)), open_sides=open_sides)
+    session, results = _room_session(adventure, (0, 0))
+    assert [(find.kind, find.direction) for find in _finds(results)] == [("room_trap", "east")]
+    found = [event for result in results for event in result.events if event.code == "exploration.trap.found"]
+    assert [event.direction for event in found] == ["east"]
+    assert edge_trap_state(session, edge_key((0, 0), Direction.EAST)) == "found"
+    # The cell to the south is in the same room, but the party learned only of the cell to the east.
+    assert edge_trap_state(session, edge_key((0, 0), Direction.SOUTH)) is None
+
+
+def test_a_door_that_starts_open_lets_a_search_see_the_threshold():
+    adventure = _room_level(
+        area_cells=((0, 1),),
+        doors=[((0, 0), Direction.SOUTH, DoorSpec(starts_open=True))],
+        width=1,
+        height=2,
+    )
+    session, results = _room_session(adventure, (0, 0))
+    assert [find.direction for find in _finds(results)] == ["south"]
+    assert edge_trap_state(session, edge_key((0, 0), Direction.SOUTH)) == "found"
 
 
 def test_an_undiscovered_secret_door_hides_the_trap_behind_it():

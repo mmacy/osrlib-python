@@ -2130,7 +2130,7 @@ class DungeonState(_Model):
         sprung_traps: Traps that have gone off.
         removed_traps: Treasure traps a thief has taken out.
         found_traps: Traps the party has found.
-        trap_doors: The doors at which the party learned of a room trap.
+        trap_doors: The edges at which the party learned of a room trap from outside its area.
         unnoticed_traps: Traps a referee disarmed or sprang before the party knew of them.
         reset_traps: Room traps that sprang in play and armed themselves again.
         found_tricks: Construction tricks the party has found.
@@ -2189,11 +2189,14 @@ class DungeonState(_Model):
     treasure trap here can still spring when the party opens the cache, and it has to be here before
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] can take it out."""
     trap_doors: dict[str, list[str]] = {}
-    """The doors at which the party learned of an open-trigger room trap, as lists of
-    [`edge_ref`][osrlib.crawl.dungeon.edge_ref] values keyed by the trap's area reference. A
-    [`Search`][osrlib.crawl.commands.Search] that finds the trap through a door adds that door, and
-    opening a door that springs the trap adds that door. The player view reads it for
-    [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A save from osrlib 2.11.0 has
+    """The edges at which the party learned of a room trap from outside its area, as lists of
+    [`edge_ref`][osrlib.crawl.dungeon.edge_ref] values keyed by the trap's area reference. For a trap
+    whose [`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] is `"open"`, each edge is a door: a
+    [`Search`][osrlib.crawl.commands.Search] that finds the trap through a door adds that door, and opening
+    a door that springs the trap adds that door. For a trap whose trigger is `"enter"`, each edge is the
+    open side or the open door a `Search` found the trap across, and the cell beyond it is the cell of the
+    trapped area that the party knows holds the trap. The area's trigger tells the two apart. The player
+    view reads it for [`EdgeView.trap_state`][osrlib.crawl.views.EdgeView.trap_state]. A save from osrlib 2.11.0 has
     none, so a trap that such a save found or sprung at a door shows on that door only once the party
     walks the trapped area's cell beside it."""
     unnoticed_traps: list[str] = []
