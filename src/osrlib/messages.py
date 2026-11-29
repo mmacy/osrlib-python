@@ -827,6 +827,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "battle.hide.attempted": lambda event: f"{event.character_id} tries to hide in the shadows.",
     "battle.side.fled": _fled,
+    "battle.monster.disintegrated": lambda event: f"{event.monster_id} crumbles to dust in the sunlight.",
     "battle.side.escaped": _escaped,
     "battle.group.left_behind": _left_behind,
     "battle.monster.defeated": lambda event: (

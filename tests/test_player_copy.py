@@ -678,6 +678,8 @@ _allow(
     "HideAttemptedEvent.character_id",
     "MonsterFledEvent.group_id",
     "MonsterEscapedEvent.group_id",
+    "MonsterDisintegratedEvent.monster_id",
+    "MonsterDisintegratedEvent.group_id",
     "MonstersLeftBehindEvent.group_id",
     "MonstersLeftBehindEvent.source_group_id",
     "MonsterDefeatedEvent.monster_id",

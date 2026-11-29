@@ -1922,6 +1922,8 @@ class LevelSpec(_Model):
     - A torch or a lantern still burns down when it's lit.
     - In a battle, every monster group is lit, and orcs and goblins take −1 on their attack rolls, from their
       "Hate the sun: -1 to-hit in full daylight."
+    - A vampire saves versus death at the end of each round of an encounter or a battle, from its "Sunlight: Save
+      versus death each round or be disintegrated.", and a failed save destroys it.
 
     The player view shows it as [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light],
     because the players can see the sky."""

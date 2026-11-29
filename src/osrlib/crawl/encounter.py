@@ -171,6 +171,7 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     LootDroppedEvent,
     MonsterDefeatedEvent,
+    MonsterDisintegratedEvent,
     ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
@@ -948,6 +949,15 @@ def _attach_regeneration(session, instances: list) -> list[Event]:
     return events
 
 
+def _all_slain(session) -> bool:
+    """Whether every monster of the open encounter is dead."""
+    return all(
+        has_condition(session.combatant(monster_id), Condition.DEAD)
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+    )
+
+
 def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     """Close one encounter round: the clock advances and the monsters act according to their stance.
 
@@ -964,14 +974,19 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     state = session.encounter
     if state is None or session.battle is not None:
         return []
+    from osrlib.crawl import battle as battle_module
+
     state.round += 1
-    events = session.advance_rounds(1)
+    events = battle_module._round_passes(session)
     if not session.party.living_members():
+        return events
+    if any(isinstance(event, MonsterDisintegratedEvent) for event in events) and _all_slain(session):
+        # Sunlight destroyed the last of the monsters this round, so nobody is left to meet.
+        events.extend(end_encounter(session, "victory"))
         return events
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
         return events
-    from osrlib.crawl import battle as battle_module
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
     if state.stance == ReactionResult.ATTACKS.value:
@@ -1274,14 +1289,14 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
         has_condition(monster, Condition.DEAD) or has_condition(monster, Condition.TURNED) for monster in candidates
     )
     if neutralized:
-        events.extend(session.advance_rounds(1))
+        events.extend(battle_module._round_passes(session))
         events.extend(end_encounter(session, "turned"))
         return [], events
     # Presenting the symbol is an aggressive act: surviving unturned monsters
     # attack (see the adaptations register), and battle begins at once.
     state.stance = ReactionResult.ATTACKS.value
     events.append(StanceChangedEvent(stance=state.stance))
-    events.extend(session.advance_rounds(1))
+    events.extend(battle_module._round_passes(session))
     if not session.party.living_members():
         # If nobody is alive after the round that followed the turning attempt, no
         # battle opens. The stance change still applies, because it happened while
@@ -1476,8 +1491,10 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
 
     state = session.encounter
     pursuit = state.pursuit
+    from osrlib.crawl import battle as battle_module
+
     pursuit.round += 1
-    events = session.advance_rounds(1)
+    events = battle_module._round_passes(session)
     if not session.party.living_members():
         return events
     pursuers = _chase_pursuers(session, pursuit)

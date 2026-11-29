@@ -111,6 +111,7 @@ def sample_event(event_class, code):
         "HiddenStateSetEvent": dict(ref="delve:1:flagstone", kind="treasure_cache", found=True),
         "AreaResolvedEvent": dict(area_ref="delve:1:room_a", forgotten_monster_ids=("monster-0001",)),
         "ParleyUnansweredEvent": dict(character_id="character-0001"),
+        "MonsterDisintegratedEvent": dict(monster_id="monster-0001", group_id="group-0001"),
         "LightEvent": dict(character_id="pc-1", source="torch"),
         "RestedEvent": dict(kind="night"),
         "FatigueEvent": dict(),

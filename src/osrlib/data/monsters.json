@@ -29572,6 +29572,13 @@
           "params": {},
           "prose": "",
           "tag": "destroying"
+        },
+        {
+          "manual": false,
+          "name": "Sunlight",
+          "params": {},
+          "prose": "Save versus death each round or be disintegrated.",
+          "tag": "sunlight"
         }
       ],
       "ac": 2,
@@ -29792,6 +29799,13 @@
           "params": {},
           "prose": "",
           "tag": "destroying"
+        },
+        {
+          "manual": false,
+          "name": "Sunlight",
+          "params": {},
+          "prose": "Save versus death each round or be disintegrated.",
+          "tag": "sunlight"
         }
       ],
       "ac": 2,
@@ -30012,6 +30026,13 @@
           "params": {},
           "prose": "",
           "tag": "destroying"
+        },
+        {
+          "manual": false,
+          "name": "Sunlight",
+          "params": {},
+          "prose": "Save versus death each round or be disintegrated.",
+          "tag": "sunlight"
         }
       ],
       "ac": 2,

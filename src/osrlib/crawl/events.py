@@ -149,6 +149,7 @@ __all__ = [
     "MemberWithdrewEvent",
     "MonsterDefeatedEvent",
     "MonsterEscapedEvent",
+    "MonsterDisintegratedEvent",
     "MonsterFledEvent",
     "MonstersLeftBehindEvent",
     "MonstersSpawnedEvent",
@@ -3720,6 +3721,37 @@ class HiddenStateSetEvent(Event):
     [`SetHiddenState.found`][osrlib.crawl.commands.SetHiddenState.found] set it."""
 
 
+class MonsterDisintegratedEvent(Event):
+    """Sunlight destroyed a monster, such as a vampire that failed its save versus death in daylight.
+
+    The vampire's page in the OSE SRD says "Sunlight: Save versus death each round or be disintegrated." Once each
+    round that a monster with a non-manual `sunlight` ability spends in an open encounter or battle on a level lit by
+    daylight, it saves versus death, at the end of the round, before the clock moves on. On a failed save this event
+    comes after the save's [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], and the death's
+    events follow it, at `combat.death.permanent`. The monster counts as slain: when the encounter ends, it gets a
+    [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] and its experience, as any slain monster
+    does, and a keyed area doesn't keep it among its survivors. Its "At 0hp" escape to gaseous form doesn't apply,
+    because disintegration isn't the loss of hit points.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.monster.disintegrated"})
+    """The only message code this event uses."""
+
+    event_type: Literal["monster_disintegrated"] = "monster_disintegrated"
+    """The event type, `monster_disintegrated`, which identifies this class in serialized form."""
+    code: str = "battle.monster.disintegrated"
+    """The message code, always `battle.monster.disintegrated`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the monster crumble in the sunlight."""
+    monster_id: str
+    """The monster destroyed, by its session id, as the group's
+    [`members`][osrlib.crawl.views.EncounterGroupView.members] list it."""
+    group_id: str
+    """The encounter group the monster was in."""
+    cause: Literal["sunlight"] = "sunlight"
+    """What destroyed it: `"sunlight"`."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3798,6 +3830,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     HiddenStateSetEvent,
     AreaResolvedEvent,
     ParleyUnansweredEvent,
+    MonsterDisintegratedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

@@ -842,6 +842,8 @@ class MonsterAbility(_Model):
       thrown, such as the cyclops's -2 for "limited depth perception".
     - `"hate_the_sun"`, for the −1 to an orc's or a goblin's attack rolls on a level lit by daylight, or in the
       light of the cleric's *continual light*.
+    - `"sunlight"`, for the vampire's save versus death at the end of each round of an encounter or a battle on a
+      level lit by daylight, which destroys it when it fails.
     - `"surprise"`, when its `params` have `meets_gaze`. Every character the monster surprises
       is then affected by its gaze, as with a basilisk.
     - `"initiative"`, at the start of each round. `place` gives the group a place in the order that

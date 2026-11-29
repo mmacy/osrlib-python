@@ -477,6 +477,7 @@ from osrlib.crawl.events import (
     HitEffectDueEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
+    MonsterDisintegratedEvent,
     MonsterEscapedEvent,
     MonsterFledEvent,
     MonstersLeftBehindEvent,
@@ -3521,7 +3522,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     if monsters_free_round:
         events.extend(_monster_block(session, free_round=True))
         state.round += 1
-        events.extend(session.advance_rounds(1))
+        events.extend(_round_passes(session))
         events.extend(_ranks_check(session))
         end_events = _check_ends(session, party_retreating=False)
         if end_events is not None:
@@ -5622,7 +5623,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
 
     if session.battle is not None:
         state.fired_last_round = fired_this_round
-        events.extend(session.advance_rounds(1))
+        events.extend(_round_passes(session))
         _note_damage(session, events[tail:])
         # A member who can't act, or is confused, at the end of the round stops hiding.
         for member_id in list(state.hiding):
@@ -5636,6 +5637,46 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     _end_averting(averting)
     session._monster_turns = None
     return [], events
+
+
+def _round_passes(session) -> list[Event]:
+    """End one round of an encounter or a battle: the sunlight's saves, then the clock's round.
+
+    Every place a round of an open encounter or battle ends goes through here: a battle round, the monsters' free
+    round, an encounter round, a turning attempt's round, and a pursuit round. So a monster that sunlight destroys
+    saves exactly once a round, whatever the round's shape and whether its group acts in it.
+    """
+    return [*_sunlight_saves(session), *session.advance_rounds(1)]
+
+
+def _sunlight_saves(session) -> list[Event]:
+    """Roll the save versus death of each monster in the open encounter that sunlight destroys, on a daylit level.
+
+    A monster takes the save when its template has a `sunlight` ability that isn't manual, it's alive, and its group
+    hasn't left the encounter. The OSE SRD's vampire: "Sunlight: Save versus death each round or be disintegrated."
+    The saves draw from the combat stream, in the order of the encounter's groups and their members, and only while
+    the party stands on a level lit by daylight. A failed save destroys the monster for good, with a
+    `MonsterDisintegratedEvent` before the death's events. Everything else draws nothing.
+    """
+    state = session.encounter
+    if state is None or not _party_location._daylight(session):
+        return []
+    events: list[Event] = []
+    for group in state.groups:
+        if group.fled:
+            continue
+        for monster_id in group.monster_ids:
+            monster = session.combatant(monster_id)
+            template = getattr(monster, "template", None)
+            ability = template.ability("sunlight") if template is not None else None
+            if ability is None or ability.manual or has_condition(monster, Condition.DEAD):
+                continue
+            save = saving_throw(monster, SaveCategory.DEATH, stream=session.streams.get(COMBAT_STREAM))
+            events.extend(save.events)
+            if not save.passed:
+                events.append(MonsterDisintegratedEvent(monster_id=monster_id, group_id=group.id))
+                events.extend(kill(monster, permanent=True))
+    return events
 
 
 class _MonsterTurns:
