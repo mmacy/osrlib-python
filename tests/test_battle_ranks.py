@@ -15,10 +15,20 @@ import pytest
 
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
+from osrlib.core.items import MagicItemInstance
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl import battle as battle_module
 from osrlib.crawl.battle import BattleRoundPreview, preview_battle_round
-from osrlib.crawl.commands import EngageBattle, EnterDungeon, ResolveBattleRound, SessionMode, SpawnMonsters
+from osrlib.crawl.commands import (
+    EngageBattle,
+    EnterDungeon,
+    EquipItem,
+    GrantItem,
+    ResolveBattleRound,
+    SessionMode,
+    SpawnMonsters,
+    UseItem,
+)
 from osrlib.crawl.events import (
     BattleStartedEvent,
     EncounterGroupJoinedEvent,
@@ -640,7 +650,14 @@ def sweep_battle(seed: int):
     """
     members = [character(name, class_id, level=1, hp=3 + seed % 4) for name, class_id in (HILD, OSRIC, NIM, WREN)]
     game = GameSession.new(Party(members=members), hall() if seed % 2 else corridor(), seed=seed)
+    # Hild wields a flaming sword and Osric a sword +1, light, whose commands light the battle (#556). Every third
+    # seed has Hild's lit before the battle.
+    for member, sword in ((members[0], "sword_plus_1_flaming"), (members[1], "sword_plus_1_light")):
+        assert game.execute(GrantItem(character_id=member.id, item_id=sword)).accepted
+        assert game.execute(EquipItem(character_id=member.id, item_id=_sword_id(member))).accepted
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
+    if seed % 3 == 0:
+        assert game.execute(UseItem(character_id=members[0].id, item_id=_sword_id(members[0]))).accepted
     result = game.execute(
         SpawnMonsters(template_id="goblin", count_fixed=2 + seed % 3, distance_feet=5 + seed % 4 * 10)
     )
@@ -650,6 +667,13 @@ def sweep_battle(seed: int):
     if game.mode is SessionMode.ENCOUNTER:
         events.extend(game.execute(EngageBattle()).events)
     return (game, events) if game.mode is SessionMode.BATTLE else None
+
+
+def _sword_id(member) -> str | None:
+    """The instance id of the magic sword a member carries, or None."""
+    return next(
+        (item.instance_id for item in member.inventory.all_instances() if isinstance(item, MagicItemInstance)), None
+    )
 
 
 def built_from(events) -> Board:
@@ -662,12 +686,16 @@ def built_from(events) -> Board:
 
 
 def sweep_plan(game, seed: int, round_number: int) -> list:
-    """A mix of declarations that changes with the seed and the round: holds, closes, attacks, and withdrawals."""
+    """A mix of declarations that changes with the seed and the round: holds, closes, attacks, withdrawals, and a
+    sword's command, which lights it or puts it out."""
     target = next(group.id for group in game.encounter.groups if not group.fled)
     plan = []
     for index, member_id in enumerate(able(game)):
-        choice = (seed + round_number + index) % 4
-        if choice == 1:
+        choice = (seed + round_number + index) % 5
+        sword = _sword_id(game.member(member_id))
+        if choice == 4 and sword is not None:
+            plan.append(declare(member_id, "use_item", item_id=sword))
+        elif choice == 1:
             plan.append(declare(member_id, "attack", target_group_id=target, move="close"))
         elif choice == 2:
             plan.append(declare(member_id, "move", move="close", target_group_id=target))
@@ -732,6 +760,7 @@ class TestTheEventsStateEveryChangeOfRankAndDistance:
         rounds = 0
         changes = 0
         openings = 0
+        commands = 0
         for seed in SWEEP_SEEDS:
             opened = sweep_battle(seed)
             if opened is None:
@@ -753,8 +782,10 @@ class TestTheEventsStateEveryChangeOfRankAndDistance:
                 for event in result.events:
                     board.apply(event)
                 changes += sum(isinstance(event, PartyRanksChangedEvent) for event in result.events)
+                commands += sum(event.code.startswith("exploration.light.") for event in result.events)
                 assert as_board(board) == as_view(encounter(game)), (seed, round_number)
                 rounds += 1
         assert rounds >= 40 and openings >= 20, "precondition: the sweep played enough battles and rounds"
         assert changes > 0, "precondition: some rounds changed the ranks without a move"
+        assert commands > 0, "precondition: some rounds lit a sword or put one out"
         assert len(seen) > 100, "precondition: the checks saw many arrangements"
