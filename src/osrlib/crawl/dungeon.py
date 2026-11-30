@@ -981,8 +981,9 @@ class TrapSpec(_Model):
     [`Search`][osrlib.crawl.commands.Search] or a referee's [`SetTrapState`][osrlib.crawl.commands.SetTrapState]
     disarms or springs it. Once it has gone off, the party knows it is there, so the player view shows its
     `trap_state` as `"sprung"`, as it does for a trap that doesn't reset. The party can still search for it,
-    and a found room trap never springs, whether or not it resets. The default, `False`, is a trap that
-    springs once.
+    and a found room trap never springs, whether or not it resets. A trap rolls at most once in one command, so a
+    resetting trap whose chute lands the party back in its own area springs once for that command. The default,
+    `False`, is a trap that springs once.
 
     Only a room trap can reset. The party empties a cache the first time it opens it, so a treasure trap
     has no next opening to spring on, and a treasure trap with `resets` set is refused. The player view

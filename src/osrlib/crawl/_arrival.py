@@ -121,10 +121,18 @@ def _spring_check(
     again at the next trigger and the player view still knows the party saw it go off. The players see it spring, so
     what they believed about it gives way to what it is.
 
+    A trap rolls at most once in a command. A chute's arrival runs the arrival checks again, so a resetting trap whose
+    chute lands in its own area, or two whose chutes land in each other's areas, would otherwise spring without end.
+    A trap that has rolled in the command rolls nothing more, draws nothing, and reports that it didn't spring.
+
     Returns the events, whether the trap sprang, and whether its effect moved the party (a chute), which is true even
     when the chute lands on the cell the party stood on.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
+
+    if trap_ref in session._rolled_traps:
+        return [], False, False
+    session._rolled_traps.add(trap_ref)
 
     chance = trap.chance_in_six
     check = detection_check(chance, stream=session.streams.get(EXPLORATION_STREAM))

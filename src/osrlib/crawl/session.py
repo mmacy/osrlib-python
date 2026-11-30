@@ -834,6 +834,9 @@ class GameSession:
         self._monster_turns: Any = None
         # The members whose battle declaration this round names a living creature (see `battle._named_fizzle_reason`).
         self._struck_alive: frozenset[str] = frozenset()
+        # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
+        # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
+        self._rolled_traps: set[str] = set()
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See
@@ -1460,6 +1463,7 @@ class GameSession:
             from osrlib.crawl import battle
 
             ranks_before = battle._current_rank_fields(self)
+        self._rolled_traps = set()
         rejections, events = handler(self, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
