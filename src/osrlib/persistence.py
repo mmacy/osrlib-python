@@ -572,6 +572,20 @@ class _SavePayload(_Model):
     """The events, when the save includes them. The load checks each entry."""
 
 
+def _restore_morale_checks_held(session: GameSession) -> None:
+    """Copy the checks each group held from a save's open battle into the group, for a save from 2.18.0 or before.
+
+    A save that this osrlib wrote has the same counts in both places, so the copy changes nothing for it.
+    """
+    if session.encounter is None or session.battle is None:
+        return
+    passed = session.battle.morale.passed
+    for group in session.encounter.groups:
+        held = min(passed.get(group.id, 0), 2)
+        if held > group.morale_checks_held:
+            group.morale_checks_held = held
+
+
 def load_game(document: Mapping[str, object]) -> GameSession:
     """Restore a session from a save document.
 
@@ -616,6 +630,11 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     light burns on its holder until it runs out and lights the party as before, but it never moves with another
     item, never goes out with one, and never counts against a lantern the member carries, so that lantern can still
     be lit.
+
+    Up to 2.18.0, the morale checks a monster group had held lived only in the open battle's
+    [`BattleState.morale`][osrlib.crawl.battle.BattleState.morale]. The call copies each group's count from there into
+    [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held] as it loads, so a
+    group that held two checks keeps fighting after the battle ends and in a later battle of the same encounter.
 
     A newer osrlib can add event types and message codes within the same schema version. The
     call keeps an event as a dict when this osrlib doesn't define its type, or defines the type
@@ -769,6 +788,7 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             # A chase saved before groups kept their distances in step with it resumes from the gap.
             _restore_chase_distances(session.encounter)
         session.battle = saved.battle
+        _restore_morale_checks_held(session)
         problems = _open_state_problems(session)
         if problems:
             raise ContentValidationError("save mode failed validation:\n" + "\n".join(problems))

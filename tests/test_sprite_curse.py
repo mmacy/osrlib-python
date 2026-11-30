@@ -195,25 +195,32 @@ class TestAPolicyOfYourOwn:
         assert after_spells == after_nothing
 
     def test_a_confused_sprite_attacks_no_one(self):
-        session, sprites = _sprites(5, distance=5)
-        # Every behaviour roll attacks the party, and the sprites never re-save.
-        confusion = EffectDefinition(
-            kind="confusion",
-            condition=Condition.CONFUSED,
-            permanent=True,
-            params={
-                "behaviour_dice": "1d6",
-                "behaviour_table": ("1-6:attack_caster_group",),
-                "resave_category": "spells",
-                "resave_hd_min_count": 99,
-            },
-        )
-        for monster_id in sprites.monster_ids:
-            attach(session, confusion, monster_id)
-        for _ in range(6):
-            events = _round(session)
+        def play(behaviour):
+            session, sprites = _sprites(5, distance=5)
+            # Every behaviour roll comes out as `behaviour`, and the sprites never re-save.
+            confusion = EffectDefinition(
+                kind="confusion",
+                condition=Condition.CONFUSED,
+                permanent=True,
+                params={
+                    "behaviour_dice": "1d6",
+                    "behaviour_table": (f"1-6:{behaviour}",),
+                    "resave_category": "spells",
+                    "resave_hd_min_count": 99,
+                },
+            )
+            for monster_id in sprites.monster_ids:
+                attach(session, confusion, monster_id)
+            rounds = [_round(session) for _ in range(6)]
+            return rounds, save_game(session)["payload"]["rng_streams"]
+
+        attacking, attacking_streams = play("attack_caster_group")
+        for events in attacking:
             assert not [event for event in events if isinstance(event, AttackRolledEvent)]
             assert _curses(events) == []
+        # A sprite that rolls an attack picks no target, so it draws as one that rolls to do nothing.
+        _, idle_streams = play("no_action")
+        assert attacking_streams == idle_streams
 
     def test_a_curse_at_an_invisible_member_is_skipped(self):
         session, sprites = _sprites(5)

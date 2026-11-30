@@ -3679,12 +3679,10 @@ def _flee_if_unwilling(session, group) -> list[Event]:
     The group runs as it enters the battle: when the battle starts, or when a referee's spawn adds
     it to a battle that's already running, and at once when a referee's ruling sets its score to 2 during a battle.
     It gets away at once, so the `MonsterEscapedEvent` comes right after its `MonsterFledEvent`. A group that has held
-    two morale checks in the battle stays, because the SRD says "If a monster makes two successful morale checks in
-    an encounter, it will fight until killed".
+    two morale checks in the encounter stays (see `_held_twice`), because the SRD says "If a monster makes two
+    successful morale checks in an encounter, it will fight until killed".
     """
-    if group.fled or _group_morale_score(session, group) != 2:
-        return []
-    if session.battle is not None and session.battle.morale.passed.get(group.id, 0) >= 2:
+    if group.fled or _group_morale_score(session, group) != 2 or _held_twice(group):
         return []
     group.fled = True
     fields = _group_fields(session, group)
@@ -7424,19 +7422,20 @@ def _named_or_default_ready(
 ) -> _Ready | None:
     """Return what a hasted monster's or NPC adventurer's second `melee`, `shoot`, or `npc_shoot` needs, or None.
 
-    The second attack goes to the action's `target_id` while `_ready` still accepts it. Otherwise it goes to the
-    default target: the first member, in marching order, whom the built-in policies would let the attacker pick for
-    that kind of action and whom `_ready` accepts for the same action. For a `melee`, the candidates are the members
-    in the group's reach, or in `retreat_reach` for it, that no ward bars the attacker from, narrowed as
-    `ScriptedPolicy` narrows them for a monster (`_preferred_targets`) or as `NpcPartyPolicy` does for an NPC
-    adventurer (`_passing_over_statues`). For a `shoot` or an `npc_shoot`, they are the first row toward the group
-    that it can see. Both pass over a hiding member whose roll passed, as `_passing_over_hidden` says. That is the
-    rule a hasted party member's second swing follows through `_named_or_default`. None means nobody can take the
-    attack, or the attacker can't make it. The call reads state and takes no draw.
+    The second attack goes to the action's `target_id` while `_ready` still accepts it and, for a monster's `melee`,
+    while `ScriptedPolicy` would still pick it. Otherwise it goes to the default target: the first member, in marching
+    order, whom the built-in policies would let the attacker pick for that kind of action and whom `_ready` accepts
+    for the same action. For a `melee`, the candidates are the members in the group's reach, or in `retreat_reach`
+    for it, that no ward bars the attacker from, narrowed as `ScriptedPolicy` narrows them for a monster
+    (`_preferred_targets`) or as `NpcPartyPolicy` does for an NPC adventurer (`_passing_over_statues`). So a monster
+    turns from a member it has just turned to stone while another member is in reach, and a ghoul or a thoul turns
+    from a member it has just paralysed, as the Ghoul page says: "After paralysing a target, ghouls will attack
+    others". For a `shoot` or an `npc_shoot`, the candidates are the first row toward the group that it can see.
+    Both pass over a hiding member whose roll passed, as `_passing_over_hidden` says. That is the rule a hasted party
+    member's second swing follows through `_named_or_default`. None means nobody can take the attack, or the
+    attacker can't make it. The call reads state and takes no draw.
     """
     ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
-    if ready is not None:
-        return ready
     actor = session.combatant(action.monster_id)
     if actor is None:
         return None
@@ -7447,6 +7446,9 @@ def _named_or_default_ready(
         reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
         if isinstance(actor, MonsterInstance):
             candidates = _preferred_targets(actor, reachable)
+            passed_over = {member.id for member in reachable} - {member.id for member in candidates}
+            if ready is not None and ready.target.id in passed_over:
+                ready = None  # the policy would turn from this member to another in reach
         else:
             candidates = _passing_over_statues(reachable)
     else:
@@ -7454,6 +7456,8 @@ def _named_or_default_ready(
             member for member in _first_row_seen(session, group, placement) if not has_condition(member, Condition.DEAD)
         ]
         candidates = _passing_over_hidden(session, row)
+    if ready is not None:
+        return ready
     for member in candidates:
         if member.id == action.target_id:
             continue
@@ -8132,6 +8136,18 @@ def _note_side_triggers(session, group) -> None:
         state.morale_acted[group.id] = held
 
 
+def _held_twice(group) -> bool:
+    """Whether a group has held two morale checks in this encounter, so it fights until killed.
+
+    The OSE SRD says "If a monster makes two successful morale checks in an encounter, it will fight until killed".
+    The count is [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held],
+    which lasts for the whole encounter, so it holds in every battle with the group and in a chase between them. Such
+    a group makes no further check, and a morale score of 2 doesn't send it away or stop it pursuing. The call draws
+    nothing.
+    """
+    return group.morale_checks_held >= 2
+
+
 def _inherit_morale(session, source, group) -> None:
     """Give a group that splits off `source` the morale record of `source`: the triggers checked and the checks held.
 
@@ -8140,6 +8156,7 @@ def _inherit_morale(session, source, group) -> None:
     `source` too (see `EncounterGroup.morale_ruling`).
     """
     group.morale_ruling = source.morale_ruling
+    group.morale_checks_held = source.morale_checks_held
     state = session.battle
     if state is None:
         return
@@ -8281,6 +8298,10 @@ def _morale_score_now(session, group, fire_damaged) -> int:
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
 
+    The tracker starts each battle from the checks the group has held in the encounter
+    (`EncounterGroup.morale_checks_held`), and each check it counts goes back to that field, so a group that held two
+    checks in an earlier battle of the same encounter makes no check (see `_held_twice`).
+
     The triggers are the monster side's, counted over every group in the encounter (see `_side_members`), and each
     group checks once for each trigger with its own morale score and modifier. A group with no member awake, or one
     that's running, checks later, as below.
@@ -8314,9 +8335,13 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         effective = _morale_score_now(session, group, fire_damaged)
         first = session.combatant(group.monster_ids[0])
         modifier = morale_modifier(first)
+        if group.morale_checks_held > state.morale.passed.get(group.id, 0):
+            # The group held these checks in an earlier battle of the same encounter.
+            state.morale.passed[group.id] = group.morale_checks_held
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))
         if result is None:
             continue
+        group.morale_checks_held = state.morale.passed.get(group.id, 0)
         events.extend(result.events)
         if not result.held:
             group.fleeing = True

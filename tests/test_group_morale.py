@@ -462,18 +462,6 @@ class TestTheRefereesRuling:
         engaged = session.execute(EngageBattle())
         assert "battle.side.fled" in [event.code for event in engaged.events]
 
-    def test_two_held_checks_still_end_the_checking(self):
-        session, goblins = self._spawned(count=6)
-        assert session.execute(SetGroupMorale(group_id=goblins.id, score=11)).accepted
-        session.battle.morale.passed[goblins.id] = 2
-        assert session.execute(SetGroupMorale(group_id=goblins.id, score=3)).accepted
-        kill(session.combatant(goblins.monster_ids[0]))
-        events = _round(session)
-        assert not goblins.fleeing
-        assert all(
-            event.held for event in events if event.code.startswith("combat.morale.") and event.subject == goblins.id
-        )
-
     def test_a_group_that_splits_off_keeps_the_ruling(self):
         from osrlib.core.effects import EffectDefinition
         from positions_fixtures import attach
@@ -597,15 +585,129 @@ def test_every_alternate_condition_in_the_data_is_decided_by_a_fact():
     assert conditions == decided
 
 
-class TestReviewFindings:
-    def test_a_ruling_of_2_leaves_a_group_that_held_two_checks(self):
-        session = _keyed_session([KeyedMonster(template_id="goblin", count_fixed=6)])
-        (goblins,) = session.encounter.groups
-        session.battle.morale.passed[goblins.id] = 2
-        result = session.execute(SetGroupMorale(group_id=goblins.id, score=2))
-        assert [event.code for event in result.events] == ["battle.morale.ruled"]
-        assert not goblins.fled
+SAVE_2_18_0_HELD_TWO = Path(__file__).parent / "saves" / "wolves_held_two_2.18.0.json"
+"""A battle in which eight wolves have held two morale checks, saved by osrlib 2.18.0 from the `v2.18.0` tag."""
 
+
+def _morale_checks(events, group) -> list:
+    return [event for event in events if event.code.startswith("combat.morale.") and event.subject == group.id]
+
+
+def _wolves_that_held_two_checks():
+    """A battle in which eight wolves on 1 hit point hold two morale checks through play, as two fighters cut them down.
+
+    The battle starts at 5', so the side's first death and then half the side incapacitated each make the pack check.
+    """
+    from test_battle import hold_all
+    from test_pursuit_rates import battle
+
+    session = battle(1, ("normal_wolf", 8), distance=5)
+    for member in session.party.members:
+        member.max_hp = member.current_hp = 900
+    (wolves,) = session.encounter.groups
+    for monster_id in wolves.monster_ids:
+        session.combatant(monster_id).current_hp = 1
+    attackers = session.party.members[:2]
+    for _ in range(12):
+        if wolves.morale_checks_held == 2:
+            return session, wolves
+        assert session.mode is SessionMode.BATTLE and not wolves.fleeing, "precondition: the wolves hold"
+        attacks = tuple(
+            BattleDeclaration(character_id=member.id, action="attack", target_group_id=wolves.id)
+            for member in attackers
+        )
+        assert session.execute(ResolveBattleRound(declarations=hold_all(session, extra=attacks))).accepted
+    raise AssertionError("precondition: the wolves hold two checks")
+
+
+def _retreat_into_a_chase(session, group):
+    from test_pursuit_rates import retreat
+
+    assert session.execute(retreat(session)).accepted
+    assert session.encounter is not None and session.encounter.pursuit is not None, "precondition: a chase"
+    assert group.id in session.encounter.pursuit.pursuer_ids, "precondition: the group chases"
+
+
+class TestTwoHeldChecks:
+    """ "If a monster makes two successful morale checks in an encounter, it will fight until killed"."""
+
+    def test_the_count_is_on_the_group(self):
+        session, wolves = _wolves_that_held_two_checks()
+        assert session.battle.morale.passed[wolves.id] == 2
+
+    def test_a_ruling_of_2_leaves_a_group_that_held_two_checks(self):
+        session, wolves = _wolves_that_held_two_checks()
+        result = session.execute(SetGroupMorale(group_id=wolves.id, score=2))
+        assert [event.code for event in result.events] == ["battle.morale.ruled"]
+        assert not wolves.fled
+
+    def test_a_ruling_makes_no_further_check(self):
+        session, wolves = _wolves_that_held_two_checks()
+        assert session.execute(SetGroupMorale(group_id=wolves.id, score=3)).accepted
+        living = [monster_id for monster_id in wolves.monster_ids if session.combatant(monster_id).current_hp > 0]
+        kill(session.combatant(living[0]))
+        assert _morale_checks(_round(session), wolves) == []
+        assert not wolves.fleeing
+
+    def test_the_count_lasts_into_the_next_battle_of_the_encounter(self):
+        session, wolves = _wolves_that_held_two_checks()
+        _retreat_into_a_chase(session, wolves)
+        assert wolves.morale_checks_held == 2
+        assert session.execute(EngageBattle()).accepted
+        # The side's first death and half the side incapacitated hold again in the new battle, and the pack makes no
+        # check for them.
+        assert _morale_checks(_round(session), wolves) == []
+        assert session.battle.morale.passed[wolves.id] == 2
+
+    def test_a_ruling_of_2_in_the_chase_neither_stops_the_chase_nor_sends_them_off(self):
+        from osrlib.crawl.commands import Wait
+
+        session, wolves = _wolves_that_held_two_checks()
+        _retreat_into_a_chase(session, wolves)
+        assert session.execute(SetGroupMorale(group_id=wolves.id, score=2)).accepted
+        assert "encounter.pursuit.escaped" not in [event.code for event in session.execute(Wait()).events]
+        if session.mode is SessionMode.ENCOUNTER:
+            engaged = session.execute(EngageBattle())
+            assert engaged.accepted
+            assert "battle.side.fled" not in [event.code for event in engaged.events]
+        assert not wolves.fled
+
+    def test_a_group_that_splits_off_keeps_the_count(self):
+        from osrlib.core.effects import Condition, EffectDefinition
+        from positions_fixtures import attach
+
+        session, wolves = _wolves_that_held_two_checks()
+        living = [monster_id for monster_id in wolves.monster_ids if session.combatant(monster_id).current_hp > 0]
+        fear = EffectDefinition(kind="probe_fear", condition=Condition.AFRAID, duration_unit="round", duration_amount=1)
+        attach(session, fear, living[0])
+        _round(session)
+        (runners,) = [group for group in session.encounter.groups if living[0] in group.monster_ids]
+        assert runners.id != wolves.id
+        assert runners.morale_checks_held == 2
+
+    def test_the_count_survives_a_save(self):
+        session, wolves = _wolves_that_held_two_checks()
+        restored = load_game(save_game(session))
+        assert restored.encounter.groups[0].morale_checks_held == 2
+
+    def test_a_save_from_2_18_0_keeps_its_count(self):
+        document = json.loads(SAVE_2_18_0_HELD_TWO.read_text(encoding="utf-8"))
+        assert "morale_checks_held" not in json.dumps(document)
+        session = load_game(document)
+        (wolves,) = session.encounter.groups
+        assert wolves.morale_checks_held == 2
+        assert save_game(load_game(save_game(session))) == save_game(session)
+        _retreat_into_a_chase(session, wolves)
+        assert session.execute(EngageBattle()).accepted
+        assert _morale_checks(_round(session), wolves) == []
+
+    def test_a_new_group_has_held_none(self):
+        session, _ = _wolves_that_held_two_checks()
+        assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30)).accepted
+        assert session.encounter.groups[-1].morale_checks_held == 0
+
+
+class TestRunningLeaders:
     def test_an_afraid_leader_leads_no_longer(self):
         from osrlib.core.effects import Condition, EffectDefinition
         from positions_fixtures import attach
@@ -630,6 +732,8 @@ class TestReviewFindings:
         with pytest.raises(ValidationError):
             KeyedMonster(template_id="orc", count_fixed=1, leader_line=True)
 
+
+class TestMorale2AndPursuit:
     def test_a_group_ruled_to_2_stops_chasing(self):
         from osrlib.crawl.commands import Evade, Wait
         from test_pursuit_rates import encounter
@@ -637,8 +741,8 @@ class TestReviewFindings:
         session = encounter(3, ("normal_wolf", 2), distance=200)
         (wolves,) = session.encounter.groups
         session.execute(Evade(drop="none"))
-        if session.encounter is None or session.encounter.pursuit is None:
-            pytest.skip("precondition: the wolves chase")
+        assert session.encounter is not None and session.encounter.pursuit is not None, "precondition: the wolves chase"
+        assert wolves.id in session.encounter.pursuit.pursuer_ids
         assert session.execute(SetGroupMorale(group_id=wolves.id, score=2)).accepted
         codes = [event.code for event in session.execute(Wait()).events]
         assert "encounter.pursuit.escaped" in codes

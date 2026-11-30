@@ -6,7 +6,7 @@ every attack of the monster's routine, and *haste* on a monster doubles its atta
 "Subjects may make double the normal number of attacks per round".
 """
 
-from osrlib.core.effects import ActiveCondition, Condition
+from osrlib.core.effects import ActiveCondition, Condition, has_condition
 from osrlib.core.events import AttackRolledEvent
 from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SpawnMonsters
@@ -335,3 +335,31 @@ class TestHaste:
         )
         attacks = _attacks_by(_round(session).events, ogre)
         assert [attack.defender_id for attack in attacks] == [first.id, first.id]
+
+    def _second_routine_after(self, template_id, seed, condition):
+        """Play a hasted monster's melee at the first member until a round leaves that member with `condition`.
+
+        Returns the member, and the monster's attacks of that round split into its first routine and the rest.
+        """
+        session, group, monster = self._hasted(template_id, distance=5, seed=seed)
+        first = session.party.members[0]
+        session.action_policies[group.id] = _Fixed(
+            lambda s, g: [MonsterAction(monster_id=monster, kind="melee", target_id=first.id)]
+        )
+        routine = sum(attack.count for attack in session.combatant(monster).template.attacks[0].attacks)
+        for _ in range(6):
+            attacks = _attacks_by(_round(session).events, monster)
+            if has_condition(first, condition):
+                return first, attacks[:routine], attacks[routine:]
+        raise AssertionError("precondition: the first member gets the condition")
+
+    def test_a_hasted_ghouls_second_routine_turns_from_the_member_it_paralysed(self):
+        # The Ghoul page: "After paralysing a target, ghouls will attack others".
+        first, routine, rest = self._second_routine_after("ghoul", 1, Condition.PARALYSED)
+        assert [attack.defender_id for attack in routine] == [first.id] * len(routine)
+        assert rest and all(attack.defender_id != first.id for attack in rest)
+
+    def test_a_hasted_petrifiers_second_attack_turns_from_the_member_it_turned_to_stone(self):
+        first, routine, rest = self._second_routine_after("cockatrice", 3, Condition.PETRIFIED)
+        assert [attack.defender_id for attack in routine] == [first.id]
+        assert rest and all(attack.defender_id != first.id for attack in rest)
