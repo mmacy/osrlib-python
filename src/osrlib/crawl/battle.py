@@ -5025,7 +5025,7 @@ def _validate_magic_item_declaration(
     if category is MagicItemCategory.POTION:
         return _drinker(session, declaration, member, instance, placement)[1]
     if category is MagicItemCategory.SCROLL:
-        # The light and a spent scroll.
+        # The reader's blindness, the light, and a spent scroll.
         rejections = _magic_items._scroll_read_rejections(session, member, instance, template)
         if rejections:
             return rejections

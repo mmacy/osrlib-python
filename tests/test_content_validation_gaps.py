@@ -139,7 +139,9 @@ def test_a_content_packs_disguise_that_names_a_bundled_monster_passes():
     shifter = doppelganger.model_copy(update={"id": "pack_shifter", "appears_as": "pack_villager"})
     entry = ContentPackEntry(id="vault", name="Vault")
 
-    assert validate_content_pack(pack_with(entry, monsters=(villager, shifter)), load_monsters(), load_equipment()) == ()
+    assert (
+        validate_content_pack(pack_with(entry, monsters=(villager, shifter)), load_monsters(), load_equipment()) == ()
+    )
 
 
 # ---------------------------------------------------------------------- a trap's chute (item 3)

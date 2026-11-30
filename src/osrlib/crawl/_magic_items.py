@@ -584,13 +584,19 @@ def _scroll_read_rejections(session, member, instance: MagicItemInstance, templa
     `UseItem` and a battle's `use_item` declaration both make these checks, after the member's ability to act and
     the scroll being carried, and in this order:
 
-    1. `exploration.action.requires_light` when the party has no light. Infravision doesn't suffice.
-    2. `items.scroll.spent` for a spell scroll with no spells left. Play removes a spent scroll, so only a save made
+    1. `items.scroll.reader_blind` for a member who is blind. The OSE SRD's Scrolls and Maps page says "A scroll can
+       only be used if there is enough light to read by", and a blind reader sees by no light. The cursed scroll's
+       curse comes from "looking at the baneful script", and a treasure map is read by sight too, so the refusal
+       holds for every kind of scroll.
+    2. `exploration.action.requires_light` when the party has no light. Infravision doesn't suffice.
+    3. `items.scroll.spent` for a spell scroll with no spells left. Play removes a spent scroll, so only a save made
        elsewhere holds one.
 
-    Every answer rests on the party's light or what the view lists of the scroll, so it's the same for every scroll
-    the players can't tell apart. The call reads state and takes no draw.
+    Every answer rests on the member's conditions, the party's light, or what the view lists of the scroll, so it's the
+    same for every scroll the players can't tell apart. The call reads state and takes no draw.
     """
+    if has_condition(member, Condition.BLIND):
+        return [Rejection(code="items.scroll.reader_blind", params={"character": member.id})]
     light_rejections = _requires_light(session, member, infravision_suffices=False)
     if light_rejections:
         return light_rejections
