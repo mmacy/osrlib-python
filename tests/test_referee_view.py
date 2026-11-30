@@ -5,7 +5,8 @@
 states, each as the session's own model rather than as a dict, so a front-end author reads
 `view.monsters[0].current_hp` and `view.flags["key"]` with the types the reference documents. The view's
 JSON dump is the save payload without its server-only keys, plus `feature_handles`, which the session derives
-from the handle key, so the layouts stay aligned. A view is a
+from the handle key, and `clear_member_condition_rejections`, which it works out from the party and the effects, so
+the layouts stay aligned. A view is a
 snapshot: the session moving on after the view was built changes nothing in
 it.
 """
@@ -30,8 +31,8 @@ from osrlib.persistence import session_state
 WITHHELD = ("master_seed", "rng_streams", "player_handle_key")
 """The save keys a referee view never contains."""
 
-DERIVED = ("feature_handles",)
-"""The referee view fields the save doesn't contain, because the session derives them from the handle key."""
+DERIVED = ("feature_handles", "clear_member_condition_rejections")
+"""The referee view fields the save doesn't contain, because the session works them out when it builds the view."""
 
 
 def played_session(player_handle_key: bytes | None = None) -> GameSession:

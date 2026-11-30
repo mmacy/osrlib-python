@@ -178,6 +178,7 @@ from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
+    REFEREE_CONDITIONS,
     BattleDeclaration,
     Command,
     Evade,
@@ -228,6 +229,7 @@ from osrlib.crawl.session import (
     DeprivationState,
     JournalEntry,
     QuestState,
+    _clear_member_condition_check,
 )
 
 __all__ = [
@@ -2680,10 +2682,11 @@ class RefereeView(_Model):
     each field's docstring links the model to read next. The fields are the groups
     [`session_state`][osrlib.persistence.session_state] writes, minus the master seed, the RNG stream
     positions, and the player-handle key, so `view.model_dump(mode="json")` is that save payload
-    without those keys, plus one field the save doesn't contain,
-    [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles]. The seed and stream
-    positions let a player predict every roll to come. The key lets someone reproduce and control the
-    session's opaque feature handles, so the view gives you the handles themselves instead.
+    without those keys, plus two fields the save doesn't contain, which the session works out when it
+    builds the view: [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
+    [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections].
+    The seed and stream positions let a player predict every roll to come. The key lets someone reproduce and
+    control the session's opaque feature handles, so the view gives you the handles themselves instead.
 
     The view is a snapshot of the moment it was built. The session's mutable state is copied into it,
     so later play leaves the view as it was, and editing what you find on a view changes nothing on
@@ -2812,9 +2815,33 @@ class RefereeView(_Model):
 
     Each value is the [`MapFeatureView.id`][osrlib.crawl.views.MapFeatureView.id] that the player view
     shows for the feature once the party knows it. Use it to show a referee the feature the players
-    see, and to send the same `feature_id` they do. This is the one field the save doesn't contain:
+    see, and to send the same `feature_id` they do. The save doesn't contain this field:
     the session derives each handle from the player-handle key, and neither view contains the key.
     The session removes a generated cache when the party takes it, and its entry leaves with it."""
+    clear_member_condition_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] now, for
+    each party member and each condition the member has, keyed by [`MemberView.id`][osrlib.crawl.views.MemberView.id]
+    and then by the [`Condition`][osrlib.core.effects.Condition] value, like `"paralysed"`.
+
+    Read it to offer, in a referee's form, only the conditions the command can end, and to show the reason for the
+    others. Each value is a tuple of [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and
+    `params` that a `ClearMemberCondition` of that condition on that member gets, from the same check the command
+    makes. An empty tuple means that the session accepts it and ends the effect the referee set with
+    [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition]. The code you'll meet is
+    `party.condition.not_set` with the `reason` param `other_cause`, for a condition that only another cause gives the
+    member, such as a spell, a monster, or a trap. The rules' cures end those.
+
+    A member's entry covers the conditions the member has now that the command accepts, the ones in
+    [`REFEREE_CONDITIONS`][osrlib.crawl.commands.REFEREE_CONDITIONS], in the order the member gained them. A condition
+    the command doesn't accept, such as `dead`, has no key, because constructing the command with it fails validation.
+    A condition the member doesn't have has no key either, and the command refuses it with `party.condition.not_set`
+    and the `reason` param `not_held`. When the referee set a condition and another cause gives it too, its value is
+    an empty tuple: the command ends the referee's effect, and the member keeps the condition from the other cause, as
+    the member's `conditions` show afterwards. Every member has an entry, the dead included, in marching order, and
+    the entry of a member who has none of these conditions is empty. The command is legal in every mode, so the map is
+    filled in every mode. Like `feature_handles`, this field isn't in the save: the session works it out from the
+    party and the effects when it builds the view. A `RefereeView` that osrlib 2.18.0 built validates with this map
+    empty."""
 
 
 def _masked_magic_item(instance: MagicItemInstance) -> dict:
@@ -4208,7 +4235,8 @@ def build_referee_view(session) -> RefereeView:
     Returns:
         A frozen [`RefereeView`][osrlib.crawl.views.RefereeView] of the whole session, except the
             master seed, the random streams' positions, and the player-handle key, with each
-            feature's player handle in `feature_handles`.
+            feature's player handle in `feature_handles` and what `ClearMemberCondition` would answer for
+            each member's conditions in `clear_member_condition_rejections`.
 
     Examples:
         ```python
@@ -4283,4 +4311,17 @@ def build_referee_view(session) -> RefereeView:
         command_log=tuple(session.command_log),
         event_log=tuple(deepcopy(entry) if isinstance(entry, dict) else entry for entry in session.event_log),
         feature_handles=_session_feature_handles(session),
+        clear_member_condition_rejections=_clear_member_condition_rejections(session),
     )
+
+
+def _clear_member_condition_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `clear_member_condition_rejections`, from the check `ClearMemberCondition` makes."""
+    return {
+        member.id: {
+            condition.value: tuple(_clear_member_condition_check(session, member, condition)[1])
+            for condition in dict.fromkeys(record.condition for record in member.conditions)
+            if condition in REFEREE_CONDITIONS
+        }
+        for member in session.party.members
+    }
