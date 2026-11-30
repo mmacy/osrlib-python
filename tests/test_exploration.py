@@ -1589,6 +1589,24 @@ class TestWandering:
         events, _ = exploration.wandering_check(session)
         assert events[0].chance == 1
 
+    def test_darkness_that_puts_out_the_party_light_puts_out_the_bright_light_too(self):
+        from osrlib.core.effects import EffectDefinition
+
+        session = quiet_session()
+        entered(session)
+        bright = EffectDefinition(kind="continual_light", params={"brightness": "daylight", "radius_feet": 30})
+        session.ledger.attach(
+            bright, "character-0003", clock=session.clock, allocator=session.allocator, registry=session.registry()
+        )
+        darkness = EffectDefinition(kind="darkness", params={"blocks_infravision": True})
+        session.ledger.attach(
+            darkness, "character-0001", clock=session.clock, allocator=session.allocator, registry=session.registry()
+        )
+        assert session.party_light() == (False, False)
+        assert not session.bright_light()
+        events, _ = exploration.wandering_check(session)
+        assert events[0].chance == 0
+
     def test_a_hit_spawns_from_the_level_table_and_opens_an_encounter(self):
         session = GameSession.new(build_party(), build_adventure(wandering_chance=6), seed=31)
         session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))

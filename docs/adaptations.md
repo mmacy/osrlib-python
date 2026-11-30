@@ -1082,7 +1082,7 @@ Locked by `test_vampire_sunlight.py`.
 Each level has a chance of wandering monsters, which the SRD prints as 1-in-6. osrlib adjusts that chance with these modifiers:
 
 - +1 for noise since the last check.
-- +1 for light as bright as daylight, which is the brightness of the cleric's *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes.
+- +1 for light as bright as daylight, which is the brightness of the cleric's *continual light* in osrlib's spell data. A torch or lantern flame is the baseline that the printed 1-in-6 already assumes. The +1 doesn't apply on a level lit by daylight, as [A level lit by daylight](#a-level-lit-by-daylight) describes. It doesn't apply while a darkness effect puts out the party's light either, because the bright light is out too.
 - −1 while the party hides.
 
 The cleric's and the magic-user's *continual light* differ in brightness ([#487](https://github.com/mmacy/osrlib-python/issues/487)). The cleric's page says "The magical light is as bright as full daylight (creatures that suffer attack penalties in daylight are affected).", so its effect's brightness is `"daylight"` and it adds the +1. The magic-user's page says "The magical light is sufficient for reading, but is not as bright as daylight.", so its brightness is `"reading"`, as the *light* spell's is, and it adds nothing.

@@ -2252,10 +2252,19 @@ class GameSession:
         [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), the page
         that lists where osrlib settles an ambiguous rule or supplies a default.
 
+        A darkness effect that puts out the party's light, as
+        [`party_light`][osrlib.crawl.session.GameSession.party_light] decides, puts this light out too.
+
         Returns:
-            True when a living member has a light effect whose brightness is daylight.
+            True when a living member has a light effect whose brightness is daylight and no darkness
+                effect has put the party's light out.
         """
         living_ids = {member.id for member in self.party.living_members()}
+        if any(
+            effect.target_ref in living_ids and effect.definition.kind in DARKNESS_EFFECT_KINDS
+            for effect in self.ledger.effects
+        ):
+            return False
         return any(
             effect.target_ref in living_ids
             and effect.definition.kind in LIGHT_EFFECT_KINDS
