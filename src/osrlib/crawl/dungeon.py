@@ -1822,7 +1822,7 @@ class LevelSpec(_Model):
         wandering: The wandering-monster check.
         entrance: Where the party arrives from town.
         guidance: Instructions for a narrator that uses a language model.
-        light: Whether the level is dark or lit by daylight.
+        light: Whether the level is dark, lit by daylight, or open to the sky.
 
     Examples:
         ```python
@@ -1898,12 +1898,19 @@ class LevelSpec(_Model):
     osrlib never reads it, no event includes it, and no rule depends on it. To use it, read it from
     the adventure document. The player view doesn't include it, so treat it like an area's
     description, and don't show it to a player as written."""
-    light: Literal["dark", "daylight"] = "dark"
+    light: Literal["dark", "daylight", "open_sky"] = "dark"
     """How the level is lit: `"dark"`, the default, for a dungeon where the party sees only by the light it
-    carries, or `"daylight"` for a place open to the sky, such as a hillside or a ruined courtyard by day.
+    carries, `"daylight"` for a place lit by daylight at every hour, or `"open_sky"` for a place open to the sky,
+    such as a hillside or a ruined courtyard, which is lit by daylight by day and dark by night. Day is the hours from
+    the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] up to its
+    [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], as
+    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. When dawn or dusk comes while the
+    party stands on an `"open_sky"` level, a [`LightEvent`][osrlib.crawl.events.LightEvent] at
+    `exploration.light.dawn` or `exploration.light.dusk` reports it to the players. At night an `"open_sky"` level
+    plays as a `"dark"` one.
 
     The OSE SRD's light rules assume the dark: "Characters will usually want to bring a source of light
-    with them on underground expeditions." On a `"daylight"` level the session reads them like this:
+    with them on underground expeditions." On a level lit by daylight the session reads them like this:
 
     - The party counts as lit without a torch, as
       [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] reports, so its members can
@@ -1915,6 +1922,8 @@ class LevelSpec(_Model):
     - A torch or a lantern still burns down when it's lit.
     - In a battle, every monster group is lit, and orcs and goblins take −1 on their attack rolls, from their
       "Hate the sun: -1 to-hit in full daylight."
+    - A vampire saves versus death at the end of each round of an encounter or a battle, from its "Sunlight: Save
+      versus death each round or be disintegrated.", and a failed save destroys it.
 
     The player view shows it as [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light],
     because the players can see the sky."""

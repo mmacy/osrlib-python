@@ -103,6 +103,7 @@ The commands, grouped by what the party is doing:
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
 - Referee commands: [`GrantItem`][osrlib.crawl.commands.GrantItem],
   [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
+  [`GrantValuable`][osrlib.crawl.commands.GrantValuable],
   [`RemoveItem`][osrlib.crawl.commands.RemoveItem],
   [`RemoveCoins`][osrlib.crawl.commands.RemoveCoins],
   [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure],
@@ -193,7 +194,7 @@ from pydantic import ConfigDict, Field, StrictInt, TypeAdapter, ValidationError,
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, TimeUnit
-from osrlib.core.dice import parse
+from osrlib.core.dice import _highest_total, parse
 from osrlib.core.effects import Condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -237,6 +238,7 @@ __all__ = [
     "GiveItems",
     "GrantCoins",
     "GrantItem",
+    "GrantValuable",
     "HealMember",
     "HealingService",
     "IdentifyItem",
@@ -388,6 +390,28 @@ def _dice_that_parse(expression: str) -> str:
         parse(expression)
     except ContentValidationError as error:
         raise ValueError(str(error)) from error
+    return expression
+
+
+_GRANT_COINS_LIMIT = 1_000_000
+"""The most coins a [`GrantCoins`][osrlib.crawl.commands.GrantCoins] `coins_dice` expression can roll."""
+
+_HARM_LIMIT = 1_000
+"""The most hit points a `DamageMember` or `HealMember` amount, or the `amount_dice` expression in its place, can be."""
+
+
+def _bounded_dice(expression: str, limit: int, what: str) -> str:
+    """Return a dice expression that parses and can roll from 1 to `limit`, or raise `ValueError`.
+
+    The parser caps the number of dice, the modifier, and the multiplier, so one roll is cheap, and this bound keeps
+    the total within what the command's fixed amount allows. An expression whose highest total is below 1, such as
+    `"1d4-10"`, is refused too, because a roll below 1 counts as 1 and the dice would never matter.
+    """
+    highest = _highest_total(parse(_dice_that_parse(expression)))
+    if highest > limit:
+        raise ValueError(f"{expression!r} can roll {highest}, and {what} is at most {limit:,}")
+    if highest < 1:
+        raise ValueError(f"{expression!r} can roll at most {highest}, and {what} is at least 1")
     return expression
 
 
@@ -4251,7 +4275,14 @@ class GrantCoins(Command):
     """Referee: put coins straight into a member's purse.
 
     Use it to pay out a reward. This command is legal in every mode, `game_over` and
-    `victory` included.
+    `victory` included. Set exactly one of `coins`, for a fixed sum, and `coins_dice`, for a rolled one such as a
+    module's "1d6 x 100 gold pieces", or constructing the command fails validation.
+
+    A rolled grant draws its dice from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream
+    [`RollDice`][osrlib.crawl.commands.RollDice] uses, after every check has passed, so a refused grant draws nothing
+    and the rules' streams draw as they would without the command. The command log records the command with its
+    expression, and a replay executes it at the same place in that stream, so it rolls the same coins. A grant with
+    `coins` draws nothing.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4262,9 +4293,20 @@ class GrantCoins(Command):
           quest's reward, the interpreter drops the refused grant with a note.
 
     Events:
-        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with the coins' value
-        and `origin` `"grant"`, so you can tell a granted reward from treasure the
-        party took.
+        For a rolled grant, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the
+        expression and the dice comes first. Then an [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with
+        the coins and their value and `origin` `"grant"`, so you can tell a granted reward from treasure the party
+        took. The players see the coins, not the dice.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import GrantCoins
+        from osrlib.crawl.triggers import FIRST_LIVING_SELECTOR
+
+        idol = GrantCoins(character_id=FIRST_LIVING_SELECTOR, coins_dice="1d6x100", denomination="gp")
+        print(idol.coins, idol.coins_dice, idol.denomination)
+        # None 1d6x100 gp
+        ```
     """
 
     command_type: Literal["grant_coins"] = "grant_coins"
@@ -4276,11 +4318,97 @@ class GrantCoins(Command):
     `"@party"` for every living member or `"@first"` for the first living member, because the
     session assigns member ids when it starts. The trigger and quest interpreter replaces the selector
     with member ids before it issues the command."""
-    coins: Coins
-    """The coins to add to the member's purse, by denomination. The session doesn't check
-    weight, so a large grant can overload the member. An overloaded member slows the whole
+    coins: Coins | None = None
+    """The coins to add to the member's purse, by denomination, or `None` when `coins_dice` rolls them. The session
+    doesn't check weight, so a large grant can overload the member. An overloaded member slows the whole
     party, or stops it moving, and then the session refuses
     [`MoveParty`][osrlib.crawl.commands.MoveParty] with `exploration.move.cannot_move`."""
+    coins_dice: str | None = None
+    """How many coins of `denomination` to grant, as a dice expression such as `"1d6x100"` or `"3d6"`, or `None` when
+    `coins` states them. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
+    expression, one that can roll more than 1,000,000, and one that can't roll above 0, such as `"1d4-10"`, fail
+    validation when the command is constructed. The players see the coins the roll gives, in the
+    `ItemAcquiredEvent`, and not the expression."""
+    denomination: Literal["cp", "sp", "ep", "gp", "pp"] = "gp"
+    """The coins `coins_dice` counts: `"cp"`, `"sp"`, `"ep"`, `"gp"`, the default, or `"pp"`. A grant with `coins`
+    doesn't read it."""
+
+    @field_validator("coins_dice")
+    @classmethod
+    def _coins_dice_bounded(cls, value: str | None) -> str | None:
+        return value if value is None else _bounded_dice(value, _GRANT_COINS_LIMIT, "a grant of coins")
+
+    @model_validator(mode="after")
+    def _coins_or_dice(self) -> GrantCoins:
+        if (self.coins is None) == (self.coins_dice is None):
+            raise ValueError("exactly one of coins or coins_dice is required")
+        return self
+
+
+class GrantValuable(Command):
+    """Referee: put a gem or a piece of jewellery straight into a member's pack.
+
+    Use it for a reward a module writes as a valuable, such as "the hermit gives the party a pearl worth 100 gp",
+    which weighs less than the coins it's worth. The piece arrives as a piece of treasure arrives: a
+    [`ValuableInstance`][osrlib.core.items.ValuableInstance] with an instance id in the member's valuables, which
+    counts toward encumbrance and a bag of holding as a rolled piece does and sells for `value_gp` in town. The
+    command charges nothing and takes no time, and it's legal in every mode, `game_over` and `victory` included. It
+    awards no experience itself. A piece granted in a dungeon counts toward the treasure the party brings back to
+    town, as granted coins do, because the award is the change in what the party carries.
+
+    With `value_gp` set, the command draws nothing. With `value_gp` left `None`, the session rolls the value on the
+    OSE SRD's tables, as treasure generation does: a gem on the d20 Gem Values table (10, 50, 100, 500, or 1,000 gp),
+    and jewellery at 3d6 x 100 gp. The roll draws from
+    [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM], as a granted magic item's rolls do, after every check
+    has passed.
+
+    Modes:
+        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+
+    Rejections:
+        - `session.command.unknown_member` - `character_id` matches no party member.
+
+    Events:
+        [`ItemAcquiredEvent`][osrlib.crawl.events.ItemAcquiredEvent] with `origin` `"grant"`, the piece's instance id
+        in `item_ids`, its kind in `item_names`, and, when it has a name of its own, that name and its phrase in
+        `valuable_names` and `valuable_phrases`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import GrantValuable
+        from osrlib.crawl.triggers import FIRST_LIVING_SELECTOR
+
+        pearl = GrantValuable(character_id=FIRST_LIVING_SELECTOR, kind="gem", name="Black pearl", value_gp=100)
+        rolled = GrantValuable(character_id=FIRST_LIVING_SELECTOR, kind="jewellery")
+        print(pearl.value_gp, rolled.value_gp)
+        # 100 None
+        ```
+    """
+
+    command_type: Literal["grant_valuable"] = "grant_valuable"
+    character_id: str
+    """The member who receives the piece, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
+    reward in an adventure document has a party selector instead, `"@party"` for every living member, each of whom
+    gets a piece of their own, or `"@first"` for the first living member."""
+    kind: Literal["gem", "jewellery"]
+    """Whether the piece is a gem or jewellery. It picks the table a rolled value comes from and the weight a piece
+    with no `weight_coins` has, and the players see it as the piece's name in `item_names`."""
+    name: str = Field(default="", max_length=200)
+    """The name the players see, such as `"Black pearl"`, at most 200 characters, or empty for a piece named only by its
+    kind, as a rolled one is. It works as [`ValuableSpec.name`][osrlib.crawl.dungeon.ValuableSpec.name] does, and the
+    player view and the event show it."""
+    phrase: str = Field(default="", max_length=200)
+    """What to call the piece in the middle of a sentence, such as `"the hermit's pearl"`, at most 200 characters, or
+    empty for the phrase osrlib makes from `name`. It works as
+    [`ValuableSpec.phrase`][osrlib.crawl.dungeon.ValuableSpec.phrase] does, and the players see it."""
+    value_gp: StrictInt | None = Field(default=None, ge=0, le=1_000_000)
+    """What the piece is worth in gold pieces, a whole number from 0 to 1,000,000, or `None`, the default, to roll it on
+    the tables for `kind`. It sells for this much in town. Once the member carries the piece, the players see its
+    value in the inventory's `valuables`, as they see the value of a piece taken from a cache. The
+    `ItemAcquiredEvent` for the grant doesn't include it."""
+    weight_coins: StrictInt | None = Field(default=None, ge=0, le=10_000)
+    """What the piece weighs in coins, a whole number from 0 to 10,000, or `None`, the default, for the weight the
+    treasure encumbrance rows give its kind: 1 coin for a gem and 10 for a piece of jewellery, as for a rolled piece."""
 
 
 class RemoveItem(Command):
@@ -4444,8 +4572,8 @@ class DamageMember(Command):
     """Referee: deal damage to a party member, for a ruling that osrlib doesn't model.
 
     Use it for a fall into a pit that isn't an authored trap, a trap you roll by hand, a blow from something the game
-    doesn't simulate, or a penalty that the OSE SRD leaves "at the referee's discretion". Roll the damage first, with
-    [`RollDice`][osrlib.crawl.commands.RollDice], and send the total in `amount`.
+    doesn't simulate, or a penalty that the OSE SRD leaves "at the referee's discretion". Send the damage in `amount`,
+    or have the session roll it with `amount_dice`. Set exactly one of the two.
 
     The damage goes through [`deal_damage`][osrlib.core.combat.deal_damage], as a trap's or a spell's damage does, so
     everything that follows damage follows from it: a member at 0 hit points dies, the session records the death
@@ -4464,8 +4592,9 @@ class DamageMember(Command):
     damage leaves nobody standing, a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code
     `battle.ended.defeat` comes before the [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
 
-    The command takes no time. It draws nothing, except that when a destructive source kills a member who carries
-    magic items and the ruleset's
+    The command takes no time. It draws nothing, except that `amount_dice` draws its dice from
+    [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], and that when a destructive source kills a
+    member who carries magic items and the ruleset's
     [`magic_item_death_save`][osrlib.core.ruleset.Ruleset.magic_item_death_save] is on, each item's saving throw
     draws from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so
     the rules' streams draw as they would without the command. The items save versus death. The command is legal
@@ -4479,7 +4608,8 @@ class DamageMember(Command):
         - `party.member.dead` - the member is already dead.
 
     Events:
-        The events of [`deal_damage`][osrlib.core.combat.deal_damage]: a
+        With `amount_dice`, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] first. Then
+        the events of [`deal_damage`][osrlib.core.combat.deal_damage]: a
         [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] and a referee-visible
         [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent], then the events of the death when the
         damage kills, and an [`EquipmentDestroyedEvent`][osrlib.core.events.EquipmentDestroyedEvent] when a
@@ -4500,9 +4630,21 @@ class DamageMember(Command):
 
     command_type: Literal["damage_member"] = "damage_member"
     character_id: str
-    """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
-    amount: int = Field(ge=1, le=1_000)
-    """The damage, from 1 to 1,000 hit points. A member whose hit points it takes to 0 dies."""
+    """The member who takes the damage, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a
+    reward in an adventure document has a party selector instead, `"@party"` for every living member or `"@first"`
+    for the first living member, as a grant has. With `"@party"`, the interpreter issues one command for each living
+    member, in marching order, and each rolls its own `amount_dice`."""
+    amount: int | None = Field(default=None, ge=1, le=1_000)
+    """The damage, from 1 to 1,000 hit points, or `None` when `amount_dice` rolls it. A member whose hit points it
+    takes to 0 dies. Set exactly one of `amount` and `amount_dice`."""
+    amount_dice: str | None = None
+    """The damage as a dice expression, such as `"1d6"` for a falling stone or `"2d6"`, or `None` when `amount` states
+    it. The session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check
+    has passed, and a roll below 1 counts as 1. A referee-visible
+    [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the damage's events, and the
+    players see the damage, not the dice. A malformed expression, one that can roll more than 1,000, and one that
+    can't roll above 0 fail validation when the command is constructed. The total is dealt as one amount, so a
+    damage reduction that counts each die doesn't apply, as for `amount`."""
     element: Element | None = None
     """The damage's element, such as `fire` or `acid`, or `None` for physical damage. Fire and acid count against the
     regeneration of a member who wears a ring of regeneration, so that ring can't heal the damage. The element is in
@@ -4511,6 +4653,17 @@ class DamageMember(Command):
     """True when a kill destroys what the member carried, as a dragon's breath does. The member's mundane items and
     coins are destroyed, and each magic item saves versus death when the ruleset's `magic_item_death_save` is on. An
     item that saves goes to the drop pile on the party's cell in a dungeon."""
+
+    @field_validator("amount_dice")
+    @classmethod
+    def _amount_dice_bounded(cls, value: str | None) -> str | None:
+        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the damage")
+
+    @model_validator(mode="after")
+    def _amount_or_dice(self) -> DamageMember:
+        if (self.amount is None) == (self.amount_dice is None):
+            raise ValueError("exactly one of amount or amount_dice is required")
+        return self
 
 
 class HealMember(Command):
@@ -4527,8 +4680,9 @@ class HealMember(Command):
 
     The players see the healing as they see any healing: a player-visible
     [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent]. The events don't identify the referee as
-    the cause. The command draws nothing and takes no time, and it's legal in every mode, `game_over` and `victory`
-    included.
+    the cause. The command takes no time, and it draws nothing unless `amount_dice` rolls the healing, which draws
+    from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM]. It's legal in every mode, `game_over`
+    and `victory` included. Set exactly one of `amount` and `amount_dice`.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
@@ -4540,19 +4694,58 @@ class HealMember(Command):
           `magical` healing.
 
     Events:
-        A [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent] with the hit points restored, then a
+        With `amount_dice`, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] first. Then a
+        [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent] with the hit points restored, then a
         referee-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
     """
 
     command_type: Literal["heal_member"] = "heal_member"
     character_id: str
-    """The member who heals, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
-    amount: int = Field(ge=1, le=1_000)
-    """The hit points to restore, from 1 to 1,000. Healing past the member's maximum stops at the maximum."""
-    source: Literal["magical", "natural"] = "magical"
+    """The member who heals, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. A consequence or a reward in an
+    adventure document has a party selector instead, `"@party"` for every living member or `"@first"` for the first
+    living member. With `"@party"`, the interpreter issues one command for each living member, in marching order, and
+    each rolls its own `amount_dice`."""
+    amount: int | None = Field(default=None, ge=1, le=1_000)
+    """The hit points to restore, from 1 to 1,000, or `None` when `amount_dice` rolls them. Healing past the member's
+    maximum stops at the maximum. Set exactly one of `amount` and `amount_dice`."""
+    amount_dice: str | None = None
+    """The hit points to restore as a dice expression, such as `"1d6+1"`, or `None` when `amount` states them. The
+    session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check has
+    passed, so a refused healing draws nothing, and a roll below 1 counts as 1. A referee-visible
+    [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the healing's events, and the
+    players see the healing, not the dice. A malformed expression, one that can roll more than 1,000, and one that
+    can't roll above 0 fail validation when the command is constructed."""
+    healing_source: Literal["magical", "natural"] = "magical"
     """The kind of healing: `"magical"`, the default, for anything instant, or `"natural"` for rest. A `diseased`
-    member heals nothing from `"magical"` healing, and a cursed scroll's slow healing halves it. The value is in the
-    `HealingAppliedEvent`."""
+    member heals nothing from `"magical"` healing, and a cursed scroll's slow healing halves it. The value is the
+    `source` of the `HealingAppliedEvent`.
+
+    osrlib 2.18.0 named this field `source`, which took the place of the field that records who issued the command.
+    The command still reads that form: a `source` of `"magical"` or `"natural"` is read as the kind of healing, unless
+    `healing_source` is also given, and the issuer is then `None`. The interpreter's stamps start `trigger:` or
+    `quest:`, so neither word is ever one of its stamps, and a stamp of your own that is exactly `"magical"` or
+    `"natural"` is read as the kind of healing."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_the_2_18_0_form(cls, data: object) -> object:
+        """A `source` of `"magical"` or `"natural"` is the kind of healing, as osrlib 2.18.0 wrote it."""
+        if isinstance(data, Mapping) and data.get("source") in ("magical", "natural"):
+            data = dict(data)
+            kind = data.pop("source")
+            data.setdefault("healing_source", kind)
+        return data
+
+    @field_validator("amount_dice")
+    @classmethod
+    def _amount_dice_bounded(cls, value: str | None) -> str | None:
+        return value if value is None else _bounded_dice(value, _HARM_LIMIT, "the healing")
+
+    @model_validator(mode="after")
+    def _amount_or_dice(self) -> HealMember:
+        if (self.amount is None) == (self.amount_dice is None):
+            raise ValueError("exactly one of amount or amount_dice is required")
+        return self
 
 
 _REFEREE_CONDITIONS: frozenset[Condition] = frozenset(
@@ -5619,6 +5812,10 @@ class AdvanceTime(Command):
     wandering-monster checks for it, because the referee decides on encounters, and the time
     doesn't count toward the party's rest.
 
+    The clock moves by exactly `n` of `unit` from wherever it stands. A turn is 60 rounds and a day 8,640, so one turn
+    sent at round 61 ends at round 121, partway through a turn, as it started. This differs from the commands that
+    cost a turn, such as [`Search`][osrlib.crawl.commands.Search], which first finish the turn in progress.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
 
@@ -6222,6 +6419,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetHiddenState,
     IncrementFlag,
     ResolveArea,
+    GrantValuable,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.
@@ -6274,6 +6472,9 @@ CONSEQUENCE_COMMAND_CLASSES: tuple[type[Command], ...] = (
     SetHiddenState,
     IncrementFlag,
     ResolveArea,
+    DamageMember,
+    HealMember,
+    GrantValuable,
 )
 """The referee commands an adventure document may contain as authored consequences, in a
 fixed order.
@@ -6306,13 +6507,12 @@ The other referee commands are left out for these reasons:
   take the leaving member's goods, and no selector can name that member.
 - [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure] records a referee's judgment of what one
   member carries at the moment, which an adventure written before play can't make.
-- [`DamageMember`][osrlib.crawl.commands.DamageMember], [`HealMember`][osrlib.crawl.commands.HealMember],
-  [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition], and
-  [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] take a fixed amount or a member's state,
-  and an authored harm needs dice the interpreter would roll, which the union doesn't have yet.
+- [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] and
+  [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition] set and clear a referee's ruling on one
+  member, which an adventure written before play can't make.
 
-In an authored consequence, the `character_id` of a grant, a removal, or an award is a
-selector, never a member id, because the session assigns member ids when it starts. The
+In an authored consequence, the `character_id` of a grant, a removal, an award, a `DamageMember`, or a
+`HealMember` is a selector, never a member id, because the session assigns member ids when it starts. The
 selectors are `"@party"` and `"@first"`, and a [`RemoveItem`][osrlib.crawl.commands.RemoveItem]
 can also use `"@carrier"`. See [`osrlib.crawl.triggers`][osrlib.crawl.triggers] for the
 selectors."""
@@ -6333,7 +6533,10 @@ ConsequenceCommand = Annotated[
     | SetTrapState
     | SetHiddenState
     | IncrementFlag
-    | ResolveArea,
+    | ResolveArea
+    | DamageMember
+    | HealMember
+    | GrantValuable,
     Field(discriminator="command_type"),
 ]
 """The type of an authored consequence: a union of the classes in

@@ -251,6 +251,41 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     ),
 }
 
+# (page filename, parent bullet label, nested bullet label) → (tag, params, manual), for a nested bullet that play
+# reads. The top-level bullet parser skips nested bullets, so each entry here adds the nested bullet as an ability of
+# its own, with its prose from the page. "Sunlight: Save versus death each round or be disintegrated." A battle on a
+# level lit by daylight rolls the vampire's save each round and destroys it on a failure.
+_NESTED_ABILITIES: dict[tuple[str, str, str], tuple[str, dict[str, object], bool]] = {
+    ("Vampire.md", "Destroying", "Sunlight"): ("sunlight", {}, False),
+}
+
+_NESTED_BULLET = re.compile(r"^\s+-\s+\*\*(.+?):?\*\*:?\s*(.*)$")
+
+
+def _nested_abilities(filename: str, text: str) -> list[dict[str, object]]:
+    """Return the abilities `_NESTED_ABILITIES` pins for this page, read from the nested bullets under their parent."""
+    pinned = {(parent, child): value for (page, parent, child), value in _NESTED_ABILITIES.items() if page == filename}
+    if not pinned:
+        return []
+    abilities: list[dict[str, object]] = []
+    parent: str | None = None
+    for line in text.splitlines():
+        top = _BULLET.match(line)
+        if top:
+            parent = strip_links(top[1]).strip()
+            continue
+        nested = _NESTED_BULLET.match(line)
+        if nested and parent is not None:
+            label = strip_links(nested[1]).strip()
+            if (parent, label) in pinned:
+                tag, params, manual = pinned.pop((parent, label))
+                prose = re.sub(r"\s+", " ", strip_emphasis(strip_links(nested[2]))).strip()
+                abilities.append({"tag": tag, "name": label, "prose": prose, "manual": manual, "params": dict(params)})
+    if pinned:
+        raise ValueError(f"{filename} has no nested bullets {sorted(pinned)}")
+    return abilities
+
+
 # The dragons' page-level breath defaults ("Shapes of breath weapon" sub-bullets),
 # applied where a variant omits dimensions; per-variant dimensions win.
 _DRAGON_SHAPE_DEFAULTS: dict[str, dict[str, int]] = {
@@ -1243,6 +1278,7 @@ def compile_monsters(srd_dir: Path) -> dict[str, object]:
                 abilities, defenses, undead = _abilities_and_defenses(
                     filename, heading, shared_views[index], bullet_views[index], effective_hd
                 )
+                abilities.extend(_nested_abilities(filename, text))
                 categories = []
                 if undead:
                     categories.append("undead")

@@ -948,6 +948,32 @@ def _attach_regeneration(session, instances: list) -> list[Event]:
     return events
 
 
+def _all_slain(session) -> bool:
+    """Whether every monster of the open encounter is dead."""
+    return all(
+        has_condition(session.combatant(monster_id), Condition.DEAD)
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+    )
+
+
+def _end_if_all_slain(session) -> list[Event]:
+    """End the open encounter with the outcome `"victory"` when every monster in it is dead, outside a battle.
+
+    A round outside a battle can kill the last monster without a blow: sunlight destroys a vampire at the end of a
+    round. Nobody is left to meet, so the encounter ends there, and the party gets the experience for each slain
+    monster as it does after a battle. The function does nothing when no encounter is open, when a monster still
+    lives, or in a battle, whose end check counts the deaths. It also does nothing when nobody in the party is alive,
+    because the session's check for a lost party ends that game instead.
+    """
+    state = session.encounter
+    if state is None or session.battle is not None or not session.party.living_members():
+        return []
+    if not _all_slain(session):
+        return []
+    return end_encounter(session, "victory")
+
+
 def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     """Close one encounter round: the clock advances and the monsters act according to their stance.
 
@@ -955,6 +981,8 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     the clock advances, ends there: the monsters take no action, the reaction
     isn't rolled again, and no battle opens. A battle with a dead party would
     end in defeat on its first check, and the party didn't die in a battle.
+    A round in which sunlight destroys the last monster ends the encounter in
+    victory, and the round ends there too.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -964,14 +992,16 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     state = session.encounter
     if state is None or session.battle is not None:
         return []
+    from osrlib.crawl import battle as battle_module
+
     state.round += 1
-    events = session.advance_rounds(1)
-    if not session.party.living_members():
+    events = battle_module._round_passes(session)
+    if session.encounter is None or not session.party.living_members():
+        # The round ended the encounter, as when sunlight destroys the last monster, or left nobody alive.
         return events
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
         return events
-    from osrlib.crawl import battle as battle_module
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
     if state.stance == ReactionResult.ATTACKS.value:
@@ -1274,18 +1304,19 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
         has_condition(monster, Condition.DEAD) or has_condition(monster, Condition.TURNED) for monster in candidates
     )
     if neutralized:
-        events.extend(session.advance_rounds(1))
-        events.extend(end_encounter(session, "turned"))
+        events.extend(battle_module._round_passes(session))
+        if session.encounter is not None:
+            events.extend(end_encounter(session, "turned"))
         return [], events
     # Presenting the symbol is an aggressive act: surviving unturned monsters
     # attack (see the adaptations register), and battle begins at once.
     state.stance = ReactionResult.ATTACKS.value
     events.append(StanceChangedEvent(stance=state.stance))
-    events.extend(session.advance_rounds(1))
-    if not session.party.living_members():
-        # If nobody is alive after the round that followed the turning attempt, no
-        # battle opens. The stance change still applies, because it happened while
-        # the party was alive.
+    events.extend(battle_module._round_passes(session))
+    if session.encounter is None or not session.party.living_members():
+        # If the round that followed the turning attempt ended the encounter, as when sunlight destroys the last
+        # monster, or left nobody alive, no battle opens. The stance change still applies, because it happened
+        # while the party was alive and the monsters stood.
         return [], events
     events.extend(battle_module.start_battle(session))
     return [], events
@@ -1465,7 +1496,9 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
 
     If nobody in the party is alive after the round's clock advance, the round
     ends there: nobody is running, so the function rolls no distraction die,
-    doesn't update the gap, and starts no battle. If no group still pursues the
+    doesn't update the gap, and starts no battle. If sunlight destroys the encounter's
+    last monster at the round's end, the encounter ends in victory there,
+    because the party hasn't escaped anyone. If no group still pursues the
     party and keeps pace with it, as `_chase_pursuers` decides, the party escapes
     at once, with no distraction roll and no exhaustion. That covers a chase in
     which the party now runs faster than every pursuer left in it. Otherwise
@@ -1476,9 +1509,12 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
 
     state = session.encounter
     pursuit = state.pursuit
+    from osrlib.crawl import battle as battle_module
+
     pursuit.round += 1
-    events = session.advance_rounds(1)
-    if not session.party.living_members():
+    events = battle_module._round_passes(session)
+    if session.encounter is None or not session.party.living_members():
+        # The round ended the encounter, as when sunlight destroys the last pursuer, or left nobody alive.
         return events
     pursuers = _chase_pursuers(session, pursuit)
     pursuit.pursuer_ids = [group.id for group in pursuers]

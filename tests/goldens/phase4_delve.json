@@ -14,7 +14,9 @@
         "pp": 0,
         "sp": 0
       },
+      "coins_dice": null,
       "command_type": "grant_coins",
+      "denomination": "gp",
       "source": null
     },
     {
@@ -43,7 +45,9 @@
         "pp": 0,
         "sp": 0
       },
+      "coins_dice": null,
       "command_type": "grant_coins",
+      "denomination": "gp",
       "source": null
     },
     {
@@ -66,7 +70,9 @@
         "pp": 0,
         "sp": 0
       },
+      "coins_dice": null,
       "command_type": "grant_coins",
+      "denomination": "gp",
       "source": null
     },
     {
@@ -89,7 +95,9 @@
         "pp": 0,
         "sp": 0
       },
+      "coins_dice": null,
       "command_type": "grant_coins",
+      "denomination": "gp",
       "source": null
     },
     {
@@ -112,7 +120,9 @@
         "pp": 0,
         "sp": 0
       },
+      "coins_dice": null,
       "command_type": "grant_coins",
+      "denomination": "gp",
       "source": null
     },
     {

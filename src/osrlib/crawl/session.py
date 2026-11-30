@@ -134,6 +134,7 @@ from osrlib.core.items import (
     Inventory,
     ItemInstance,
     MagicItemInstance,
+    ValuableInstance,
     _goods_name_fields,
     _item_name_fields,
 )
@@ -141,7 +142,7 @@ from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, MonsterCatal
 from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import SpellCatalog
-from osrlib.core.treasure import TREASURE_STREAM, _instantiate_magic_item
+from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantiate_magic_item
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
@@ -171,6 +172,7 @@ from osrlib.crawl.commands import (
     EndEncounter,
     GrantCoins,
     GrantItem,
+    GrantValuable,
     HealMember,
     IdentifyItem,
     IncrementFlag,
@@ -225,7 +227,7 @@ from osrlib.crawl.events import (
     TriggerFiredEvent,
     XpAwardedEvent,
 )
-from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition
+from osrlib.crawl.gates import _FLAG_COUNT_LIMIT, ConditionSpec, HasItemCondition, condition_holds
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.party import Party, _anyone_standing, _stands
 from osrlib.crawl.quests import ObjectiveSpec, QuestSpec
@@ -270,6 +272,9 @@ to [`RngStreams.get`][osrlib.core.rng.RngStreams.get] when you want to look the 
 example to compare its state in a test. Don't draw from it during play. The engine's next wandering
 rolls would change, and a replay of the command log would no longer reach the same game.
 """
+
+_ROUNDS_PER_HOUR = ROUNDS_PER_TURN * 6
+"""How many rounds make one hour of the day: six turns of ten minutes."""
 
 ENCOUNTER_STREAM = StreamName.ENCOUNTER
 """The name of the stream the encounter procedure draws from.
@@ -1893,6 +1898,67 @@ class GameSession:
 
     # ------------------------------------------------------------------ time
 
+    @property
+    def hour(self) -> int:
+        """Return the hour of the day, from 0 (midnight) to 23.
+
+        It's the adventure's [`start_hour`][osrlib.crawl.adventure.Adventure.start_hour] plus the whole hours the
+        clock has run, wrapped at 24. An hour is six turns, or 360 rounds, so a game that starts at 6 reads 7 at
+        round 360. The players see it as [`PlayerView.hour`][osrlib.crawl.views.PlayerView.hour].
+
+        Examples:
+            ```python
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+            from osrlib.core.clock import TimeUnit
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import Adventure, TownSpec
+            from osrlib.crawl.commands import AdvanceTime
+            from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.session import GameSession
+
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            hero = create_character(
+                name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=stream
+            ).character
+            level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+            crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+            town = TownSpec(name="Startingdale")
+            adventure = Adventure(name="A First Delve", town=town, dungeons=(crypt,), start_hour=6)
+            session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+            print(session.hour, session.daytime)
+            # 6 True
+            session.execute(AdvanceTime(n=72, unit=TimeUnit.TURN))
+            print(session.hour, session.daytime)
+            # 18 False
+            ```
+        """
+        return (self.adventure.start_hour + self.clock.rounds // _ROUNDS_PER_HOUR) % 24
+
+    def _condition_holds(self, condition: ConditionSpec) -> bool:
+        """Evaluate an authored condition against this session, the hour included.
+
+        Every place the engine reads a condition, a gate, a trigger, a quest clause, and a keyed encounter's
+        `requires`, goes through here, so none can judge a time condition without the hour.
+        """
+        return condition_holds(
+            condition, members=self.party.members, flags=self.flags, ledger=self.ledger, daytime=self.daytime
+        )
+
+    @property
+    def daytime(self) -> bool:
+        """Return whether it's day: the hour is at or after the adventure's `dawn_hour` and before its `dusk_hour`.
+
+        The OSE SRD gives no hours for day and night, so the defaults, day from 6 to 18, are osrlib's, and the
+        adventure can set its own with [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] and
+        [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. A level whose
+        [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"` is lit by daylight while this is True. The
+        players see it as [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime].
+        """
+        return self.adventure.dawn_hour <= self.hour < self.adventure.dusk_hour
+
     def advance_rounds(self, n: int) -> list[Event]:
         """Advance the clock by rounds and return what happened while it moved.
 
@@ -1917,12 +1983,16 @@ class GameSession:
         Returns:
             The ledger's events, each expired light's event followed by its `LightEvent`, a
                 [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each
-                *hold portal* that ended, and then the food and water events for each new day.
+                *hold portal* that ended, a `LightEvent` at `exploration.light.dawn` or `exploration.light.dusk` for
+                each dawn and dusk the advance passes while the party stands on a level open to the sky, and then the
+                food and water events for each new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
         """
         member_ids = {member.id for member in self.party.members}
+        sky = _party_location._open_sky(self)
+        start = self.clock.rounds
         light_sources = {
             effect.effect_id: (str(effect.definition.params.get("source", effect.definition.kind)), effect.target_ref)
             for effect in self.ledger.effects
@@ -1949,12 +2019,33 @@ class GameSession:
                     )
                 )
         out.extend(_doors._expire_holds(self))
+        if sky:
+            # Dawn and dusk on a level open to the sky change the party's light, and the players hear of each as they
+            # hear of a torch that goes out. Time passes only while the party stays where it is.
+            out.extend(self._dawn_and_dusk(start, self.clock.rounds))
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
             self._provisions_day += 1
             out.extend(exploration.consume_provisions(self))
         return out
+
+    def _dawn_and_dusk(self, start: int, end: int) -> list[Event]:
+        """A `LightEvent` for each dawn and dusk from just after round `start` up to round `end`, in order."""
+        dawn = self.adventure.dawn_hour
+        dusk = self.adventure.dusk_hour % 24
+        events: list[Event] = []
+        if dawn == dusk:
+            # Day from 0 to 24 has neither dawn nor dusk.
+            return events
+        boundary = (start // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR
+        for at in range(boundary, end + 1, _ROUNDS_PER_HOUR):
+            hour = (self.adventure.start_hour + at // _ROUNDS_PER_HOUR) % 24
+            if hour == dawn:
+                events.append(LightEvent(code="exploration.light.dawn", source="daylight"))
+            elif hour == dusk:
+                events.append(LightEvent(code="exploration.light.dusk", source="daylight"))
+        return events
 
     def advance_turns(
         self, turns: int, *, resting: bool = False, hidden: bool = False, field: bool | None = None
@@ -2161,10 +2252,19 @@ class GameSession:
         [the adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), the page
         that lists where osrlib settles an ambiguous rule or supplies a default.
 
+        A darkness effect that puts out the party's light, as
+        [`party_light`][osrlib.crawl.session.GameSession.party_light] decides, puts this light out too.
+
         Returns:
-            True when a living member has a light effect whose brightness is daylight.
+            True when a living member has a light effect whose brightness is daylight and no darkness
+                effect has put the party's light out.
         """
         living_ids = {member.id for member in self.party.living_members()}
+        if any(
+            effect.target_ref in living_ids and effect.definition.kind in DARKNESS_EFFECT_KINDS
+            for effect in self.ledger.effects
+        ):
+            return False
         return any(
             effect.target_ref in living_ids
             and effect.definition.kind in LIGHT_EFFECT_KINDS
@@ -2658,24 +2758,80 @@ def _handle_grant_item(session: GameSession, command: GrantItem) -> tuple[list[R
     ]
 
 
+def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tuple[list[Rejection], list[Event]]:
+    try:
+        member = session.member(command.character_id)
+    except ValueError:
+        return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
+    if command.value_gp is None:
+        # A rolled piece is made as the treasure tables make one, on the treasure stream, and then takes the
+        # command's name, phrase, and weight.
+        piece = _generate_valuable(
+            command.kind, stream=session.streams.get(TREASURE_STREAM), allocator=session.allocator
+        )
+        name = command.name or piece.name
+        weight = piece.weight_coins if command.weight_coins is None else command.weight_coins
+        piece = piece.model_copy(update={"name": name, "phrase": command.phrase, "weight_coins": weight})
+    else:
+        weight = command.weight_coins
+        if weight is None:
+            weight = next(row.weight_coins for row in load_equipment().treasure_weights if row.id == command.kind)
+        piece = ValuableInstance(
+            instance_id=session.allocator.allocate("valuable"),
+            kind=command.kind,
+            name=command.name,
+            phrase=command.phrase,
+            value_gp=command.value_gp,
+            weight_coins=weight,
+        )
+    member.inventory.valuables.append(piece)
+    return [], [
+        ItemAcquiredEvent(
+            character_id=_member_id(member),
+            item_ids=(piece.instance_id,),
+            item_quantities={piece.instance_id: 1},
+            origin="grant",
+            **_goods_name_fields([piece]),
+        )
+    ]
+
+
+def _authored_roll(session: GameSession, expression: str) -> tuple[int, Event]:
+    """Roll a command's dice on the adjudication stream: the amount, at least 1, and the referee's event for the roll.
+
+    A handler calls it only after every check has passed, so a refused command draws nothing.
+    """
+    from osrlib.core.dice import roll
+
+    result = roll(expression, session.streams.get(ADJUDICATION_STREAM))
+    return max(1, result.total), DiceRolledEvent(expression=expression, total=result.total, rolls=result.rolls)
+
+
 def _handle_grant_coins(session: GameSession, command: GrantCoins) -> tuple[list[Rejection], list[Event]]:
     try:
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
-    if command.coins.total_coins == 0:
+    if command.coins is not None and command.coins.total_coins == 0:
         return [Rejection(code="items.coins.nothing_named", params={"character": command.character_id})], []
+    events: list[Event] = []
+    coins = command.coins
+    if command.coins_dice is not None:
+        count, rolled = _authored_roll(session, command.coins_dice)
+        events.append(rolled)
+        coins = Coins(**{command.denomination: count})
+    assert coins is not None  # the model requires one of the two
     purse = member.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
-        setattr(purse, denomination, getattr(purse, denomination) + getattr(command.coins, denomination))
-    events: list[Event] = [
+        setattr(purse, denomination, getattr(purse, denomination) + getattr(coins, denomination))
+    events.append(
         ItemAcquiredEvent(
             character_id=_member_id(member),
-            coins_gp_value=command.coins.value_gp,
-            coins=command.coins,
+            coins_gp_value=coins.value_gp,
+            coins=coins,
             origin="grant",
         )
-    ]
+    )
     return [], events
 
 
@@ -3246,7 +3402,9 @@ def _expand_selectors(
     bad id, and the caller drops the command with a note. The carrier selector on any command but a `RemoveItem` goes
     the same way.
     """
-    if not isinstance(command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins):
+    if not isinstance(
+        command, GrantItem | GrantCoins | AwardXP | RemoveItem | RemoveCoins | DamageMember | HealMember | GrantValuable
+    ):
         return [command]
     living = session.party.living_members()
     if command.character_id == PARTY_SELECTOR:
@@ -3672,13 +3830,29 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
 
 
 def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import battle as battle_module
+
+    per_unit = {TimeUnit.ROUND: 1, TimeUnit.TURN: ROUNDS_PER_TURN, TimeUnit.DAY: ROUNDS_PER_DAY}[command.unit]
+    end = session.clock.rounds + command.n * per_unit
+    # A vampire standing in daylight in the open encounter saves each round, as it does in every other round that
+    # passes, so those rounds pass one at a time until none is left in the sunlight. With no such monster, no round
+    # passes here and nothing draws. When the last one falls, the encounter ends and its closing advance counts toward
+    # the span, so the clock still stops where the span ends, unless the encounter's own minimum time runs past it.
+    events, passed = battle_module._sunlit_rounds(session, command.n * per_unit)
+    rounds = max(0, end - session.clock.rounds)
     if command.unit is TimeUnit.ROUND:
-        events = session.advance_rounds(command.n)
+        if rounds or not passed:
+            events.extend(session.advance_rounds(rounds))
     else:
-        turns = command.n * (1 if command.unit is TimeUnit.TURN else 144)
-        # Referee time passes with full bookkeeping but no wandering-monster checks,
-        # because the referee decides what walks in.
-        events, _ = session.advance_turns(turns, field=False)
+        # Referee time passes with full bookkeeping but no wandering-monster checks, because the referee decides what
+        # walks in. The span is exactly `n` of the unit from wherever the clock stands. It goes in steps that end on
+        # turn boundaries, as the turn-by-turn path does, so a clock on a boundary advances exactly as that path would,
+        # and a clock partway through a turn finishes that turn, advances the whole turns, and ends the same distance
+        # into a turn as it started.
+        while rounds:
+            step = min(rounds, ROUNDS_PER_TURN - session.clock.rounds % ROUNDS_PER_TURN)
+            events.extend(session.advance_rounds(step))
+            rounds -= step
     events.append(TimeAdvancedEvent(n=command.n, unit=command.unit.value, rounds_total=session.clock.rounds))
     return [], events
 
@@ -3755,9 +3929,15 @@ def _handle_damage_member(session: GameSession, command: DamageMember) -> tuple[
         kind="referee",
         destructive=command.destructive,
     )
-    events = deal_damage(
+    rolled: list[Event] = []
+    amount = command.amount
+    if command.amount_dice is not None:
+        amount, dice_event = _authored_roll(session, command.amount_dice)
+        rolled.append(dice_event)
+    assert amount is not None  # the model requires one of the two
+    events = rolled + deal_damage(
         member,
-        command.amount,
+        amount,
         source=source,
         clock=session.clock,
         ruleset=session.ruleset,
@@ -3783,11 +3963,15 @@ def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list
     reason = None
     if Condition.WEAKENED in held:
         reason = Condition.WEAKENED.value
-    elif command.source == "magical" and Condition.DISEASED in held:
+    elif command.healing_source == "magical" and Condition.DISEASED in held:
         reason = Condition.DISEASED.value
     if reason is not None:
         return [Rejection(code="party.heal.blocked", params={"character": _member_id(member), "reason": reason})], []
-    return [], apply_healing(member, command.amount, source=command.source)
+    if command.amount_dice is None:
+        assert command.amount is not None  # the model requires one of the two
+        return [], apply_healing(member, command.amount, source=command.healing_source)
+    amount, rolled = _authored_roll(session, command.amount_dice)
+    return [], [rolled, *apply_healing(member, amount, source=command.healing_source)]
 
 
 def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
@@ -3890,6 +4074,7 @@ _REFEREE_HANDLERS = {
     HealMember: _handle_heal_member,
     SetMemberCondition: _handle_set_member_condition,
     ClearMemberCondition: _handle_clear_member_condition,
+    GrantValuable: _handle_grant_valuable,
 }
 
 

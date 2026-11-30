@@ -253,22 +253,61 @@ def command_strategy(*, include_pending: bool = False):
             continue
         if name == "DamageMember":
             samples.append(
-                st.builds(
-                    command_class,
-                    character_id=st.sampled_from(CHARACTER_IDS),
-                    amount=st.integers(min_value=1, max_value=12),
-                    element=st.sampled_from([None, "fire", "acid"]),
-                    destructive=st.booleans(),
+                st.one_of(
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        amount=st.integers(min_value=1, max_value=12),
+                        element=st.sampled_from([None, "fire", "acid"]),
+                        destructive=st.booleans(),
+                    ),
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        amount_dice=st.sampled_from(["1d6", "2d4-3", "1d10"]),
+                    ),
                 )
             )
             continue
         if name == "HealMember":
             samples.append(
+                st.one_of(
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        amount=st.integers(min_value=1, max_value=12),
+                        source=st.sampled_from(["magical", "natural"]),
+                    ),
+                    st.builds(command_class, character_id=st.sampled_from(CHARACTER_IDS), amount_dice=st.just("1d6+1")),
+                )
+            )
+            continue
+        if name == "GrantCoins":
+            samples.append(
+                st.one_of(
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        coins=st.builds(Coins, gp=st.integers(min_value=0, max_value=50)),
+                    ),
+                    st.builds(
+                        command_class,
+                        character_id=st.sampled_from(CHARACTER_IDS),
+                        coins_dice=st.sampled_from(["1d6x10", "3d6", "1d4-2"]),
+                        denomination=st.sampled_from(["cp", "gp", "pp"]),
+                    ),
+                )
+            )
+            continue
+        if name == "GrantValuable":
+            samples.append(
                 st.builds(
                     command_class,
                     character_id=st.sampled_from(CHARACTER_IDS),
-                    amount=st.integers(min_value=1, max_value=12),
-                    source=st.sampled_from(["magical", "natural"]),
+                    kind=st.sampled_from(["gem", "jewellery"]),
+                    name=st.sampled_from(["", "Black pearl"]),
+                    value_gp=st.sampled_from([None, 0, 100]),
+                    weight_coins=st.sampled_from([None, 0, 900]),
                 )
             )
             continue
@@ -654,6 +693,8 @@ PLAYER_VIEW_KEYS = {
     "party_columns",
     "party_columns_rejections",
     "rank_width",
+    "hour",
+    "daytime",
 }
 """Every top-level key of the player view. A new key is a decision about what the players see."""
 
@@ -731,7 +772,7 @@ def test_the_player_view_never_leaks(seed, commands):
     if parsed.get("encounter"):
         for group in parsed["encounter"]["groups"]:
             assert set(group) == GROUP_VIEW_KEYS
-            assert all(set(member) == {"id", "status"} for member in group["members"])
+            assert all(set(member) == {"id", "status", "helpless"} for member in group["members"])
     # Referee-visibility outcomes never appear (views carry no events at all).
     assert "exploration.detection.rolled" not in blob
     # Gate wiring is content wiring, and content wiring is the game's secret: the

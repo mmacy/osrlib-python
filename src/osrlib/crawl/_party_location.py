@@ -15,15 +15,31 @@ def _level(session):
     return session.adventure.dungeon(dungeon_id).level(level_number)
 
 
-def _daylight(session) -> bool:
-    """Whether the party stands on a dungeon level whose `light` is `"daylight"`. In town, it's False."""
+def _open_sky(session) -> bool:
+    """Whether the party stands on a dungeon level whose `light` is `"open_sky"`."""
     location = _location(session)
     if location.kind != "dungeon":
         return False
     try:
-        return _level(session).light == "daylight"
+        return _level(session).light == "open_sky"
     except ValueError:
         return False
+
+
+def _daylight(session) -> bool:
+    """Whether the party stands on a dungeon level lit by daylight right now. In town, it's False.
+
+    A level whose `light` is `"daylight"` is lit at every hour, and one whose `light` is `"open_sky"` is lit while
+    `session.daytime` is True. Every rule of a level lit by daylight reads this one function.
+    """
+    location = _location(session)
+    if location.kind != "dungeon":
+        return False
+    try:
+        light = _level(session).light
+    except ValueError:
+        return False
+    return light == "daylight" or (light == "open_sky" and session.daytime)
 
 
 def _dungeon_coords(session) -> tuple[str, int, Position]:

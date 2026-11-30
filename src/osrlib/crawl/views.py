@@ -1195,11 +1195,13 @@ class ExploredLevelView(_Model):
     and until then a hidden passage's side is a wall in `edges`."""
     entrance: Position | None = None
     """The level's entrance when the party knows that cell, otherwise `None`."""
-    light: Literal["dark", "daylight"] = "dark"
+    light: Literal["dark", "daylight", "open_sky"] = "dark"
     """How the level is lit, from [`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light]: `"dark"` for a
-    dungeon where the party sees by the light it carries, or `"daylight"` for a place open to the sky. The
-    players can see the sky, so the view shows it for every level on the map, and your game draws it however it
-    likes. A darkness effect can still leave the party unlit on a daylight level, so ask
+    dungeon where the party sees by the light it carries, `"daylight"` for a place lit by daylight at every hour, or
+    `"open_sky"` for a place open to the sky, lit by day and dark by night, as
+    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime] reports. The players can see the sky, so the view
+    shows it for every level on the map, and your game draws it however it likes. A darkness effect can still leave
+    the party unlit on a daylight level, so ask
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] whether the party is lit."""
 
 
@@ -2239,6 +2241,17 @@ class PlayerView(_Model):
     """Where the party is: the town, or a dungeon cell with its facing."""
     clock_rounds: int
     """How much game time has passed since the session began, in rounds."""
+    hour: int | None = None
+    """The hour of the day, from 0 (midnight) to 23, as
+    [`GameSession.hour`][osrlib.crawl.session.GameSession.hour] reports it. The players see it everywhere,
+    underground too, because the view already shows how much time has passed and the party keeps count of the hours.
+    A `PlayerView` that osrlib 2.18.0 built has no `hour`, and it validates with `None`."""
+    daytime: bool | None = None
+    """Whether it's day by the adventure's hours of dawn and dusk, as
+    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. On a level whose
+    [`ExploredLevelView.light`][osrlib.crawl.views.ExploredLevelView.light] is `"open_sky"`, the party is lit by
+    daylight while this is True. The view doesn't show the hours of dawn and dusk themselves. A `PlayerView` that
+    osrlib 2.18.0 built has no `daytime`, and it validates with `None`."""
     mode: str
     """The session mode as a [`SessionMode`][osrlib.crawl.commands.SessionMode] serialized
     value: `"town"`, `"exploring"`, `"encounter"`, `"battle"`, `"game_over"`, or
@@ -2990,6 +3003,8 @@ def build_player_view(session) -> PlayerView:
         rank_width=_rank_width(session) if session.encounter is not None else session.party.columns,
         location=session.dungeon_state.location,
         clock_rounds=session.clock.rounds,
+        hour=session.hour,
+        daytime=session.daytime,
         mode=session.mode.value,
         explored=explored,
         dungeons=tuple(_entered_dungeons(session)),

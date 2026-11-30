@@ -477,6 +477,7 @@ from osrlib.crawl.events import (
     HitEffectDueEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
+    MonsterDisintegratedEvent,
     MonsterEscapedEvent,
     MonsterFledEvent,
     MonstersLeftBehindEvent,
@@ -3521,7 +3522,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     if monsters_free_round:
         events.extend(_monster_block(session, free_round=True))
         state.round += 1
-        events.extend(session.advance_rounds(1))
+        events.extend(_round_passes(session))
         events.extend(_ranks_check(session))
         end_events = _check_ends(session, party_retreating=False)
         if end_events is not None:
@@ -5622,7 +5623,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
 
     if session.battle is not None:
         state.fired_last_round = fired_this_round
-        events.extend(session.advance_rounds(1))
+        events.extend(_round_passes(session))
         _note_damage(session, events[tail:])
         # A member who can't act, or is confused, at the end of the round stops hiding.
         for member_id in list(state.hiding):
@@ -5636,6 +5637,93 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     _end_averting(averting)
     session._monster_turns = None
     return [], events
+
+
+def _round_passes(session) -> list[Event]:
+    """End one round of an encounter or a battle: the sunlight's saves, then the clock's round.
+
+    Every place a round of an open encounter or battle ends goes through here: a battle round, the monsters' free
+    round, an encounter round, a turning attempt's round, a pursuit round, and each round of a referee's
+    [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] while a monster stands in the sunlight. So a monster that
+    sunlight destroys saves exactly once a round, whatever the round's shape and whether its group acts in it.
+
+    Outside a battle, a round in which sunlight destroys the last living monster ends the encounter here with the
+    outcome `"victory"`, so every caller finds the encounter closed and stops. A caller checks `session.encounter`
+    after this returns. In a battle, the battle's end check counts the deaths, as it does for any other kill.
+    """
+    events = [*_sunlight_saves(session), *session.advance_rounds(1)]
+    if session.battle is None and any(isinstance(event, MonsterDisintegratedEvent) for event in events):
+        from osrlib.crawl import encounter as encounter_module
+
+        events.extend(encounter_module._end_if_all_slain(session))
+    return events
+
+
+def _sunlit_monsters(session) -> list[tuple[str, str]]:
+    """The `(group id, monster id)` of each monster in the open encounter that sunlight threatens now, in order.
+
+    A monster is threatened when its template has a `sunlight` ability that isn't manual, it's alive, its group
+    hasn't left the encounter, and the party stands on a level lit by daylight. The list is in the order of the
+    encounter's groups and their members. Reading it draws nothing.
+    """
+    state = session.encounter
+    if state is None or not _party_location._daylight(session):
+        return []
+    threatened: list[tuple[str, str]] = []
+    for group in state.groups:
+        if group.fled:
+            continue
+        for monster_id in group.monster_ids:
+            monster = session.combatant(monster_id)
+            template = getattr(monster, "template", None)
+            ability = template.ability("sunlight") if template is not None else None
+            if ability is None or ability.manual or has_condition(monster, Condition.DEAD):
+                continue
+            threatened.append((group.id, monster_id))
+    return threatened
+
+
+def _sunlight_saves(session) -> list[Event]:
+    """Roll the save versus death of each monster in the open encounter that sunlight destroys, on a daylit level.
+
+    The monsters are those `_sunlit_monsters` lists. The OSE SRD's vampire:
+    "Sunlight: Save versus death each round or be disintegrated." The saves draw from the combat stream, in the
+    order of the encounter's groups and their members. A failed save destroys the monster for good, with a
+    `MonsterDisintegratedEvent` before the death's events. Everything else draws nothing.
+    """
+    events: list[Event] = []
+    for group_id, monster_id in _sunlit_monsters(session):
+        monster = session.combatant(monster_id)
+        save = saving_throw(monster, SaveCategory.DEATH, stream=session.streams.get(COMBAT_STREAM))
+        events.extend(save.events)
+        if not save.passed:
+            events.append(MonsterDisintegratedEvent(monster_id=monster_id, group_id=group_id))
+            events.extend(kill(monster, permanent=True))
+    return events
+
+
+def _sunlit_rounds(session, rounds: int) -> tuple[list[Event], int]:
+    """Pass up to `rounds` rounds one at a time while a monster stands in the sunlight, and return how many passed.
+
+    A referee's [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] calls this before it moves the clock in bulk, so a
+    vampire in daylight saves each round of referee time as it does each round of play. Each round goes through
+    `_round_passes`. The loop stops as soon as no monster is threatened, because
+    the last one was destroyed, dusk fell, or the encounter closed, and the caller advances the rest of the span as
+    it would with no such monster. In a battle, a round that leaves no monster alive ends the battle in victory.
+    With no monster threatened, it passes no round and draws nothing.
+    """
+    events: list[Event] = []
+    passed = 0
+    while passed < rounds and _sunlit_monsters(session):
+        step = _round_passes(session)
+        passed += 1
+        events.extend(step)
+        if session.battle is not None and any(isinstance(event, MonsterDisintegratedEvent) for event in step):
+            from osrlib.crawl import encounter as encounter_module
+
+            if encounter_module._all_slain(session):
+                events.extend(_check_ends(session, party_retreating=False) or [])
+    return events, passed
 
 
 class _MonsterTurns:

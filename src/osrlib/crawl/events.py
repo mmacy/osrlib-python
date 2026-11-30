@@ -149,6 +149,7 @@ __all__ = [
     "MemberWithdrewEvent",
     "MonsterDefeatedEvent",
     "MonsterEscapedEvent",
+    "MonsterDisintegratedEvent",
     "MonsterFledEvent",
     "MonstersLeftBehindEvent",
     "MonstersSpawnedEvent",
@@ -750,8 +751,8 @@ class ItemAcquiredEvent(Event):
     Emitted by [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure] once per carrier
     who took a share, by
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] in town, and by
-    the referee's [`GrantItem`][osrlib.crawl.commands.GrantItem] and
-    [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
+    the referee's [`GrantItem`][osrlib.crawl.commands.GrantItem],
+    [`GrantCoins`][osrlib.crawl.commands.GrantCoins], and [`GrantValuable`][osrlib.crawl.commands.GrantValuable].
 
     It reports what changed hands, not what the character now carries. Read the
     inventory itself from [`GameSession.view`][osrlib.crawl.session.GameSession.view]
@@ -794,7 +795,8 @@ class ItemAcquiredEvent(Event):
     """Where the goods came from: `"treasure"` for a share of a haul taken with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure], `"purchase"` for gear bought with
     [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment], and `"grant"` for a referee's
-    [`GrantItem`][osrlib.crawl.commands.GrantItem] or [`GrantCoins`][osrlib.crawl.commands.GrantCoins].
+    [`GrantItem`][osrlib.crawl.commands.GrantItem], [`GrantCoins`][osrlib.crawl.commands.GrantCoins], or
+    [`GrantValuable`][osrlib.crawl.commands.GrantValuable].
     Every command that emits this event fills it, so it is `None` only on an event loaded from a save
     written before the field existed."""
     item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
@@ -1129,6 +1131,8 @@ class LightEvent(Event):
             "exploration.light.failed",
             "exploration.light.expired",
             "exploration.light.left_party",
+            "exploration.light.dawn",
+            "exploration.light.dusk",
         }
     )
     """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
@@ -1137,7 +1141,11 @@ class LightEvent(Event):
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
     `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
     light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's does, still burns in the party and gets no such event."""
+    as a burning lantern's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come when time
+    passing makes it day or night while the party stands on a level whose
+    [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
+    it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
+    and dusks has one event for each, in order."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""
@@ -1149,7 +1157,7 @@ class LightEvent(Event):
     """The member carrying the source, or `None` when the light belongs to no one in the party."""
     source: str
     """What is burning: `"torch"`, `"lantern"`, `"oil"` for a lit pool, `"sword"` for a blade that
-    glows, or the effect kind for a light cast as a spell."""
+    glows, the effect kind for a light cast as a spell, or `"daylight"` at dawn and dusk."""
     tries: int | None = None
     """The strikes of the tinder box that a [`LightSource`][osrlib.crawl.commands.LightSource] with `until_lit`
     made, on the `exploration.light.lit` or `exploration.light.failed` event that closes the run, counting the strike
@@ -3713,6 +3721,37 @@ class HiddenStateSetEvent(Event):
     [`SetHiddenState.found`][osrlib.crawl.commands.SetHiddenState.found] set it."""
 
 
+class MonsterDisintegratedEvent(Event):
+    """Sunlight destroyed a monster, such as a vampire that failed its save versus death in daylight.
+
+    The vampire's entry in the OSE SRD states "Sunlight: Save versus death each round or be disintegrated." Once each
+    round that a monster with a non-manual `sunlight` ability spends in an open encounter or battle on a level lit by
+    daylight, it saves versus death, at the end of the round, before the clock moves on. On a failed save this event
+    comes after the save's [`SavingThrowRolledEvent`][osrlib.core.events.SavingThrowRolledEvent], and the death's
+    events follow it, at `combat.death.permanent`. The monster counts as slain: when the encounter ends, it gets a
+    [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent] and its experience, as any slain monster
+    does, and a keyed area doesn't keep it among its survivors. Its "At 0hp" escape to gaseous form doesn't apply,
+    because disintegration isn't the loss of hit points.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"battle.monster.disintegrated"})
+    """The only message code this event uses."""
+
+    event_type: Literal["monster_disintegrated"] = "monster_disintegrated"
+    """The event type, `monster_disintegrated`, which identifies this class in serialized form."""
+    code: str = "battle.monster.disintegrated"
+    """The message code, always `battle.monster.disintegrated`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the monster crumble in the sunlight."""
+    monster_id: str
+    """The monster destroyed, by its session id, as the group's
+    [`members`][osrlib.crawl.views.EncounterGroupView.members] list it."""
+    group_id: str
+    """The encounter group the monster was in."""
+    cause: Literal["sunlight"] = "sunlight"
+    """What destroyed it: `"sunlight"`."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -3791,6 +3830,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     HiddenStateSetEvent,
     AreaResolvedEvent,
     ParleyUnansweredEvent,
+    MonsterDisintegratedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

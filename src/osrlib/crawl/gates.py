@@ -49,6 +49,8 @@ Gates, triggers, and quest clauses all use the same conditions.
 - [`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition]: a session flag holds a whole
   number at least as large as a given value. You count with
   [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] and test the count with this condition.
+- [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition]: it's day, or it's night, by the hours of the
+  adventure.
 
 Every condition has a `negate` field. With `negate=True`, the condition holds exactly when it would
 fail without it, so a gate can refuse a party that carries something, and a trigger can wait for a
@@ -69,7 +71,7 @@ shows how to build all three in an adventure you can run.
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from osrlib.core.character import Character
 from osrlib.core.effects import EffectsLedger
@@ -87,6 +89,7 @@ __all__ = [
     "FlagEqualsCondition",
     "GateSpec",
     "HasItemCondition",
+    "TimeOfDayCondition",
     "condition_holds",
     "first_holder",
     "flag_values_equal",
@@ -266,8 +269,41 @@ class FlagAtLeastCondition(_Model):
     all, instead of when it holds at least `value`."""
 
 
+class TimeOfDayCondition(_Model):
+    """A condition that holds by day or by night, as the adventure's hours of dawn and dusk divide them.
+
+    Use it for a creature that is out by day and home by night, a gate that shuts at dusk, or a trigger that fires
+    only after dark. It's day from the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] up to
+    its [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], and night for the rest of the day, as
+    [`GameSession.daytime`][osrlib.crawl.session.GameSession.daytime] reports it. The OSE SRD gives no hours for day
+    and night, so those defaults, 6 and 18, are osrlib's.
+
+    With `negate=True`, a condition on `"night"` holds by day, the same as a condition on `"day"`.
+
+    Examples:
+        ```python
+        from osrlib.core.effects import EffectsLedger
+        from osrlib.crawl.gates import TimeOfDayCondition, condition_holds
+
+        after_dark = TimeOfDayCondition(period="night")
+        print(condition_holds(after_dark, members=[], flags={}, ledger=EffectsLedger(), daytime=False))
+        # True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    condition_type: Literal["time_of_day"] = "time_of_day"
+    """The discriminator value, `time_of_day`. It appears in every document that
+    includes this condition, and you never set it yourself."""
+    period: Literal["day", "night"]
+    """When the condition holds: `"day"` or `"night"`."""
+    negate: StrictBool = False
+    """Whether the condition holds outside `period` instead of during it."""
+
+
 ConditionSpec = Annotated[
-    HasItemCondition | FlagEqualsCondition | EffectActiveCondition | FlagAtLeastCondition,
+    HasItemCondition | FlagEqualsCondition | EffectActiveCondition | FlagAtLeastCondition | TimeOfDayCondition,
     Field(discriminator="condition_type"),
 ]
 """The condition union, discriminated on `condition_type`.
@@ -275,8 +311,9 @@ ConditionSpec = Annotated[
 Its members are [`HasItemCondition`][osrlib.crawl.gates.HasItemCondition]
 (`has_item`), [`FlagEqualsCondition`][osrlib.crawl.gates.FlagEqualsCondition]
 (`flag_equals`),
-[`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`), and
-[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`).
+[`EffectActiveCondition`][osrlib.crawl.gates.EffectActiveCondition] (`effect_active`),
+[`FlagAtLeastCondition`][osrlib.crawl.gates.FlagAtLeastCondition] (`flag_at_least`), and
+[`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] (`time_of_day`).
 Annotate a field with this alias when you write your own model that contains authored
 conditions. Pydantic then picks the member from the `condition_type` value in the
 document. The `condition_type` values are part of the document format, so a later release can
@@ -372,6 +409,7 @@ def condition_holds(
     members: Sequence[Character],
     flags: Mapping[str, str | int | bool],
     ledger: EffectsLedger,
+    daytime: bool | None = None,
 ) -> bool:
     """Evaluate one condition against live session state.
 
@@ -396,9 +434,15 @@ def condition_holds(
         members: The party, in marching order, from `session.party.members`.
         flags: The session flag store, from `session.flags`.
         ledger: The session's effects ledger, from `session.ledger`.
+        daytime: Whether it's day, from `session.daytime`. Only a
+            [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] reads it, and the other conditions
+            accept `None`, the default.
 
     Returns:
         True when the condition holds right now.
+
+    Raises:
+        ValueError: If `condition` is a `TimeOfDayCondition` and `daytime` is `None`.
 
     Examples:
         ```python
@@ -412,11 +456,15 @@ def condition_holds(
         # False
         ```
     """
+    if isinstance(condition, TimeOfDayCondition):
+        if daytime is None:
+            raise ValueError("a time_of_day condition needs daytime, from session.daytime")
+        return ((condition.period == "day") == daytime) != condition.negate
     return _holds_unnegated(condition, members=members, flags=flags, ledger=ledger) != condition.negate
 
 
 def _holds_unnegated(
-    condition: ConditionSpec,
+    condition: HasItemCondition | FlagEqualsCondition | EffectActiveCondition | FlagAtLeastCondition,
     *,
     members: Sequence[Character],
     flags: Mapping[str, str | int | bool],

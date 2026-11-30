@@ -534,14 +534,10 @@ def _monsters_home(session, area: AreaSpec) -> bool:
 
 def _condition_holds_now(session, area: AreaSpec) -> bool:
     """Return whether a keyed encounter's `requires` holds as the state stands now. It draws nothing."""
-    from osrlib.crawl.gates import condition_holds
-
     encounter = area.encounter
     if encounter is None or encounter.requires is None:
         return True
-    return condition_holds(
-        encounter.requires, members=session.party.members, flags=session.flags, ledger=session.ledger
-    )
+    return session._condition_holds(encounter.requires)
 
 
 def _set_entry_checked(session, area: AreaSpec | None, *, met: bool = False, opens: bool = True) -> bool:
