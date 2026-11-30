@@ -5833,11 +5833,20 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     # Each slow attack and each staff's charged strike, with whether it's a missile attack. The party's attack
     # steps fill it.
     slow_attacks: list[tuple[Creature, BattleDeclaration, bool]] = []
+    # The members whose declaration has resolved this round, so a confusion that takes hold of them afterwards gives
+    # them neither a save nor a second action (see `_late_confusion_saves` and `_confused_party_overrides`).
+    party_acted: set[str] = set()
 
     def party_block() -> list[Event]:
         # A member confused since the round's start, by a monster side that acted first, saves before the party acts.
         block: list[Event] = _late_confusion_saves(session, session.party.living_members())
         block.extend(_party_movement(session, by_member, trades, formation))
+        # A hold, a move, and a hide resolve in the movement step.
+        party_acted.update(
+            member.id
+            for member, declaration in by_member.values()
+            if declaration.action in ("hold", "move", "hide") and not _by_table(session, member)
+        )
         block.extend(_ranks_check(session))
         # The movement step ends with the hides, so damage from here on ends an attempt.
         hidden_at = len(block)
@@ -5852,9 +5861,18 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 engaged=engaged,
                 closing=closing,
                 from_hiding=from_hiding,
+                acted=party_acted,
             )
         )
         block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged_groups))
+        party_acted.update(member.id for member, _ in by_member.values() if member.id in acted)
+        # A member a fellow member's *confusion* caught in the magic step, whose melee or slow attack is still to come,
+        # saves before the melee step. One who has acted makes no save.
+        block.extend(
+            _late_confusion_saves(
+                session, [member for member in session.party.living_members() if member.id not in party_acted]
+            )
+        )
         # An area spell can catch a hiding member before the melee step reads who is hiding.
         _note_damage(session, block[hidden_at:])
         block.extend(
@@ -5868,9 +5886,10 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 engaged=engaged,
                 closing=closing,
                 from_hiding=from_hiding,
+                acted=party_acted,
             )
         )
-        block.extend(_confused_party_overrides(session, by_member, fire_damaged_groups))
+        block.extend(_confused_party_overrides(session, by_member, fire_damaged_groups, acted=party_acted))
         _note_damage(session, block[hidden_at:])
         # Party hits and failed saves disrupt declared NPC casters too (the RAW
         # trigger applies to either side).
@@ -6427,6 +6446,7 @@ def _party_attacks(
     engaged: Collection[str],
     closing: Collection[str],
     from_hiding: Collection[str] = frozenset(),
+    acted: set[str] | None = None,
 ) -> list[Event]:
     """Resolve the party's missile or melee attacks, and queue the slow ones for the end of the round.
 
@@ -6464,8 +6484,12 @@ def _party_attacks(
     fizzles. A slow one ends it at the end of the round instead, when it comes up again. `from_hiding` contains the
     members whose back-stab from hiding the pre-phase accepted. Such a back-stab skips the front rank check (see
     `_melee_fizzle`) and gets the move silently roll that decides whether it's a back-stab (see `_attack_comes_up`).
+
+    The call adds to `acted` each member whose attack or throw resolved or fizzled here. A slow attack queued for the
+    end of the round hasn't come up yet, so it adds nothing.
     """
     events: list[Event] = []
+    acted = acted if acted is not None else set()
     checked = 0
     for member, declaration in by_member.values():
         # A change of ranks that the previous member's attack caused comes right after that attack's events. A
@@ -6496,6 +6520,7 @@ def _party_attacks(
             events.extend(
                 [thrown] if thrown is not None else _resolve_use_item(session, member, declaration, fire_damaged)
             )
+            acted.add(member.id)
             continue
         group = _group_by_id(session, declaration.target_group_id)
         if group is None:
@@ -6525,11 +6550,13 @@ def _party_attacks(
         if fizzled is not None:
             _stop_hiding(session, member.id)
             events.append(fizzled)
+            acted.add(member.id)
             continue
         if WeaponQuality.SLOW in getattr(_declaration_facet(weapon), "qualities", ()):
             slow_attacks.append((member, declaration, is_missile))
             continue
         events.extend(_attack_comes_up(session, member, declaration, from_hiding, fired, fire_damaged))
+        acted.add(member.id)
     events.extend(_ranks_check(session))
     return events
 
@@ -7250,6 +7277,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
             checked = len(events)
         if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
             continue
+        # A member an earlier member's *confusion* caught in this step hasn't acted yet, so they save now.
+        events.extend(_late_confusion_saves(session, [member]))
         # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
         if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
@@ -7426,12 +7455,14 @@ def _release_concentration(session, caster_id: str, state) -> list[Event]:
     return events
 
 
-def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
+def _confused_party_overrides(session, by_member, fire_damaged, *, acted: Collection[str] = frozenset()) -> list[Event]:
     """A confused party member's declaration is overridden by the behavior roll.
 
     This mirrors the monster override. The save for the round, for anyone above 2 HD, came at the round's
-    start (see `_confusion_saves`), and a member who made it acted on their declaration, so they're
-    skipped here. For a member who acts by the table (see `_by_table`),
+    start (see `_confusion_saves`), or before the member acted when the confusion took hold during the round (see
+    `_late_confusion_saves`), and a member who made it acted on their declaration, so they're skipped here. A member
+    in `acted`, whose declaration resolved this round before the confusion took hold, has had their action and makes
+    no roll either. For a member who acts by the table (see `_by_table`),
     `attack_caster_group` sends the member at the nearest monster group's front
     rank, picked uniformly on the combat stream, when the member could strike that group
     hand to hand as `_melee_rejection` judges it: within 5' of it and in its front rank.
@@ -7450,7 +7481,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        if incapacitated(member) or not _by_table(session, member):
+        if incapacitated(member) or not _by_table(session, member) or member.id in acted:
             continue
         stance_modifier = _gaze_stance_modifier(member, declaration)
         confusion_effects = [
@@ -7896,7 +7927,7 @@ def _monster_block(
             actions = npc_actions[group.id]
         else:
             actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
-        events.extend(_confused_overrides(session, group, retreating=retreating, spent=spent))
+        events.extend(_confused_overrides(session, group, retreating=retreating))
         _note_damage(session, events)
         moved = False
         attacked = False
@@ -8635,9 +8666,7 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     return events
 
 
-def _confused_overrides(
-    session, group, *, retreating: Collection[str] = frozenset(), spent: set[str] | None = None
-) -> list[Event]:
+def _confused_overrides(session, group, *, retreating: Collection[str] = frozenset()) -> list[Event]:
     """The confusion check the round handler runs each round: the 2d6 behavior roll of each member acting by the table.
 
     The group's members can be monsters or NPC adventurers. Their save for the round came at the round's start
@@ -8656,14 +8685,13 @@ def _confused_overrides(
     party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
     an attack on a hiding member ends the attempt.
 
-    The behaviour roll is the monster's action for the round, whatever it gives, so the call adds each monster that
-    rolls to `spent` (see `_monster_block`). A monster already in `spent` has carried out its action this round and
-    makes no roll.
+    The behaviour roll is the monster's action for the round, whatever it gives. The call runs at the start of the
+    group's turn, before any of the group's actions, and `_ready` skips every action a policy chose for a monster that
+    acts by the table, so the roll is the only thing such a monster does that round.
     """
     events: list[Event] = []
-    spent = spent if spent is not None else set()
     for monster in _living_monsters(session, group):
-        if incapacitated(monster) or not _by_table(session, monster) or monster.id in spent:
+        if incapacitated(monster) or not _by_table(session, monster):
             continue
         confusion_effects = [
             effect
@@ -8672,7 +8700,6 @@ def _confused_overrides(
         ]
         if not confusion_effects:
             continue
-        spent.add(monster.id)
         params = confusion_effects[0].definition.params
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
@@ -8759,9 +8786,11 @@ def _late_confusion_saves(session, creatures) -> list[Event]:
     The OSE SRD's Confusion page gives the save "each round", so a combatant that the confusion takes hold of after
     the round's start (see `_confusion_saves`), such as a party member confused by an NPC adventurer whose side acted
     first, makes the round's save before it acts, by the same rule, and acts with free will that round if it makes
-    it. The round handler calls this at the start of the party's block, at the start of each monster group's turn,
-    and before the slow attacks at the end of the round, with the creatures about to act. A creature that has
-    already acted that round isn't among them and needs no save. Each creature gets at most one save a round,
+    it. The SRD doesn't say when such a creature saves, so the timing is osrlib's reading: the round handler calls
+    this with the creatures about to act at the start of the party's block, before each member's magic in the magic
+    step, after the magic step for the members whose declaration hasn't resolved, at the start of each monster
+    group's turn, and before the slow attacks at the end of the round. A creature that has already acted that round
+    isn't among them and needs no save. Each creature gets at most one save a round,
     because the call adds it to `session._confusion_checked`. The saves draw on the magic stream, so only a round in
     which confusion takes hold before a confused creature of 2+1 HD or more acts makes a draw it didn't make before.
     """

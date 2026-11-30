@@ -152,6 +152,24 @@ class TestExploring:
             confuse(led, member_id)
         assert led.execute(UseStairs()).accepted
 
+    @pytest.mark.parametrize("command", ["step", "stairs"])
+    def test_a_leave_trap_that_leaves_only_the_confused_standing_cancels_the_move(self, command):
+        from osrlib.crawl.commands import UseStairs
+        from osrlib.crawl.dungeon import TrapEffect
+        from test_leave_traps import EAST, keep_session, leave_trap, place, position, sprang
+
+        session = keep_session(leave_trap(chance_in_six=6, effect=TrapEffect(kills=True)))
+        place(session, 2 if command == "step" else 1)
+        for member_id in MEMBERS[1:]:
+            confuse(session, member_id)
+        before = position(session)
+        result = session.execute(MoveParty(direction=EAST) if command == "step" else UseStairs())
+        assert result.accepted and sprang(result)
+        # The spring kills the one member who can direct the party, so the step or the climb is cancelled.
+        assert [member.id for member in session.party.living_members()] == list(MEMBERS[1:])
+        assert position(session) == before
+        assert "exploration.party.moved" not in [event.code for event in result.events]
+
     def test_the_confused_are_led_along_by_one_who_can_act(self):
         session = quiet_session()
         for member_id in MEMBERS[1:]:
@@ -610,7 +628,7 @@ class TestConfusionAndTheOneActionRule:
         from test_sprite_curse import _curses, _round, _sprites
 
         session, sprites = _sprites(5, distance=5)
-        # A sprite has 1 HD, so it saves only under a confusion whose params let 1 HD re-save.
+        # A sprite has ½ HD, so it saves only under a confusion whose params let it re-save.
         confusion = EffectDefinition(
             kind="confusion",
             condition=Condition.CONFUSED,
@@ -680,3 +698,118 @@ class TestAnUnidentifiedItem:
         attach(confused, never_saves, hild)
         events = play(confused, declare(hild, "use_item", item_id=_sword(confused).instance_id))
         assert "items.item.no_effect" not in [event.code for event in events]
+
+
+def _own_block(seed: int, distance: int, roster=None):
+    """A battle against six goblins in which Wren, a 7th-level magic-user, has *confusion* memorized."""
+    import positions_fixtures as pf
+    from osrlib.crawl.commands import EngageBattle, SpawnMonsters
+
+    roster = roster or (pf.HILD, pf.AELIN, pf.WREN)
+    game = pf.session(
+        seed,
+        roster=roster,
+        spells={"Wren": ("confusion",), "Tam": ("cure_light_wounds",)},
+        levels={"Wren": 7, "Hild": 6, "Aelin": 6, "Tam": 6},
+        light=True,
+    )
+    game.execute(SpawnMonsters(template_id="goblin", count_fixed=6, distance_feet=distance))
+    if game.mode is SessionMode.ENCOUNTER:
+        game.execute(EngageBattle())
+    if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != distance:
+        return None
+    game.battle.monsters_hold_rounds = 1
+    return game
+
+
+class TestConfusedDuringTheirOwnBlock:
+    """A member may aim *confusion* at a fellow member, and the cast lands in the party's magic step. A fellow member
+    whose declaration has resolved by then has acted, so makes no save and no second action. One whose declaration
+    hasn't come up makes the round's save before it does."""
+
+    def test_a_member_who_shot_first_makes_no_save_and_no_second_action(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+
+        played = 0
+        for seed in range(0, 120):
+            game = _own_block(seed, 30)
+            if game is None:
+                continue
+            hild, aelin, wren = (member.id for member in game.party.members)
+            group = game.encounter.groups[0].id
+            declarations = (
+                BattleDeclaration(character_id=hild, action="hold"),
+                BattleDeclaration(character_id=aelin, action="attack", target_group_id=group),
+                BattleDeclaration(
+                    character_id=wren, action="cast", spell_id="confusion", spell_mode="confuse", targets=(aelin,)
+                ),
+            )
+            result = game.execute(ResolveBattleRound(declarations=declarations))
+            assert result.accepted, _codes(result)
+            assert has_condition(game.member(aelin), Condition.CONFUSED)
+            # In 2.18.0 the elf saved in the behaviour step and, on a failure, attacked a second time.
+            assert _saves(result, aelin) == [], seed
+            assert len(_attacks_by(result, aelin)) == 1, seed
+            played += 1
+            if played == 40:
+                break
+        assert played == 40
+
+    def test_a_member_whose_melee_is_still_to_come_saves_once(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+
+        seen = set()
+        for seed in range(0, 120):
+            game = _own_block(seed, 5)
+            if game is None:
+                continue
+            hild, aelin, wren = (member.id for member in game.party.members)
+            group = game.encounter.groups[0].id
+            declarations = (
+                BattleDeclaration(character_id=hild, action="attack", target_group_id=group),
+                BattleDeclaration(character_id=aelin, action="hold"),
+                BattleDeclaration(
+                    character_id=wren, action="cast", spell_id="confusion", spell_mode="confuse", targets=(hild,)
+                ),
+            )
+            result = game.execute(ResolveBattleRound(declarations=declarations))
+            assert result.accepted, _codes(result)
+            (save,) = _saves(result, hild)
+            attacks = _attacks_by(result, hild)
+            if save == "combat.save.passed":
+                assert len(attacks) == 1, seed  # the declared attack
+            else:
+                assert len(attacks) <= 1, seed  # the behaviour roll's one blow
+            seen.add(save)
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}
+
+    def test_a_caster_later_in_the_magic_step_saves_before_casting(self):
+        import positions_fixtures as pf
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+
+        seen = set()
+        for seed in range(0, 160):
+            game = _own_block(seed, 30, roster=(pf.HILD, pf.WREN, pf.TAM))
+            if game is None:
+                continue
+            hild, wren, tam = (member.id for member in game.party.members)
+            declarations = (
+                BattleDeclaration(character_id=hild, action="hold"),
+                BattleDeclaration(
+                    character_id=wren, action="cast", spell_id="confusion", spell_mode="confuse", targets=(tam,)
+                ),
+                BattleDeclaration(
+                    character_id=tam, action="cast", spell_id="cure_light_wounds", spell_mode="heal", targets=(tam,)
+                ),
+            )
+            result = game.execute(ResolveBattleRound(declarations=declarations))
+            assert result.accepted, _codes(result)
+            (save,) = _saves(result, tam)
+            cast = [event for event in result.events if event.event_type == "spell_cast" and event.caster_id == tam]
+            assert bool(cast) is (save == "combat.save.passed"), seed
+            seen.add(save)
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}

@@ -253,7 +253,8 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
 
     Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute),
     left no one standing, or left the party unable to walk, as `_cannot_move_rejection` decides: a member paralysed or
-    put to sleep can't take the step. The caller then makes no move.
+    put to sleep can't take the step, and nor can a party whose living members are all confused. The caller then
+    makes no move.
     """
     level = _level(session)
     location = _location(session)
