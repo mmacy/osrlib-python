@@ -728,6 +728,17 @@ class TestAreaFireAndTheTrollsFear:
 
         assert _morale_scores(events) and set(_morale_scores(events)) == {8}
 
+    def test_a_group_that_held_two_checks_makes_none_under_fire(self):
+        """The SRD Morale page: "If a monster makes two successful morale checks in an encounter, it will fight until
+        killed". The fear of fire lowers the score of a check, and makes no check of its own."""
+        game = _troll_fear_fight(spells={WREN[0]: ("fire_ball",)})
+        game.encounter.groups[0].morale_checks_held = 2
+
+        events = _cast_at_hulks(game)
+
+        assert any(event.code == "combat.death.died" for event in events), "precondition: the weak troll died"
+        assert _morale_scores(events) == []
+
     def test_a_lightning_bolt_does_not(self):
         game = _troll_fear_fight(spells={WREN[0]: ("lightning_bolt",)})
 
