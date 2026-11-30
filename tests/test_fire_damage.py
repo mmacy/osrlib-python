@@ -13,15 +13,18 @@ import pytest
 
 import positions_fixtures
 import test_fallen_targets as fallen
+from osrlib.core.effects import Condition
 from osrlib.core.events import AttackRolledEvent, DamageAbsorbedEvent, DamageDealtEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.crawl.battle import preview_battle_round
 from osrlib.crawl.commands import (
     DamageMember,
     DropItems,
+    EngageBattle,
     GiveItems,
     RemoveMember,
     SessionMode,
+    SetMemberCondition,
     TakeItems,
     UnequipItem,
     UseItem,
@@ -781,3 +784,73 @@ class TestASwordLightInAHostileSave:
         result = game.execute(UseItem(character_id=named(game, OSRIC[0]), item_id=_sword(game, OSRIC[0]).instance_id))
 
         assert "exploration.light.extinguished" in [event.code for event in result.events]
+
+
+def _torch_handed_over(monkeypatch, *, wielded: bool, how: str) -> GameSession:
+    """Hild lights a torch, from the stack she wields or from her pack, and it goes to Osric, who wields nothing.
+
+    `how` is `"give"` (`GiveItems`), `"take"` (`TakeItems` from a paralysed Hild), or `"battle"` (a `give_item`
+    declaration). The hand-overs outside a battle come in the encounter, before the battle starts.
+    """
+    monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",) if wielded else ())
+    monkeypatch.setitem(positions_fixtures.WEAPONS, OSRIC[0], ())
+    game = battle(
+        roster=(HILD, OSRIC),
+        template_id="troll",
+        count=1,
+        distance=5,
+        light=True,
+        spare_torches=0 if wielded else 1,
+        engage=how == "battle",
+    )
+    hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+    (torch,) = [e for e in game.ledger.active_on(hild, "light") if e.definition.params.get("source") == "torch"]
+    assert bool(torch.definition.params.get("in_hand")) is wielded, "precondition: lit in hand or from the pack"
+    if how == "give":
+        assert game.execute(GiveItems(character_id=hild, recipient_id=osric, item_ids=("torch",))).accepted
+    elif how == "take":
+        assert game.execute(SetMemberCondition(character_id=hild, condition=Condition.PARALYSED)).accepted
+        assert game.execute(TakeItems(character_id=osric, from_id=hild, item_ids=("torch",))).accepted
+    if how != "battle":
+        assert game.execute(EngageBattle()).accepted
+    hold_monsters(game)
+    if how == "battle":
+        play(game, declare(hild, "give_item", item_id="torch", targets=(osric,)))
+    assert torch.target_ref == osric, "precondition: the torch's light went to Osric"
+    return game
+
+
+def _osric_hits(game: GameSession, **fields) -> list:
+    osric = named(game, OSRIC[0])
+    for _ in range(20):
+        events = play(game, strike(game, osric, **fields))
+        if any(isinstance(e, DamageDealtEvent) and e.target_id in game.encounter.groups[0].monster_ids for e in events):
+            return events
+    raise AssertionError("precondition: a swing landed")
+
+
+class TestATorchHandedOverBurning:
+    """The torch's light moves with its `in_hand` mark, so Osric fights with it as Hild would have."""
+
+    @pytest.mark.parametrize("how", ["give", "take", "battle"])
+    def test_a_torch_lit_in_hand_is_the_new_holder_s_default_weapon(self, monkeypatch, how):
+        game = _torch_handed_over(monkeypatch, wielded=True, how=how)
+
+        events = _osric_hits(game)
+
+        (rolled,) = [e for e in events if isinstance(e, AttackRolledEvent) and e.attacker_id == named(game, OSRIC[0])]
+        assert rolled.attack_name == "improvised"
+        assert _dealt(events)[0].keys == ("fire",)
+
+    @pytest.mark.parametrize("how", ["give", "take", "battle"])
+    def test_a_torch_lit_from_the_pack_burns_only_when_named(self, monkeypatch, how):
+        game = _torch_handed_over(monkeypatch, wielded=False, how=how)
+        osric = named(game, OSRIC[0])
+
+        default = _osric_hits(game)
+        named_torch = _osric_hits(game, weapon_id="torch")
+
+        (unarmed,) = [e for e in default if isinstance(e, AttackRolledEvent) and e.attacker_id == osric]
+        assert unarmed.attack_name != "improvised"
+        assert _dealt(default)[0].keys == ()
+        assert _dealt(named_torch)[0].keys == ("fire",)
