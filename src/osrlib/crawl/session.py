@@ -116,7 +116,7 @@ from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, Condition, EffectsLedger
+from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, ActiveEffect, Condition, EffectsLedger
 from osrlib.core.events import (
     ConditionGainedEvent,
     DamageDealtEvent,
@@ -4068,7 +4068,7 @@ def _handle_heal_member(session: GameSession, command: HealMember) -> tuple[list
     return [], [rolled, *apply_healing(member, amount, source=command.healing_source)]
 
 
-def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list:
+def _referee_condition_effects(session: GameSession, member: Character, condition: Condition) -> list[ActiveEffect]:
     return [
         effect
         for effect in session.ledger.active_on(_member_id(member), _referee_condition_kind(condition))
@@ -4107,6 +4107,31 @@ def _handle_set_member_condition(
     return [], events
 
 
+def _clear_member_condition_check(
+    session: GameSession, member: Character, condition: Condition
+) -> tuple[list[ActiveEffect], list[Rejection]]:
+    """The referee's effects that `ClearMemberCondition` releases, or its rejection when there are none.
+
+    The handler and the referee view's `clear_member_condition_rejections` both ask this, so the view's answer is the
+    command's.
+    """
+    effects = _referee_condition_effects(session, member, condition)
+    if effects:
+        return effects, []
+    # A referee panel shows the two cases differently: nothing to clear, or a condition only a rule can end.
+    held = condition in {record.condition for record in member.conditions}
+    return [], [
+        Rejection(
+            code="party.condition.not_set",
+            params={
+                "character": _member_id(member),
+                "condition": condition.value,
+                "reason": "other_cause" if held else "not_held",
+            },
+        )
+    ]
+
+
 def _handle_clear_member_condition(
     session: GameSession, command: ClearMemberCondition
 ) -> tuple[list[Rejection], list[Event]]:
@@ -4114,20 +4139,9 @@ def _handle_clear_member_condition(
         member = session.member(command.character_id)
     except ValueError:
         return [Rejection(code="session.command.unknown_member", params={"character": command.character_id})], []
-    effects = _referee_condition_effects(session, member, command.condition)
-    if not effects:
-        # A referee panel shows the two cases differently: nothing to clear, or a condition only a rule can end.
-        held = command.condition in {record.condition for record in member.conditions}
-        return [
-            Rejection(
-                code="party.condition.not_set",
-                params={
-                    "character": _member_id(member),
-                    "condition": command.condition.value,
-                    "reason": "other_cause" if held else "not_held",
-                },
-            )
-        ], []
+    effects, rejections = _clear_member_condition_check(session, member, command.condition)
+    if rejections:
+        return rejections, []
     events: list[Event] = []
     registry = session.registry()
     for effect in effects:
