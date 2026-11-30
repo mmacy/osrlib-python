@@ -3854,7 +3854,9 @@ def _default_weapon_id(session, member, distance: int) -> str | None:
             kind = improvised if not is_magic and isinstance(held.template, GearTemplate) else weapons
             kind.append((held.instance_id if is_magic else held.template.id, facet))
     if not missile and "torch" not in [weapon_id for weapon_id, _ in improvised]:
-        if any(effect.definition.params.get("in_hand") for effect in _light._burning_torches(session, member.id)):
+        if any(
+            effect.definition.params.get("in_hand") for effect in _light._burning_torches(session, member.id)
+        ):
             improvised.append(("torch", getattr(load_equipment().get("torch"), "combat", None)))
     suitable = weapons + improvised
     if not suitable:
@@ -5193,9 +5195,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     That's a device with no effect the session resolves, and a staff of power or wizardry used with no group. A
     staff's charged strike never comes here, because it's a blow with a slow weapon (see `_resolve_strike`).
 
-    A sword's command lights the sword or puts it out. Any other item the party hasn't identified, other than a
-    potion, a scroll, or a device, does nothing and stays unidentified, with `items.item.unusable` (see
-    `_magic_items._use_unidentified_item`).
+    A sword's command lights the sword or puts it out. Any other item the party hadn't identified when the round was
+    accepted, other than a potion, a scroll, or a device, does nothing, with `items.item.no_effect` (see
+    `_magic_items._use_unidentified_item`). That holds for a worn item that a monster's attack identified earlier in
+    the round too.
     """
     from osrlib.crawl import _magic_items
 
@@ -5243,11 +5246,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
                 events.extend(_magic_items._device_area_events(session, member, instance, template, group))
         _magic_items._spend_device_charge(instance, template)
         return events
-    if _magic_items._unidentified_item_answers(instance, template):
-        return _magic_items._use_unidentified_item(session, member, instance, template)
-    if template.effect is not None and template.effect.kind == "light":
-        return _magic_items._toggle_sword_light(session, member, instance, template)[1]
-    return events
+    # The pre-phase accepted any other item because it lights or because the party hadn't identified it. A monster's
+    # attack can identify a worn item before the magic phase, so the use resolves by what the item does, and it always
+    # reports what became of it.
+    return _magic_items._use_unidentified_item(session, member, instance, template)
 
 
 class _ScrollFields:

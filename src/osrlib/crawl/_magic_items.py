@@ -760,7 +760,7 @@ def _carry_sword_flames(session) -> list[Event]:
     """Keep each commanded sword's light on the member who carries the sword, and return the events.
 
     The session calls this after every accepted command, so every way a sword changes hands passes through it: a
-    give, a take, a battle's `give_item`, a drop, a sale, and a referee's removal. `RemoveMember` with `give_to` also
+    give, a take, a battle's `give_item`, a drop, and a referee's removal. `RemoveMember` with `give_to` also
     calls it after the hand-over, before the departing member's effects end. A light whose sword another member now
     carries moves to that member, keeping its effect id. The moving sword is in the event that reports the
     hand-over, and the player view shows the light on its new carrier, so the move adds no event. A light whose
@@ -828,9 +828,9 @@ def _unidentified_item_answers(instance: MagicItemInstance, template) -> bool:
 
     That's an item the party hasn't identified whose category has no use of its own: a sword, any other magic
     weapon, armour or a shield, a ring, or a miscellaneous item. A potion, a scroll, and a rod, staff, or wand have
-    their own uses and their own checks. A command can set off a `light` effect on an item of any of these
-    categories, because an adventure's own magic items can give one to any item, and the player view names such an
-    item only by its category or by the weapon or armour underneath it. So every one of them takes the command alike.
+    their own uses and their own checks. The player view names such an item only by its category or by the weapon
+    or armour underneath it, so one rule covers all of them: whether the command is accepted depends only on the
+    category, which the view shows, and the players find out what the item does by trying it.
     """
     return not instance.identified and template.category not in (
         MagicItemCategory.POTION,
@@ -844,12 +844,12 @@ def _unidentified_item_answers(instance: MagicItemInstance, template) -> bool:
 def _unknown_item_outcome(session, member, instance: MagicItemInstance) -> list[Event]:
     """Report a command of an unidentified item that has no power a command sets off.
 
-    Nothing happens, so the item stays unidentified, and the `ItemUsedEvent` at `items.item.unusable` names it by
+    Nothing happens, so the item stays unidentified, and the `ItemUsedEvent` at `items.item.no_effect` names it by
     its masked name. The call draws nothing.
     """
     return [
         ItemUsedEvent(
-            code="items.item.unusable",
+            code="items.item.no_effect",
             character_id=member.id,
             instance_id=instance.instance_id,
             **_item_name_fields([instance]),
@@ -865,7 +865,9 @@ def _use_unidentified_item(session, member, instance: MagicItemInstance, templat
     it has a power a command sets off. Every such command is accepted and takes what a real command takes: the
     round outside a battle, and the member's action in one. An item whose effect is a `light`, as the Sword +1, Light
     and the Sword +1, Flaming have, lights and is identified (see `_toggle_sword_light`). Any other item does nothing
-    and stays unidentified (see `_unknown_item_outcome`). Neither draws.
+    and stays unidentified (see `_unknown_item_outcome`). Neither draws. A battle's magic phase also resolves here
+    the use of a worn item that a monster's attack identified after the round was accepted, so the declaration still
+    ends in its event.
     """
     if template.effect is not None and template.effect.kind == "light":
         return _toggle_sword_light(session, member, instance, template)[1]

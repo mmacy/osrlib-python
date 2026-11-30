@@ -877,8 +877,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{event.character_id} looks upon {_item_name(event, event.instance_id)}, and a curse takes hold!"
     ),
     "items.device.activated": lambda event: f"{event.character_id} activates {_item_name(event, event.instance_id)}.",
-    "items.item.unusable": lambda event: (
-        f"{event.character_id} tries to call up a power in {_item_name(event, event.instance_id)}, but nothing happens."
+    "items.item.no_effect": lambda event: (
+        f"{event.character_id} tries {_item_name(event, event.instance_id)}, and nothing happens."
     ),
     # An event recorded before `display_name` existed has it empty, and names the item by its template id.
     "items.item.identified": lambda event: (

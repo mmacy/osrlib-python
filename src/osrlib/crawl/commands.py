@@ -2232,8 +2232,8 @@ class UseItem(Command):
 
     It's legal while exploring and during an encounter. In battle, use an item with a
     `use_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] instead. Name the
-    member in `character_id` and the item in `item_id`. Using an item identifies it and reveals
-    any curse. A magic sword that can light up when its wielder says so, the sword +1, light or
+    member in `character_id` and the item in `item_id`. Using an item that has a use identifies it
+    and reveals any curse. A magic sword that can light up when its wielder says so, the sword +1, light or
     the sword +1, flaming, turns its light on or off. A flaming sword whose flame burns deals fire
     damage. The light has no duration, stays with the sword when it changes hands, and goes out
     when no member carries the sword.
@@ -2242,7 +2242,7 @@ class UseItem(Command):
     weapon or armour underneath it, as in "a sword with a faint aura". So a command of such an item
     that isn't a potion, a scroll, or a device is accepted whatever the item is, and takes the round.
     A sword that lights on command is lit and identified. Any other item does nothing, stays unidentified,
-    and reports `items.item.unusable`. Once the item is identified, a command of an item with no use
+    and reports `items.item.no_effect`. Once the item is identified, a command of an item with no use
     is refused with `items.use.not_usable` at no cost.
 
     A device is a wand, a staff, or a rod. `target_id` is the id of whoever the item is used on:
@@ -3710,7 +3710,7 @@ class BattleDeclaration(_Model):
     action for the round. A flaming sword that burns deals fire from the next round on. Any other
     magic item the party hasn't identified, other than a potion, a scroll, or a device, is accepted
     too, because the player view doesn't show whether it has a power a command sets off. It takes the
-    member's action, does nothing, stays unidentified, and reports `items.item.unusable`, as
+    member's action, does nothing, stays unidentified, and reports `items.item.no_effect`, as
     [`UseItem`][osrlib.crawl.commands.UseItem] describes. The session refuses any other
     mundane item, like a torch or a rope, an item the member doesn't carry, or an identified magic
     item that can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before

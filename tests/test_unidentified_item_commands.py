@@ -14,7 +14,13 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import AttackRolledEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.crawl.battle import preview_battle_round
-from osrlib.crawl.commands import GrantItem, IdentifyItem, ResolveBattleRound, SetMemberCondition, UseItem
+from osrlib.crawl.commands import (
+    GrantItem,
+    IdentifyItem,
+    ResolveBattleRound,
+    SetMemberCondition,
+    UseItem,
+)
 from osrlib.crawl.events import player_copy
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import build_player_view
@@ -113,7 +119,7 @@ class TestInABattle:
         instance = _sword(game)
         events = play(game, declare(hild, "use_item", item_id=instance.instance_id))
 
-        (used,) = [event for event in events if event.code == "items.item.unusable"]
+        (used,) = [event for event in events if event.code == "items.item.no_effect"]
         assert used.character_id == hild and used.instance_id == instance.instance_id
         assert used.item_names == {instance.instance_id: "sword with a faint aura"}
         assert not instance.identified
@@ -127,8 +133,30 @@ class TestInABattle:
 
         events = play(game, declare(hild, "use_item", item_id=_sword(game).instance_id))
 
-        assert "items.item.unusable" in [event.code for event in events]
+        assert "items.item.no_effect" in [event.code for event in events]
         assert has_condition(game.member(hild), Condition.INVISIBLE)
+
+    def test_a_worn_ring_a_monster_identifies_before_the_magic_phase_still_reports_its_outcome(self, monkeypatch):
+        """A goblin's attack on Hild identifies her worn ring before her declared use of it comes up.
+
+        The declaration was accepted while the ring was unidentified, so it still ends in `items.item.no_effect`.
+        """
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("sword", "ring_of_invisibility"))
+        for seed in range(40):
+            game = battle(roster=(HILD,), template_id="goblin", count=6, distance=5, first_seed=seed)
+            hild = named(game, HILD[0])
+            (ring,) = game.member(hild).inventory.rings
+            assert not ring.identified, "precondition: wearing the ring doesn't identify it"
+
+            events = play(game, declare(hild, "use_item", item_id=ring.instance_id))
+
+            codes = [event.code for event in events]
+            assert codes.count("items.item.no_effect") == 1, codes
+            if "items.item.identified" in codes and codes.index("items.item.identified") < codes.index(
+                "items.item.no_effect"
+            ):
+                return
+        raise AssertionError("precondition: a goblin's attack identified the ring before the magic phase")
 
     def test_an_identified_plain_sword_is_refused_at_no_cost(self, monkeypatch):
         game = _battle_world(monkeypatch, PLAIN, 0)
@@ -187,7 +215,7 @@ class TestOutsideABattle:
         assert result.accepted
         assert game.clock.rounds == before + 1
         codes = [event.code for event in result.events]
-        assert "items.item.unusable" in codes and "items.item.identified" not in codes
+        assert "items.item.no_effect" in codes and "items.item.identified" not in codes
         assert not instance.identified
         assert not game.party_light()[0]
 
@@ -225,5 +253,5 @@ class TestOutsideABattle:
         result = game.execute(UseItem(character_id=osric, item_id=item.instance_id))
 
         assert result.accepted
-        assert "items.item.unusable" in [event.code for event in result.events]
+        assert "items.item.no_effect" in [event.code for event in result.events]
         assert not item.identified
