@@ -5649,7 +5649,7 @@ def _round_passes(session) -> list[Event]:
 
     Outside a battle, a round in which sunlight destroys the last living monster ends the encounter here with the
     outcome `"victory"`, so every caller finds the encounter closed and stops. A caller checks `session.encounter`
-    after this returns. In a battle, the battle's own end check reads the deaths, as it does for any other kill.
+    after this returns. In a battle, the battle's end check counts the deaths, as it does for any other kill.
     """
     events = [*_sunlight_saves(session), *session.advance_rounds(1)]
     if session.battle is None and any(isinstance(event, MonsterDisintegratedEvent) for event in events):

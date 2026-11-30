@@ -962,9 +962,9 @@ def _end_if_all_slain(session) -> list[Event]:
 
     A round outside a battle can kill the last monster without a blow: sunlight destroys a vampire at the end of a
     round. Nobody is left to meet, so the encounter ends there, and the party gets the experience for each slain
-    monster as it does after a battle. The function does nothing in a battle, whose own end check reads the deaths,
-    when no encounter is open, when a monster still lives, or when nobody in the party is alive, because the
-    session's check for a lost party ends that game instead.
+    monster as it does after a battle. The function does nothing when no encounter is open, when a monster still
+    lives, or in a battle, whose end check counts the deaths. It also does nothing when nobody in the party is alive,
+    because the session's check for a lost party ends that game instead.
     """
     state = session.encounter
     if state is None or session.battle is not None or not session.party.living_members():
