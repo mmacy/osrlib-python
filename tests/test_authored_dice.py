@@ -32,6 +32,7 @@ from osrlib.crawl.session import ADJUDICATION_STREAM, GameSession
 from osrlib.crawl.triggers import FlagSetPattern, TriggerSpec
 from osrlib.data import load_equipment, load_monsters
 from osrlib.errors import ContentValidationError
+from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game
 
 
@@ -237,6 +238,8 @@ class TestGrantValuable:
             1,
         )
         assert event.origin == "grant" and event.item_ids == (piece.instance_id,)
+        assert dict(event.item_quantities) == {piece.instance_id: 1}
+        assert format_message(event) == f"{_first(game)} acquires the hermit's pearl."
         assert dict(event.valuable_names) == {piece.instance_id: "Black pearl"}
         assert dict(event.valuable_phrases) == {piece.instance_id: "the hermit's pearl"}
         assert dict(event.item_names) == {piece.instance_id: "gem"}
@@ -265,6 +268,8 @@ class TestGrantValuable:
         game = _game()
         result = game.execute(GrantValuable(character_id=_first(game), kind="jewellery"))
         assert not result.events[0].valuable_names
+        assert dict(result.events[0].item_quantities) == {result.events[0].item_ids[0]: 1}
+        assert format_message(result.events[0]) == f"{_first(game)} acquires a piece of jewellery."
         assert list(result.events[0].item_names.values()) == ["piece of jewellery"]
 
     def test_its_weight_counts_and_a_bag_of_holding_takes_it(self):

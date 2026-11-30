@@ -2789,6 +2789,7 @@ def _handle_grant_valuable(session: GameSession, command: GrantValuable) -> tupl
         ItemAcquiredEvent(
             character_id=_member_id(member),
             item_ids=(piece.instance_id,),
+            item_quantities={piece.instance_id: 1},
             origin="grant",
             **_goods_name_fields([piece]),
         )
