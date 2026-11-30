@@ -368,6 +368,15 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "SetGroupMorale":
+            samples.append(
+                st.builds(
+                    command_class,
+                    group_id=st.sampled_from(["group-0001", "group-0002", "group-9999"]),
+                    score=st.sampled_from([None, 2, 7, 12]),
+                )
+            )
+            continue
         if name == "ResolveBattleRound":
             declaration = st.builds(
                 BattleDeclaration,

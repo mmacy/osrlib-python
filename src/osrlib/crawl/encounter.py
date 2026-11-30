@@ -283,6 +283,22 @@ class EncounterGroup(_Model):
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
     [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]."""
+    morale_ruling: int | None = Field(default=None, ge=2, le=12)
+    """The morale score a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] set for the group, from
+    2 to 12, or `None`, the default, when no ruling holds. While it's set, the group checks morale at this score
+    instead of its template's, whatever the template's alternates say, and a ruling of 2 sends the group out of the
+    battle as a group of morale 2 runs. A group that splits off this one in a battle keeps the ruling. The ruling
+    lasts until the referee clears it or the encounter ends, because the next encounter makes new groups. The
+    players never see it: they see the group stand or run."""
+    morale_checks_held: int = Field(default=0, ge=0, le=2)
+    """How many morale checks the group has held in this encounter, from 0, the default, to 2. The OSE SRD says "If a
+    monster makes two successful morale checks in an encounter, it will fight until killed", so at 2 the group makes
+    no further morale check, a morale score of 2 doesn't send it out of a battle, and it pursues a party that runs as
+    it otherwise would. The count lasts for the whole encounter, through every battle the party fights with the group
+    and every chase between them, and a group that splits off this one keeps its count. A save from 2.18.0 or before
+    loads with the count its open battle recorded in
+    [`BattleState.morale`][osrlib.crawl.battle.BattleState.morale]. The players never see it: they see the group
+    stand or run."""
     member_treasure: dict[str, TreasureBundle] = {}
     """The treasure each member carries, keyed by monster id. The session rolls it when it spawns the
     monster, from the treasure types for individuals (P through T). When the encounter closes, a slain
@@ -1387,15 +1403,19 @@ def _group_pursues(session, group: EncounterGroup) -> bool:
     """Whether the group gives chase to a party that runs: the one test for a pursuer.
 
     A group pursues when it hasn't fled, isn't fleeing after a failed morale check, has a living member who is neither
-    turned nor afraid, and has a living member able to move. `_handle_evade` and `_pursuit_round` ask this, and so
-    does the battle when the party retreats from it.
+    turned nor afraid, has a living member able to move, and has a morale score other than 2, its template's or a
+    referee's ruling. The SRD says "A score of 2: Means the monster will not fight", so such a group doesn't chase,
+    unless it has held two morale checks in the encounter (see `_held_twice`), because then it "will fight until
+    killed".
+    `_handle_evade` and `_pursuit_round` ask this, and so does the battle when the party retreats from it.
     """
-    from osrlib.crawl.battle import _group_all_shaken
+    from osrlib.crawl.battle import _group_all_shaken, _group_morale_score, _held_twice
 
     return (
         not group.fled
         and not group.fleeing
         and not _group_all_shaken(session, group)
+        and (_group_morale_score(session, group) != 2 or _held_twice(group))
         and _group_can_pursue(session, group)
     )
 
@@ -1919,7 +1939,8 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
         if all_defeated and area_ref not in dungeon_state.resolved_encounters:
             dungeon_state.resolved_encounters.append(area_ref)
         return
-    ours = {monster_id for kept in record for monster_id in kept.monster_ids}
+    # A group keeps the line its monsters came from. Groups only split, never merge, so its monsters share one line.
+    ours = {monster_id: kept.line for kept in record for monster_id in kept.monster_ids}
     kept_groups = []
     for group in state.groups:
         survivors = [monster_id for monster_id in group.monster_ids if monster_id in ours and monster_id in standing]
@@ -1935,6 +1956,7 @@ def _record_keyed_survivors(session, state: EncounterState, standing: set[str], 
                 },
                 group_treasure=group.group_treasure,
                 ended_round=session.clock.rounds,
+                line=ours[survivors[0]],
             )
         )
     if kept_groups:

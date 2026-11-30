@@ -678,6 +678,7 @@ _allow(
     "HideAttemptedEvent.character_id",
     "MonsterFledEvent.group_id",
     "MonsterEscapedEvent.group_id",
+    "JointSpellEvent.group_id",
     "MonsterDisintegratedEvent.monster_id",
     "MonsterDisintegratedEvent.group_id",
     "MonstersLeftBehindEvent.group_id",
@@ -850,6 +851,8 @@ _allow(
     "MonsterFledEvent.label_plural",
     "MonsterEscapedEvent.label",
     "MonsterEscapedEvent.label_plural",
+    "JointSpellEvent.label",
+    "JointSpellEvent.label_plural",
     "MonstersLeftBehindEvent.label",
     "MonstersLeftBehindEvent.label_plural",
     "MonsterDefeatedEvent.group_label",
@@ -957,6 +960,13 @@ _allow(
     "AdventureCompletedEvent.speaker",
 )
 _allow("the id of the party member who spoke, never authored (issue #484)", "ParleyUnansweredEvent.character_id")
+_allow(
+    "session-assigned ids of the monsters the party sees work a spell together and of the member it is aimed at, "
+    "never authored "
+    "(issue #500)",
+    "JointSpellEvent.caster_ids",
+    "JointSpellEvent.target_id",
+)
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

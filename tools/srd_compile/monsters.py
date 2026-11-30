@@ -155,6 +155,10 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     # gazer that sees its own reflection is left to the referee.
     ("Basilisk.md", None, "Surprise"): ("surprise", {"meets_gaze": True}, False),
     ("Basilisk.md", None, "Averting eyes"): ("averting_eyes", {}, False),
+    # "Five sprites can collectively curse a target (no attack roll; save versus spells). The effect is determined by
+    # the referee". Battle plays the five casters, the missing attack roll, and the save, and the referee rules on a
+    # failed save's effect.
+    ("Sprite.md", None, "Curse"): ("curse", {"casters": 5, "save": "spells"}, False),
     # "Hate the sun: -1 to-hit in full daylight." A battle applies the penalty to the monster's attack rolls on a
     # level lit by daylight and in the light of the cleric's *continual light*. The goblin king and his bodyguards
     # don't suffer it, and osrlib spawns neither.

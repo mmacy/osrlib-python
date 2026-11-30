@@ -58,6 +58,7 @@ REFEREE_COMMANDS = {
     "increment_flag",
     "resolve_area",
     "grant_valuable",
+    "set_group_morale",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -78,6 +79,7 @@ SPAWN_AND_PLACE_CARVE_OUTS = {
 # town, while exploring, or once the session has ended.
 ENCOUNTER_BOUND_CARVE_OUTS = {
     "end_encounter": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE}),
+    "set_group_morale": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE}),
 }
 
 # The referee commands that change who is in the party, so only the two modes where the
@@ -184,6 +186,7 @@ def sample_command(command_class):
         "IncrementFlag": dict(key="crypt.skeletons_destroyed", by=2),
         "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
         "GrantValuable": dict(character_id="pc-1", kind="gem", name="Black pearl", value_gp=100),
+        "SetGroupMorale": dict(group_id="group-0001", score=8),
     }
     return command_class(**samples[command_class.__name__])
 
@@ -276,6 +279,8 @@ class TestConsequenceCensus:
             # A referee's ruling on one member's state, which no document written before play can make.
             "set_member_condition",
             "clear_member_condition",
+            # An encounter group's id, which the session assigns when the encounter opens.
+            "set_group_morale",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

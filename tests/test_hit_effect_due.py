@@ -3,7 +3,7 @@
 Battle applies six kinds of attack effect when a monster hits, and leaves the rest to the referee. A hit that carries
 one of the rest emits a referee-visibility `HitEffectDueEvent` that names the monster, the target, the attack, and the
 effect's tag, so the referee knows a ruling is due. The event draws nothing, and the player copy of the round leaves it
-out, because naming `charm` or `curse` would tell the players what the hit does before the referee rules.
+out, because naming `charm` would tell the players what the hit does before the referee rules.
 """
 
 import pytest
@@ -38,19 +38,24 @@ def _monster_hits(session, events) -> list[AttackRolledEvent]:
     ]
 
 
+def _dryads(count: int):
+    """Dryads, whose only attack is a `charm` that battle leaves to the referee."""
+    return battle_session("dryad", count=count, distance=5, seed=2)
+
+
 def _due(events) -> list[HitEffectDueEvent]:
     return [event for event in events if isinstance(event, HitEffectDueEvent)]
 
 
 class TestAnEffectTheBattleLeavesToTheReferee:
-    def test_each_sprite_hit_names_the_curse_the_referee_rules_on(self):
-        session = battle_session("sprite", count=5, distance=5, seed=2)
+    def test_each_dryad_hit_names_the_charm_the_referee_rules_on(self):
+        session = _dryads(3)
         events = _rounds_until(session, lambda events: _monster_hits(session, events))
 
         hits = _monster_hits(session, events)
         due = _due(events)
         assert [(event.monster_id, event.target_id, event.attack_name, event.effect) for event in due] == [
-            (hit.attacker_id, hit.defender_id, "spell", "curse") for hit in hits
+            (hit.attacker_id, hit.defender_id, hit.attack_name, "charm") for hit in hits
         ]
         assert all(event.visibility == "referee" for event in due)
         # Each event follows the hit it belongs to.
@@ -58,7 +63,7 @@ class TestAnEffectTheBattleLeavesToTheReferee:
             assert events.index(event) > events.index(hit)
 
     def test_a_miss_names_no_effect(self):
-        session = battle_session("sprite", count=1, distance=5, seed=2)
+        session = _dryads(1)
         events = _rounds_until(
             session,
             lambda events: (
@@ -92,14 +97,14 @@ class TestAnEffectTheBattleLeavesToTheReferee:
         assert not _due(events)
 
     def test_the_player_copy_leaves_the_event_out_and_the_referee_line_names_the_effect(self):
-        session = battle_session("sprite", count=5, distance=5, seed=2)
+        session = _dryads(3)
         events = _rounds_until(session, lambda events: _due(events))
         event = _due(events)[0]
 
         assert player_copy(event) is None
         line = format_message(event)
-        assert event.monster_id in line and event.target_id in line and "curse" in line
-        assert not [copy for copy in map(player_copy, events) if copy is not None and "curse" in format_message(copy)]
+        assert event.monster_id in line and event.target_id in line and "charm" in line
+        assert not [copy for copy in map(player_copy, events) if copy is not None and "charm" in format_message(copy)]
 
 
 class TestHullDamageIsNoRulingOnACreature:

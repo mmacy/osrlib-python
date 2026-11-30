@@ -198,6 +198,8 @@ def sample_event(event_class, code):
         "HitEffectDueEvent": dict(
             monster_id="monster-0001", target_id="character-0001", attack_name="spell", effect="curse"
         ),
+        "GroupMoraleSetEvent": dict(group_id="group-0001", score=8),
+        "JointSpellEvent": dict(caster_ids=("monster-0001", "monster-0002"), target_id="character-0001"),
     }
     return event_class(code=code, **samples[event_class.__name__])
 

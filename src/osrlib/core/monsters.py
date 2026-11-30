@@ -639,13 +639,17 @@ class MoraleAlternate(_Model):
 
     The functions in `osrlib.core` never apply these, because deciding whether the situation holds
     is the referee's call. In a game session's battle, the [`osrlib.crawl`][osrlib.crawl] package
-    applies three kinds, from state the battle holds. It uses an alternate whose `condition` mentions fire
-    once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
+    applies them from state the battle holds and facts the adventure states. It uses an alternate whose `condition`
+    mentions fire once the group has taken fire damage. It uses one whose `condition` is `"in melee"`, the driver
     ant's, once one of the group's monsters has made a melee attack in the battle, once a party member
     has made a melee attack on one of them, or while the group stands within 5' of a living member. It
     uses one whose `condition` is `"in larger packs"`, the wolf's, while the monster side's members with
-    the template numbered 4 or more at the start and at least half of them are neither dead nor fled.
-    It applies no other alternate. Frozen.
+    the template numbered 4 or more at the start and at least half of them are neither dead nor fled. It uses
+    `"with leader"`, `"with king"`, `"with chieftain"`, and `"in sight of leader or chieftain"` for a keyed group
+    whose line names a [`leader_line`][osrlib.crawl.dungeon.KeyedMonster.leader_line] while that leader stands,
+    and `"in lair"` for a keyed encounter's own monsters when it sets
+    [`in_lair`][osrlib.crawl.dungeon.KeyedEncounter.in_lair]. An alternate with any other condition doesn't apply,
+    and a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] overrides them all. Frozen.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -853,6 +857,10 @@ class MonsterAbility(_Model):
       after the first round in which the group attacked, change the group's roll only under the
       `individual_initiative` ruleset flag, because the SRD's Combat page gives monsters an
       initiative modifier only under that optional rule.
+    - `"curse"`, for a curse that several of a group's monsters make together with no attack roll, as the
+      sprite's "Five sprites can collectively curse a target (no attack roll; save versus spells)". Its `casters`
+      param says how many monsters it takes and its `save` param which save the target rolls. The target's
+      referee rules on the effect.
     - `attacks_others` in the `params` of a `"paralysis"` ability, as the ghoul's and the thoul's
       have. The default action policy then has the monster pass over every paralysed member,
       whoever paralysed them, while a target that's neither paralysed nor turned to stone is in
@@ -909,6 +917,8 @@ class MonsterAbility(_Model):
       battle never reads.
     - `initiative`, unless the ability is `manual`: `place` and `first_attack_place` are `"first"` or `"last"`, and
       `modifier` and `second_attack_modifier` are whole numbers.
+    - `curse`, unless the ability is `manual`: `casters` is a whole number from 1 to 100, and `save` is a
+      [`SaveCategory`][osrlib.core.combat.SaveCategory] value. The cyclops's curse, "once a week", is `manual`.
 
     A hit with a `paralysis`, `poison`, `disease`, or `energy_drain` effect uses the first ability with that tag that
     isn't `manual` and whose `vector` is `"touch"` or absent, and a battle reads no other ability with those tags.
@@ -924,9 +934,9 @@ class MonsterAbility(_Model):
         if self.tag in _HIT_EFFECT_TAGS and not _applies_on_hit(self):
             # A battle reads a hit effect's params only from an ability that `_hit_effect_ability` selects.
             return self
-        if self.tag in ("surprise", "attack_penalty", "initiative") and self.manual:
-            # A battle reads a surprise's gaze, an attack penalty, and an initiative's place only from an ability
-            # that isn't manual.
+        if self.tag in ("surprise", "attack_penalty", "initiative", "curse") and self.manual:
+            # A battle reads a surprise's gaze, an attack penalty, an initiative's place, and a curse only from an
+            # ability that isn't manual.
             return self
         # Every error becomes a ValueError, so constructing the ability always raises pydantic's ValidationError.
         try:
@@ -1123,6 +1133,32 @@ def _attack_penalty_bonus(params: Mapping[str, Any]) -> int:
     return bonus
 
 
+_SAVE_CATEGORY_NAMES = frozenset({"death", "wands", "paralysis", "breath", "spells"})
+"""The values of [`SaveCategory`][osrlib.core.combat.SaveCategory], which this module can't import."""
+
+
+def _curse_terms(params: Mapping[str, Any]) -> tuple[int, str]:
+    """Return a `curse` ability's number of casters and the save category its target rolls, from its params.
+
+    `casters` is how many of the monsters curse together, from 1 to 100, and `save` is a save category's name. The
+    sprite's are 5 and `"spells"`, from its page: "Five sprites can collectively curse a target (no attack roll;
+    save versus spells)".
+
+    Raises:
+        ValueError: If `casters` is missing, isn't a whole number, or is outside 1 to 100, or `save` isn't a save
+            category.
+    """
+    if "casters" not in params:
+        raise ValueError("a curse needs a casters param")
+    casters = _whole_number_param(params, "casters")
+    if not 1 <= casters <= 100:
+        raise ValueError(f"the casters param has to be from 1 to 100, got {casters}")
+    save = params.get("save")
+    if save not in _SAVE_CATEGORY_NAMES:
+        raise ValueError(f"the save param has to be a save category, got {save!r}")
+    return casters, str(save)
+
+
 def _check_attack_penalty(params: Mapping[str, Any]) -> None:
     _attack_penalty_bonus(params)
 
@@ -1229,6 +1265,7 @@ def _check_regeneration(params: Mapping[str, Any]) -> None:
 _PLAY_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
     "attack_penalty": _check_attack_penalty,
     "breath_weapon": _check_breath_weapon,
+    "curse": _curse_terms,
     "disease": _disease_definition,
     "energy_drain": _energy_drain_terms,
     "initiative": _check_initiative,

@@ -475,6 +475,7 @@ from osrlib.crawl.events import (
     GroupMovedEvent,
     HideAttemptedEvent,
     HitEffectDueEvent,
+    JointSpellEvent,
     MemberMovedEvent,
     MemberWithdrewEvent,
     MonsterDisintegratedEvent,
@@ -695,6 +696,20 @@ class MonsterAction(_Model):
     that's no longer possible, like a melee attack on a target that died earlier in the round, and one
     that never was, like a `"breath"` by a monster with no breath weapon. The entry for each field below
     gives the cases where the session skips an action for that field.
+
+    Each monster or NPC carries out one action a round. The first of its actions other than a `"close"` that the
+    session carries out spends its action, and the session skips every later one by it except a `"close"`, drawing
+    nothing. So a `"close"` and then a `"melee"` both resolve, a second `"melee"` or `"shoot"` by the same monster
+    doesn't, and a `"hold"` spends the action like any other. An action the session skips spends nothing, so a
+    policy can list a fallback after an action that may not come up. One action can roll several attacks: a
+    `"melee"` or a `"shoot"` rolls every attack in its routine, such as a bear's claw, claw, and bite. Under *haste*,
+    a `"melee"`, a `"shoot"`, or an `"npc_shoot"` resolves twice, because the OSE SRD's Haste page says "Subjects
+    may make double the normal number of attacks per round". The second attack goes to `target_id` while the session
+    would still carry the action out at it. When it wouldn't, because the first attack felled the target or the target
+    has left the group's reach, the second goes to the first member in marching order whom the built-in policies would
+    let the monster pick for that kind of action, as a hasted party member's second swing moves to the default target.
+    The session picks that member without a draw, and the second attack makes the same kinds of draw as the first.
+    When there's no such member, there's no second attack.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -703,7 +718,7 @@ class MonsterAction(_Model):
     """The id of the monster or NPC that acts. It has to be one of the `monster_ids` of the group the
     policy is choosing for. The session skips an action with any other id, a party member's included,
     and an action by a monster or NPC that's dead, can't act, is confused, or is turned."""
-    kind: str  # close | breath | melee | shoot | hold | npc_shoot | npc_cast | npc_drink
+    kind: str  # close | breath | melee | shoot | curse | hold | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
     - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
@@ -748,6 +763,15 @@ class MonsterAction(_Model):
       NPC adventurer, one by a monster that's weakened or blind, one whose routine has an attack without a
       range, one at a target within 5' of the group or beyond the routine's range, and one with a supply of
       missiles, such as the manticore's, that has none left today.
+    - `"curse"` makes the curse that several of the group's monsters make together at `target_id`, such as five
+      sprites': "Five sprites can collectively curse a target (no attack roll; save versus spells)". The acting
+      monster needs a `curse` ability that isn't manual, and the session takes it and the next monsters of the group
+      that can join, in the group's order, until it has as many as the ability's `casters`. A monster can join while
+      it can act and attack and hasn't carried out its action this round, and the curse spends every caster's
+      action. No attack roll is made, the target needs no place in the group's reach, and it saves in the ability's
+      `save` category. The session skips a curse by a monster with no such ability, one whose state refuses an
+      attack, one at a target that isn't a living, visible party member, and one with too few monsters to join it,
+      and then nobody's action is spent.
     - `"hold"` does nothing.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
@@ -755,8 +779,8 @@ class MonsterAction(_Model):
 
     The session skips an action of any other kind."""
     target_id: str | None = None
-    """The id of the target, for `"melee"`, `"shoot"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with one
-    target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with
+    one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
@@ -788,7 +812,11 @@ class MonsterAction(_Model):
       does nothing that round.
 
     The session also skips the `"melee"` when the template has no routine at the index, and it treats a
-    negative index the same way.
+    negative index the same way. It skips a `"melee"` or a `"shoot"` with a routine whose attack lists the `curse`
+    effect, by a monster whose `curse` ability isn't manual, such as the sprite's spell. The Sprite page says "Five
+    sprites can collectively curse a target (no attack roll; save versus spells)", so the `"curse"` action is the only
+    way a sprite curses, and a confused sprite that rolls an attack makes none. The skip draws nothing and spends
+    nothing.
 
     Some routines list an attack named `gaze` or `breath`. The session never rolls those as attacks.
     It resolves a petrifying gaze once a round by itself, and a breath weapon through a `"breath"`
@@ -820,7 +848,9 @@ class ActionPolicy(Protocol):
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). Your policy can't change who
     stands in front, and the session skips a `melee` by any other monster. The session also skips
     every action of a monster that can't act when the action comes up, and a `melee` on a member
-    whom a ward or *protection from evil* keeps the monster from. To plan for the front rank, take
+    whom a ward or *protection from evil* keeps the monster from. Each monster carries out one action a round,
+    besides a `close`, however many your policy returns for it (see
+    [`MonsterAction`][osrlib.crawl.battle.MonsterAction]). To plan for the front rank, take
     the group's first living `monster_ids`, as many as the player view's
     [`EncounterView.formation_width`][osrlib.crawl.views.EncounterView.formation_width].
 
@@ -990,6 +1020,14 @@ class ScriptedPolicy:
     [`MonsterAction.kind`][osrlib.crawl.battle.MonsterAction.kind]). The rest make no attack that
     round.
 
+    A monster with a `curse` ability that isn't manual, such as the sprite, makes no other attack under this policy.
+    Each full set of the ability's `casters` among the group's monsters that can join a curse makes one `curse` a
+    round, led by the first of the set, at a member picked with equal chance from the first row of the party's ranks
+    toward the group, leaving out invisible members and passing over a hiding thief while it can pick another. The
+    others of the set get no action, because the curse spends theirs, and the monsters left over take a `hold`. So
+    ten sprites curse twice a round, four sprites hold, and sprites never close. The policy draws once for each
+    curse's target.
+
     Among the targets left, the monster prefers members who can still fight:
 
     - It passes over a member turned to stone while a target that isn't stone is in reach, because
@@ -1119,9 +1157,18 @@ class ScriptedPolicy:
         pool = _seen(session, _reachable_front_rank(group, placement))
         first_row = _passing_over_hidden(session, _first_row_seen(session, group, placement))
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
+        curse_leads, cursing = _curse_plan(session, group)
         for monster in _living_monsters(session, group):
             if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
                 continue  # the round handler resolves confusion, not the policy
+            if _curse_ability(monster) is not None:
+                # A curser curses with its fellows, or holds, because it has no attack to make alone.
+                if monster.id in curse_leads and first_row:
+                    target = first_row[stream.randbelow(len(first_row))]
+                    actions.append(MonsterAction(monster_id=monster.id, kind="curse", target_id=target.id))
+                elif monster.id not in cursing or not first_row:
+                    actions.append(MonsterAction(monster_id=monster.id, kind="hold"))
+                continue
             breath = monster.template.ability("breath_weapon")
             if (
                 breath is not None
@@ -1996,6 +2043,9 @@ the same score, and no group can have a different one.
 
 
 def _group_morale_score(session, group) -> int | None:
+    """The group's usual morale score: the referee's ruling while one holds, else the template's or the NPCs'."""
+    if group.morale_ruling is not None:
+        return group.morale_ruling
     combatant = session.combatant(group.monster_ids[0])
     if getattr(combatant, "definition", None) is not None:
         return NPC_PARTY_MORALE
@@ -2056,6 +2106,106 @@ def _haste_multiplier(session, entity_id: str, key: str) -> int:
         if value is not None:
             multiplier = max(multiplier, value)
     return multiplier
+
+
+def _curse_ability(monster):
+    """The monster's `curse` ability that a battle plays, one that isn't manual, or `None`."""
+    ability = monster.template.ability("curse") if isinstance(monster, MonsterInstance) else None
+    return None if ability is None or ability.manual else ability
+
+
+def _curse_terms_of(monster) -> tuple[int, SaveCategory]:
+    """The number of casters and the save category of a curse the monster can make, which `_curse_ability` found."""
+    from osrlib.core.monsters import _curse_terms
+
+    ability = _curse_ability(monster)
+    assert ability is not None, "the caller found the monster's curse"
+    needed, save = _curse_terms(ability.params)
+    return needed, SaveCategory(save)
+
+
+def _can_join_curse(session, monster) -> bool:
+    """Whether a monster can take part in its group's curse now: it acts, and its state allows an attack."""
+    return (
+        _curse_ability(monster) is not None
+        and not incapacitated(monster)
+        and not has_condition(monster, Condition.CONFUSED)
+        and not _shaken(monster)
+        and not _cannot_attack(session, monster)
+    )
+
+
+def _curse_plan(session, group) -> tuple[frozenset[str], frozenset[str]]:
+    """The monsters that lead a curse under `ScriptedPolicy`, and every monster that takes part in one.
+
+    The group's living monsters that can join a curse (see `_can_join_curse`) make one curse for each full set of the
+    ability's `casters`, in the group's order, and the first of each set leads it. So ten sprites make two curses and
+    nine make one. The call draws nothing.
+    """
+    able = [monster for monster in _living_monsters(session, group) if _can_join_curse(session, monster)]
+    if not able:
+        return frozenset(), frozenset()
+    needed, _ = _curse_terms_of(able[0])
+    full = len(able) // needed * needed
+    return frozenset(monster.id for monster in able[:full:needed]), frozenset(monster.id for monster in able[:full])
+
+
+def _curse_casters(session, group, actor, spent: Collection[str]) -> list | None:
+    """The monsters that curse together with `actor`, `actor` first, or `None` when too few can.
+
+    The curse needs as many casters as its `casters` param says, the sprite's five. They're `actor` and the next
+    living monsters of the group, in the group's order, that can join (see `_can_join_curse`) and haven't carried out
+    their action this round. The call draws nothing.
+    """
+    needed, _ = _curse_terms_of(actor)
+    others = [
+        monster
+        for monster in _living_monsters(session, group)
+        if monster.id != actor.id and monster.id not in spent and _can_join_curse(session, monster)
+    ]
+    if len(others) < needed - 1:
+        return None
+    return [actor, *others[: needed - 1]]
+
+
+def _resolve_curse(session, group, casters, target) -> list[Event]:
+    """Resolve a curse that `casters` make together at a party member: no attack roll, and a save.
+
+    The sprite's page says "Five sprites can collectively curse a target (no attack roll; save versus spells). The
+    effect is determined by the referee". A player-visibility `JointSpellEvent` names the casters, their group, and the
+    target,
+    and the target saves in the ability's category on the combat stream, as a save against magic. On a failed save,
+    a referee-visibility `HitEffectDueEvent` names the first caster, the target, and the `curse` effect, and the
+    session applies nothing, because the referee decides the effect.
+    """
+    lead = casters[0]
+    _, save = _curse_terms_of(lead)
+    events: list[Event] = [
+        JointSpellEvent(
+            caster_ids=tuple(caster.id for caster in casters),
+            target_id=target.id,
+            ability="curse",
+            group_id=group.id,
+            **_group_fields(session, group),
+        )
+    ]
+    result = saving_throw(target, save, magical=True, source=lead, stream=session.streams.get(COMBAT_STREAM))
+    events.extend(result.events)
+    if not result.passed:
+        events.append(HitEffectDueEvent(monster_id=lead.id, target_id=target.id, attack_name="curse", effect="curse"))
+    return events
+
+
+def _haste_swings(session, actor) -> int:
+    """How many times a monster's or an NPC adventurer's `melee`, `shoot`, or `npc_shoot` resolves this round.
+
+    The OSE SRD's Haste page says "Subjects may make double the normal number of attacks per round", so a hasted
+    monster rolls its whole attack routine twice, and a hasted NPC adventurer strikes or shoots twice, as a hasted
+    party member's attack declaration resolves twice. A breath, a cast, a drink, and a curse resolve once, because
+    the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices such
+    as wands is also not doubled". The call draws nothing.
+    """
+    return _haste_multiplier(session, actor.id, "attacks_multiplier")
 
 
 def _side_move_multiplier(session, combatants) -> int:
@@ -3534,10 +3684,12 @@ def _flee_if_unwilling(session, group) -> list[Event]:
     """Send a group whose morale score is 2 out of the battle, because the SRD says it won't fight.
 
     The group runs as it enters the battle: when the battle starts, or when a referee's spawn adds
-    it to a battle that's already running. It gets away at once, so the `MonsterEscapedEvent` comes
-    right after its `MonsterFledEvent`.
+    it to a battle that's already running, and at once when a referee's ruling sets its score to 2 during a battle.
+    It gets away at once, so the `MonsterEscapedEvent` comes right after its `MonsterFledEvent`. A group that has held
+    two morale checks in the encounter stays (see `_held_twice`), because the SRD says "If a monster makes two
+    successful morale checks in an encounter, it will fight until killed".
     """
-    if group.fled or _group_morale_score(session, group) != 2:
+    if group.fled or _group_morale_score(session, group) != 2 or _held_twice(group):
         return []
     group.fled = True
     fields = _group_fields(session, group)
@@ -5530,6 +5682,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     hold_spent = False
     turns = _MonsterTurns(first=always_first, last=always_last)
     session._monster_turns = turns
+    spent: set[str] = set()  # the monsters and NPCs that have carried out their action this round
 
     def monster_part(part: str) -> Callable[[], list[Event]]:
         def takes_turn(group_id: str) -> bool:
@@ -5555,6 +5708,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 npc_actions=npc_actions,
                 mirrored=mirrored,
                 takes_turn=takes_turn,
+                spent=spent,
             )
 
         return block
@@ -7189,6 +7343,9 @@ def _ready(
     - A `shoot` is by a monster, not an NPC adventurer, at a `target_id` that's a living, visible party member, with a
       `routine` that `_shot_rejected` accepts at that member. Any monster of the group can shoot, not only its front
       rank, as an NPC adventurer can.
+    - A `curse` is by a monster with a `curse` ability that isn't manual, whose state allows an attack, at a
+      `target_id` that's a living, visible party member. `_monster_block` then needs the ability's other casters
+      (see `_curse_casters`).
     - An `npc_shoot`, an `npc_cast`, or an `npc_drink` is by an NPC adventurer, not a monster.
     - An `npc_shoot` has a `target_id` that's a living, visible party member, and the NPC wields a missile weapon whose
       long range reaches that member.
@@ -7238,6 +7395,11 @@ def _ready(
         if not monster or target is None or _shot_rejected(session, actor, target, group, action.routine):
             return None
         return _Ready(actor, target)
+    if action.kind == "curse":
+        target = _visible_member(session, action.target_id)
+        if not monster or target is None or _curse_ability(actor) is None or _cannot_attack(session, actor):
+            return None
+        return _Ready(actor, target)
     if monster:
         return None
     if action.kind == "npc_shoot":
@@ -7254,6 +7416,62 @@ def _ready(
         return _Ready(actor, potion)
     if action.kind == "npc_cast":
         return _npc_cast_ready(session, actor, action)
+    return None
+
+
+def _named_or_default_ready(
+    session,
+    group,
+    action: MonsterAction,
+    *,
+    moved: bool,
+    retreat_reach: Mapping[str, Collection[str]] | None,
+) -> _Ready | None:
+    """Return what a hasted monster's or NPC adventurer's second `melee`, `shoot`, or `npc_shoot` needs, or None.
+
+    The second attack goes to the action's `target_id` while `_ready` still accepts it and, for a monster's `melee`,
+    while `ScriptedPolicy` would still pick it. Otherwise it goes to the default target: the first member, in marching
+    order, whom the built-in policies would let the attacker pick for that kind of action and whom `_ready` accepts
+    for the same action. For a `melee`, the candidates are the members in the group's reach, or in `retreat_reach`
+    for it, that no ward bars the attacker from, narrowed as `ScriptedPolicy` narrows them for a monster
+    (`_preferred_targets`) or as `NpcPartyPolicy` does for an NPC adventurer (`_passing_over_statues`). So a monster
+    turns from a member it has just turned to stone while another member is in reach, and a ghoul or a thoul turns
+    from a member it has just paralysed, as the Ghoul page says: "After paralysing a target, ghouls will attack
+    others". For a `shoot` or an `npc_shoot`, the candidates are the first row toward the group that it can see.
+    Both pass over a hiding member whose roll passed, as `_passing_over_hidden` says. That is the rule a hasted party
+    member's second swing follows through `_named_or_default`. None means nobody can take the attack, or the
+    attacker can't make it. The call reads state and takes no draw.
+    """
+    ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
+    actor = session.combatant(action.monster_id)
+    if actor is None:
+        return None
+    placement = _placement(session)
+    if action.kind == "melee":
+        reach = dict.fromkeys([*_reachable_front_rank(group, placement), *(retreat_reach or {}).get(group.id, ())])
+        living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
+        reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
+        if isinstance(actor, MonsterInstance):
+            candidates = _preferred_targets(actor, reachable)
+            passed_over = {member.id for member in reachable} - {member.id for member in candidates}
+            if ready is not None and ready.target.id in passed_over:
+                ready = None  # the policy would turn from this member to another in reach
+        else:
+            candidates = _passing_over_statues(reachable)
+    else:
+        row = [
+            member for member in _first_row_seen(session, group, placement) if not has_condition(member, Condition.DEAD)
+        ]
+        candidates = _passing_over_hidden(session, row)
+    if ready is not None:
+        return ready
+    for member in candidates:
+        if member.id == action.target_id:
+            continue
+        retarget = action.model_copy(update={"target_id": member.id})
+        ready = _ready(session, group, retarget, moved=moved, retreat_reach=retreat_reach)
+        if ready is not None:
+            return ready
     return None
 
 
@@ -7317,12 +7535,20 @@ def _monster_block(
     npc_actions: dict[str, list[MonsterAction]] | None = None,
     mirrored: Collection[str] = frozenset(),
     takes_turn: Callable[[str], bool] | None = None,
+    spent: set[str] | None = None,
 ) -> list[Event]:
     """Resolve the monster side's block: morale, flight, gazes, and the actions each group's policy chose.
 
     `takes_turn`, when given, says by group id which groups act in this block. The round calls it once for each
     group in the encounter, so a block can leave a group to a later one, as the groups that always act last are.
     Without it, every group acts.
+
+    `spent` holds the ids of the monsters and NPCs that have carried out their action this round. The round passes
+    the same set to each of its parts. A monster's first action other than a `close` that the session carries out
+    spends its action for the round, and the session skips every later action by it except a `close`, before
+    `_ready` and without a draw. An action the session skips spends nothing. One action can roll several attacks:
+    a `melee` or a `shoot` rolls every attack of its routine, and under *haste* a `melee`, a `shoot`, or an
+    `npc_shoot` resolves twice (see `_haste_swings`).
 
     A group that runs moves its full rate away, and it's gone once it stands farther than `FLEE_EXIT_FEET`
     from the nearest living member. The group's `MonsterEscapedEvent` then comes right after the
@@ -7357,6 +7583,7 @@ def _monster_block(
     acted = acted if acted is not None else set()
     fire_damaged = fire_damaged if fire_damaged is not None else set()
     retreat_reach = retreat_reach or {}
+    spent = spent if spent is not None else set()
     events = _split_off_shaken(session)
     state_fought = session.battle.fought_in_melee if session.battle is not None else []
     checked = 0
@@ -7409,11 +7636,18 @@ def _monster_block(
             events.extend(_ranks_check(session))
             checked = len(events)
         for action in actions:
+            if action.kind != "close" and action.monster_id in spent:
+                continue  # the monster has carried out its action this round
             ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
             if ready is None:
                 continue
             actor = ready.actor
-            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot")
+            casters = _curse_casters(session, group, actor, spent) if action.kind == "curse" else [actor]
+            if casters is None:
+                continue  # too few of the group can join the curse, so nobody spends the action
+            if action.kind != "close":
+                spent.update(caster.id for caster in casters)
+            attacked = attacked or action.kind in ("melee", "shoot", "breath", "npc_shoot", "curse")
             if action.kind == "close":
                 moved = True
                 arrival = _closing_distance(session, group, _group_close_rate(session, group, actor))
@@ -7421,31 +7655,41 @@ def _monster_block(
             elif action.kind == "breath":
                 events.extend(_resolve_breath(session, actor, group))
                 _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "melee":
-                if actor.id not in state_fought:
-                    state_fought.append(actor.id)
-                exposed = ready.target.id in retreating
+            elif action.kind == "curse":
                 _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_melee(session, actor, ready.target, group, retreating=exposed, routine=action.routine)
-                )
+                events.extend(_resolve_curse(session, group, casters, ready.target))
                 _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "shoot":
-                exposed = ready.target.id in retreating
-                _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_monster_shot(
-                        session, actor, ready.target, group, retreating=exposed, routine=action.routine
-                    )
-                )
-                _watch_disruption(events, pending_casters, disrupted, acted)
-            elif action.kind == "npc_shoot":
-                exposed = ready.target.id in retreating
-                _stop_hiding(session, ready.target.id)
-                events.extend(
-                    _resolve_npc_attack(session, actor, ready.target, group, missile=True, retreating=exposed)
-                )
-                _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind in ("melee", "shoot", "npc_shoot"):
+                for swing in range(_haste_swings(session, actor)):
+                    if swing:
+                        # A later swing under *haste* goes to the named target while it can take the attack, and
+                        # otherwise to the first member the monster could pick, as a hasted member's swing does.
+                        ready = _named_or_default_ready(
+                            session, group, action, moved=moved, retreat_reach=retreat_reach
+                        )
+                        if ready is None:
+                            break
+                    exposed = ready.target.id in retreating
+                    _stop_hiding(session, ready.target.id)
+                    if action.kind == "melee":
+                        if actor.id not in state_fought:
+                            state_fought.append(actor.id)
+                        events.extend(
+                            _resolve_melee(
+                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                            )
+                        )
+                    elif action.kind == "shoot":
+                        events.extend(
+                            _resolve_monster_shot(
+                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                            )
+                        )
+                    else:
+                        events.extend(
+                            _resolve_npc_attack(session, actor, ready.target, group, missile=True, retreating=exposed)
+                        )
+                    _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "npc_cast":
                 events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
@@ -7899,12 +8143,27 @@ def _note_side_triggers(session, group) -> None:
         state.morale_acted[group.id] = held
 
 
+def _held_twice(group) -> bool:
+    """Whether a group has held two morale checks in this encounter, so it fights until killed.
+
+    The OSE SRD says "If a monster makes two successful morale checks in an encounter, it will fight until killed".
+    The count is [`EncounterGroup.morale_checks_held`][osrlib.crawl.encounter.EncounterGroup.morale_checks_held],
+    which lasts for the whole encounter, so it holds in every battle with the group and in a chase between them. Such
+    a group makes no further check, and a morale score of 2 doesn't send it away or stop it pursuing. The call draws
+    nothing.
+    """
+    return group.morale_checks_held >= 2
+
+
 def _inherit_morale(session, source, group) -> None:
     """Give a group that splits off `source` the morale record of `source`: the triggers checked and the checks held.
 
     Its members made those checks as part of `source`, so they don't check again for the same trigger, and two
-    checks held before the split still count toward the SRD's "Two successes".
+    checks held before the split still count toward the SRD's "Two successes". It keeps the referee's ruling on
+    `source` too (see `EncounterGroup.morale_ruling`).
     """
+    group.morale_ruling = source.morale_ruling
+    group.morale_checks_held = source.morale_checks_held
     state = session.battle
     if state is None:
         return
@@ -7948,18 +8207,115 @@ def _pack_holds(session, template_id: str) -> bool:
     return len(pack) >= 4 and standing * 2 >= len(pack)
 
 
+_LEADER_CONDITIONS = frozenset({"with leader", "with king", "with chieftain", "in sight of leader or chieftain"})
+"""The morale alternate conditions that hold while the group's keyed leader stands (see `_led`).
+
+The OSE SRD's orc, dwarf, and elf have "with leader", the goblin and the hobgoblin "with king", the kobold "with
+chieftain", and the gnome "in sight of leader or chieftain". osrlib reads the gnome's "in sight of" as the leader's
+presence in the encounter, because the range track has no line of sight between monsters.
+"""
+
+
+def _keyed_line(session, group) -> tuple[Any, int] | None:
+    """The keyed encounter and the line index that `group`'s monsters came from, or `None` for a group of no line.
+
+    A group of a keyed area's encounter finds its line in the area's record, `DungeonState.keyed_groups`, by its
+    first monster. A group that a spawn added, a wandering group, and a record from an older save have no line.
+    """
+    from osrlib.crawl._feature_handles import _area_at_ref
+
+    area_ref = session.encounter.area_ref
+    if area_ref is None:
+        return None
+    record = session.dungeon_state.keyed_groups.get(area_ref)
+    if not record:
+        return None
+    first = group.monster_ids[0]
+    kept = next((kept for kept in record if first in kept.monster_ids), None)
+    parsed = _area_at_ref(session, area_ref)
+    if kept is None or kept.line is None or parsed is None or parsed[2].encounter is None:
+        return None
+    return parsed[2].encounter, kept.line
+
+
+def _led(session, group) -> bool:
+    """Whether a group's keyed leader still stands, for a morale alternate in `_LEADER_CONDITIONS`.
+
+    The group's line has to name a `KeyedMonster.leader_line`. The leader stands while a monster of that line, by
+    the area's record, isn't dead and is in a group of the encounter that hasn't fled and doesn't run, by the test
+    `_group_runs` makes: a group that failed morale, or whose living members are all turned or afraid, runs. The call
+    draws nothing.
+    """
+    keyed = _keyed_line(session, group)
+    if keyed is None:
+        return False
+    encounter, line = keyed
+    leader_line = encounter.monsters[line].leader_line
+    if leader_line is None:
+        return False
+    record = session.dungeon_state.keyed_groups[session.encounter.area_ref]
+    leaders = {monster_id for kept in record if kept.line == leader_line for monster_id in kept.monster_ids}
+    return any(
+        monster_id in leaders and not has_condition(session.combatant(monster_id), Condition.DEAD)
+        for other in session.encounter.groups
+        if not other.fled and not _group_runs(session, other)
+        for monster_id in other.monster_ids
+    )
+
+
+def _in_lair(session, group) -> bool:
+    """Whether a group is met in its lair, for a morale alternate whose condition is `"in lair"`.
+
+    That holds for a group of a keyed area's own monsters when the area's encounter sets `KeyedEncounter.in_lair`. A
+    group that a spawn added has no line in the area's record, so it isn't. The call draws nothing.
+    """
+    keyed = _keyed_line(session, group)
+    return keyed is not None and keyed[0].in_lair
+
+
+def _morale_score_now(session, group, fire_damaged) -> int:
+    """The score a group checks morale against now: a referee's ruling, an alternate whose condition holds, or its own.
+
+    A ruling (`EncounterGroup.morale_ruling`) overrides the template's score and every alternate. Otherwise the
+    alternates of the template of the group's first monster are read in their order, and the last one whose
+    condition holds wins. The conditions the battle decides are fear of fire (the group has taken fire damage this
+    round), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the leader conditions in
+    `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any other condition doesn't
+    apply. The call draws nothing.
+    """
+    score = _group_morale_score(session, group)
+    assert score is not None, "_group_morale checks the group has a score"
+    if group.morale_ruling is not None:
+        return score
+    first = session.combatant(group.monster_ids[0])
+    for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
+        if "fire" in alternate.condition and group.id in fire_damaged:
+            score = alternate.score
+        elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
+            score = alternate.score
+        elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
+            score = alternate.score
+        elif alternate.condition in _LEADER_CONDITIONS and _led(session, group):
+            score = alternate.score
+        elif alternate.condition == "in lair" and _in_lair(session, group):
+            score = alternate.score
+    return score
+
+
 def _group_morale(session, group, fire_damaged) -> list[Event]:
     """Check a group's morale automatically, running the kernel's triggers through the per-battle tracker.
+
+    The tracker starts each battle from the checks the group has held in the encounter
+    (`EncounterGroup.morale_checks_held`), and each check it counts goes back to that field, so a group that held two
+    checks in an earlier battle of the same encounter makes no check (see `_held_twice`).
 
     The triggers are the monster side's, counted over every group in the encounter (see `_side_members`), and each
     group checks once for each trigger with its own morale score and modifier. A group with no member awake, or one
     that's running, checks later, as below.
 
-    A conditional alternate resolves from the round's context. Fear of fire, for
-    example, applies when the round's damage included fire, `"in melee"` applies while
-    the group is engaged in melee (see `_engaged_in_melee`), and `"in larger packs"` applies
-    while the pack is large enough (see `_pack_holds`). The spell morale
-    modifier applies under the usual morale-modifier rule.
+    The score comes from `_morale_score_now`: a referee's ruling, or an alternate whose condition holds, such as
+    fear of fire, `"in melee"`, `"in larger packs"`, a leader's presence, or the lair, or else the template's. The
+    spell morale modifier applies under the usual morale-modifier rule.
 
     A group that's already running makes no check, whether it failed morale or its
     living members are all turned or afraid. Its triggers stay pending. If the fear
@@ -7983,19 +8339,16 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         if trigger in acted:
             continue
         acted.append(trigger)
-        effective = score
+        effective = _morale_score_now(session, group, fire_damaged)
         first = session.combatant(group.monster_ids[0])
-        for alternate in getattr(getattr(first, "template", None), "morale_alternates", ()):
-            if "fire" in alternate.condition and group.id in fire_damaged:
-                effective = alternate.score
-            elif alternate.condition == "in melee" and _engaged_in_melee(session, group):
-                effective = alternate.score
-            elif alternate.condition == "in larger packs" and _pack_holds(session, first.template.id):
-                effective = alternate.score
         modifier = morale_modifier(first)
+        if group.morale_checks_held > state.morale.passed.get(group.id, 0):
+            # The group held these checks in an earlier battle of the same encounter.
+            state.morale.passed[group.id] = group.morale_checks_held
         result = state.morale.check(group.id, effective, modifier=modifier, stream=session.streams.get(COMBAT_STREAM))
         if result is None:
             continue
+        group.morale_checks_held = state.morale.passed.get(group.id, 0)
         events.extend(result.events)
         if not result.held:
             group.fleeing = True
@@ -8050,6 +8403,13 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
         outcome = _behaviour_outcome(params, behaviour)
         if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, monster):
             continue
+        if (
+            outcome in ("attack_caster_group", "attack_own_group")
+            and isinstance(monster, MonsterInstance)
+            and monster.template.attacks
+            and _worked_jointly(monster, monster.template.attacks[0])
+        ):
+            continue  # a confused sprite's only attack is the curse it can't make alone
         if outcome == "attack_caster_group":
             if not _in_front_rank(session, monster, group):
                 continue  # behind the front rank, it can't reach the party
@@ -8198,13 +8558,27 @@ def _routine(monster: MonsterInstance, routine: int | None) -> AttackRoutine | N
     """Return the attack routine a monster's melee makes, or None when the session rolls nothing for it.
 
     `routine` is an index into the template's `attacks`, and None means the first routine. The session rolls nothing
-    for an index out of range, negative included, or for a `SPECIAL` routine.
+    for an index out of range, negative included, for a `SPECIAL` routine, or for a curse the monster makes only with
+    its fellows (see `_worked_jointly`).
     """
     routines = monster.template.attacks
     index = 0 if routine is None else routine
     if not 0 <= index < len(routines) or routines[index].use is RoutineUse.SPECIAL:
         return None
+    if _worked_jointly(monster, routines[index]):
+        return None
     return routines[index]
+
+
+def _worked_jointly(monster: MonsterInstance, routine: AttackRoutine) -> bool:
+    """Whether a routine is the curse the monster works only with its fellows, so the session rolls nothing for it.
+
+    That's a routine with an attack whose `effects` list `curse`, by a monster whose `curse` ability isn't manual, as
+    the sprite's "1 × spell (curse)" is. The Sprite page says "Five sprites can collectively curse a target (no attack
+    roll; save versus spells)", so a lone sprite's attack roll with the spell isn't play. The `curse` action is the
+    only way the curse is made. The call draws nothing.
+    """
+    return _curse_ability(monster) is not None and any("curse" in attack.effects for attack in routine.attacks)
 
 
 def _ranged_routine(chosen: AttackRoutine | None) -> bool:
