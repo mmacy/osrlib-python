@@ -147,7 +147,17 @@ _VERSUS_TARGETS: dict[str, dict[str, object]] = {
     "Regenerating Creatures": {"derived": "regenerating"},
     "Undead": {"categories": ["undead"]},
     "orcs, goblins, and kobolds": {"template_ids": ["orc", "goblin", "kobold"]},
+    # The flaming sword's clauses. Each "or other" clause resolves to the creatures the page names, plus, for the
+    # trolls, every creature whose regeneration fire blocks, which is what "cannot regenerate fire damage" means in
+    # the data. "Other bird-like" and "other plant-based" creatures are the referee's call.
+    "trolls (or other creatures that cannot regenerate fire damage)": {"derived": "regeneration_blocked_by_fire"},
+    "pegasi, hippogriffs, and rocs (or other bird-like creatures)": {"derived": "pegasi_hippogriffs_rocs"},
+    "treants (or other plant-based creatures)": {"derived": "treants"},
+    "undead": {"categories": ["undead"]},
 }
+
+_SECTION_VERSUS = re.compile(r"([+-]\d+) vs (.+?)\.?")
+"""A versus clause printed as a line of a sword power's section, like "+3 vs undead."."""
 
 _SWORD_POWER_SUFFIXES = {
     "Energy Drain": "energy_drain",
@@ -211,6 +221,11 @@ _MAGIC_ITEM_MECHANICS: dict[str, dict[str, object]] = {
         },
     },
     "sword_plus_1_light": {
+        "effect": {"kind": "light", "params": {"light_radius_feet": 30}},
+    },
+    # "Bursts into flames, on command. When flaming: Casts light: In 30' radius." The command toggles the flame as
+    # the light sword's command toggles its light. The fire element and the versus clauses' flags are overrides.
+    "sword_plus_1_flaming": {
         "effect": {"kind": "light", "params": {"light_radius_feet": 30}},
     },
     "potion_of_fire_resistance": {
@@ -572,11 +587,26 @@ def _derived_versus_sets(monsters: list[dict[str, object]]) -> dict[str, list[st
     spell_tags = {"spells", "language_and_spells"}
     spell_users = sorted(str(m["id"]) for m in monsters if any(a["tag"] in spell_tags for a in m["abilities"]))
     regenerating = sorted(str(m["id"]) for m in monsters if any(a["tag"] == "regeneration" for a in m["abilities"]))
+    fire_blocked = sorted(
+        str(m["id"])
+        for m in monsters
+        if any(
+            a["tag"] == "regeneration" and "fire" in (a.get("params") or {}).get("blocked_by", ())
+            for a in m["abilities"]
+        )
+    )
+
+    def on_pages(*pages: str) -> list[str]:
+        return sorted(str(m["id"]) for m in monsters if str(m["page"]) in pages)
+
     return {
         "lycanthropes": lycanthropes,
         "dragons": dragons,
         "spell_users": spell_users,
         "regenerating": regenerating,
+        "regeneration_blocked_by_fire": fire_blocked,
+        "pegasi_hippogriffs_rocs": on_pages("Pegasus.md", "Hippogriff.md", "Roc.md"),
+        "treants": on_pages("Treant.md"),
     }
 
 
@@ -1049,7 +1079,13 @@ def _compile_swords(srd_dir: Path, derived: dict[str, list[str]]) -> tuple[list[
                 fields["versus"] = [_resolve_versus(target, int(versus_match[1]), derived)]
             elif suffix in _SWORD_POWER_SUFFIXES:
                 item_id += f"_{_SWORD_POWER_SUFFIXES[suffix]}"
-                manual = [*manual, *_page_prose(page, heading=f"Sword {match[1]}, {suffix}")]
+                power = _page_prose(page, heading=f"Sword {match[1]}, {suffix}")
+                manual = [*manual, *power]
+                # The "+N vs ..." lines of a power's section. Only the flaming sword's section has them.
+                clauses = [_SECTION_VERSUS.fullmatch(line) for line in power]
+                versus = [_resolve_versus(c[2], int(c[1]), derived) for c in clauses if c is not None]
+                if versus:
+                    fields["versus"] = versus
             else:
                 raise ValueError(f"unparseable sword suffix {suffix!r}")
         if item_id not in templates:

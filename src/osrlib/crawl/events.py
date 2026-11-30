@@ -1143,8 +1143,8 @@ class LightEvent(Event):
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
     `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
     light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come when time
-    passing makes it day or night while the party stands on a level whose
+    as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come
+    when time passing makes it day or night while the party stands on a level whose
     [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
     it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
     and dusks has one event for each, in order."""
@@ -2580,12 +2580,16 @@ class ItemUsedEvent(Event):
             "items.scroll.read",
             "items.scroll.cursed",
             "items.device.activated",
+            "items.item.no_effect",
         }
     )
     """`items.potion.drunk` for a potion taken on its own, `items.potion.mixed` when it meets
     another still in effect, which ends both and paralyses the drinker for three turns,
     `items.scroll.read` for a scroll, `items.scroll.cursed` for a cursed scroll, which curses its
-    reader, and `items.device.activated` for a rod, staff, or wand."""
+    reader, and `items.device.activated` for a rod, staff, or wand. `items.item.no_effect` is a command of an item the
+    party hasn't identified, other than a potion, a scroll, or a device, that has no power a command sets off: nothing
+    happens, and the item stays unidentified. In a battle it's also the outcome for such an item that a monster's
+    attack identified between the declaration and the magic phase."""
 
     event_type: Literal["item_used"] = "item_used"
     """The event type, `item_used`, which identifies this class in serialized form."""

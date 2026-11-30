@@ -99,9 +99,12 @@ def adventure(*, regenerates: bool = True, hp: int = 1, revive: str = REVIVE) ->
     )
 
 
-def fight(*, roster=(HILD, OSRIC, TAM, WREN), count: int = 1, distance: int = 5, **adventure_args) -> GameSession:
-    """The hulks at `distance`, and the warden 120' away, all holding."""
+def fight(
+    *, roster=(HILD, OSRIC, TAM, WREN), count: int = 1, distance: int = 5, light: bool = False, **adventure_args
+) -> GameSession:
+    """The hulks at `distance`, and the warden 120' away, all holding. With `light`, the first member's torch burns."""
     game = battle(
+        light=light,
         roster=roster,
         template_id="bog_hulk",
         count=count,
@@ -203,9 +206,10 @@ class TestBurningAFallenRegenerator:
 
         assert not revives_within(game, body, 4)
 
-    def test_a_torch_burns_the_body(self, monkeypatch):
+    def test_a_burning_torch_burns_the_body(self, monkeypatch):
+        """Hild, first in the marching order, has a torch burning (#550)."""
         monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("sword", "torch"))
-        game = fight()
+        game = fight(light=True)
         body = fell(game)
 
         events = play(game, at_body(game, HILD[0], "attack", body, weapon_id="torch"))
@@ -213,6 +217,19 @@ class TestBurningAFallenRegenerator:
         (blow,) = struck(events, body)
         assert (blow.item_id, blow.missile) == ("torch", False)
         assert damage_to(events, body)[0].non_regenerable
+        assert "fire" in damage_to(events, body)[0].keys
+
+    def test_an_unlit_torch_deals_the_body_plain_damage(self, monkeypatch):
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("sword", "torch"))
+        game = fight()
+        body = fell(game)
+
+        events = play(game, at_body(game, HILD[0], "attack", body, weapon_id="torch"))
+
+        (cut,) = damage_to(events, body)
+        assert cut.keys == ()
+        assert not cut.non_regenerable
+        assert game.combatant(body).nonregen_damage == 0
 
 
 class TestAWeaponBlowAtABody:

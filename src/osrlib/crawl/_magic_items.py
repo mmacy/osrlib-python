@@ -1,6 +1,7 @@
 """Using magic items, and identifying them and attaching the effects of worn ones.
 
 `UseItem` drinks a potion, reads a scroll, activates a rod, staff, or wand, or turns a sword's light on or off. A
+command of another item the party hasn't identified is accepted and does nothing when the item has no such power. A
 battle's item declarations use the same functions, and `EquipItem` and `UnequipItem` attach and release a worn item's
 effects through them.
 """
@@ -598,24 +599,33 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
     stream = session.streams.get(MAGIC_STREAM)
     events: list[Event] = []
     candidates = battle_module._area_candidates(
-        session, group, effect_spec.shape, dict(effect_spec.dimensions), caster_id=member.id
+        session,
+        group,
+        effect_spec.shape,
+        dict(effect_spec.dimensions),
+        caster_id=member.id,
+        damage_element=effect_spec.element if effect_spec.kind == "damage_area" else None,
     )
     for target in candidates:
-        save = saving_throw(
-            target,
-            SaveCategory(str(effect_spec.save_category)),
-            magical=True,
-            element=effect_spec.element,
-            stream=stream,
-        )
-        events.extend(save.events)
+        # A body in the area, such as a fallen troll under a wand of fire balls, can't save, so it takes full damage.
+        body = has_condition(target, Condition.DEAD)
+        save = None
+        if not body:
+            save = saving_throw(
+                target,
+                SaveCategory(str(effect_spec.save_category)),
+                magical=True,
+                element=effect_spec.element,
+                stream=stream,
+            )
+            events.extend(save.events)
         if effect_spec.kind == "damage_area":
             source = DamageSource(
                 keys=("magic",), element=effect_spec.element, magical=True, kind="device", destructive=True
             )
             result = roll(str(effect_spec.damage_dice), stream)
             amount = result.total
-            if save.passed:
+            if save is not None and save.passed:
                 amount //= 2
             if amount < 1:
                 continue
@@ -632,7 +642,7 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
                 )
             )
         else:
-            if save.passed:
+            if save is None or save.passed:
                 continue
             condition = Condition(str(effect_spec.condition))
             definition = EffectDefinition(
@@ -720,15 +730,77 @@ def _use_device(session, member, instance: MagicItemInstance, template, command)
     return [], events
 
 
+_LIGHT_SWORD = "sword_plus_1_light"
+"""The catalog id of the Sword +1, Light, the one sword whose command lit a light before the flaming sword's did."""
+
+
+def _sword_flames(session, instance_id: str) -> list:
+    """The light effects that the command of the sword `instance_id` lit, on whoever they're on.
+
+    A light in a save from before the session recorded the sword's id in the effect's `instance_id` param belongs to
+    each Sword +1, Light that the member it's on carries. In those versions only that sword's command lit a light, so
+    such a light never belongs to a flaming sword.
+    """
+    flames = []
+    for effect in session.ledger.effects:
+        if effect.definition.kind != "light" or effect.definition.params.get("source") != "sword":
+            continue
+        named = effect.definition.params.get("instance_id")
+        if named is None:
+            bearer = next((m for m in session.party.members if m.id == effect.target_ref), None)
+            sword = bearer.inventory.magic_item(instance_id) if bearer is not None else None
+            if sword is not None and sword.template_id == _LIGHT_SWORD:
+                flames.append(effect)
+        elif named == instance_id:
+            flames.append(effect)
+    return flames
+
+
+def _carry_sword_flames(session) -> list[Event]:
+    """Keep each commanded sword's light on the member who carries the sword, and return the events.
+
+    The session calls this after every accepted command, so every way a sword changes hands passes through it: a
+    give, a take, a battle's `give_item`, a drop, and a referee's removal. `RemoveMember` with `give_to` also
+    calls it after the hand-over, before the departing member's effects end. A light whose sword another member now
+    carries moves to that member, keeping its effect id. The moving sword is in the event that reports the
+    hand-over, and the player view shows the light on its new carrier, so the move adds no event. A light whose
+    sword has left the party goes out, with a player-visible `LightEvent` at
+    `exploration.light.extinguished` on the member it was on, because the session has no light that burns on a cell
+    and lights the party. A light from a save that names no sword stays where it is. The call takes no draw.
+    """
+    events: list[Event] = []
+    for effect in list(session.ledger.effects):
+        if effect.definition.kind != "light" or effect.definition.params.get("source") != "sword":
+            continue
+        instance_id = effect.definition.params.get("instance_id")
+        if not isinstance(instance_id, str):
+            continue
+        holder = next((m for m in session.party.members if m.inventory.magic_item(instance_id) is not None), None)
+        if holder is None:
+            bearer = effect.target_ref
+            events.extend(session.ledger.release(effect.effect_id, session.registry()))
+            events.append(LightEvent(code="exploration.light.extinguished", character_id=bearer, source="sword"))
+        elif holder.id != effect.target_ref:
+            effect.target_ref = holder.id
+    return events
+
+
+def _sword_burns(session, instance: MagicItemInstance) -> bool:
+    """Whether the flame or light that a sword's command lights burns now."""
+    return bool(_sword_flames(session, instance.instance_id))
+
+
 def _toggle_sword_light(session, member, instance: MagicItemInstance, template) -> tuple[list[Rejection], list]:
-    """The Sword +1, Light command toggle, through the light-effect machinery."""
+    """The command toggle of a sword whose effect is a `light`: the Sword +1, Light, and the Sword +1, Flaming.
+
+    The command lights the sword, or puts it out when it burns, through the light-effect machinery. The light is an
+    effect on the bearer whose `instance_id` param names the sword, so `_carry_sword_flames` keeps it with the sword.
+    The SRD gives the light no duration ("The sword blazes until commanded to cease"), so the effect has none. The
+    command identifies the sword, as any first use of an item does.
+    """
     events: list[Event] = []
     events.extend(_identify_item_events(session, member, instance))
-    active = [
-        effect
-        for effect in session.ledger.active_on(member.id, "light")
-        if effect.definition.params.get("source") == "sword"
-    ]
+    active = [effect for effect in _sword_flames(session, instance.instance_id) if effect.target_ref == member.id]
     if active:
         for effect in active:
             events.extend(session.ledger.release(effect.effect_id, session.registry()))
@@ -738,6 +810,7 @@ def _toggle_sword_light(session, member, instance: MagicItemInstance, template) 
         kind="light",
         params={
             "source": "sword",
+            "instance_id": instance.instance_id,
             "light_radius_feet": int(template.effect.params.get("light_radius_feet", 30)),
             "brightness": "flame",
         },
@@ -748,6 +821,57 @@ def _toggle_sword_light(session, member, instance: MagicItemInstance, template) 
     events.extend(attach_events)
     events.append(LightEvent(code="exploration.light.lit", character_id=member.id, source="sword"))
     return [], events
+
+
+def _unidentified_item_answers(instance: MagicItemInstance, template) -> bool:
+    """Whether a use of the item takes the path of an unidentified item that `_use_unidentified_item` resolves.
+
+    That's an item the party hasn't identified whose category has no use of its own: a sword, any other magic
+    weapon, armour or a shield, a ring, or a miscellaneous item. A potion, a scroll, and a rod, staff, or wand have
+    their own uses and their own checks. The player view names such an item only by its category or by the weapon
+    or armour underneath it, so one rule covers all of them: whether the command is accepted depends only on the
+    category, which the view shows, and the players find out what the item does by trying it.
+    """
+    return not instance.identified and template.category not in (
+        MagicItemCategory.POTION,
+        MagicItemCategory.SCROLL,
+        MagicItemCategory.ROD,
+        MagicItemCategory.STAFF,
+        MagicItemCategory.WAND,
+    )
+
+
+def _unknown_item_outcome(session, member, instance: MagicItemInstance) -> list[Event]:
+    """Report a command of an unidentified item that has no power a command sets off.
+
+    Nothing happens, so the item stays unidentified, and the `ItemUsedEvent` at `items.item.no_effect` names it by
+    its masked name. The call draws nothing.
+    """
+    return [
+        ItemUsedEvent(
+            code="items.item.no_effect",
+            character_id=member.id,
+            instance_id=instance.instance_id,
+            **_item_name_fields([instance]),
+        )
+    ]
+
+
+def _use_unidentified_item(session, member, instance: MagicItemInstance, template) -> list[Event]:
+    """Command an item that `_unidentified_item_answers` accepts, as `UseItem` and a battle's `use_item` do.
+
+    The SRD's Magic Items page says "The most common way of identifying magic items is by trial and error", and a
+    refusal costs nothing, so a refusal that depended on what the item is would tell the players for free whether
+    it has a power a command sets off. Every such command is accepted and takes what a real command takes: the
+    round outside a battle, and the member's action in one. An item whose effect is a `light`, as the Sword +1, Light
+    and the Sword +1, Flaming have, lights and is identified (see `_toggle_sword_light`). Any other item does nothing
+    and stays unidentified (see `_unknown_item_outcome`). Neither draws. A battle's magic phase also resolves here
+    the use of a worn item that a monster's attack identified after the round was accepted, so the declaration still
+    ends in its event.
+    """
+    if template.effect is not None and template.effect.kind == "light":
+        return _toggle_sword_light(session, member, instance, template)[1]
+    return _unknown_item_outcome(session, member, instance)
 
 
 def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[Event]]:
@@ -765,6 +889,8 @@ def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[E
         rejections, events = _use_scroll(session, member, instance, template, command)
     elif template.category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
         rejections, events = _use_device(session, member, instance, template, command)
+    elif _unidentified_item_answers(instance, template):
+        rejections, events = [], _use_unidentified_item(session, member, instance, template)
     elif template.effect is not None and template.effect.kind == "light":
         rejections, events = _toggle_sword_light(session, member, instance, template)
     else:

@@ -108,12 +108,14 @@ def session(
     spells: dict[str, tuple[str, ...]] | None = None,
     levels: dict[str, int] | None = None,
     light: bool = False,
+    spare_torches: int = 6,
     adventure: Adventure | None = None,
     ruleset: Ruleset | None = None,
 ) -> GameSession:
     """The roster in the dungeon, armoured and armed by command, with `spells` memorized before the session opens.
 
-    With `light`, the first member lights a torch, so the monsters can't be surprised.
+    With `light`, the first member lights a torch, so the monsters can't be surprised. The member is given
+    `spare_torches` torches to light from first, so with 0 they light a torch they wield.
     """
     members = [character(name, class_id, level=(levels or {}).get(name, 3)) for name, class_id in roster]
     catalog = load_spells()
@@ -139,7 +141,8 @@ def session(
             assert game.execute(GrantItem(character_id=member.id, item_id="arrows", quantity=40)).accepted
     if light:
         first = game.party.members[0].id
-        assert game.execute(GrantItem(character_id=first, item_id="torch", quantity=6)).accepted
+        if spare_torches:
+            assert game.execute(GrantItem(character_id=first, item_id="torch", quantity=spare_torches)).accepted
         assert game.execute(GrantItem(character_id=first, item_id="tinder_box")).accepted
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     if light:

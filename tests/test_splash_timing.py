@@ -70,18 +70,20 @@ class TestTheSecondDie:
         assert damage_to(play(game), goblin) == []
         assert not game.ledger.active_on(goblin, "splash_douse")
 
-    def test_a_regenerator_the_first_die_kills_burns_again(self):
-        """Oil that kills a standing hulk still burns its body at the end of the next round."""
+    def test_a_regenerator_the_first_die_kills_for_good_takes_no_second_die(self):
+        """Oil that kills a standing 1 hp hulk for good leaves an ordinary corpse, which the douse doesn't burn.
+
+        The troll's page says fire is "The only way to permanently kill a troll", so once it's dead for good, more fire
+        changes nothing. In 2.18.0 the second die still landed on the body.
+        """
         game = fight()
         hild = named(game, HILD[0])
         assert game.execute(GrantItem(character_id=hild, item_id="oil_flask", quantity=20)).accepted
         hulk, hit_round = throw_until_it_hits(game)
         assert has_condition(game.combatant(hulk), Condition.DEAD), "precondition: the first die felled the hulk"
-
-        (second,) = damage_to(play(game), hulk)
-
-        assert second.non_regenerable
         assert "combat.death.permanent" in [event.code for event in hit_round]
+
+        assert damage_to(play(game), hulk) == []
 
 
 class TestAFlaskAtABody:

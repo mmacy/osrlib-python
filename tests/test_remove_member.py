@@ -652,6 +652,24 @@ class TestLight:
             effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
         ] == [LEAD]
 
+    def test_a_burning_torch_given_away_arrives_burning(self):
+        """A burning torch is in the hand, so it goes with everything else, as a `GiveItems` of it would."""
+        session = new_session()
+        enter(session)
+        light(session, THIEF, "torch")
+        (burning,) = session.ledger.active_on(THIEF, "light")
+        unlit = units(session, THIEF, "torch")
+
+        events = remove(session, THIEF, give_to=LEAD)
+
+        (given,) = [event for event in events if isinstance(event, ItemsGivenEvent)]
+        assert given.lit_item_ids == ("torch",)
+        assert given.item_ids.count("torch") == unlit + 1, "the unlit torches and the burning one"
+        assert given.item_names["torch"] == "torch"
+        (moved,) = session.ledger.active_on(LEAD, "light")
+        assert (moved.effect_id, moved.expires_round) == (burning.effect_id, burning.expires_round)
+        assert session.party_light()[0]
+
     def test_another_member_s_light_keeps_burning(self):
         session = new_session()
         enter(session)
@@ -664,19 +682,18 @@ class TestLight:
             effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
         ] == [LEAD, CLERIC]
 
-    def test_a_torch_leaves_and_a_lantern_given_away_stays(self):
+    def test_a_torch_and_a_lantern_given_away_both_stay(self):
+        """A burning torch in the hand goes to `give_to` with the lantern, so no light leaves the party."""
         session = new_session()
         enter(session)
         light(session, THIEF, "lantern")
         light(session, THIEF, "torch")
         events = remove(session, THIEF, give_to=LEAD)
-        assert [event for event in events if isinstance(event, LightEvent)] == [
-            LightEvent(code="exploration.light.left_party", character_id=THIEF, source="torch")
-        ], "only the torch leaves the party"
-        assert session.party_light()[0], "the lantern burns on in Brakk's hands"
+        assert [event for event in events if isinstance(event, LightEvent)] == [], "no light leaves the party"
+        assert session.party_light()[0], "both lights burn on in Brakk's hands"
         assert [
             effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
-        ] == [LEAD]
+        ] == [LEAD, LEAD]
 
     def test_without_give_to_both_lights_leave(self):
         session = new_session()

@@ -233,7 +233,9 @@ During a round, the session also applies these rules without a command for them:
   with the target group's living members in the order they were spawned, as many as the area's
   size and the rank width allow. Under the `Ruleset` option `aoe_friendly_fire`, which is on by
   default, an area cast at a group also catches the members in that group's front rank who stand
-  within 5' of it, while the area has room. A member's area spell that names no group is centred on
+  within 5' of it, while the area has room. An area that deals damage then also covers each fallen
+  creature of the group that the damage still counts against, such as a troll's body under a *fire
+  ball*, outside the area's capacity. A member's area spell that names no group is centred on
   the party instead, on a member, and covers the members whose ranks lie within its reach of the
   centre's rank, as [`BattleDeclaration.target_group_id`][osrlib.crawl.commands.BattleDeclaration.target_group_id]
   describes. An area aimed at the party, like a dragon's breath,
@@ -357,6 +359,7 @@ from osrlib.core.classes import thief_skill_check
 from osrlib.core.combat import (
     COMBAT_STREAM,
     AttackContext,
+    DamageSource,
     MoraleTracker,
     Participant,
     SaveCategory,
@@ -461,7 +464,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _party_location, _party_members, _spells
+from osrlib.crawl import _light, _party_location, _party_members, _spells
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -487,6 +490,7 @@ from osrlib.crawl.events import (
     SpellDeclaredEvent,
 )
 from osrlib.crawl.party import _anyone_standing, _stands
+from osrlib.data import load_equipment
 
 __all__ = [
     "ActionPolicy",
@@ -3775,8 +3779,14 @@ def _able_declarers(session) -> list:
     return [member for member in session.party.living_members() if not incapacitated(member)]
 
 
-def _find_wielded(member, weapon_id: str | None):
-    """Return the wielded attack for a declaration: a mundane template or a magic instance."""
+def _find_wielded(session, member, weapon_id: str | None):
+    """Return the wielded attack for a declaration: a mundane template or a magic instance.
+
+    A torch burning on the member is in their hand, because lighting a torch uses up the item and leaves a light
+    effect on the member. So `"torch"` finds the torch template while a torch burns, with or without an unlit torch
+    in the member's wielded slots (see `_light._burning_torches`). Once the light is out, the member holds that torch
+    no longer.
+    """
     if weapon_id is None:
         return None
     for instance in member.inventory.wielded:
@@ -3785,6 +3795,9 @@ def _find_wielded(member, weapon_id: str | None):
                 return instance
         elif instance.template.id == weapon_id:
             return instance.template
+    if weapon_id == "torch" and _light._burning_torches(session, member.id):
+        torch = load_equipment().get("torch")
+        return torch if isinstance(torch, GearTemplate) else None
     return None
 
 
@@ -3808,19 +3821,22 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return declaration
-    chosen = _default_weapon_id(member, placement.distance(member.id, group))
+    chosen = _default_weapon_id(session, member, placement.distance(member.id, group))
     if chosen is None:
         return declaration
     return declaration.model_copy(update={"weapon_id": chosen})
 
 
-def _default_weapon_id(member, distance: int) -> str | None:
+def _default_weapon_id(session, member, distance: int) -> str | None:
     """The wielded weapon a member attacks with at `distance` when no weapon is named, or None for unarmed.
 
     Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
     the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
     weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, such as a
-    torch. Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
+    torch. A burning torch that the member lit from a stack they wielded, whose light has the `in_hand` param, is an
+    improvised weapon after the wielded ones, so a member who lit their last wielded torch still swings it. A torch
+    lit from the pack is swung only when the declaration names `"torch"` (see `_find_wielded`).
+    Splash gear is never chosen. `_with_default_weapon` and a confused member's blow (see
     `_confused_party_overrides`) both choose this way. The call reads state and takes no draw.
 
     Returns:
@@ -3837,6 +3853,11 @@ def _default_weapon_id(member, distance: int) -> str | None:
         if wanted in qualities and WeaponQuality.SPLASH not in qualities:
             kind = improvised if not is_magic and isinstance(held.template, GearTemplate) else weapons
             kind.append((held.instance_id if is_magic else held.template.id, facet))
+    if not missile and "torch" not in [weapon_id for weapon_id, _ in improvised]:
+        if any(
+            effect.definition.params.get("in_hand") is True for effect in _light._burning_torches(session, member.id)
+        ):
+            improvised.append(("torch", getattr(load_equipment().get("torch"), "combat", None)))
     suitable = weapons + improvised
     if not suitable:
         return None
@@ -4173,7 +4194,7 @@ def _check_attack(
         if not pool:
             return [Rejection(code="battle.declaration.no_target", params={"group": group.id})], None
         defender = pool[0]
-    weapon = _find_wielded(member, declaration.weapon_id)
+    weapon = _find_wielded(session, member, declaration.weapon_id)
     if declaration.weapon_id is not None:
         if weapon is None:
             return [
@@ -4346,11 +4367,13 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
 
     The blow doesn't identify a magic weapon, because it makes no attack roll. An unidentified magic weapon deals the
     damage of the mundane weapon underneath, so the damage event's keys and amount say nothing about the enchantment.
-    The mundane weapon's damage source has no element, and neither does a magic weapon's in this code, which reads no
-    element from a magic weapon (#556). The blow applies no on-hit effect, such as the energy-drain sword's, and
+    The mundane weapon's damage source has no element. An identified flaming sword whose flame burns deals fire, as
+    `_flame_context` describes, and a sword whose command has lit it is always identified, because the command
+    identifies it. The blow applies no on-hit effect, such as the energy-drain sword's, and
     engages nobody for *protection from evil*. The call draws the damage roll from the combat stream.
     """
     attack = attack_facet(weapon) if isinstance(weapon, MagicItemInstance) and not weapon.identified else weapon
+    context = _flame_context(session, attack, context)
     item_id = _struck_item_id(weapon)
     # A weapon is never a valuable, so the event takes only the item names.
     names = _fizzled_item_names(session, member.id, item_id)
@@ -4383,7 +4406,7 @@ def _fallen_damage(session, member, body, attack, context: AttackContext) -> lis
     """Roll `attack`'s damage at a fallen creature and deal it, or report that the creature is immune to it."""
     ruleset = session.ruleset
     stream = session.streams.get(COMBAT_STREAM)
-    source = damage_source_for(member, attack, context)
+    source = _blow_source(session, member, attack, context)
     if check_immunity(body, source, ruleset=ruleset, attacker=member):
         keys = source.keys if source.element is None else (*source.keys, source.element)
         return [DamageAbsorbedEvent(target_id=body.id, attacker_id=member.id, keys=keys)]
@@ -4564,6 +4587,7 @@ def _cast_targets(
                 targeting.dimensions,
                 caster_id=declaration.character_id,
                 friendly_fire=scope == "all",
+                damage_element=_damage_element(mode) if targeting.mode is TargetingMode.AREA else None,
             )
         else:
             candidates = _living_monsters(session, group)
@@ -4680,8 +4704,16 @@ def _area_candidates(
     *,
     caster_id: str | None = None,
     friendly_fire: bool = True,
+    damage_element: str | None = None,
 ) -> list:
     """Fill the capacity of a party member's area aimed at a group, in stable spawn order, then add friendly fire.
+
+    An area that deals damage passes its element in `damage_element`. After the living creatures and the friendly
+    fire, the area then also covers each fallen creature of the group that the damage still counts against, as
+    `combat._damage_counts` decides for a flask's second die: a troll's body under a *fire ball*, and never an
+    ordinary corpse or a fallen troll under a *lightning bolt*. Bodies lie on the floor under the creatures still
+    standing, so they take no place of the area's capacity, and a fallen party member is never one. A body makes no
+    saving throw.
 
     A cone's gap, the stretch it crosses before it reaches the group, is the distance from the member it comes
     from, `caster_id`, to the group. Without `caster_id`, it's the group's distance from the party line. Under the
@@ -4703,7 +4735,23 @@ def _area_candidates(
             if len(candidates) >= capacity:
                 break
             candidates.append(session.member(member_id))
+    if damage_element is not None:
+        from osrlib.core.combat import _damage_counts
+
+        for monster_id in group.monster_ids:
+            body = session.combatant(monster_id)
+            if has_condition(body, Condition.DEAD) and _damage_counts(body, damage_element):
+                candidates.append(body)
     return candidates
+
+
+def _damage_element(mode) -> str | None:
+    """The element of a spell usage's damage, like *fire ball*'s `fire`, or None when it deals none or has none."""
+    effect = mode.effect
+    if effect is None or effect.kind != "damage":
+        return None
+    element = effect.params.get("element")
+    return element if isinstance(element, str) else None
 
 
 def _area_rows(group, placement: _Placement, shape: str | None, dimensions: Mapping[str, Any]) -> list[str]:
@@ -4932,6 +4980,12 @@ def _validate_magic_item_declaration(
         if effect_spec is not None and effect_spec.kind == "healing":
             return _healing_touch(session, declaration, member, instance, placement)[1]
         return []
+    if _magic_items._unidentified_item_answers(instance, template):
+        # Any item the party hasn't identified takes the command alike (see `_magic_items._use_unidentified_item`).
+        return []
+    if template.effect is not None and template.effect.kind == "light":
+        # The command of the Sword +1, Light or the Sword +1, Flaming lights the sword or puts it out.
+        return []
     return [Rejection(code="battle.declaration.item_unusable", params={"item": instance.instance_id})]
 
 
@@ -5140,6 +5194,11 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     (see `_magic_items._left_to_referee`) has the device's `manual` text on that event and resolves nothing else.
     That's a device with no effect the session resolves, and a staff of power or wizardry used with no group. A
     staff's charged strike never comes here, because it's a blow with a slow weapon (see `_resolve_strike`).
+
+    A sword's command lights the sword or puts it out. Any other item the party hadn't identified when the round was
+    accepted, other than a potion, a scroll, or a device, does nothing, with `items.item.no_effect` (see
+    `_magic_items._use_unidentified_item`). That holds for a worn item that a monster's attack identified earlier in
+    the round too.
     """
     from osrlib.crawl import _magic_items
 
@@ -5187,7 +5246,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
                 events.extend(_magic_items._device_area_events(session, member, instance, template, group))
         _magic_items._spend_device_charge(instance, template)
         return events
-    return events
+    # The pre-phase accepted any other item because it lights or because the party hadn't identified it. A monster's
+    # attack can identify a worn item before the magic phase, so the use resolves by what the item does, and it always
+    # reports what became of it.
+    return _magic_items._use_unidentified_item(session, member, instance, template)
 
 
 class _ScrollFields:
@@ -5523,7 +5585,7 @@ def _closing_melee(session, by_member, standing: _Placement, projected: _Placeme
         if group is None:
             continue
         reached = projected.distance(member.id, group)
-        weapon = _find_wielded(member, declaration.weapon_id)
+        weapon = _find_wielded(session, member, declaration.weapon_id)
         if standing.distance(member.id, group) > MELEE_RANGE_FEET >= reached and not _is_missile_declaration(
             weapon, reached
         ):
@@ -5598,7 +5660,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     for member, declaration in by_member.values():
         # A staff's charged strike is a blow with the staff, so the staff's qualities decide whether it's slow.
         weapon = (
-            _find_wielded(member, declaration.weapon_id)
+            _find_wielded(session, member, declaration.weapon_id)
             if declaration.action == "attack"
             else _strike_staff(member, declaration)
         )
@@ -5653,7 +5715,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 from_hiding=from_hiding,
             )
         )
-        block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state))
+        block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged_groups))
         # An area spell can catch a hiding member before the melee step reads who is hiding.
         _note_damage(session, block[hidden_at:])
         block.extend(
@@ -5747,7 +5809,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                     session,
                     declaration.character_id,
                     group,
-                    attack=_find_wielded(member, declaration.weapon_id),
+                    attack=_find_wielded(session, member, declaration.weapon_id),
                     named=named,
                     creature=creature,
                 )
@@ -6291,7 +6353,7 @@ def _party_attacks(
         group = _group_by_id(session, declaration.target_group_id)
         if group is None:
             continue
-        weapon = staff or _find_wielded(member, declaration.weapon_id)
+        weapon = staff or _find_wielded(session, member, declaration.weapon_id)
         is_missile = member.id not in closing and _is_missile_declaration(
             weapon, _member_distance(session, member.id, group)
         )
@@ -6453,7 +6515,7 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return []
-    weapon = _find_wielded(member, declaration.weapon_id)
+    weapon = _find_wielded(session, member, declaration.weapon_id)
     distance = _member_distance(session, member.id, group)
     missile = _is_missile_declaration(weapon, distance)
     named = _declared_target(session, declaration) if declaration.targets else None
@@ -6515,6 +6577,7 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
             session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=member.id
         )
     combat_facet = getattr(weapon, "combat", None)
+    context = _flame_context(session, weapon, context)
     result = resolve_attack(
         member,
         target,
@@ -6523,6 +6586,7 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
         ruleset=session.ruleset,
         stream=session.streams.get(COMBAT_STREAM),
         clock=session.clock,
+        source=_blow_source(session, member, weapon, context),
     )
     events = list(result.events)
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
@@ -6536,6 +6600,38 @@ def _party_blow(session, member, target, weapon, context: AttackContext, *, miss
         # Attacking a warded monster in melee breaks the whole circle (RAW).
         events.extend(_break_party_wards(session, target))
     return events
+
+
+def _blow_source(session, member, weapon, context: AttackContext) -> DamageSource:
+    """The damage source of a blow with `weapon` by a member or an NPC adventurer, at a living creature or a body.
+
+    A gear item swung as an improvised weapon deals its damage as `damage_source_for` gives it for the item, except a
+    torch that isn't burning. The SRD's torch is a melee weapon ("Torch ... 1d4 ... Melee") that, "When lit, casts
+    light", and the yellow mould's page says "a burning torch does 1d4 damage" against a creature that only fire
+    harms. A lit torch is a light effect on its bearer, because lighting one uses up a torch from the stack, so the
+    blow is fire while a torch burns on the attacker (see `_find_wielded`), and plain damage from the torch's
+    `combat` facet otherwise. An NPC adventurer never lights a torch, so its torch blow is plain. Every other weapon
+    deals what `damage_source_for` gives it. The call reads state and takes no draw.
+    """
+    if isinstance(weapon, GearTemplate) and weapon.id == "torch" and not _light._burning_torches(session, member.id):
+        return damage_source_for(member, weapon.combat, context)
+    return damage_source_for(member, weapon, context)
+
+
+def _flame_context(session, weapon, context: AttackContext) -> AttackContext:
+    """`context` with `lit` set when `weapon` is a magic weapon whose commanded flame burns, such as the flaming sword.
+
+    The flaming sword's page says "Bursts into flames, on command. When flaming: ... Inflicts fire damage ... Grants
+    an attack bonus", so while its light burns, `damage_source_for` gives its damage the fire element and the attack
+    roll takes its `while_lit` versus clauses. The light sword's effect has no element and no such clauses, so its
+    light changes nothing in its blows. The call reads state and takes no draw.
+    """
+    if isinstance(weapon, MagicItemInstance):
+        from osrlib.crawl import _magic_items
+
+        if _magic_items._sword_burns(session, weapon):
+            return context.model_copy(update={"lit": True})
+    return context
 
 
 def _after_party_attack(
@@ -6791,11 +6887,20 @@ def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> li
 
 
 def _note_fire(events, group, fire_damaged) -> None:
+    """Add `group` to `fire_damaged` when `events` hold fire or acid damage dealt to one of its creatures.
+
+    The OSE SRD's troll says "Fear of fire: Morale 8 when attacked with fire or acid", so `_group_morale` reads the
+    set for a fear of fire, and acid counts as fire does. The call reads the events and takes no draw.
+    """
     from osrlib.core.events import DamageDealtEvent
 
     member_ids = set(group.monster_ids)
     for event in events:
-        if isinstance(event, DamageDealtEvent) and "fire" in event.keys and event.target_id in member_ids:
+        if (
+            isinstance(event, DamageDealtEvent)
+            and ("fire" in event.keys or "acid" in event.keys)
+            and event.target_id in member_ids
+        ):
             fire_damaged.add(group.id)
 
 
@@ -6946,8 +7051,12 @@ def _fizzle_cast(session, member, spell_id: str, *, reversed: bool, reason: str,
     return events
 
 
-def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -> list[Event]:
+def _party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged) -> list[Event]:
     """Resolve the party's magic phase: item uses, hand-overs, turning, and casts, in the order they were declared.
+
+    Every cast, scroll read, and device use of the phase passes through here, so the phase adds to `fire_damaged`
+    each group whose creature its fire or acid damaged (see `_note_fire`), as a burning blow or a thrown flask does.
+    A *fire ball* at a group of trolls, from memory, a scroll, or a wand, sets off their fear of fire that round.
 
     A caster the round already disrupted reports `magic.cast.disrupted` and takes no further part. That
     check comes before the re-check below, so a caster who was both hit and silenced reports the
@@ -7028,9 +7137,14 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             events.extend(_resolve_magic_item_use(session, member, declaration, state))
             # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
             events.extend(_split_off_shaken(session))
-            if category is not MagicItemCategory.POTION:
-                # Unleashing a device or scroll is an attack for invisibility's
-                # purposes (see the adaptations register). Drinking is not.
+            if category in (
+                MagicItemCategory.SCROLL,
+                MagicItemCategory.ROD,
+                MagicItemCategory.STAFF,
+                MagicItemCategory.WAND,
+            ):
+                # Unleashing a device or scroll is an attack for invisibility's purposes (see the adaptations
+                # register). Drinking is not, and nor is the command of a sword or of another item.
                 events.extend(_break_invisibility(session, member))
             acted.add(member.id)
             continue
@@ -7128,6 +7242,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
     for member, declaration in by_member.values():
         if declaration.action not in ("cast", "hold"):
             events.extend(_release_concentration(session, member.id, state))
+    for group in session.encounter.groups:
+        _note_fire(events, group, fire_damaged)
     return events
 
 
@@ -7222,7 +7338,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                             situational_modifier=stance_modifier,
                             defender_retreating=_group_runs(session, nearest),
                         )
-                        weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                        weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
                         blow = _party_blow(session, member, target, weapon, context, missile=False)
                         events.extend(blow)
                         _note_fire(blow, nearest, fire_damaged)
@@ -7240,7 +7356,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
                     situational_modifier=stance_modifier,
                     defender_ally_ac_bonus=_ally_protection_bonus(session, target, _nearest_group(session, target.id)),
                 )
-                weapon = _find_wielded(member, _default_weapon_id(member, MELEE_RANGE_FEET))
+                weapon = _find_wielded(session, member, _default_weapon_id(session, member, MELEE_RANGE_FEET))
                 blow = _party_blow(session, member, target, weapon, context, missile=False)
                 events.extend(blow)
                 events.extend(_after_party_attack(session, member, weapon, [blow], missile=False))
@@ -7790,6 +7906,8 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
         ruleset=session.ruleset,
         stream=session.streams.get(COMBAT_STREAM),
         clock=session.clock,
+        # An NPC adventurer never lights a torch, so a torch it wields deals plain 1d4, as `_blow_source` gives it.
+        source=_blow_source(session, npc, weapon, context),
     )
     events.extend(_masked_npc_attack_names(result.events, weapon))
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
@@ -8278,10 +8396,10 @@ def _morale_score_now(session, group, fire_damaged) -> int:
 
     A ruling (`EncounterGroup.morale_ruling`) overrides the template's score and every alternate. Otherwise the
     alternates of the template of the group's first monster are read in their order, and the last one whose
-    condition holds wins. The conditions the battle decides are fear of fire (the group has taken fire damage this
-    round), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the leader conditions in
-    `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any other condition doesn't
-    apply. The call draws nothing.
+    condition holds wins. The conditions the battle decides are fear of fire (fire or acid damaged the group this
+    round, see `_note_fire`), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the
+    leader conditions in `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any
+    other condition doesn't apply. The call draws nothing.
     """
     score = _group_morale_score(session, group)
     assert score is not None, "_group_morale checks the group has a score"

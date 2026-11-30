@@ -457,7 +457,11 @@ class AttackContext(_Model):
     """
 
     lit: bool = False
-    """Whether a thrown oil flask is alight. Unlit oil deals no damage and no fire."""
+    """Whether the attack burns. For a thrown oil flask, it's whether the flask is alight, and unlit oil deals no
+    damage and no fire. For a magic weapon whose effect is a `light` with an
+    [`element`][osrlib.core.items.MagicItemEffect.element], such as the flaming sword, it's whether the weapon's
+    flame burns: the damage then has that element, and the versus clauses marked
+    [`while_lit`][osrlib.core.items.VersusBonus.while_lit] apply. A session sets it from the flame its command lit."""
 
     fixed_damage_option: int = 0
     """Which of a monster attack's `fixed_damage_options` to use, counting from 0.
@@ -982,18 +986,20 @@ def _magic_base(attack: MagicItemInstance) -> WeaponTemplate | None:
     return base if isinstance(base, WeaponTemplate) else None
 
 
-def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool) -> int:
+def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool, lit: bool = False) -> int:
     """Return an enchanted arm's attack or damage bonus against a defender.
 
     The template's `attack_bonus` applies to the attack roll, and its `damage_bonus` to the
     damage roll. A versus clause matches when the defender's template has one of its
-    category tags or template ids. A matching clause's `bonus` replaces both. A character
-    has no template, so it never matches a clause.
+    category tags or template ids. A matching clause's `bonus` replaces both, or only the
+    attack bonus when the clause is `attack_only`. A `while_lit` clause counts only when `lit`
+    is true. A character has no template, so it never matches a clause.
 
     Args:
         attack: The attack. Anything but an enchanted item adds 0.
         defender: The defender, or `None` when there isn't one.
         damage: True for the damage roll's bonus, False for the attack roll's.
+        lit: Whether the weapon's flame burns, from the attack's context.
     """
     if not isinstance(attack, MagicItemInstance):
         return 0
@@ -1002,6 +1008,8 @@ def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool) -
     defender_template = getattr(defender, "template", None)
     if defender_template is not None:
         for clause in template.versus:
+            if (clause.while_lit and not lit) or (clause.attack_only and damage):
+                continue
             if (
                 set(clause.categories) & set(defender_template.categories)
                 or defender_template.id in clause.template_ids
@@ -1207,6 +1215,8 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
     - Holy water has `holy`.
     - A torch, and an oil flask with `lit` set in the context, deal fire. Fire counts
       against a troll's regeneration.
+    - A magic weapon with `lit` set in the context deals the element of its `light` effect,
+      so a burning flaming sword deals fire. Without `lit` it deals no element.
     - A weapon, but not an unarmed strike, has `magic` while its wielder is under the
       *striking* spell.
     - A monster attack has no keys, and its `kind` is `monster`.
@@ -1266,6 +1276,10 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
         # forms included.
         keys.append("magic")
         magical = True
+        effect = magic_item_template(attack).effect
+        if context.lit and effect is not None and effect.kind == "light" and effect.element is not None:
+            # A flaming weapon's damage while its flame burns, as the flaming sword's "Inflicts fire damage".
+            element = effect.element
         if _is_missile_use(attack, context):
             missile = True
     else:
@@ -1567,7 +1581,7 @@ def attack_roll(
     if context.defender_retreating:
         modifier += 2
     # An enchanted arm's bonus (versus-clauses swapping in their alternate).
-    modifier += _magic_weapon_bonus(attack, defender, damage=False)
+    modifier += _magic_weapon_bonus(attack, defender, damage=False, lit=context.lit)
     # Spell stat modifiers: the attacker's bonuses (*bless* and *blight*) and
     # the defender's ward penalty on attackers of another alignment (*protection
     # from evil*), each under the cumulative rule. Then the defender's
@@ -1883,7 +1897,7 @@ def damage_roll(
     if not missile and not isinstance(attack, MonsterAttack):
         amount += melee_modifier_for(attacker)
     # An enchanted arm's damage bonus (the versus alternate against a match).
-    amount += _magic_weapon_bonus(attack, defender, damage=True)
+    amount += _magic_weapon_bonus(attack, defender, damage=True, lit=context.lit)
     # Spell stat modifiers join the sum before the doublings: *bless*'s flat bonus
     # on any attack, *striking*'s extra die on weapon attacks only, never on an
     # unarmed strike or a monster's natural attack.
@@ -2130,15 +2144,21 @@ def deal_damage(
 _DEATH_SAVE_CATEGORIES = {"breath": SaveCategory.BREATH, "spell": SaveCategory.SPELLS, "device": SaveCategory.WANDS}
 
 
-def _douse_counts(target: Any, element: str | None) -> bool:
-    """Whether a splash weapon's second die still matters to `target` when its douse comes due.
+def _damage_counts(target: Any, element: str | None) -> bool:
+    """Whether damage of `element` still matters to `target`: a splash weapon's second die, or an area's damage.
 
     It always matters to a living target. A fallen one takes it only when the damage still counts against it: when
-    the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the douse's element is one its
-    regeneration can't heal, as fire is for a troll. An ordinary corpse takes no second die.
+    the creature regenerates, by a monster's `regeneration` ability or a worn ring, and the element is one its
+    regeneration can't heal, as fire is for a troll, and the creature isn't dead for good yet. The troll's page says
+    "Fire and acid: Cannot regenerate damage from these sources. The only way to permanently kill a troll.", so once
+    its fire and acid total reaches its maximum hit points, its body is an ordinary corpse. An ordinary corpse takes
+    no second die and no area's damage. The douse that deals a flask's second die and the battle's areas aimed at a
+    group (`_area_candidates`) both ask this function.
     """
     if not has_condition(target, Condition.DEAD):
         return True
+    if getattr(target, "nonregen_damage", 0) >= target.max_hp:
+        return False
     regeneration = _monster_ability_params(target, "regeneration") or _item_effect_params(target, "regeneration")
     return regeneration is not None and element is not None and element in _regeneration_blocked_by(regeneration)
 
@@ -2299,6 +2319,7 @@ def resolve_attack(
     ruleset: Ruleset,
     stream: RngStream,
     clock: GameClock | None = None,
+    source: DamageSource | None = None,
 ) -> AttackResult:
     """Resolve one attack from start to finish: the roll, the immunity check, and the damage.
 
@@ -2352,6 +2373,12 @@ def resolve_attack(
             for each damage die, and more when the attacker is under *striking*.
         clock: The game clock. When you pass it, the function sets a monster defender's
             `last_damaged_round` on a damaging hit, which delays a troll's regeneration.
+        source: The hit's damage source, for the immunity check and the damage. Leave it out
+            and the function builds it with
+            [`damage_source_for`][osrlib.core.combat.damage_source_for]. Pass one when the
+            attack's stats and its damage come from different things, as when a session swings a
+            torch's `combat` facet, which reports the attack as `"improvised"`, and the torch is
+            burning, so the damage is fire.
 
     Returns:
         The attack's outcome. `attack_roll` has the roll. `absorbed` is true when the
@@ -2412,7 +2439,8 @@ def resolve_attack(
     if isinstance(attack, GearTemplate) and attack.id == "oil_flask" and not context.lit:
         # Unlit oil deals no damage. The caller may build a pool instead.
         return AttackResult(attack_roll=rolled, damage=0, events=tuple(events))
-    source = damage_source_for(attacker, attack, context)
+    if source is None:
+        source = damage_source_for(attacker, attack, context)
     if check_immunity(defender, source, ruleset=ruleset, attacker=attacker):
         events.append(_absorbed(defender, attacker, source))
         return AttackResult(attack_roll=rolled, absorbed=True, events=tuple(events))

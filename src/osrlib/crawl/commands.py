@@ -2232,8 +2232,18 @@ class UseItem(Command):
 
     It's legal while exploring and during an encounter. In battle, use an item with a
     `use_item` [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] instead. Name the
-    member in `character_id` and the item in `item_id`. Using an item identifies it and reveals
-    any curse. A magic sword that can light up when its wielder says so turns its light on or off.
+    member in `character_id` and the item in `item_id`. Using an item that has a use identifies it
+    and reveals any curse. A magic sword that can light up when its wielder says so, the sword +1, light or
+    the sword +1, flaming, turns its light on or off. A flaming sword whose flame burns deals fire
+    damage. The light has no duration, stays with the sword when it changes hands, and goes out
+    when no member carries the sword.
+
+    The player view names a magic item the party hasn't identified only by its category, or by the
+    weapon or armour underneath it, as in "a sword with a faint aura". So a command of such an item
+    that isn't a potion, a scroll, or a device is accepted whatever the item is, and takes the round.
+    A sword that lights on command is lit and identified. Any other item does nothing, stays unidentified,
+    and reports `items.item.no_effect`. Once the item is identified, a command of an item with no use
+    is refused with `items.use.not_usable` at no cost.
 
     A device is a wand, a staff, or a rod. `target_id` is the id of whoever the item is used on:
     the party member who drinks a potion, a creature for a staff of healing's touch, or an
@@ -2276,8 +2286,8 @@ class UseItem(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
-        - `items.use.not_usable` - the item has no use, or the member's class can't
-          use the device.
+        - `items.use.not_usable` - the item is identified and has no use, or the member's class
+          can't use the device.
 
         By kind of item:
 
@@ -2317,9 +2327,9 @@ class UseItem(Command):
         [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent] for a cursed item,
         the first time the item is used. An
         [`ItemUsedEvent`][osrlib.crawl.events.ItemUsedEvent] records what happened:
-        a potion drunk, potions mixed, a scroll read, a device activated, or a cursed
-        scroll's curse. The events of the item's effect follow: healing, saving throws,
-        damage, effects attached, and a scroll's
+        a potion drunk, potions mixed, a scroll read, a device activated, a cursed
+        scroll's curse, or a command of an unidentified item that did nothing. The events
+        of the item's effect follow: healing, saving throws, damage, effects attached, and a scroll's
         [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], each a separate event. While
         exploring, one round passes. During an encounter, the encounter round's events
         follow instead. During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
@@ -3349,7 +3359,9 @@ class BattleDeclaration(_Model):
     that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
     staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
     because the range track has no positions inside a group. It covers the group's living members
-    in the order they were spawned, as many as its size and the party's rank width allow.
+    in the order they were spawned, as many as its size and the party's rank width allow. An area
+    that deals damage also covers each of the group's fallen creatures that the damage still counts
+    against, such as a troll's body under a *fire ball*, and never an ordinary corpse.
 
     A `cast` or a scroll read of a spell whose area covers creatures, such as *protection from evil
     10' radius*, *bless*, or *fire ball*, can leave this field unset to centre the area on the party.
@@ -3408,8 +3420,9 @@ class BattleDeclaration(_Model):
     before the fight. The session refuses a weapon that's only carried with
     `battle.declaration.weapon_not_wielded`, and a wielded magic item with no weapon stats, like a
     wand, with `battle.declaration.item_unusable`. Every magic staff is a staff, so a member who
-    wields one can attack with it. Whether the attack is melee or missile depends on the
-    weapon's qualities and the group's distance.
+    wields one can attack with it. A torch burning on the member is in their hand, so `"torch"`
+    names it even when no unlit torch is left, and a blow with it is fire. Whether the attack is
+    melee or missile depends on the weapon's qualities and the group's distance.
 
     With `None`, the member attacks with the wielded weapon that suits the attack. The member's
     distance to the group decides the attack: melee at 5' or less, and missile beyond 5'. It's the
@@ -3423,7 +3436,13 @@ class BattleDeclaration(_Model):
     - A real weapon comes before an improvised one, whatever order they were equipped in. An
       improvised weapon is a gear item, like a torch, that has the `melee` quality. So a member
       who lit a torch and then drew a sword swings the sword. The torch counts only when nothing
-      else suits the attack.
+      else suits the attack. A burning torch counts as wielded when the member lit it from a stack
+      they wield, so a member who wields one torch and lights it still swings it, and so does a
+      member it was handed to burning. A torch lit from the pack counts only when the declaration
+      names it. The view shows which: the torch's light in
+      [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] has `light_source` `"torch"`,
+      and its [`in_hand`][osrlib.crawl.views.MemberEffectView.in_hand] is true when a default
+      attack swings it.
     - For a missile attack, it takes the first weapon whose long range reaches the group. When
       none reaches, it takes the first missile weapon, and the session refuses the round with
       `combat.attack.out_of_range` before any of it resolves.
@@ -3688,10 +3707,17 @@ class BattleDeclaration(_Model):
     they are, and the two keep their places in the marching order."""
     item_id: str | None = None
     """Which item a `use_item` declaration uses: a magic item's per-instance id for a potion, a
-    scroll, a wand, a staff, or a rod, or a mundane item's catalog id for a splash weapon thrown
-    at a group, like a flask of oil or a vial of holy water. The session refuses any other
-    mundane item, like a torch or a rope, an item the member doesn't carry, or a magic item that
-    can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
+    scroll, a wand, a staff, a rod, or a sword that lights on command, or a mundane item's catalog
+    id for a splash weapon thrown at a group, like a flask of oil or a vial of holy water. A
+    declaration that names the sword +1, light or the sword +1, flaming gives the sword's command:
+    it lights the sword, or puts it out when it burns, in the magic phase, and it's the member's
+    action for the round. A flaming sword that burns deals fire from the next round on. Any other
+    magic item the party hasn't identified, other than a potion, a scroll, or a device, is accepted
+    too, because the player view doesn't show whether it has a power a command sets off. It takes the
+    member's action, does nothing, stays unidentified, and reports `items.item.no_effect`, as
+    [`UseItem`][osrlib.crawl.commands.UseItem] describes. The session refuses any other
+    mundane item, like a torch or a rope, an item the member doesn't carry, or an identified magic
+    item that can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
     the group, so a declaration with no `target_group_id` and an item the member can't throw
     gets this code, not `battle.declaration.unknown_group`. To swing a torch, wield it and
     declare an `attack`.
@@ -5044,11 +5070,13 @@ class RemoveMember(Command):
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
     last prepared spells are deleted. An effect the member cast on another member lasts its full
-    duration. A burning torch leaves with its bearer. A burning lantern given to `give_to` arrives
-    burning, with the time it has left, because a lantern's light goes with the lantern, and it is
-    listed in [`ItemsGivenEvent.lit_item_ids`][osrlib.crawl.events.ItemsGivenEvent.lit_item_ids].
-    Without `give_to`, the lantern and its light leave with the member. Each light still burning on
-    the member after the hand-over, such as a burning torch or a light spell, gets a
+    duration. A burning lantern given to `give_to` arrives burning, with the time it has left,
+    because a lantern's light goes with the lantern, and so does a torch burning in the member's
+    hand, as a `GiveItems` of it would. Each is listed in
+    [`ItemsGivenEvent.lit_item_ids`][osrlib.crawl.events.ItemsGivenEvent.lit_item_ids]. The sword
+    +1, light and the sword +1, flaming arrive burning too. Without `give_to`, every light the
+    member carries leaves with them. Each light still burning on the member after the hand-over,
+    such as a burning torch when there's no `give_to` or a light spell, gets a
     [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.left_party` after the
     [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], so a client that follows the
     party's light from events knows the light is gone. A light that moves to `give_to` with its item
