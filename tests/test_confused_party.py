@@ -9,13 +9,16 @@ import pytest
 from osrlib.core.clock import TimeUnit
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import Visibility
+from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.commands import (
     EngageBattle,
     Evade,
     GiveItems,
+    LightSource,
     MoveParty,
     Parley,
+    PrepareSpells,
     SetMemberCondition,
     Wait,
 )
@@ -134,6 +137,31 @@ class TestExploring:
         for member_id in MEMBERS[1:]:
             confuse(session, member_id)
         assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+
+    def test_can_prepare_now_is_false_for_a_confused_caster(self):
+        # The review's repro: the flag said yes and `PrepareSpells` said `session.command.member_confused`.
+        session = quiet_session()
+        caster = "character-0004"
+        session.sleep_count = 1
+        member = next(m for m in session.view(Visibility.PLAYER).party if m.id == caster)
+        assert member.can_prepare_now
+        selection = (MemorizedSpell(spell_id=member.preparable_spells[0]),)
+        confuse(session, caster)
+        member = next(m for m in session.view(Visibility.PLAYER).party if m.id == caster)
+        assert not member.can_prepare_now
+        _refused(session, PrepareSpells(character_id=caster, selections=selection), ["session.command.member_confused"])
+
+    def test_light_reserve_usable_is_false_when_the_only_carrier_is_confused(self):
+        # The review's repro: the first member carries every torch and the tinder box.
+        session = quiet_session()
+        assert session.view(Visibility.PLAYER).supplies.light_reserve_usable
+        confuse(session, "character-0001")
+        supplies = session.view(Visibility.PLAYER).supplies
+        assert supplies.torches > 0
+        assert not supplies.light_reserve_usable
+        for member_id in MEMBERS:
+            result = session.execute(LightSource(character_id=member_id, item_id="torch"))
+            assert not result.accepted, member_id
 
 
 def _saves(result, creature_id: str) -> list[str]:

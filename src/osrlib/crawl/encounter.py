@@ -1367,7 +1367,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
-    member, rejections = _party_members._member_able(session, command.character_id)
+    member, rejections = _party_members._member_able(session, command.character_id, afraid_may_act=True)
     if rejections:
         return rejections, []
     rejections = _items._validate_carried(member, command.item_ids, command.coins)

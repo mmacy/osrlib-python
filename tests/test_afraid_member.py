@@ -17,8 +17,10 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
+    DropItems,
     Evade,
     GiveItems,
+    GrantCoins,
     Parley,
     ResolveBattleRound,
     SetMemberCondition,
@@ -29,6 +31,7 @@ from osrlib.persistence import save_game
 from test_battle import battle_session, hold_all
 from test_battle_ranks import Board, as_board, as_view, encounter
 from test_encounter import quiet_session, start
+from test_pursuit_distances import chase
 
 FIGHTER = "character-0001"
 
@@ -117,7 +120,33 @@ class TestInBattle:
         assert codes == _codes(result) == ["battle.declaration.member_afraid"]
         view = session.view(Visibility.PLAYER)
         assert "afraid" in next(member for member in view.party if member.id == FIGHTER).conditions
-        assert FIGHTER not in view.encounter.can_hide
+
+    def test_a_frightened_thief_is_offered_no_hide_and_no_back_stab(self):
+        # The thief stands last in marching order, out of the front rank, so only the fear stops a hide.
+        thief = "character-0002"
+        order = ("character-0001", "character-0003", "character-0004", thief)
+        session = battle_session(distance=40, order=order)
+        assert session.view(Visibility.PLAYER).encounter.can_hide == (thief,)
+        hide = BattleDeclaration(character_id=thief, action="hide")
+        assert session.execute(
+            ResolveBattleRound(declarations=hold_all(session, except_ids=(thief,), extra=(hide,)))
+        ).accepted
+        group = next(candidate for candidate in session.encounter.groups if not candidate.fled).id
+        stab = BattleDeclaration(character_id=thief, action="attack", target_group_id=group, back_stab=True)
+        view = session.view(Visibility.PLAYER).encounter
+        assert thief in view.hiding and view.can_back_stab == (thief,)
+        _frighten(session, thief)
+        view = session.view(Visibility.PLAYER).encounter
+        assert (view.can_hide, view.can_back_stab) == ((), ())
+        preview = preview_battle_round(session, hold_all(session, except_ids=(thief,), extra=(_retreat(thief),)))
+        assert (preview.can_hide, preview.can_back_stab) == ((), ())
+        for declaration in (hide, stab):
+            before = save_game(session)
+            result = session.execute(
+                ResolveBattleRound(declarations=hold_all(session, except_ids=(thief,), extra=(declaration,)))
+            )
+            assert _codes(result) == ["battle.declaration.member_afraid"]
+            assert save_game(session) == before
 
     def test_a_retreat_is_accepted_and_the_member_falls_back_alone(self):
         session = battle_session(distance=40)
@@ -220,6 +249,32 @@ class TestOutsideBattle:
         session = self._encounter()
         assert session.execute(Wait()).accepted
         assert session.execute(Evade()).accepted
+
+    def test_a_frightened_member_may_drop_items(self):
+        # Evasion_and_Pursuit.md: "treasure dropped by fleeing characters".
+        session = self._encounter()
+        result = session.execute(DropItems(character_id=FIGHTER, item_ids=("torch",)))
+        assert result.accepted, _codes(result)
+
+    def test_an_all_afraid_party_drops_bait_in_a_pursuit(self):
+        # The review's repro: wolves chase a party whose every member is afraid.
+        for seed in range(1, 40):
+            try:
+                session = chase(seed, ("normal_wolf", 2), distance=100)
+            except AssertionError:
+                continue
+            break
+        assert session.encounter is not None and session.encounter.pursuit is not None
+        assert session.execute(GrantCoins(character_id="character-0002", coins={"gp": 50})).accepted
+        for member in session.party.living_members():
+            _frighten(session, member.id)
+        result = session.execute(DropItems(character_id="character-0002", item_ids=(), coins={"gp": 50}))
+        assert result.accepted, _codes(result)
+
+    def test_a_light_carrier_frightened_in_an_encounter_still_counts_for_the_light_reserve(self):
+        # `LightSource` is legal only in town and while exploring, where the fear limits nothing.
+        session = self._encounter()
+        assert session.view(Visibility.PLAYER).supplies.light_reserve_usable
 
     def test_while_exploring_fear_limits_nothing(self):
         session = quiet_session()

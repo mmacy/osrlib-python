@@ -3574,21 +3574,22 @@ def _could_hide(session, replacements: _Replacements, member) -> bool:
 def _back_stabbers(session, declarers) -> tuple[str, ...]:
     """The declarers whose back-stab the round wouldn't refuse for the member, in the order of `declarers`.
 
-    Each declarer is judged by `_back_stab_rejection` on a bare-handed `attack` that sets `back_stab`, so
-    the list is who passes `battle.declaration.back_stab_no_ability` and
-    `battle.declaration.back_stab_target_aware`, the two checks that read the member and not the
-    declaration. Neither check reads where the members stand, so the round's planned moves don't change
-    the list. [`EncounterView.can_back_stab`][osrlib.crawl.views.EncounterView.can_back_stab] and
+    Each declarer is judged by `_afraid_rejection` and `_back_stab_rejection` on a bare-handed `attack` that
+    sets `back_stab`, the first checks `_check_declaration` runs, so the list is who passes
+    `battle.declaration.member_afraid`, `battle.declaration.back_stab_no_ability`, and
+    `battle.declaration.back_stab_target_aware`, the checks that read the member and not the declaration.
+    None of them reads where the members stand, so the round's planned moves don't change the list.
+    [`EncounterView.can_back_stab`][osrlib.crawl.views.EncounterView.can_back_stab] and
     [`BattleRoundPreview.can_back_stab`][osrlib.crawl.battle.BattleRoundPreview.can_back_stab] both come
     from here. The call reads state and takes no draw.
     """
+    stabs = (
+        (member, BattleDeclaration(character_id=member.id, action="attack", back_stab=True)) for member in declarers
+    )
     return tuple(
         member.id
-        for member in declarers
-        if _back_stab_rejection(
-            session, BattleDeclaration(character_id=member.id, action="attack", back_stab=True), member
-        )
-        is None
+        for member, stab in stabs
+        if (_afraid_rejection(stab, member) or _back_stab_rejection(session, stab, member)) is None
     )
 
 

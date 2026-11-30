@@ -35,7 +35,7 @@ def _handle_drop_items(session, command: DropItems) -> tuple[list[Rejection], li
         from osrlib.crawl import encounter as encounter_module
 
         return encounter_module._handle_drop_during_encounter(session, command)
-    member, rejections = _member_able(session, command.character_id)
+    member, rejections = _member_able(session, command.character_id, afraid_may_act=True)
     if rejections:
         return rejections, []
     rejections = _validate_carried(member, command.item_ids, command.coins)

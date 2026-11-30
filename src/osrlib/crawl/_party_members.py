@@ -21,7 +21,7 @@ def _afraid(creature) -> bool:
     return has_condition(creature, Condition.AFRAID)
 
 
-def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
+def _member_able(session, character_id: str, *, afraid_may_act: bool = False) -> tuple[Any, list[Rejection]]:
     """Return the party member a command names to act, or the reason they can't, as a `(member, rejections)` pair.
 
     Every command that names a member to act, or to take something into their hands, asks this, so the commands and
@@ -34,21 +34,45 @@ def _member_able(session, character_id: str) -> tuple[Any, list[Rejection]]:
        a battle the behaviour table chooses a confused member's action instead.
     4. While an encounter is open and no battle is, `session.command.member_afraid` for a member who is afraid (see
        `_afraid`), because the member is fleeing. In a battle the fear limits the member's declaration instead, and
-       while exploring there is nothing to flee from, so the fear limits nothing.
+       while exploring there is nothing to flee from, so the fear limits nothing. A command that a fleeing member
+       still carries out passes `afraid_may_act=True` to skip this check: [`DropItems`][osrlib.crawl.commands.DropItems]
+       does, because the OSE SRD's Evasion and Pursuit page tells of "treasure dropped by fleeing characters".
 
-    Each rejection has the member's id as `character`. The call reads state and takes no draw.
+    Each rejection has the member's id as `character`. Checks 2 to 4 are `_member_unable` for the session's moment.
+    The call reads state and takes no draw.
     """
     try:
         member = session.member(character_id)
     except ValueError:
         return None, [Rejection(code="session.command.unknown_member", params={"character": character_id})]
-    if incapacitated(member):
-        return None, [Rejection(code="session.command.member_incapacitated", params={"character": character_id})]
-    if session.battle is None and has_condition(member, Condition.CONFUSED):
-        return None, [Rejection(code="session.command.member_confused", params={"character": character_id})]
-    if session.battle is None and session.encounter is not None and _afraid(member):
-        return None, [Rejection(code="session.command.member_afraid", params={"character": character_id})]
+    refused = _member_unable(
+        member,
+        in_battle=session.battle is not None,
+        in_encounter=session.encounter is not None,
+        afraid_may_act=afraid_may_act,
+    )
+    if refused is not None:
+        return None, [refused]
     return member, []
+
+
+def _member_unable(member, *, in_battle: bool, in_encounter: bool, afraid_may_act: bool = False) -> Rejection | None:
+    """Return why a party member can't be told to act at a moment, or `None` when they can.
+
+    These are checks 2 to 4 of `_member_able`, for a moment given as whether a battle and an encounter are open
+    (a battle is always inside an encounter). `_member_able` passes the session's own moment. A view flag that
+    describes a command legal only at another moment passes that moment, so the flag reads the command's own test:
+    `SuppliesView.light_reserve_usable` passes the moment of town and exploring, where `LightSource` is legal.
+    `afraid_may_act` skips the fear check, as `_member_able` describes. The call reads the member and takes no draw.
+    """
+    params = {"character": member.id}
+    if incapacitated(member):
+        return Rejection(code="session.command.member_incapacitated", params=params)
+    if not in_battle and has_condition(member, Condition.CONFUSED):
+        return Rejection(code="session.command.member_confused", params=params)
+    if not in_battle and in_encounter and not afraid_may_act and _afraid(member):
+        return Rejection(code="session.command.member_afraid", params=params)
+    return None
 
 
 def _weakened_rejection(member) -> Rejection | None:

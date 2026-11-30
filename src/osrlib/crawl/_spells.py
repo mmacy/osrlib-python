@@ -14,7 +14,6 @@ from collections.abc import Callable, Sequence
 from osrlib.core._params import _whole_number_param
 from osrlib.core.character import Character
 from osrlib.core.clock import TimeUnit
-from osrlib.core.combat import incapacitated
 from osrlib.core.creature import Creature
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition
 from osrlib.core.events import Event, SavingThrowRolledEvent, SpellCastEvent, Visibility
@@ -99,9 +98,10 @@ def _prepare_now(session, member, profile: CasterProfile | None) -> tuple[bool, 
     It computes `can_prepare_now` from the checks of `PrepareSpells` that don't read the selections: the mode, the
     class, whether the member can act, and the sleep rule. The session checks a living member's class first, and
     `can_prepare_now` is false for a class that casts nothing whether or not the member can act. `member` is a party
-    member, so the check of whether the member can act is `_member_able`'s without its lookup of the id.
+    member, so the check of whether the member can act is `_member_able`'s, which refuses a confused member as well as
+    one who can't act.
     """
-    able = session.mode in PrepareSpells.allowed_modes and not incapacitated(member)
+    able = session.mode in PrepareSpells.allowed_modes and not _member_able(session, member.id)[1]
     can_prepare_now = able and _prepare_refusal(session, member, profile) is None
     return can_prepare_now, profile is not None and _needs_sleep(session, member)
 
