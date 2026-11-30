@@ -298,13 +298,14 @@ def _coins(event: Any) -> str:
 
 
 def _item_parts(event: Any, ids: Any) -> list[str]:
-    """The items an event lists by `ids`, named, like `["6 torches", "the Prior's chain of office", "potion"]`.
+    """The items an event lists by `ids`, named, like `["6 torches", "the Prior's chain of office", "a potion"]`.
 
     Each name comes once, with its count: the event's `item_quantities` when it has them, or how many times `ids`
-    lists the id, summed over the ids with that name, so two gems read "2 gems". A count of one prints the name
-    alone. A valuable with a name of its own takes its phrase from `valuable_phrases`, and every other item takes
-    its name from `item_names` and `item_names_plural`, so an unidentified item keeps its masked name. An event
-    recorded before the events named their items has no `item_names`, and its parts are its ids, as they were.
+    lists the id, summed over the ids with that name, so two gems read "2 gems". A count of one takes an indefinite
+    article unless its name starts with an uppercase letter or a digit. A valuable with a name of its own takes its
+    phrase from `valuable_phrases` as it is, and every other item takes its name from `item_names` and
+    `item_names_plural`, so an unidentified item keeps its masked name. An event recorded before the events named
+    their items has no `item_names`, and its parts are its ids, as they were.
 
     A purchase lists an id once for each lot it bought, such as `torch` once for six torches, so a purchase recorded
     before the events stated `item_quantities` gives no unit count. Its parts are the names without a number, the
@@ -333,12 +334,18 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
 
 
 def _counted(name: str, plural: str | None, count: int, numbered: bool = True) -> str:
-    """One part of an item list: `"6 torches"`, `"sword"`, or a phrase as it is when `plural` is `None`.
+    """One part of an item list: `"6 torches"`, `"an iron spike"`, or a phrase as it is when `plural` is `None`.
 
-    A count of one prints the name alone. A larger count prints the number and the plural name, or the plural name
-    alone when `numbered` is `False`.
+    A count of one takes "a" or "an" when its name starts with a lowercase letter, as in `"a potion"`, and prints the
+    name alone when it starts with an uppercase letter or a digit, as in `"Brass key"` or `"50' coil of rope"`. A
+    larger count prints the number and the plural name. When `numbered` is `False`, the part has no number and no
+    article: the name for a count of one, and the plural name for more.
     """
-    if plural is None or count == 1:
+    if plural is None:
+        return name
+    if count == 1:
+        if numbered and name[:1].islower():
+            return f"{'an' if name[0] in 'aeiou' else 'a'} {name}"
         return name
     return f"{count} {plural}" if numbered else plural
 
@@ -366,10 +373,10 @@ def _item_name(event: Any, item_id: str) -> str:
 
 
 def _goods(event: Any) -> str:
-    """The items and coins an event moved, like `"6 torches, potion, 3 pp, and 40 cp in coin"`.
+    """The items and coins an event moved, like `"6 torches, a potion, 3 pp, and 40 cp in coin"`.
 
     With coins, the items and the denominations make one list, with "and" before the last part. Items
-    alone make the same kind of list, like `"brass key and toll token"`.
+    alone make the same kind of list, like `"a brass key and a toll token"`.
     """
     items = _item_parts(event, event.item_ids)
     coins = _coin_parts(event)
@@ -736,7 +743,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.item.consumed": lambda event: f"{event.character_id} uses up {_item_name(event, event.item_id)}.",
     "exploration.item.dropped": lambda event: f"{event.character_id} drops " + _goods(event) + ".",
     "exploration.item.left_behind": lambda event: (
-        "The party cannot carry it all, so " + _goods(event) + " stays where it lies."
+        "The party cannot carry it all and leaves " + _goods(event) + " behind."
     ),
     "exploration.item.given": lambda event: (
         f"{event.character_id} gives " + _goods(event) + f" to {event.recipient_id}."

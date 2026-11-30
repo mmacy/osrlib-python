@@ -46,7 +46,7 @@ class TestMilestonePlaythrough:
         # first, while there is still an adventure to come back from.
         assert out.count("The adventure ends:") == 2
         assert "purchases cure_light_wounds at the temple" in out
-        assert "sells piece of jewellery" in out
+        assert "sells a piece of jewellery" in out
         # The MacGuffin and the reward, paid on delivery.
         assert "acquires Jade Idol of the Barrow King" in out
         assert "acquires 200 gp in coin" in out
@@ -80,7 +80,7 @@ class TestMilestonePlaythrough:
         # The idol comes home on the second trip, so the completion lands after the
         # town business: the town-only commands would be refused the other way round.
         completion = out.index("Quest complete: The Jade Idol.")
-        assert out.index("sells piece of jewellery") < completion
+        assert out.index("sells a piece of jewellery") < completion
         assert out.index("purchases cure_light_wounds at the temple") < completion
         assert "(refused:" not in out, "the transcript runs clean end to end"
 
