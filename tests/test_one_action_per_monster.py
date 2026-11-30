@@ -6,11 +6,12 @@ every attack of the monster's routine, and *haste* on a monster doubles its atta
 "Subjects may make double the normal number of attacks per round".
 """
 
+from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import AttackRolledEvent
 from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SpawnMonsters
 from osrlib.persistence import save_game
-from test_battle import battle_session, hold_all, prepare_spell
+from test_battle import battle_session, hold_all, npc_battle_session, prepare_spell
 
 
 class _Fixed:
@@ -221,18 +222,116 @@ class TestHaste:
         assert len(_attacks_by(events, manticore)) == 12
         assert session.combatant(manticore).missiles_spent == 12
 
-    def test_the_second_swing_needs_a_target_still_standing(self):
-        session, group, ogre = self._hasted_ogre()
-        target = session.party.members[0]
-        target.current_hp = 1
-        session.action_policies[group.id] = _Fixed(
-            lambda s, g: [MonsterAction(monster_id=ogre, kind="melee", target_id=target.id)]
+    @staticmethod
+    def _hasted(template_id, distance, seed=11, npc=False):
+        """A battle in which the party's *haste* is on the first monster or NPC, which is `distance` feet away."""
+        if npc:
+            session = npc_battle_session(distance=60)
+            session.battle.monsters_hold_rounds = 0
+        else:
+            session = battle_session(template_id, count=1, distance=60, seed=seed)
+        _tough(session)
+        group = session.encounter.groups[-1]
+        attacker = group.monster_ids[0]
+        caster = prepare_spell(session, "haste", level=5)
+        cast = BattleDeclaration(
+            character_id=caster, action="cast", spell_id="haste", spell_mode="haste", targets=(attacker,)
         )
-        events = []
-        for _ in range(10):
-            events = _round(session).events
-            if target.current_hp <= 0:
-                break
-        attacks = _attacks_by(events, ogre)
-        assert target.current_hp <= 0
-        assert len(attacks) == (1 if attacks[0].code != "combat.attack.miss" else 2)
+        session.action_policies[group.id] = _Fixed(lambda s, g: [MonsterAction(monster_id=attacker, kind="hold")])
+        assert session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(cast,)))).accepted
+        group.distance_feet = distance
+        return session, group, attacker
+
+    @staticmethod
+    def _first_attack_fells(build, limit=20):
+        """Find the round in which the attacker's first attack fells a target on 1 hit point.
+
+        `build` returns a fresh `(session, attacker_id, target)`. Each try plays one more round with the target at
+        full hit points first, so the dice differ, and then a round with the target on 1 hit point. It returns the
+        session and the attacker's attacks of the first round in which its first attack hit the target and felled it.
+        """
+        for rounds_first in range(limit):
+            session, attacker, target = build()
+            for _ in range(rounds_first):
+                _round(session)
+            target.current_hp = 1
+            attacks = _attacks_by(_round(session).events, attacker)
+            first = attacks[0] if attacks else None
+            if (
+                first is not None
+                and target.current_hp <= 0
+                and (first.defender_id, first.code)
+                == (
+                    target.id,
+                    "combat.attack.hit",
+                )
+            ):
+                return session, attacks
+        raise AssertionError("the first attack never felled the target")
+
+    def _melee_build(self, *, listed_fallback=False, others_unseen=False):
+        def build():
+            session, group, ogre = self._hasted("ogre", distance=5)
+            first, second = session.party.members[0], session.party.members[1]
+            actions = [MonsterAction(monster_id=ogre, kind="melee", target_id=first.id)]
+            if listed_fallback:
+                actions.append(MonsterAction(monster_id=ogre, kind="melee", target_id=second.id))
+            if others_unseen:
+                for member in session.party.members[1:]:
+                    member.conditions = (ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9999"),)
+            session.action_policies[group.id] = _Fixed(lambda s, g: actions)
+            return session, ogre, first
+
+        return build
+
+    def test_a_second_melee_goes_to_the_next_member_in_reach(self):
+        session, attacks = self._first_attack_fells(self._melee_build())
+        members = session.party.members
+        assert [attack.defender_id for attack in attacks] == [members[0].id, members[1].id]
+
+    def test_a_listed_fallback_still_counts_as_spent(self):
+        # The second attack is the session's to place, as a party member's is, and a later `melee` stays skipped.
+        session, attacks = self._first_attack_fells(self._melee_build(listed_fallback=True))
+        members = session.party.members
+        assert [attack.defender_id for attack in attacks] == [members[0].id, members[1].id]
+
+    def test_a_second_melee_finds_nobody_when_no_one_else_can_be_seen(self):
+        session, attacks = self._first_attack_fells(self._melee_build(others_unseen=True))
+        assert [attack.defender_id for attack in attacks] == [session.party.members[0].id]
+
+    def test_a_second_volley_goes_to_the_next_member_of_the_first_row(self):
+        def build():
+            session, group, manticore = self._hasted("manticore", distance=60)
+            first = session.party.members[0]
+            session.action_policies[group.id] = _Fixed(
+                lambda s, g: [MonsterAction(monster_id=manticore, kind="shoot", target_id=first.id, routine=1)]
+            )
+            return session, manticore, first
+
+        session, attacks = self._first_attack_fells(build)
+        members = session.party.members
+        # The first volley stops at the spike that fells its target, and the second volley throws all six.
+        assert [attack.defender_id for attack in attacks] == [members[0].id] + [members[1].id] * 6
+
+    def test_a_hasted_npcs_second_shot_goes_to_the_next_member_of_the_first_row(self):
+        def build():
+            session, group, npc = self._hasted(None, distance=40, npc=True)
+            first = session.party.members[0]
+            session.action_policies[group.id] = _Fixed(
+                lambda s, g: [MonsterAction(monster_id=npc, kind="npc_shoot", target_id=first.id)]
+            )
+            return session, npc, first
+
+        session, attacks = self._first_attack_fells(build)
+        members = session.party.members
+        assert [attack.defender_id for attack in attacks] == [members[0].id, members[1].id]
+
+    def test_the_retarget_changes_nothing_while_the_first_target_stands(self):
+        # With the named target still standing, the second attack goes to it, as before the retarget rule.
+        session, group, ogre = self._hasted("ogre", distance=5)
+        first = session.party.members[0]
+        session.action_policies[group.id] = _Fixed(
+            lambda s, g: [MonsterAction(monster_id=ogre, kind="melee", target_id=first.id)]
+        )
+        attacks = _attacks_by(_round(session).events, ogre)
+        assert [attack.defender_id for attack in attacks] == [first.id, first.id]

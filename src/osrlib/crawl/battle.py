@@ -704,8 +704,12 @@ class MonsterAction(_Model):
     policy can list a fallback after an action that may not come up. One action can roll several attacks: a
     `"melee"` or a `"shoot"` rolls every attack in its routine, such as a bear's claw, claw, and bite. Under *haste*,
     a `"melee"`, a `"shoot"`, or an `"npc_shoot"` resolves twice, because the OSE SRD's Haste page says "Subjects
-    may make double the normal number of attacks per round". The second time needs everything the first needed, as
-    things stand then, so a hasted monster whose first blow kills its target makes no second.
+    may make double the normal number of attacks per round". The second attack goes to `target_id` while the session
+    would still carry the action out at it. When it wouldn't, because the first attack felled the target or the target
+    has left the group's reach, the second goes to the first member in marching order whom the built-in policies would
+    let the monster pick for that kind of action, as a hasted party member's second swing moves to the default target.
+    It picks that member without a draw, and it rolls the same dice as the first attack. When there's no such member,
+    there's no second attack.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -7410,6 +7414,56 @@ def _ready(
     return None
 
 
+def _named_or_default_ready(
+    session,
+    group,
+    action: MonsterAction,
+    *,
+    moved: bool,
+    retreat_reach: Mapping[str, Collection[str]] | None,
+) -> _Ready | None:
+    """Return what a hasted monster's or NPC adventurer's second `melee`, `shoot`, or `npc_shoot` needs, or None.
+
+    The second attack goes to the action's `target_id` while `_ready` still accepts it. Otherwise it goes to the
+    default target: the first member, in marching order, whom the built-in policies would let the attacker pick for
+    that kind of action and whom `_ready` accepts for the same action. For a `melee`, the candidates are the members
+    in the group's reach, or in `retreat_reach` for it, that no ward bars the attacker from, narrowed as
+    `ScriptedPolicy` narrows them for a monster (`_preferred_targets`) or as `NpcPartyPolicy` does for an NPC
+    adventurer (`_passing_over_statues`). For a `shoot` or an `npc_shoot`, they are the first row toward the group
+    that it can see. Both pass over a hiding member whose roll passed, as `_passing_over_hidden` says. That is the
+    rule a hasted party member's second swing follows through `_named_or_default`. None means nobody can take the
+    attack, or the attacker can't make it. The call reads state and takes no draw.
+    """
+    ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
+    if ready is not None:
+        return ready
+    actor = session.combatant(action.monster_id)
+    if actor is None:
+        return None
+    placement = _placement(session)
+    if action.kind == "melee":
+        reach = dict.fromkeys([*_reachable_front_rank(group, placement), *(retreat_reach or {}).get(group.id, ())])
+        living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
+        reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
+        if isinstance(actor, MonsterInstance):
+            candidates = _preferred_targets(actor, reachable)
+        else:
+            candidates = _passing_over_statues(reachable)
+    else:
+        row = [
+            member for member in _first_row_seen(session, group, placement) if not has_condition(member, Condition.DEAD)
+        ]
+        candidates = _passing_over_hidden(session, row)
+    for member in candidates:
+        if member.id == action.target_id:
+            continue
+        retarget = action.model_copy(update={"target_id": member.id})
+        ready = _ready(session, group, retarget, moved=moved, retreat_reach=retreat_reach)
+        if ready is not None:
+            return ready
+    return None
+
+
 def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
     """Return what the session needs to carry out an NPC adventurer's `npc_cast`, or None when it can't.
 
@@ -7597,8 +7651,11 @@ def _monster_block(
             elif action.kind in ("melee", "shoot", "npc_shoot"):
                 for swing in range(_haste_swings(session, actor)):
                     if swing:
-                        # A later swing under *haste* needs everything the first one needed, as things stand now.
-                        ready = _ready(session, group, action, moved=moved, retreat_reach=retreat_reach)
+                        # A later swing under *haste* goes to the named target while it can take the attack, and
+                        # otherwise to the first member the monster could pick, as a hasted member's swing does.
+                        ready = _named_or_default_ready(
+                            session, group, action, moved=moved, retreat_reach=retreat_reach
+                        )
                         if ready is None:
                             break
                     exposed = ready.target.id in retreating
