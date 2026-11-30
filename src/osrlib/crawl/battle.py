@@ -708,8 +708,8 @@ class MonsterAction(_Model):
     would still carry the action out at it. When it wouldn't, because the first attack felled the target or the target
     has left the group's reach, the second goes to the first member in marching order whom the built-in policies would
     let the monster pick for that kind of action, as a hasted party member's second swing moves to the default target.
-    It picks that member without a draw, and it rolls the same dice as the first attack. When there's no such member,
-    there's no second attack.
+    The session picks that member without a draw, and the second attack makes the same kinds of draw as the first.
+    When there's no such member, there's no second attack.
     """
 
     model_config = ConfigDict(frozen=True)
