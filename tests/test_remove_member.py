@@ -70,6 +70,7 @@ from osrlib.crawl.commands import (
     Rest,
     SessionMode,
     TravelToTown,
+    UseItem,
     parse_command,
 )
 from osrlib.crawl.dungeon import Direction
@@ -685,6 +686,34 @@ class TestLight:
         events = remove(session, THIEF)
         assert sorted(event.source for event in events if isinstance(event, LightEvent)) == ["lantern", "torch"]
         assert not session.party_light()[0]
+
+    def test_a_light_spell_on_the_member_leaves_with_them(self):
+        session = mage_session()
+        cast = CastSpell(character_id=MAGE, spell_id="light_mu", mode="illuminate", targets=(MAGE,))
+        assert session.execute(cast).accepted
+        events = remove(session, MAGE)
+        assert events[-1] == LightEvent(code="exploration.light.left_party", character_id=MAGE, source="light")
+        assert format_message(events[-1]) == f"The magical light carried by {MAGE} goes dark as they leave the party."
+
+    def test_the_light_lines_name_a_spell_s_light_and_oil_in_words(self):
+        left = LightEvent(code="exploration.light.left_party", character_id=MAGE, source="continual_light")
+        assert format_message(left) == f"The continual light carried by {MAGE} goes dark as they leave the party."
+        expired = LightEvent(code="exploration.light.expired", character_id=MAGE, source="light")
+        assert format_message(expired) == f"The magical light carried by {MAGE} gutters out."
+        oil = LightEvent(code="exploration.light.lit", character_id=MAGE, source="oil")
+        assert format_message(oil) == f"{MAGE} lights a pool of oil."
+
+    def test_a_glowing_sword_handed_over_has_an_event_only_if_its_light_leaves(self):
+        """The helper expects an event for the sword's light only when the light is gone from the ledger, so this
+        holds whether the light stays on the member who leaves or moves with the sword."""
+        session = new_session()
+        enter(session)
+        sword = granted_magic(session, THIEF, "sword_plus_1_light")
+        assert session.execute(UseItem(character_id=THIEF, item_id=sword)).accepted
+        assert session.ledger.active_on(THIEF, "light"), "precondition: the sword glows"
+        events = remove(session, THIEF, give_to=LEAD)
+        left = [event for event in events if event.code == "exploration.light.left_party"]
+        assert session.party_light()[0] == (not left), "the party is lit exactly when the sword's light stayed"
 
     def test_a_member_with_no_light_gets_no_light_event(self):
         session = new_session()

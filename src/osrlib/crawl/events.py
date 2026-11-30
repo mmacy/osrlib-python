@@ -1110,7 +1110,7 @@ class LightEvent(Event):
     Emitted by [`LightSource`][osrlib.crawl.commands.LightSource],
     [`ExtinguishSource`][osrlib.crawl.commands.ExtinguishSource],
     [`UseItem`][osrlib.crawl.commands.UseItem] for an item that glows, and
-    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] for a member with a light burning on them. The session
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] for each light that leaves the party with a member. The session
     also emits the expiry form whenever a light runs out as time passes, which can happen
     inside any command that passes time.
 
@@ -1133,10 +1133,11 @@ class LightEvent(Event):
     )
     """`exploration.light.lit` when a source catches, `.extinguished` when it's put out on
     purpose, `.failed` when a tinder box doesn't catch, `.expired` when a burning source runs
-    out on the clock, and `.left_party` when a [`RemoveMember`][osrlib.crawl.commands.RemoveMember] takes out a
-    member with a light burning on them. The `.left_party` event comes after the
-    [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each light, and its `character_id` is
-    the member who left."""
+    out on the clock, and `.left_party` when a light still burning on a member after a
+    [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
+    `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
+    light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
+    as a burning lantern's does, still burns in the party and gets no such event."""
 
     event_type: Literal["light"] = "light"
     """The event type, `light`, which identifies this class in serialized form."""

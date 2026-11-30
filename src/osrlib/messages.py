@@ -378,6 +378,16 @@ def _goods(event: Any) -> str:
     return _listed([*items, *coins]) + " in coin"
 
 
+_LIGHT_SOURCE_WORDS = {"light": "magical light", "continual_light": "continual light", "oil": "pool of oil"}
+"""Words for the `LightEvent.source` values that aren't English: a spell's light, which has no item and is named by
+its effect kind, and the oil a `LightSource` sets alight."""
+
+
+def _light_source(source: str) -> str:
+    """A light's source in words, like `"torch"` or `"continual light"` for the effect kind `continual_light`."""
+    return _LIGHT_SOURCE_WORDS.get(source, source)
+
+
 def _tries(count: int) -> str:
     """A count of tinder box strikes, like `"1 try"` or `"4 tries"`."""
     return f"{count} try" if count == 1 else f"{count} tries"
@@ -733,11 +743,13 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "exploration.item.taken": lambda event: f"{event.character_id} takes " + _goods(event) + f" from {event.from_id}.",
     "exploration.light.lit": lambda event: (
-        f"{event.character_id} lights a {event.source}"
+        f"{event.character_id} lights a {_light_source(event.source)}"
         + (f" after {_tries(event.tries)}" if event.tries is not None and event.tries > 1 else "")
         + "."
     ),
-    "exploration.light.extinguished": lambda event: f"{event.character_id} extinguishes the {event.source}.",
+    "exploration.light.extinguished": lambda event: (
+        f"{event.character_id} extinguishes the {_light_source(event.source)}."
+    ),
     "exploration.light.failed": lambda event: (
         f"{event.character_id} fumbles with the tinder box and gets no flame"
         + (f" after {_tries(event.tries)}" if event.tries is not None else "")
@@ -745,10 +757,12 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + "."
     ),
     "exploration.light.expired": lambda event: (
-        f"The {event.source}" + (f" carried by {event.character_id}" if event.character_id else "") + " gutters out."
+        f"The {_light_source(event.source)}"
+        + (f" carried by {event.character_id}" if event.character_id else "")
+        + " gutters out."
     ),
     "exploration.light.left_party": lambda event: (
-        f"The {event.source} carried by {event.character_id} goes dark as they leave the party."
+        f"The {_light_source(event.source)} carried by {event.character_id} goes dark as they leave the party."
     ),
     "exploration.rest.rested": lambda event: f"The party rests ({event.kind}).",
     "exploration.rest.interrupted": lambda event: f"The party's {event.kind} rest is interrupted!",
