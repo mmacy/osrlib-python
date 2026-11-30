@@ -7,7 +7,11 @@ compares the worlds' random streams, because a hidden fact that moves a draw cha
 
 A pair is allowed to come apart only where the players meet the hidden thing, which the caller decides with `meets`.
 A command that meets it ends the comparison. When the command's outputs and streams still match, the comparison
-carries on past it, so it stops as late as the worlds allow.
+carries on past it, so it stops as late as the worlds allow. The run returns the two results of the command it stopped
+at, so a test can check what the first difference was, with `trap_stop` for a trap.
+
+With `check_reload`, each command is followed by a save and a load of both worlds: each world's player view after the
+load must equal its own view before the save, and the two worlds' reloaded views must match.
 """
 
 import json
@@ -16,7 +20,7 @@ from dataclasses import dataclass
 
 from osrlib.core.events import Visibility
 from osrlib.crawl.commands import Command, CommandResult
-from osrlib.crawl.events import player_copy
+from osrlib.crawl.events import DetectionRolledEvent, player_copy
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import load_game, save_game
 
@@ -52,6 +56,8 @@ class PairRun:
     compared: int
     stopped_at: str | None = None
     """`None` when the pair ran to the end identical, or the command's type and why it stopped (`meet` or `draw`)."""
+    results: tuple[CommandResult, CommandResult] | None = None
+    """The two worlds' results of the command the pair stopped at, or `None` when it ran to the end."""
 
 
 Step = Command | Callable[[GameSession], Command]
@@ -80,13 +86,54 @@ def run_pair(
         same = seen(result_a) == seen(result_b) and player_view(first) == player_view(second)
         if meets(result_a, result_b):
             if not same:
-                return PairRun(index, f"{name}: meet")
+                return PairRun(index, f"{name}: meet", (result_a, result_b))
             if streams(first) != streams(second):
-                return PairRun(index + 1, f"{name}: draw")
-            continue
-        assert seen(result_a) == seen(result_b), (index, name, seen(result_a), seen(result_b))
-        assert player_view(first) == player_view(second), (index, name)
-        assert streams(first) == streams(second), (index, name, "a hidden fact moved a draw")
+                return PairRun(index + 1, f"{name}: draw", (result_a, result_b))
+        else:
+            assert seen(result_a) == seen(result_b), (index, name, seen(result_a), seen(result_b))
+            assert player_view(first) == player_view(second), (index, name)
+            assert streams(first) == streams(second), (index, name, "a hidden fact moved a draw")
         if check_reload:
-            assert player_view(reloaded(first)) == player_view(reloaded(second)), (index, name, "after a load")
+            view_a, view_b = player_view(reloaded(first)), player_view(reloaded(second))
+            assert view_a == player_view(first), (index, name, "the first world's view changed across a load")
+            assert view_b == player_view(second), (index, name, "the second world's view changed across a load")
+            assert view_a == view_b, (index, name, "after a load")
     return PairRun(len(steps))
+
+
+def _spring_rolled(result: CommandResult) -> bool:
+    return any(isinstance(event, DetectionRolledEvent) and event.kind == "trap_spring" for event in result.events)
+
+
+def _trap_codes(result: CommandResult, trap_ref: str) -> list[str]:
+    return [event.code for event in result.events if getattr(event, "trap_ref", None) == trap_ref]
+
+
+def meets_trap(trap_ref: str) -> Callable[[CommandResult, CommandResult], bool]:
+    """A `meets` for a pair about one trap: a command meets it when either world rolled a spring die or reported the
+    trap by its reference. The spring die's event names no trap, so a pair that uses this keeps one trap in its
+    documents."""
+
+    def met(first: CommandResult, second: CommandResult) -> bool:
+        return any(_spring_rolled(result) or _trap_codes(result, trap_ref) for result in (first, second))
+
+    return met
+
+
+def trap_stop(first: CommandResult, second: CommandResult, trap_ref: str) -> str | None:
+    """How the trap `trap_ref` explains the first difference between two worlds, or `None` when it doesn't.
+
+    A pair about a trap may stop only where the two worlds reported different things about the trap by its reference
+    (it sprang, a member found it, or a thief took it out in one world and not in the other), or where one world rolled
+    the trap's spring die and the other didn't while the players saw the same thing in both. A pass over a trap that
+    didn't spring shows the players nothing, so `exploration.trap.safe` alone never explains a difference.
+    """
+
+    def told(result: CommandResult) -> list[str]:
+        return [code for code in _trap_codes(result, trap_ref) if code != "exploration.trap.safe"]
+
+    if told(first) != told(second):
+        return f"first world {told(first)}, second world {told(second)}"
+    if _spring_rolled(first) != _spring_rolled(second) and seen(first) == seen(second):
+        return "first world rolled" if _spring_rolled(first) else "second world rolled"
+    return None

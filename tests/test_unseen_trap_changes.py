@@ -60,11 +60,10 @@ from osrlib.crawl.dungeon import (
     cell_ref,
     edge_key,
 )
-from osrlib.crawl.events import DetectionRolledEvent, TrapEvent
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, save_game
-from world_pairs import player_view, reloaded, run_pair, streams
+from world_pairs import meets_trap, player_view, reloaded, run_pair, streams, trap_stop
 
 EAST, WEST, NORTH, SOUTH = Direction.EAST, Direction.WEST, Direction.NORTH, Direction.SOUTH
 PIT, VAULT, CHEST = "yard:1:pit", "yard:1:vault", "yard:1:chest"
@@ -580,23 +579,6 @@ def random_steps(rng: random.Random, count: int) -> list:
     return [rng.choice(pool) for _ in range(count)]
 
 
-def meets(trap_ref: str):
-    """Whether a command met the trap in either world: a die for it, an event about it, or a roll at its cache."""
-
-    def met(*results) -> bool:
-        for result in results:
-            for event in result.events:
-                if isinstance(event, TrapEvent):
-                    return True
-                if isinstance(event, DetectionRolledEvent) and event.kind in ("trap_spring", "treasure_traps"):
-                    return True
-                if getattr(event, "kind", None) == "treasure_traps":
-                    return True
-        return False
-
-    return met
-
-
 def pair_outcomes(make, setup, change, trap_ref: str, seeds, *, other=None, steps: int = 24) -> dict[str, int]:
     """Run the pair on each seed: `change` in the first world, `other` (or nothing) in the second. Tally the stops."""
     tally: dict[str, int] = {}
@@ -608,8 +590,12 @@ def pair_outcomes(make, setup, change, trap_ref: str, seeds, *, other=None, step
         if other is not None:
             assert second.execute(other).accepted
         rng = random.Random(seed)
-        outcome = run_pair(first, second, random_steps(rng, steps), meets=meets(trap_ref), check_reload=seed % 4 == 0)
+        outcome = run_pair(
+            first, second, random_steps(rng, steps), meets=meets_trap(trap_ref), check_reload=seed % 4 == 0
+        )
         key = outcome.stopped_at or "identical to the end"
+        if outcome.results is not None:
+            assert trap_stop(*outcome.results, trap_ref) is not None, (seed, key, outcome.results)
         tally[key] = tally.get(key, 0) + 1
     return tally
 
@@ -697,6 +683,9 @@ def test_an_unseen_change_is_invisible_until_the_party_meets_the_trap(name):
     traps, setup, change, trap_ref = PAIRS[name]
     tally = pair_outcomes(lambda seed: yard(seed, **traps), setup, change, trap_ref, range(1, 25))
     assert sum(tally.values()) > 0, "no seed reached the setup"
+    if change.state == "armed":
+        # The re-armed trap is live in the first world, so some seed meets it there.
+        assert set(tally) != {"identical to the end"}, tally
 
 
 @pytest.mark.parametrize("state", ["disarmed", "sprung"])
