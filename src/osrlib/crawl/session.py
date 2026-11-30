@@ -114,7 +114,7 @@ from osrlib.core._params import _flag_param
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
-from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, TURNS_PER_DAY, GameClock, TimeUnit
+from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, Condition, EffectsLedger
 from osrlib.core.events import (
@@ -3820,24 +3820,29 @@ def _handle_place_party(session: GameSession, command: PlaceParty) -> tuple[list
 
 
 def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import battle as battle_module
+
+    per_unit = {TimeUnit.ROUND: 1, TimeUnit.TURN: ROUNDS_PER_TURN, TimeUnit.DAY: ROUNDS_PER_DAY}[command.unit]
+    end = session.clock.rounds + command.n * per_unit
+    # A vampire standing in daylight in the open encounter saves each round, as it does in every other round that
+    # passes, so those rounds pass one at a time until none is left in the sunlight. With no such monster, no round
+    # passes here and nothing draws. When the last one falls, the encounter ends and its closing advance counts toward
+    # the span, so the clock still stops where the span ends, unless the encounter's own minimum time runs past it.
+    events, passed = battle_module._sunlit_rounds(session, command.n * per_unit)
+    rounds = max(0, end - session.clock.rounds)
     if command.unit is TimeUnit.ROUND:
-        events = session.advance_rounds(command.n)
+        if rounds or not passed:
+            events.extend(session.advance_rounds(rounds))
     else:
         # Referee time passes with full bookkeeping but no wandering-monster checks, because the referee decides what
         # walks in. The span is exactly `n` of the unit from wherever the clock stands. It goes in steps that end on
         # turn boundaries, as the turn-by-turn path does, so a clock on a boundary advances exactly as that path would,
         # and a clock partway through a turn finishes that turn, advances the whole turns, and ends the same distance
         # into a turn as it started.
-        turns = command.n * (1 if command.unit is TimeUnit.TURN else TURNS_PER_DAY)
-        offset = session.clock.rounds % ROUNDS_PER_TURN
-        events = []
-        if turns and offset:
-            events.extend(session.advance_rounds(ROUNDS_PER_TURN - offset))
-            turns -= 1
-        for _ in range(turns):
-            events.extend(session.advance_rounds(ROUNDS_PER_TURN))
-        if offset and command.n:
-            events.extend(session.advance_rounds(offset))
+        while rounds:
+            step = min(rounds, ROUNDS_PER_TURN - session.clock.rounds % ROUNDS_PER_TURN)
+            events.extend(session.advance_rounds(step))
+            rounds -= step
     events.append(TimeAdvancedEvent(n=command.n, unit=command.unit.value, rounds_total=session.clock.rounds))
     return [], events
 

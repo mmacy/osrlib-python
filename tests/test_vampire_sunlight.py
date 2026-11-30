@@ -15,8 +15,17 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import DeathEvent, SavingThrowRolledEvent, Visibility
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.adventure import Adventure
-from osrlib.crawl.commands import AdvanceTime, EndEncounter, SessionMode, SpawnMonsters, Wait
-from osrlib.crawl.events import MonsterDefeatedEvent, MonsterDisintegratedEvent
+from osrlib.crawl.commands import (
+    AdvanceTime,
+    EndEncounter,
+    EngageBattle,
+    Evade,
+    SessionMode,
+    SpawnMonsters,
+    TurnUndead,
+    Wait,
+)
+from osrlib.crawl.events import EncounterEndedEvent, MonsterDefeatedEvent, MonsterDisintegratedEvent
 from osrlib.data import load_monsters
 
 ROSTER = (pf.HILD, pf.OSRIC)
@@ -165,38 +174,139 @@ def test_outside_a_battle_the_vampire_saves_each_encounter_round_and_the_encount
     raise AssertionError("precondition: no vampire fell in an encounter round")
 
 
-def test_referee_time_in_an_open_encounter_rolls_no_save():
-    """`AdvanceTime` isn't an encounter round, so the save waits for the next round the encounter spends."""
-    for seed in range(0, 50):
-        game = pf.session(seed, ROSTER, adventure=_adventure("daylight"))
-        game.execute(
-            SpawnMonsters(
-                template_id="vampire_7",
-                count_fixed=1,
-                distance_feet=60,
-                stance=ReactionResult.INDIFFERENT,
-                stance_fixed=True,
-            )
+def _sunlit_encounter(seed: int, roster=ROSTER, *, stance=ReactionResult.INDIFFERENT, light="daylight", **session_args):
+    """A session with one `vampire_7` met outside a battle on a level in `light`, or `None` when no encounter opened."""
+    game = pf.session(seed, roster, adventure=_adventure(light), **session_args)
+    spawn = game.execute(
+        SpawnMonsters(template_id="vampire_7", count_fixed=1, distance_feet=120, stance=stance, stance_fixed=True)
+    )
+    assert spawn.accepted
+    return game if game.mode is SessionMode.ENCOUNTER else None
+
+
+def _victory_after_disintegration(events) -> None:
+    """The events of a round in which sunlight destroyed the last monster outside a battle: a victory, no battle."""
+    codes = [event.code for event in events]
+    assert "battle.monster.disintegrated" in codes
+    assert not [code for code in codes if code.startswith("battle.started") or code.startswith("battle.ended")]
+    assert not [code for code in codes if code.startswith("encounter.pursuit.")]
+    assert [event.outcome for event in events if isinstance(event, EncounterEndedEvent)] == ["victory"]
+    assert [event.outcome for event in events if isinstance(event, MonsterDefeatedEvent)] == ["slain"]
+
+
+def test_a_vampire_destroyed_in_a_chase_ends_the_encounter_in_victory():
+    """A pursuit round's end saves too, and the party hasn't escaped a monster that sunlight destroyed."""
+    for seed in range(0, 300):
+        game = _sunlit_encounter(seed, (pf.HILD, pf.NIM), stance=ReactionResult.HOSTILE)
+        if game is None:
+            continue
+        result = game.execute(Evade())
+        for _ in range(30):
+            if game.encounter is None or game.encounter.pursuit is None:
+                break
+            result = game.execute(Wait())
+            assert result.accepted
+            assert len(_vampire_saves(game, result.events)) <= 1
+            if any(isinstance(event, MonsterDisintegratedEvent) for event in result.events):
+                _victory_after_disintegration(result.events)
+                assert game.encounter is None and game.mode is SessionMode.EXPLORING
+                return
+    raise AssertionError("precondition: no vampire fell in a pursuit round")
+
+
+def test_a_vampire_destroyed_after_a_failed_turning_opens_no_battle():
+    """A failed turning makes the monsters attack, but sunlight destroying the last one leaves nobody to fight."""
+    for seed in range(0, 400):
+        game = _sunlit_encounter(seed, (pf.HILD, pf.TAM), levels={"Tam": 1})
+        if game is None:
+            continue
+        result = game.execute(TurnUndead(character_id=game.party.members[1].id))
+        assert result.accepted
+        if any(isinstance(event, MonsterDisintegratedEvent) for event in result.events):
+            assert "magic.turning.failed" in [event.code for event in result.events], "precondition: turning failed"
+            _victory_after_disintegration(result.events)
+            assert game.encounter is None and game.mode is SessionMode.EXPLORING
+            return
+    raise AssertionError("precondition: no vampire fell after a failed turning")
+
+
+def test_referee_time_in_an_open_encounter_saves_each_round_until_the_vampire_falls():
+    """Referee time in daylight is rounds passing, so the vampire saves each one, and its fall ends the encounter."""
+    fell = 0
+    for seed in range(0, 40):
+        game = _sunlit_encounter(seed)
+        if game is None:
+            continue
+        start = game.clock.rounds
+        result = game.execute(AdvanceTime(n=1, unit="turn"))
+        assert result.accepted
+        assert game.clock.rounds == start + 60, "the span is exactly the turn, whatever the saves did"
+        saves = _vampire_saves(game, result.events)
+        gone = [event for event in result.events if isinstance(event, MonsterDisintegratedEvent)]
+        if gone:
+            fell += 1
+            assert saves[-1] == gone[0].monster_id and len(saves) <= 60
+            assert game.encounter is None
+            assert [event.outcome for event in result.events if isinstance(event, EncounterEndedEvent)] == ["victory"]
+            # The encounter is over, so a second span rolls nothing more.
+            before = game.streams.get(COMBAT_STREAM).export_state()
+            game.execute(AdvanceTime(n=5, unit="round"))
+            assert game.streams.get(COMBAT_STREAM).export_state() == before
+        else:
+            assert len(saves) == 60
+            game.execute(EndEncounter(outcome="departed"))
+    assert fell > 0
+
+
+def test_referee_time_in_a_battle_ends_the_battle_when_the_vampire_falls():
+    for seed in range(0, 40):
+        game = pf.battle(
+            ROSTER, template_id="vampire_7", count=1, distance=60, first_seed=seed, adventure=_adventure("daylight")
         )
-        if game.mode is not SessionMode.ENCOUNTER:
+        result = game.execute(AdvanceTime(n=1, unit="turn"))
+        assert result.accepted
+        if any(isinstance(event, MonsterDisintegratedEvent) for event in result.events):
+            codes = [event.code for event in result.events]
+            assert "battle.ended.victory" in codes
+            assert game.battle is None and game.encounter is None and game.mode is SessionMode.EXPLORING
+            return
+    raise AssertionError("precondition: no vampire fell to referee time in a battle")
+
+
+@pytest.mark.parametrize(("light", "start_hour"), [("dark", 12), ("open_sky", 22)])
+def test_referee_time_draws_nothing_out_of_daylight(light, start_hour):
+    for seed in range(0, 50):
+        game = pf.session(seed, ROSTER, adventure=_adventure(light, start_hour=start_hour))
+        game.execute(SpawnMonsters(template_id="vampire_7", count_fixed=1, distance_feet=120))
+        if game.encounter is None:
             continue
         before = game.streams.get(COMBAT_STREAM).export_state()
-        game.execute(AdvanceTime(n=5, unit="round"))
+        game.execute(AdvanceTime(n=1, unit="turn"))
         assert game.streams.get(COMBAT_STREAM).export_state() == before
-        game.execute(EndEncounter(outcome="departed"))
         return
     raise AssertionError("precondition: no encounter opened")
 
 
 def test_dusk_stops_the_saves_in_a_battle_in_progress():
-    game = pf.battle(
-        ROSTER, template_id="vampire_7", count=1, distance=60, adventure=_adventure("open_sky", start_hour=17)
-    )
-    assert game.daytime
-    game.execute(AdvanceTime(n=60 * 6 - game.clock.rounds % (60 * 6), unit="round"))
+    """The battle opens one round before dusk on a level open to the sky, so its second round has no save."""
+    for seed in range(0, 100):
+        game = pf.session(seed, ROSTER, adventure=_adventure("open_sky", start_hour=17))
+        assert game.execute(AdvanceTime(n=60 * 6 - 1 - game.clock.rounds % (60 * 6), unit="round")).accepted
+        assert game.daytime
+        spawn = game.execute(SpawnMonsters(template_id="vampire_7", count_fixed=1, distance_feet=60))
+        if game.mode is SessionMode.ENCOUNTER:
+            game.execute(EngageBattle())
+        if spawn.accepted and game.mode is SessionMode.BATTLE and game.battle.monsters_hold_rounds == 0:
+            break
+    else:
+        raise AssertionError("precondition: no battle opened")
+    first = pf.play(game)
+    if game.mode is not SessionMode.BATTLE:
+        raise AssertionError("precondition: the battle outlived its first round")
+    assert _vampire_saves(game, first), "the round that ends at dusk still saves"
     assert not game.daytime
-    events = pf.play(game)
-    assert not _vampire_saves(game, events)
+    second = pf.play(game)
+    assert not _vampire_saves(game, second)
 
 
 def test_a_keyed_vampire_destroyed_in_its_sunlit_lair_is_slain_not_a_survivor():
