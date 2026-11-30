@@ -415,6 +415,23 @@ class TestASaveFrom2_18_0:
         assert "exploration.light.lit" in [event.code for event in lit.events]
         assert len(_flames(game)) == 2
 
+    def test_the_old_light_never_belongs_to_a_flaming_sword_its_bearer_takes(self):
+        """In 2.18.0 only the light sword's command lit a light, so the old light isn't the flaming sword's."""
+        game = self._game()
+        hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+        flaming = _sword(game, OSRIC[0])
+        assert game.execute(UnequipItem(character_id=osric, item_id=flaming.instance_id)).accepted
+        assert game.execute(GiveItems(character_id=osric, recipient_id=hild, item_ids=(flaming.instance_id,))).accepted
+        (old,) = _flames(game)
+
+        lit = game.execute(UseItem(character_id=hild, item_id=flaming.instance_id))
+
+        codes = [event.code for event in lit.events]
+        assert "exploration.light.lit" in codes and "exploration.light.extinguished" not in codes
+        assert old in _flames(game), "the light sword's old light still burns"
+        new = [flame for flame in _flames(game) if flame is not old]
+        assert [flame.definition.params["instance_id"] for flame in new] == [flaming.instance_id]
+
 
 WREN = positions_fixtures.WREN
 

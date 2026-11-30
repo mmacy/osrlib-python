@@ -729,11 +729,16 @@ def _use_device(session, member, instance: MagicItemInstance, template, command)
     return [], events
 
 
+_LIGHT_SWORD = "sword_plus_1_light"
+"""The catalog id of the Sword +1, Light, the one sword whose command lit a light before the flaming sword's did."""
+
+
 def _sword_flames(session, instance_id: str) -> list:
     """The light effects that the command of the sword `instance_id` lit, on whoever they're on.
 
     A light in a save from before the session recorded the sword's id in the effect's `instance_id` param belongs to
-    the swords that the member it's on carries.
+    each Sword +1, Light that the member it's on carries. In those versions only that sword's command lit a light, so
+    such a light never belongs to a flaming sword.
     """
     flames = []
     for effect in session.ledger.effects:
@@ -742,7 +747,8 @@ def _sword_flames(session, instance_id: str) -> list:
         named = effect.definition.params.get("instance_id")
         if named is None:
             bearer = next((m for m in session.party.members if m.id == effect.target_ref), None)
-            if bearer is not None and bearer.inventory.magic_item(instance_id) is not None:
+            sword = bearer.inventory.magic_item(instance_id) if bearer is not None else None
+            if sword is not None and sword.template_id == _LIGHT_SWORD:
                 flames.append(effect)
         elif named == instance_id:
             flames.append(effect)
