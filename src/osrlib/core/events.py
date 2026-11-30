@@ -656,6 +656,17 @@ class ConditionGainedEvent(Event):
     """The id of the effect that gave the condition and takes it away when it ends, or `None` for a condition
     that doesn't come from an effect. In the core rules, that's `dead`."""
 
+    target_dead: bool = False
+    """Whether the creature is dead once it has the condition, so a client doesn't word a body as acting. It's
+    `True` on the event for the `dead` condition itself. A player has seen the death, because the
+    [`DeathEvent`][osrlib.core.events.DeathEvent] and the player view's member status say it. `False` on an event
+    written by osrlib 2.18.0 or earlier."""
+
+    target_petrified: bool = False
+    """Whether the creature is turned to stone once it has the condition, which the condition's own
+    `effects.condition.gained` event for `petrified` told the players. `False` on an event written by osrlib 2.18.0
+    or earlier."""
+
 
 class ConditionRemovedEvent(Event):
     """A creature has lost a condition: it's awake again, no longer stone, no longer entangled.
@@ -685,6 +696,21 @@ class ConditionRemovedEvent(Event):
 
     effect_id: str | None = None
     """The id of the effect that gave the condition, or `None` for a condition that didn't come from an effect."""
+
+    target_dead: bool = False
+    """Whether the creature is dead when it loses the condition, so a client doesn't word a body as acting.
+
+    A condition from an effect lasts until the effect ends, whether or not its creature has died, so the session
+    reports a dead member's *web* or *sleep* ending like a living member's. Word the line from this field, such as
+    "The web no longer holds Wren's body." rather than "Wren breaks free.". It's `False` on the event that takes
+    away the `dead` condition itself, because the creature is alive again. A player has seen the death, because the
+    [`DeathEvent`][osrlib.core.events.DeathEvent] and the player view's member status say it. `False` on an event
+    written by osrlib 2.18.0 or earlier."""
+
+    target_petrified: bool = False
+    """Whether the creature is turned to stone when it loses the condition, which the
+    `effects.condition.gained` event for `petrified` told the players. It's `False` on the event that takes away
+    `petrified` itself. `False` on an event written by osrlib 2.18.0 or earlier."""
 
 
 class EffectAttachedEvent(Event):
@@ -933,7 +959,27 @@ class EquipmentDestroyedEvent(Event):
     `name`, like `"Torches (6)"`, an identified magic item's `name`, and an unidentified magic item's
     masked name, like `"a sword with a faint aura"`, the `display` that
     [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] showed for it. The event has
-    player visibility, so it never names an unidentified item by its true name."""
+    player visibility, so it never names an unidentified item by its true name. The three forms differ, and the
+    field lists no ids, so read `destroyed_item_ids` and `destroyed_item_names` to name the items as the other item
+    events do."""
+
+    destroyed_item_ids: tuple[str, ...] = ()
+    """The items that were destroyed, by the ids the other item events list them by: a catalog id once for each unit
+    of mundane gear, so six torches are `torch` six times, and an instance id for each magic item. They're the ids
+    the player view's inventory listed the items by, so a client can strike them from the sheet it drew. It's empty
+    on an event written by osrlib 2.18.0 or earlier."""
+
+    destroyed_item_names: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call one of each item in `destroyed_item_ids`, keyed by the same id, such as
+    `{"torch": "torch", "magic-item-0003": "sword with a faint aura"}`, as
+    [`PlayerView.item_names`][osrlib.crawl.views.PlayerView.item_names] named it before the item was destroyed, so
+    an unidentified magic item has its masked name. These are the names the other item events use, in place of the
+    mixed forms of `item_names`. It's empty on an event written by osrlib 2.18.0 or earlier."""
+
+    destroyed_item_names_plural: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """What to call two or more of each item in `destroyed_item_names`, with the same keys, such as
+    `{"torch": "torches"}`, from [`PlayerView.item_names_plural`][osrlib.crawl.views.PlayerView.item_names_plural].
+    It's empty on an event written by osrlib 2.18.0 or earlier."""
 
     saved_items: tuple[str, ...] = ()
     """The instance ids of the magic items that passed their save and still exist. Empty when none survived,
@@ -1390,6 +1436,22 @@ class DeclarationFizzledEvent(Event):
     group_id: str | None = None
     """On a `battle.melee.fizzled` or a `battle.missile.fizzled` event, the id of the group the attack was aimed at,
     as the declaration's `target_group_id` gave it. It's `None` on the other codes."""
+
+    group_label: str = ""
+    """What to call one creature of the group in `group_id`, such as `"goblin"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
+
+    group_label_plural: str = ""
+    """What to call two or more creatures of the group in `group_id`, such as `"goblins"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty when `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
+
+    group_count: int | None = None
+    """How many creatures of the group in `group_id` are alive when the declaration fizzles, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. Read it with `group_label` and `group_label_plural` to word one creature or several. `None` when
+    `group_id` is `None`, and on an event written by osrlib 2.18.0 or earlier."""
 
     reason: str
     """Why the declaration fizzled: the code of the first check that failed when the session checked it again.

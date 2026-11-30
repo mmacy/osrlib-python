@@ -159,6 +159,7 @@ from osrlib.core.spells import MAGIC_STREAM, _turns_undead, turn_undead, validat
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members
+from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
 from osrlib.crawl.dungeon import Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
@@ -1816,6 +1817,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
                     xp=xp,
                     family_id=_group_kind(session, group)[0],
                     group_id=group.id,
+                    **_group_fields(session, group, "group_"),
                 )
             )
     events.extend(_drop_loot(session, state))

@@ -1398,7 +1398,7 @@ class TakeTreasure(Command):
 
         result = session.execute(TakeTreasure(feature_id="chest"))
         print([format_message(copy) for event in result.events if (copy := player_copy(event)) is not None])
-        # ['character-0001 acquires rope and 50 gp in coin.']
+        # ['character-0001 acquires 50’ coil of rope and 50 gp in coin.']
 
         # The chest is empty now, so a second try is refused.
         print(session.execute(TakeTreasure(feature_id="chest")).rejections[0].code)
@@ -4840,10 +4840,14 @@ class RemoveMember(Command):
     events, and their death record, their food and water counts, and the record of when they
     last prepared spells are deleted. An effect the member cast on another member lasts its full
     duration. A burning torch leaves with its bearer. A burning lantern given to `give_to` arrives
-    burning, with the time it has left, because a lantern's light goes with the lantern. Without
-    `give_to`, the lantern and its light leave with the member. Read
-    [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] afterwards to find
-    out whether the party still has light.
+    burning, with the time it has left, because a lantern's light goes with the lantern, and it is
+    listed in [`ItemsGivenEvent.lit_item_ids`][osrlib.crawl.events.ItemsGivenEvent.lit_item_ids].
+    Without `give_to`, the lantern and its light leave with the member. Each light still burning on
+    the member after the hand-over, such as a burning torch or a light spell, gets a
+    [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.left_party` after the
+    [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], so a client that follows the
+    party's light from events knows the light is gone. A light that moves to `give_to` with its item
+    keeps burning and gets no such event.
 
     The member's id is retired. The session never gives it to another member, so an old event
     that names it can't be mistaken for a new member. A replacement that joins with `AddMember`

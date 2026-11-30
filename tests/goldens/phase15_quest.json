@@ -133,6 +133,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -190,6 +191,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Nine",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -223,6 +225,9 @@
       "item_names_plural": {
         "votive_idol": "Votive idols of jade"
       },
+      "item_quantities": {
+        "votive_idol": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -249,6 +254,7 @@
       "y": 0
     },
     {
+      "area_name": "Crypt of the Ninth",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -329,6 +335,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -410,6 +417,9 @@
       },
       "item_names_plural": {
         "torch": "torches"
+      },
+      "item_quantities": {
+        "torch": 6
       },
       "origin": "grant",
       "valuable_names": {},
@@ -518,11 +528,11 @@
     "A new quest: The Votive Idol. Sister Halda wants the ninth idol back in the temple, rite and all.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area shrine (level 1).",
-    "character-0001 acquires votive_idol.",
+    "The party enters the area \"Shrine of the Nine\" (level 1).",
+    "character-0001 acquires Votive idol of jade.",
     "Quest The Votive Idol: objective Recover the idol is done. The idol comes out of its niche as if it were waiting.",
     "The party moves to (3, 0), facing east.",
-    "The party enters area crypt (level 1).",
+    "The party enters the area \"Crypt of the Ninth\" (level 1).",
     "Quest The Votive Idol: a new objective, Speak the rite. The slab wants words said over it before the idol may leave.",
     "Flag barrow.rite = 'spoken'.",
     "Quest The Votive Idol: objective Speak the rite is done. The rite is spoken, and the cold goes out of the air.",
@@ -535,6 +545,6 @@
     "character-0003 gains 105 XP (base 100), now level 1.",
     "character-0004 gains 100 XP (base 100), now level 1.",
     "Flag quest.idol = 'recovered'.",
-    "character-0001 acquires torch, torch, torch, torch, torch, and torch."
+    "character-0001 acquires 6 torches."
   ]
 }

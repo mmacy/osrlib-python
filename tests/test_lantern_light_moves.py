@@ -233,7 +233,12 @@ def test_a_burning_lantern_taken_is_listed_as_lit(game):
 
 # ---------------------------------------------------------------------- conservation
 
-LIGHT_CHANGES = {"exploration.light.lit": 1, "exploration.light.extinguished": -1, "exploration.light.expired": -1}
+LIGHT_CHANGES = {
+    "exploration.light.lit": 1,
+    "exploration.light.extinguished": -1,
+    "exploration.light.expired": -1,
+    "exploration.light.left_party": -1,
+}
 
 
 def lantern_lights(game: GameSession) -> int:
@@ -306,11 +311,7 @@ def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
             assert_consistent(game)
             continue
         before = {"lantern": lantern_lights(game), "torch": torch_lights(game)}
-        leaving = len(torches_burning(game, other)) if choice == "remove" else 0
         result = game.execute(command)
-        if result.accepted:
-            # A burning torch leaves with a member who leaves play, and the member's removal is its event.
-            before["torch"] -= leaving
         for source, count in (("lantern", lantern_lights(game)), ("torch", torch_lights(game))):
             change = sum(
                 LIGHT_CHANGES.get(event.code, 0)

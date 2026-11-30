@@ -90,6 +90,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Keep",
       "dungeon_id": null,
@@ -175,6 +176,7 @@
       "y": 0
     },
     {
+      "area_name": "Guardroom",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "keep",
@@ -404,7 +406,7 @@
     "Journal: The east lever gives, and the portcullis grinds up into its slot.",
     "The party moves to (3, 0), facing east.",
     "The party moves to (4, 0), facing east.",
-    "The party enters area guardroom (level 1).",
+    "The party enters the area \"Guardroom\" (level 1).",
     "Treasure generated at cache-0001 (C): 2000 cp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 3, surprised on 1-3. Surprised.",

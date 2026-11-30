@@ -81,7 +81,7 @@ def test_a_potion_for_a_member_who_dies_before_it_resolves_fizzles(monkeypatch):
     assert fizzle.reason == "items.use.target_cannot_drink"
     assert fizzle.visibility is Visibility.PLAYER
     assert "potion_of_healing" not in fizzle.model_dump_json(), "the fizzle names an unidentified potion"
-    _assert_readable(format_message(fizzle), tam, potion, hild)
+    _assert_readable(format_message(fizzle), tam, "the potion", hild)
     assert "lost" not in format_message(fizzle).lower(), "a potion that fizzles loses nothing"
     assert carries(game, "Tam", potion) == 1
     assert game.member(tam).inventory.magic_item(potion).identified is False
@@ -104,7 +104,7 @@ def test_a_hand_over_to_a_member_who_dies_before_it_resolves_fizzles(monkeypatch
     # `_member_able` refuses a member who is dead, paralysed, turned to stone, or asleep with this code.
     assert fizzle.reason == "session.command.member_incapacitated"
     assert fizzle.visibility is Visibility.PLAYER
-    _assert_readable(format_message(fizzle), tam, "oil_flask", hild)
+    _assert_readable(format_message(fizzle), tam, "the flask of oil", hild)
     assert (carries(game, "Tam", "oil_flask"), carries(game, "Hild", "oil_flask")) == (1, 0)
     assert not [event for event in events if event.code == "exploration.item.given"]
 

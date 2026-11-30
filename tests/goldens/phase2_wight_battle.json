@@ -442,7 +442,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {

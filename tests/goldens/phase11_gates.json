@@ -136,6 +136,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Warren",
       "dungeon_id": null,
@@ -180,6 +181,10 @@
       "item_names_plural": {
         "brass_key": "Brass keys",
         "toll_token": "Ferryman's tokens"
+      },
+      "item_quantities": {
+        "brass_key": 1,
+        "toll_token": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -269,6 +274,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Warren",
       "dungeon_id": null,
@@ -311,6 +317,9 @@
       "item_names_plural": {
         "silver_seal": "Silver seals"
       },
+      "item_quantities": {
+        "silver_seal": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -334,6 +343,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Warren",
       "dungeon_id": null,
@@ -419,6 +429,7 @@
       "y": 1
     },
     {
+      "area_name": "Reliquary",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "warren",
@@ -604,16 +615,16 @@
   "transcript": [
     "The party enters The Warren (level 1).",
     "The party moves to (1, 0), facing east.",
-    "character-0001 acquires brass_key and toll_token.",
-    "character-0001 gives brass_key to character-0004.",
+    "character-0001 acquires Brass key and Ferryman's token.",
+    "character-0001 gives Brass key to character-0004.",
     "The door east of (1, 0) opens. The brass key turns in the sentinel's palm and the door swings wide.",
     "The party moves to (2, 0), facing east.",
     "The party moves to (3, 0), facing east.",
     "The door west of (2, 0) swings shut behind the party.",
-    "character-0001 uses up toll_token.",
+    "character-0001 uses up the Ferryman's token.",
     "The party descends to level 2 of The Warren. The ferryman pockets the token and the stair opens onto the dark.",
     "The party moves to (1, 0), facing east.",
-    "character-0001 acquires silver_seal.",
+    "character-0001 acquires Silver seal.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "The party moves to (0, 0), facing west.",
     "The party climbs to level 1 of The Warren.",
@@ -624,6 +635,6 @@
     "The party moves to (2, 0), facing west.",
     "The door south of (2, 0) opens. The silver seal drops into its plate and the reliquary opens.",
     "The party moves to (2, 1), facing south.",
-    "The party enters area reliquary (level 1)."
+    "The party enters the area \"Reliquary\" (level 1)."
   ]
 }

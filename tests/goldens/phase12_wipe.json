@@ -24,6 +24,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Fume Vault",
       "dungeon_id": null,
@@ -46,6 +47,7 @@
       "y": 0
     },
     {
+      "area_name": "Fume-filled chamber",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "vault",
@@ -83,7 +85,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -106,7 +110,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -129,7 +135,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -152,7 +160,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -171,6 +181,7 @@
       "visibility": "referee"
     },
     {
+      "cause": "party_fallen",
       "code": "session.game_over",
       "event_type": "game_over",
       "reason": "the party has fallen",
@@ -252,7 +263,7 @@
   "transcript": [
     "The party enters The Fume Vault (level 1).",
     "The party moves to (1, 0), facing east.",
-    "The party enters area gas_room (level 1).",
+    "The party enters the area \"Fume-filled chamber\" (level 1).",
     "Detection roll (trap_spring): 2 vs 2-in-6. Success.",
     "A trap springs (vault:1:gas_room) on character-0001!",
     "character-0001 is dead.",

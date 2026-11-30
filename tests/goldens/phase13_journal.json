@@ -66,6 +66,7 @@
   ],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Delve",
       "dungeon_id": null,
@@ -161,6 +162,9 @@
       "item_names_plural": {
         "silver_dagger": "silver daggers"
       },
+      "item_quantities": {
+        "silver_dagger": 1
+      },
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -216,6 +220,6 @@
     "Trigger lever-east fired.",
     "Journal: The lever, hauled a second time, only grinds.",
     "Referee note: The portcullis was already up: the second pull changed nothing.",
-    "character-0001 acquires silver_dagger."
+    "character-0001 acquires a silver dagger."
   ]
 }

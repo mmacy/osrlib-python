@@ -172,6 +172,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.items import (
     CombatFacet,
     GearTemplate,
+    ItemInstance,
     MagicItemInstance,
     MissileRanges,
     WeaponQuality,
@@ -2244,6 +2245,8 @@ def destroy_equipment(
     save_stream = _death_save_stream(target, ruleset, stream)
     category = _DEATH_SAVE_CATEGORIES.get(source.kind if source is not None else "", SaveCategory.DEATH)
     destroyed: list[str] = []
+    destroyed_ids: list[str] = []
+    lost: list[ItemInstance | MagicItemInstance] = []
     saved: list[MagicItemInstance] = []
     for instance in instances:
         if isinstance(instance, MagicItemInstance):
@@ -2261,18 +2264,25 @@ def destroy_equipment(
                     continue
             # The event has player visibility, so an unidentified item is named as the inventory shows it.
             destroyed.append(template.name if instance.identified else _with_article(_masked_names(instance)[0]))
+            destroyed_ids.append(instance.instance_id)
         else:
             destroyed.append(instance.template.name)
+            destroyed_ids.extend([instance.template.id] * instance.quantity)
+        lost.append(instance)
     inventory.items = list(saved)
     inventory.wielded = []
     inventory.worn_armour = None
     inventory.shield = None
     inventory.rings = []
     saved_names = _item_name_fields(saved)
+    lost_names = _item_name_fields(lost)
     return [
         EquipmentDestroyedEvent(
             target_id=_entity_id(target),
             item_names=tuple(destroyed),
+            destroyed_item_ids=tuple(destroyed_ids),
+            destroyed_item_names=lost_names["item_names"],
+            destroyed_item_names_plural=lost_names["item_names_plural"],
             saved_items=tuple(instance.instance_id for instance in saved),
             saved_item_names=saved_names["item_names"],
             saved_item_names_plural=saved_names["item_names_plural"],

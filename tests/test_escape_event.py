@@ -188,7 +188,13 @@ def test_the_escape_is_its_own_event_type_with_one_code():
     assert event.code == "battle.side.escaped"
     assert MonsterEscapedEvent.allowed_codes == frozenset({"battle.side.escaped"})
     assert event.visibility is Visibility.PLAYER
-    assert set(MonsterEscapedEvent.model_fields) - set(Event.model_fields) == {"event_type", "group_id"}
+    assert set(MonsterEscapedEvent.model_fields) - set(Event.model_fields) == {
+        "event_type",
+        "group_id",
+        "label",
+        "label_plural",
+        "count",
+    }
     assert "battle.side.escaped" not in MonsterFledEvent.allowed_codes
     assert parse_any_event(event.model_dump(mode="json")) == event
 
@@ -249,7 +255,7 @@ def test_an_escape_beside_a_group_still_fighting_leaves_the_battle_on():
     events = list(second.events)
     escape_at = assert_escape_follows_move(events, goblins.id, 10 + 2 * RUNNER_RATE_FEET)
     assert events[escape_at].visibility is Visibility.PLAYER
-    assert format_message(events[escape_at]) == f"{goblins.id} gets away."
+    assert format_message(events[escape_at]) == f"The 2 goblins ({goblins.id}) get away."
     assert view_fled(session, goblins.id) is True
     assert session.mode is SessionMode.BATTLE
     assert not any(isinstance(event, BattleEndedEvent) for event in events)

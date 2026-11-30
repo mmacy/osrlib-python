@@ -774,6 +774,7 @@ _allow(
 _allow(
     "a catalog id of the players' own gear or spells, or an instance id for a valuable or magic item",
     "EquipmentDestroyedEvent.saved_items",
+    "EquipmentDestroyedEvent.destroyed_item_ids",
     "SpellsMemorizedEvent.prepared.spell_id",
     "SpellCastEvent.spell_id",
     "SpellDisruptedEvent.spell_id",
@@ -783,6 +784,7 @@ _allow(
     "SpellBookUpdatedEvent.spell_id",
     "SpellDeclaredEvent.spell_id",
     "ItemAcquiredEvent.item_ids",
+    "ItemAcquiredEvent.item_quantities",
     "ItemConsumedEvent.item_id",
     "ItemsDroppedEvent.item_ids",
     "ItemsLeftBehindEvent.item_ids",
@@ -796,6 +798,8 @@ _allow(
     "EquipmentDestroyedEvent.item_names",
     "EquipmentDestroyedEvent.saved_item_names",
     "EquipmentDestroyedEvent.saved_item_names_plural",
+    "EquipmentDestroyedEvent.destroyed_item_names",
+    "EquipmentDestroyedEvent.destroyed_item_names_plural",
     "SpellCastEvent.mode_display_name",
     "DeclarationFizzledEvent.item_names",
     "DeclarationFizzledEvent.item_names_plural",
@@ -830,6 +834,26 @@ _allow(
     "MemberAddedEvent.name",
     "MemberRemovedEvent.name",
     "CharacterLeveledUpEvent.title",
+)
+_allow(
+    "a group's label as the player view shows it, from the function the view's EncounterGroupView reads, so a disguised"
+    " creature keeps its disguise (issue #562)",
+    "GroupMovedEvent.label",
+    "GroupMovedEvent.label_plural",
+    "MemberMovedEvent.group_label",
+    "MemberMovedEvent.group_label_plural",
+    "FallenStruckEvent.group_label",
+    "FallenStruckEvent.group_label_plural",
+    "MonsterFledEvent.label",
+    "MonsterFledEvent.label_plural",
+    "MonsterEscapedEvent.label",
+    "MonsterEscapedEvent.label_plural",
+    "MonstersLeftBehindEvent.label",
+    "MonstersLeftBehindEvent.label_plural",
+    "MonsterDefeatedEvent.group_label",
+    "MonsterDefeatedEvent.group_label_plural",
+    "DeclarationFizzledEvent.group_label",
+    "DeclarationFizzledEvent.group_label_plural",
 )
 _allow(
     "a valuable's own name, only for a piece the view before or after the event names: one a member carries, or one in"
@@ -867,6 +891,7 @@ _allow(
     "the place the party enters, which the player view lists from then on",
     "LocationEnteredEvent.location_id",
     "LocationEnteredEvent.display_name",
+    "LocationEnteredEvent.area_name",
     "LocationEnteredEvent.dungeon_id",
     "LocationEnteredEvent.transition_ref",
 )

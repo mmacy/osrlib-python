@@ -101,7 +101,7 @@ assert ledger.effects == []
 """
 
 from collections.abc import Callable, Mapping
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -443,7 +443,11 @@ def grant_condition(target: Creature, condition: Condition, effect_id: str | Non
     if active in target.conditions:
         return []
     target.conditions = (*target.conditions, active)
-    return [ConditionGainedEvent(target_id=_entity_id(target), condition=condition.value, effect_id=effect_id)]
+    return [
+        ConditionGainedEvent(
+            target_id=_entity_id(target), condition=condition.value, effect_id=effect_id, **_target_state(target)
+        )
+    ]
 
 
 def remove_condition(target: Creature, condition: Condition, effect_id: str | None) -> list[Event]:
@@ -494,7 +498,26 @@ def remove_condition(target: Creature, condition: Condition, effect_id: str | No
     if active not in target.conditions:
         return []
     target.conditions = tuple(existing for existing in target.conditions if existing != active)
-    return [ConditionRemovedEvent(target_id=_entity_id(target), condition=condition.value, effect_id=effect_id)]
+    return [
+        ConditionRemovedEvent(
+            target_id=_entity_id(target), condition=condition.value, effect_id=effect_id, **_target_state(target)
+        )
+    ]
+
+
+class _TargetState(TypedDict):
+    """The `target_dead` and `target_petrified` keywords of a condition event."""
+
+    target_dead: bool
+    target_petrified: bool
+
+
+def _target_state(target: Any) -> _TargetState:
+    """Whether a creature is dead or turned to stone after a condition changed, for the condition events."""
+    return {
+        "target_dead": has_condition(target, Condition.DEAD),
+        "target_petrified": has_condition(target, Condition.PETRIFIED),
+    }
 
 
 def _grant_modifiers(target: Any, specs: tuple[ModifierSpec, ...], effect_id: str) -> None:

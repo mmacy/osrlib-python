@@ -881,6 +881,7 @@
   "defeated_monsters": [],
   "event_log": [
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -921,6 +922,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -1103,12 +1105,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001"
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1134,6 +1139,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1141,6 +1147,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1164,6 +1172,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1171,6 +1180,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1196,6 +1207,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -1203,6 +1215,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -1297,7 +1311,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -1365,15 +1381,20 @@
     },
     {
       "code": "battle.side.fled",
+      "count": 1,
       "distance_feet": null,
       "event_type": "monster_fled",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "monster_ids": [],
+      "source_count": null,
       "source_group_id": null,
       "visibility": "player"
     },
     {
       "code": "battle.group.moved",
+      "count": 1,
       "distance_feet": 70,
       "event_type": "group_moved",
       "front_rank": [
@@ -1384,6 +1405,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0001",
@@ -1470,6 +1493,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 1,
       "distance_feet": 130,
       "event_type": "group_moved",
       "front_rank": [
@@ -1480,6 +1504,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0001",
@@ -1494,8 +1520,11 @@
     },
     {
       "code": "battle.side.escaped",
+      "count": 1,
       "event_type": "monster_escaped",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "visibility": "player"
     },
     {
@@ -1507,7 +1536,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 1,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0001",
       "outcome": "slain",
       "template_id": "goblin",
@@ -1518,7 +1550,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 1,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0002",
       "outcome": "routed",
       "template_id": "goblin",
@@ -1570,6 +1605,9 @@
       "item_names_plural": {
         "valuable-0005": "pieces of jewellery"
       },
+      "item_quantities": {
+        "valuable-0005": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1595,6 +1633,9 @@
       },
       "item_names_plural": {
         "valuable-0006": "pieces of jewellery"
+      },
+      "item_quantities": {
+        "valuable-0006": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -1625,6 +1666,10 @@
         "valuable-0002": "gems",
         "valuable-0003": "gems"
       },
+      "item_quantities": {
+        "valuable-0002": 1,
+        "valuable-0003": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1654,6 +1699,10 @@
         "valuable-0001": "gems",
         "valuable-0004": "gems"
       },
+      "item_quantities": {
+        "valuable-0001": 1,
+        "valuable-0004": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1678,6 +1727,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -1691,6 +1741,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -1722,6 +1773,7 @@
       "y": 0
     },
     {
+      "area_name": "Looted vault",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -1768,6 +1820,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1788,6 +1841,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1808,6 +1862,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1828,6 +1883,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2004,12 +2060,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001"
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2035,6 +2094,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2042,6 +2102,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2065,6 +2127,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2072,6 +2135,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2097,6 +2162,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -2104,6 +2170,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2160,7 +2228,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "npc-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -2478,7 +2548,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "npc-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -2505,7 +2577,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0001",
       "outcome": "slain",
       "template_id": "npc:magic_user",
@@ -2516,7 +2591,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0002",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -2713,6 +2791,16 @@
         "torch": "torches",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "arrows": 20,
+        "chainmail": 1,
+        "dagger": 1,
+        "long_bow": 1,
+        "rations_standard": 14,
+        "sword": 1,
+        "torch": 12,
+        "waterskin": 2
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2733,6 +2821,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2758,6 +2847,9 @@
       },
       "item_names_plural": {
         "valuable-0009": "gems"
+      },
+      "item_quantities": {
+        "valuable-0009": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -2787,6 +2879,10 @@
       "item_names_plural": {
         "valuable-0007": "gems",
         "valuable-0008": "gems"
+      },
+      "item_quantities": {
+        "valuable-0007": 1,
+        "valuable-0008": 1
       },
       "origin": "treasure",
       "valuable_names": {},
@@ -2962,12 +3058,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001"
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -2993,6 +3092,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3000,6 +3100,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3023,6 +3125,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3030,6 +3133,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3055,6 +3160,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 2,
       "group_front_ranks": {
         "group-0003": [
           "character-0001",
@@ -3062,6 +3168,8 @@
         ]
       },
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "move": "close",
       "ranks": [
         [
@@ -3338,7 +3446,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "npc-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3512,7 +3622,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "npc-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3539,7 +3651,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0003",
       "outcome": "slain",
       "template_id": "npc:dwarf",
@@ -3550,7 +3665,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": null,
+      "group_count": 0,
       "group_id": "group-0003",
+      "group_label": "adventurer",
+      "group_label_plural": "adventurers",
       "monster_id": "npc-0004",
       "outcome": "slain",
       "template_id": "npc:elf",
@@ -3675,6 +3793,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -3688,6 +3807,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -3710,6 +3830,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -3750,6 +3871,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -3994,6 +4116,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Barrow",
       "dungeon_id": null,
@@ -4025,6 +4148,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4056,6 +4180,7 @@
       "y": 0
     },
     {
+      "area_name": "Shrine of the Barrow King",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4083,6 +4208,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4109,6 +4235,9 @@
       "item_names_plural": {
         "jade-idol": "Jade Idols of the Barrow King"
       },
+      "item_quantities": {
+        "jade-idol": 1
+      },
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4129,6 +4258,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4149,6 +4279,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4175,6 +4306,7 @@
       "y": 0
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "barrow",
@@ -4215,6 +4347,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -4329,6 +4462,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -4500,7 +4634,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.17.0",
+    "engine_version": "2.18.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -4898,7 +5032,7 @@
     "A new quest: The Jade Idol. The temple wants the Jade Idol off the barrow king's altar and back on its own.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "Treasure generated at cache-0001 (C): no coin, 6 valuable(s), 0 magic item(s).",
     "Surprise (monsters): rolled 2, surprised on 1-2. Surprised.",
     "Surprise (party): rolled 4, surprised on 1-3. Not surprised.",
@@ -4909,10 +5043,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 1, monsters 2. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-    "character-0001 closes to 5' from group-0001.",
-    "character-0002 closes to 5' from group-0001.",
-    "character-0003 closes to 5' from group-0001.",
-    "character-0004 closes to 5' from group-0001.",
+    "character-0001 closes to 5' from the 2 goblins (group-0001).",
+    "character-0002 closes to 5' from the 2 goblins (group-0001).",
+    "character-0003 closes to 5' from the 2 goblins (group-0001).",
+    "character-0004 closes to 5' from the 2 goblins (group-0001).",
     "character-0001 hits monster-0001 with Sword: rolled 19+1 = 20, needing 13.",
     "monster-0001 takes 2 damage from character-0001.",
     "monster-0001 is at 4/6 hit points.",
@@ -4925,30 +5059,30 @@
     "Battle round 2 begins.",
     "Initiative (side): party 4, monsters 5. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
     "Morale check for group-0001 (ML 7): rolled 10+0, so they flee or surrender.",
-    "group-0001 breaks and runs!",
-    "group-0001 is now 70' away.",
+    "The goblin (group-0001) breaks and runs!",
+    "The goblin (group-0001) is now 70' away.",
     "character-0001 misses the retreating monster-0002 with Sword: rolled 7+3 = 10, needing 13.",
     "character-0002 misses the retreating monster-0002 with Mace: rolled 7+2 = 9, needing 13.",
     "Battle round 3 begins.",
     "Initiative (side): party 3, monsters 4. Order: group-0001, character-0001, character-0002, character-0003, character-0004.",
-    "group-0001 is now 130' away.",
-    "group-0001 gets away.",
+    "The goblin (group-0001) is now 130' away.",
+    "The goblin (group-0001) gets away.",
     "The battle is won.",
     "monster-0001 (goblin) is slain.",
     "monster-0002 (goblin) is routed.",
     "The fallen leave behind 7 ep in coin.",
     "The encounter ends (victory).",
-    "character-0001 acquires valuable-0005.",
-    "character-0002 acquires valuable-0006.",
-    "character-0003 acquires valuable-0003 and valuable-0002.",
-    "character-0004 acquires valuable-0004 and valuable-0001.",
+    "character-0001 acquires a piece of jewellery.",
+    "character-0002 acquires a piece of jewellery.",
+    "character-0003 acquires 2 gems.",
+    "character-0004 acquires 2 gems.",
     "The party moves to (3, 0), facing east.",
     "The party moves to (4, 0), facing east.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "The party descends to level 2 of The Barrow.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area vault (level 2).",
+    "The party enters the area \"Looted vault\" (level 2).",
     "Treasure generated at cache-0002 (unguarded): 1100 sp in coin, 0 valuable(s), 0 magic item(s).",
     "character-0001 acquires 275 sp in coin.",
     "character-0002 acquires 275 sp in coin.",
@@ -4965,10 +5099,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 2, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, group-0002.",
-    "character-0001 closes to 5' from group-0002.",
-    "character-0002 closes to 5' from group-0002.",
-    "character-0003 closes to 5' from group-0002.",
-    "character-0004 closes to 5' from group-0002.",
+    "character-0001 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0002 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0003 closes to 5' from the 2 adventurers (group-0002).",
+    "character-0004 closes to 5' from the 2 adventurers (group-0002).",
     "character-0001 hits npc-0001 with Sword: rolled 16+1 = 17, needing 10.",
     "npc-0001 takes 7 damage from character-0001.",
     "npc-0001 is at 0/5 hit points.",
@@ -5001,12 +5135,12 @@
     "The battle is won.",
     "npc-0001 (npc:magic_user) is slain.",
     "npc-0002 (npc:elf) is slain.",
-    "The fallen leave behind valuable-0007, valuable-0008, valuable-0009, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, waterskin, waterskin, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, dagger, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, chainmail, sword, long_bow, 72 pp, and 27 cp in coin.",
+    "The fallen leave behind 3 gems, 14 standard rations, 2 waterskins, 12 torches, a dagger, 20 arrows, a suit of chainmail, a sword, a long bow, 72 pp, and 27 cp in coin.",
     "The encounter ends (victory).",
-    "character-0001 acquires rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, waterskin, waterskin, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, dagger, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, chainmail, sword, long_bow, 18 pp, and 7 cp in coin.",
+    "character-0001 acquires 14 standard rations, 2 waterskins, 12 torches, a dagger, 20 arrows, a suit of chainmail, a sword, a long bow, 18 pp, and 7 cp in coin.",
     "character-0002 acquires 18 pp and 7 cp in coin.",
-    "character-0003 acquires valuable-0009, 18 pp, and 7 cp in coin.",
-    "character-0004 acquires valuable-0007, valuable-0008, 18 pp, and 6 cp in coin.",
+    "character-0003 acquires a gem, 18 pp, and 7 cp in coin.",
+    "character-0004 acquires 2 gems, 18 pp, and 6 cp in coin.",
     "Wandering check: 6 vs 6-in-6. An encounter!",
     "An NPC party (basic, chaotic) takes the field: npc-0003 (dwarf 2) and npc-0004 (elf 1).",
     "Surprise (monsters): rolled 2, surprised on 1-2. Surprised.",
@@ -5018,10 +5152,10 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 5, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, group-0003.",
-    "character-0001 closes to 5' from group-0003.",
-    "character-0002 closes to 5' from group-0003.",
-    "character-0003 closes to 5' from group-0003.",
-    "character-0004 closes to 5' from group-0003.",
+    "character-0001 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0002 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0003 closes to 5' from the 2 adventurers (group-0003).",
+    "character-0004 closes to 5' from the 2 adventurers (group-0003).",
     "character-0001 hits npc-0003 with Sword: rolled 20+1 = 21, needing 13.",
     "npc-0003 takes 3 damage from character-0001.",
     "npc-0003 is at 9/12 hit points.",
@@ -5060,14 +5194,14 @@
     "The battle is won.",
     "npc-0003 (npc:dwarf) is slain.",
     "npc-0004 (npc:elf) is slain.",
-    "The fallen leave behind shield, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, rations_standard, waterskin, waterskin, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, torch, chainmail, chainmail, battle_axe, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, arrows, sword, and long_bow.",
+    "The fallen leave behind a shield, 14 standard rations, 2 waterskins, 12 torches, 2 suits of chainmail, a battle axe, 20 arrows, a sword, and a long bow.",
     "The encounter ends (victory).",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
     "The party climbs to level 1 of The Barrow.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "The party moves to (3, 0), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
@@ -5077,10 +5211,10 @@
     "character-0002 gains 708 XP (base 708), now level 1.",
     "character-0003 gains 708 XP (base 708), now level 1.",
     "character-0004 gains 637 XP (base 708), now level 1.",
-    "character-0001 sells 1 valuable(s) for 1000 gp.",
-    "character-0002 sells 1 valuable(s) for 800 gp.",
-    "character-0003 sells 3 valuable(s) for 250 gp.",
-    "character-0004 sells 4 valuable(s) for 220 gp.",
+    "character-0001 sells a piece of jewellery for 1000 gp.",
+    "character-0002 sells a piece of jewellery for 800 gp.",
+    "character-0003 sells 3 gems for 250 gp.",
+    "character-0004 sells 4 gems for 220 gp.",
     "character-0002 purchases cure_light_wounds at the temple for 25 gp.",
     "town-cleric casts cure_light_wounds [Heal a living subject] at character-0002.",
     "character-0002 regains 4 hit points (magical).",
@@ -5090,17 +5224,17 @@
     "The party enters The Barrow (level 1).",
     "The party moves to (1, 0), facing east.",
     "The party moves to (2, 0), facing east.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (3, 0), facing east.",
     "The party moves to (4, 0), facing east.",
-    "The party enters area shrine (level 1).",
+    "The party enters the area \"Shrine of the Barrow King\" (level 1).",
     "character-0001 acquires 13 gp in coin.",
-    "character-0002 acquires jade-idol and 13 gp in coin.",
+    "character-0002 acquires Jade Idol of the Barrow King and 13 gp in coin.",
     "character-0003 acquires 12 gp in coin.",
     "character-0004 acquires 12 gp in coin.",
     "Quest The Jade Idol: objective Recover the idol is done. The idol comes up out of the hollow, cold as well-water.",
     "The party moves to (3, 0), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (2, 0), facing west.",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",

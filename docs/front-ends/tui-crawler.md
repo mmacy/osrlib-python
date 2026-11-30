@@ -64,8 +64,8 @@ You do not need to read `session.event_log` to capture reactions from listeners.
   The party moves to (1, 0), facing east.
 > move e
   The party moves to (2, 0), facing east.
-  The party enters area guard_room (level 1).
-  Encounter: 2 goblins at 20'; the monsters are surprised.
+  The party enters the area "Guard room" (level 1).
+  Encounter: 2 goblins at 10'; the monsters are surprised.
   The monsters' bearing: hostile.
 ```
 
@@ -132,7 +132,7 @@ Emptying the shrine cache on the second trip splits the 50 gp and assigns `jade-
 ```text
 > take idol_shrine
   character-0001 acquires 13 gp in coin.
-  character-0002 acquires jade-idol and 13 gp in coin.
+  character-0002 acquires Jade Idol of the Barrow King and 13 gp in coin.
   character-0003 acquires 12 gp in coin.
   character-0004 acquires 12 gp in coin.
   Quest The Jade Idol: objective Recover the idol is done. The idol comes up out of the hollow, cold as well-water.

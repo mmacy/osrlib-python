@@ -42,7 +42,11 @@ def _boundary_events(session, old_area, new_position) -> list[Event]:
         # dungeon, level, area. The ids of the other kinds are unique without it.
         return [
             LocationEnteredEvent(
-                location_kind="area", location_id=area.id, level_number=level.number, dungeon_id=dungeon_id
+                location_kind="area",
+                location_id=area.id,
+                area_name=area.name.strip(),
+                level_number=level.number,
+                dungeon_id=dungeon_id,
             )
         ]
     return []

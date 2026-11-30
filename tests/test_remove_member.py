@@ -70,6 +70,7 @@ from osrlib.crawl.commands import (
     Rest,
     SessionMode,
     TravelToTown,
+    UseItem,
     parse_command,
 )
 from osrlib.crawl.dungeon import Direction
@@ -77,6 +78,7 @@ from osrlib.crawl.events import (
     CRAWL_EVENT_CLASSES,
     AdventureXpAwardEvent,
     ItemsGivenEvent,
+    LightEvent,
     MemberAddedEvent,
     MemberRemovedEvent,
     parse_any_event,
@@ -273,12 +275,32 @@ def assert_refused(session: GameSession, command: Command, code: str) -> None:
 
 
 def remove(session: GameSession, character_id: str, give_to: str | None = None) -> list:
-    """Remove a member, check the closing event, and return every event the command emitted."""
+    """Remove a member, check the closing event, and return every event the command emitted.
+
+    Each light effect on the member that is gone from the ledger after the command gets a light event after the
+    removal's. A light that moved to `give_to` with its item keeps its effect id, so it gets none.
+    """
     name = session.member(character_id).name
+    before = [
+        effect
+        for effect in session.ledger.effects
+        if effect.target_ref == character_id and effect.definition.kind in ("light", "continual_light")
+    ]
     result = session.execute(RemoveMember(character_id=character_id, give_to=give_to))
     assert result.accepted, result.rejections
-    assert result.events[-1] == MemberRemovedEvent(character_id=character_id, name=name, given_to=give_to)
-    return list(result.events)
+    remaining = {effect.effect_id for effect in session.ledger.effects}
+    gone = [
+        str(effect.definition.params.get("source", effect.definition.kind))
+        for effect in before
+        if effect.effect_id not in remaining
+    ]
+    events = list(result.events)
+    tail = len(events) - len(gone)
+    assert events[tail - 1] == MemberRemovedEvent(character_id=character_id, name=name, given_to=give_to)
+    assert events[tail:] == [
+        LightEvent(code="exploration.light.left_party", character_id=character_id, source=source) for source in gone
+    ], "each light that leaves the party with the member gets an event after the removal's (#609)"
+    return events
 
 
 def snapshot(session: GameSession) -> dict:
@@ -536,14 +558,17 @@ class TestWithoutGiveTo:
 
 class TestTheSessionForgetsTheMember:
     @pytest.mark.parametrize("give_to", [None, LEAD])
-    def test_effects_on_the_member_end_with_no_event(self, give_to):
+    def test_effects_on_the_member_end_with_no_event_but_the_light_s(self, give_to):
         session = mage_session()
         cast = CastSpell(character_id=MAGE, spell_id="light_mu", mode="illuminate", targets=(MAGE,))
         assert session.execute(cast).accepted
         put_to_sleep(session, MAGE)
         assert len(session.ledger.active_on(MAGE)) == 2, "precondition: the light and the sleep"
         events = remove(session, MAGE, give_to=give_to)
-        assert events == [MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=give_to)]
+        assert events == [
+            MemberRemovedEvent(character_id=MAGE, name="Elara", given_to=give_to),
+            LightEvent(code="exploration.light.left_party", character_id=MAGE, source="light"),
+        ], "the sleep ends silently, and the light that leaves the party gets its event (#609)"
         assert not session.ledger.active_on(MAGE)
         assert not [effect for effect in session.view(Visibility.PLAYER).effects if effect.character_id == MAGE]
 
@@ -601,7 +626,12 @@ class TestLight:
         light(session, THIEF, "torch")
         assert session.party_light()[0], "precondition: Sable's torch lights the party"
         events = remove(session, THIEF)
-        assert events == [MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None)]
+        assert events == [
+            MemberRemovedEvent(character_id=THIEF, name="Sable", given_to=None),
+            LightEvent(code="exploration.light.left_party", character_id=THIEF, source="torch"),
+        ]
+        assert [event.visibility for event in events] == [Visibility.PLAYER, Visibility.PLAYER]
+        assert format_message(events[-1]) == f"The torch carried by {THIEF} goes dark as they leave the party."
         assert not session.party_light()[0]
         assert not [effect for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"]
 
@@ -612,7 +642,8 @@ class TestLight:
         light(session, THIEF, "lantern")
         assert session.party_light()[0], "precondition: Sable's lantern lights the party"
         (burning,) = session.ledger.active_on(THIEF, "light")
-        remove(session, THIEF, give_to=LEAD)
+        events = remove(session, THIEF, give_to=LEAD)
+        assert not [event for event in events if event.code == "exploration.light.left_party"]
         assert units(session, LEAD, "lantern") == 1
         (moved,) = session.ledger.active_on(LEAD, "light")
         assert (moved.effect_id, moved.expires_round) == (burning.effect_id, burning.expires_round)
@@ -626,11 +657,71 @@ class TestLight:
         enter(session)
         light(session, LEAD, "torch")
         light(session, THIEF, "lantern")
-        remove(session, THIEF, give_to=CLERIC)
+        events = remove(session, THIEF, give_to=CLERIC)
+        assert [event for event in events if isinstance(event, LightEvent)] == [], "the lantern burns on for the cleric"
         assert session.party_light()[0]
         assert [
             effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
         ] == [LEAD, CLERIC]
+
+    def test_a_torch_leaves_and_a_lantern_given_away_stays(self):
+        session = new_session()
+        enter(session)
+        light(session, THIEF, "lantern")
+        light(session, THIEF, "torch")
+        events = remove(session, THIEF, give_to=LEAD)
+        assert [event for event in events if isinstance(event, LightEvent)] == [
+            LightEvent(code="exploration.light.left_party", character_id=THIEF, source="torch")
+        ], "only the torch leaves the party"
+        assert session.party_light()[0], "the lantern burns on in Brakk's hands"
+        assert [
+            effect.character_id for effect in session.view(Visibility.PLAYER).effects if effect.kind == "light"
+        ] == [LEAD]
+
+    def test_without_give_to_both_lights_leave(self):
+        session = new_session()
+        enter(session)
+        light(session, THIEF, "lantern")
+        light(session, THIEF, "torch")
+        events = remove(session, THIEF)
+        assert sorted(event.source for event in events if isinstance(event, LightEvent)) == ["lantern", "torch"]
+        assert not session.party_light()[0]
+
+    def test_a_light_spell_on_the_member_leaves_with_them(self):
+        session = mage_session()
+        cast = CastSpell(character_id=MAGE, spell_id="light_mu", mode="illuminate", targets=(MAGE,))
+        assert session.execute(cast).accepted
+        events = remove(session, MAGE)
+        assert events[-1] == LightEvent(code="exploration.light.left_party", character_id=MAGE, source="light")
+        assert format_message(events[-1]) == f"The magical light carried by {MAGE} goes dark as they leave the party."
+
+    def test_the_light_lines_name_a_spell_s_light_and_oil_in_words(self):
+        left = LightEvent(code="exploration.light.left_party", character_id=MAGE, source="continual_light")
+        assert format_message(left) == f"The continual light carried by {MAGE} goes dark as they leave the party."
+        expired = LightEvent(code="exploration.light.expired", character_id=MAGE, source="light")
+        assert format_message(expired) == f"The magical light carried by {MAGE} gutters out."
+        oil = LightEvent(code="exploration.light.lit", character_id=MAGE, source="oil")
+        assert format_message(oil) == f"{MAGE} lights a pool of oil."
+
+    def test_a_glowing_sword_handed_over_has_an_event_only_if_its_light_leaves(self):
+        """The helper expects an event for the sword's light only when the light is gone from the ledger, so this
+        holds whether the light stays on the member who leaves or moves with the sword."""
+        session = new_session()
+        enter(session)
+        sword = granted_magic(session, THIEF, "sword_plus_1_light")
+        assert session.execute(UseItem(character_id=THIEF, item_id=sword)).accepted
+        assert session.ledger.active_on(THIEF, "light"), "precondition: the sword glows"
+        events = remove(session, THIEF, give_to=LEAD)
+        left = [event for event in events if event.code == "exploration.light.left_party"]
+        assert session.party_light()[0] == (not left), "the party is lit exactly when the sword's light stayed"
+
+    def test_a_member_with_no_light_gets_no_light_event(self):
+        session = new_session()
+        enter(session)
+        light(session, LEAD, "torch")
+        events = remove(session, THIEF)
+        assert not [event for event in events if isinstance(event, LightEvent)]
+        assert session.party_light()[0]
 
 
 # ---------------------------------------------------------------------- refusals

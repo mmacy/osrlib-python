@@ -6,6 +6,8 @@ the party's cell. Under the `immediate` XP timing, the session awards the treasu
 `DropItems` and the loot that slain monsters drop also use the drop pile functions.
 """
 
+from collections import Counter
+
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import Event
 from osrlib.core.items import (
@@ -462,6 +464,7 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
             ItemAcquiredEvent(
                 character_id=member.id,
                 item_ids=tuple(taken_ids[index]),
+                item_quantities=Counter(taken_ids[index]),
                 coins_gp_value=taken_coins.value_gp,
                 coins=taken_coins,
                 origin="treasure",

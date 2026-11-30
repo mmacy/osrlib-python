@@ -462,6 +462,7 @@ from osrlib.core.spells import (
 )
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members, _spells
+from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
 from osrlib.crawl.events import (
@@ -2310,7 +2311,11 @@ def _place_closing_group(session, group, arrival: int) -> list[Event]:
     if arrival == group.distance_feet:
         return events
     group.distance_feet = arrival
-    events.append(GroupMovedEvent(group_id=group.id, distance_feet=arrival, **_rank_fields(session)))
+    events.append(
+        GroupMovedEvent(
+            group_id=group.id, distance_feet=arrival, **_group_fields(session, group), **_rank_fields(session)
+        )
+    )
     return events
 
 
@@ -3534,7 +3539,11 @@ def _flee_if_unwilling(session, group) -> list[Event]:
     if group.fled or _group_morale_score(session, group) != 2:
         return []
     group.fled = True
-    return [MonsterFledEvent(code="battle.side.fled", group_id=group.id), MonsterEscapedEvent(group_id=group.id)]
+    fields = _group_fields(session, group)
+    return [
+        MonsterFledEvent(code="battle.side.fled", group_id=group.id, **fields),
+        MonsterEscapedEvent(group_id=group.id, **fields),
+    ]
 
 
 def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
@@ -3559,7 +3568,7 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
         for group in groups:
             if not group.fled and _all_routed(session, group):
                 group.fled = True
-                escaped.append(MonsterEscapedEvent(group_id=group.id))
+                escaped.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
         return [
             *escaped,
             BattleEndedEvent(code="battle.ended.victory"),
@@ -4197,6 +4206,7 @@ def _strike_fallen(session, member, body, group, weapon, context: AttackContext,
             character_id=member.id,
             target_id=body.id,
             group_id=group.id,
+            **_group_fields(session, group, "group_"),
             item_id=item_id,
             missile=missile,
             item_names=names["item_names"],
@@ -5772,7 +5782,12 @@ def _party_movement(session, by_member, trades: Sequence[_Trade], formation: str
                 continue
             group.distance_feet += rate
             events.append(
-                GroupMovedEvent(group_id=group.id, distance_feet=group.distance_feet, **_rank_fields(session))
+                GroupMovedEvent(
+                    group_id=group.id,
+                    distance_feet=group.distance_feet,
+                    **_group_fields(session, group),
+                    **_rank_fields(session),
+                )
             )
     else:
         declared = {member.id: declaration for member, declaration in by_member.values()}
@@ -5921,6 +5936,7 @@ def _members_move(session, moves: Sequence[_MemberMove]) -> list[Event]:
                 advance_feet=step.advance_feet,
                 group_id=group.id,
                 distance_feet=_signed_distance(session, step.member_id, group),
+                **_group_fields(session, group, "group_"),
                 **_rank_fields(session),
             )
         )
@@ -6112,6 +6128,7 @@ def _missile_fizzle(
         target_id=creature.id if named and creature is not None else None,
         reason=reason,
         group_id=group.id if group is not None else None,
+        **(_group_fields(session, group, "group_") if group is not None else {}),
         **_fizzled_item_names(session, member_id, item_id),
     )
 
@@ -6177,6 +6194,7 @@ def _melee_fizzle(
         actor_id=member_id,
         reason=reason,
         group_id=group.id,
+        **_group_fields(session, group, "group_"),
         target_id=creature.id if named and creature is not None else None,
     )
 
@@ -6509,6 +6527,7 @@ def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> li
             character_id=member.id,
             target_id=body.id,
             group_id=group.id,
+            **_group_fields(session, group, "group_"),
             item_id=template.id,
             missile=True,
             item_names=names["item_names"],
@@ -7273,11 +7292,16 @@ def _monster_block(
             rate = _group_run_rate(session, group)
             group.distance_feet += rate
             events.append(
-                GroupMovedEvent(group_id=group.id, distance_feet=group.distance_feet, **_rank_fields(session))
+                GroupMovedEvent(
+                    group_id=group.id,
+                    distance_feet=group.distance_feet,
+                    **_group_fields(session, group),
+                    **_rank_fields(session),
+                )
             )
             if _nearest_member_distance(session, group) > FLEE_EXIT_FEET:
                 group.fled = True
-                events.append(MonsterEscapedEvent(group_id=group.id))
+                events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
             continue
         for monster in _living_monsters(session, group):
             if isinstance(monster, MonsterInstance):
@@ -7680,9 +7704,12 @@ def _leave_helpless_behind(session, group) -> list[Event]:
         MonstersLeftBehindEvent(
             group_id=stay_behind.id,
             source_group_id=group.id,
+            label=stay_behind.label,
+            label_plural=stay_behind.label_plural,
             count=len(left_ids),
             monster_ids=tuple(left_ids),
             distance_feet=stay_behind.distance_feet,
+            source_count=_living_count(session, group),
         )
     ]
 
@@ -7749,6 +7776,8 @@ def _split_off_shaken(session) -> list[Event]:
                 source_group_id=group.id,
                 monster_ids=tuple(shaken_ids),
                 distance_feet=runners.distance_feet,
+                **_group_fields(session, runners),
+                source_count=_living_count(session, group),
             )
         )
     return events
@@ -7882,7 +7911,7 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
         events.extend(result.events)
         if not result.held:
             group.fleeing = True
-            events.append(MonsterFledEvent(code="battle.side.fled", group_id=group.id))
+            events.append(MonsterFledEvent(code="battle.side.fled", group_id=group.id, **_group_fields(session, group)))
             break
     return events
 

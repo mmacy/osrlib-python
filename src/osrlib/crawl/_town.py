@@ -56,12 +56,15 @@ def _handle_purchase_equipment(session, command: PurchaseEquipment) -> tuple[lis
         return [Rejection(code="items.purchase.insufficient_funds", params={"cost_gp": total_cost})], []
     from osrlib.core.items import purchase
 
+    quantities: dict[str, int] = {}
     for template in templates:
-        purchase(member.inventory, template, 1)
+        bought = purchase(member.inventory, template, 1)
+        quantities[template.id] = quantities.get(template.id, 0) + bought.quantity
     return [], [
         ItemAcquiredEvent(
             character_id=member.id,
             item_ids=tuple(command.item_ids),
+            item_quantities=quantities,
             origin="purchase",
             **_item_name_fields(templates),
         )

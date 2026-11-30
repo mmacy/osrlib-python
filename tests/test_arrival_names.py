@@ -102,6 +102,20 @@ def session() -> GameSession:
             {"location_kind": "area", "location_id": "room_a", "level_number": 1, "dungeon_id": "delve"},
             "The party enters area room_a (level 1).",
         ),
+        (
+            {
+                "location_kind": "area",
+                "location_id": "room_a",
+                "area_name": "Looted vault",
+                "level_number": 1,
+                "dungeon_id": "delve",
+            },
+            'The party enters the area "Looted vault" (level 1).',
+        ),
+        (
+            {"location_kind": "area", "location_id": "room_a", "area_name": "  ", "level_number": 1},
+            "The party enters area room_a (level 1).",
+        ),
     ],
     ids=[
         "town",
@@ -118,7 +132,9 @@ def session() -> GameSession:
         "stairs down a level",
         "stairs up with no name",
         "stairs into another dungeon",
-        "area",
+        "area recorded by 2.18.0",
+        "area with a name",
+        "area with a blank name",
     ],
 )
 def test_the_default_line(fields, line):
@@ -214,3 +230,24 @@ def test_the_event_carries_the_name_without_the_spaces_around_it():
     (returned,) = arrivals(game.execute(TravelToTown()))
 
     assert (entered.display_name, returned.display_name) == ("The Delve", "Startingdale")
+
+
+def test_an_area_entry_names_the_area_the_player_view_names_from_then_on():
+    """The step into an area states its authored name, which the view lists from the same step (#382)."""
+    game = session()
+    game.execute(EnterDungeon(dungeon_id="delve"))
+    (level,) = game.view(Visibility.PLAYER).explored
+    assert "room_a" not in {area.id for area in level.areas}, "precondition: the party hasn't walked into room_a"
+    placed = game.execute(
+        PlaceParty(
+            location=PartyLocation(
+                kind="dungeon", dungeon_id="delve", level_number=1, position=(2, 1), facing=Direction.EAST
+            )
+        )
+    )
+    (area,) = [event for event in arrivals(placed) if event.location_kind == "area"]
+    (level,) = game.view(Visibility.PLAYER).explored
+    names = {view.id: view.name for view in level.areas}
+    assert area.area_name == names["room_a"] == "Guard room"
+    assert area.display_name == ""
+    assert format_message(area) == 'The party enters the area "Guard room" (level 1).'

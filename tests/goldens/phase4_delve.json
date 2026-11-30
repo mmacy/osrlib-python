@@ -1442,6 +1442,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1489,6 +1490,15 @@
         "torch": "torches",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "iron_spikes": 12,
+        "rations_standard": 7,
+        "sword": 1,
+        "tinder_box": 1,
+        "torch": 24,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1509,6 +1519,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1544,6 +1555,12 @@
         "sword": "swords",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "rations_standard": 7,
+        "sword": 1,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1564,6 +1581,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1599,6 +1617,12 @@
         "sword": "swords",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "leather": 1,
+        "rations_standard": 7,
+        "sword": 1,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1619,6 +1643,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1654,6 +1679,12 @@
         "rations_standard": "standard rations",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "chainmail": 1,
+        "mace": 1,
+        "rations_standard": 7,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1674,6 +1705,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "grant",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -1706,12 +1738,18 @@
         "rations_standard": "standard rations",
         "waterskin": "waterskins"
       },
+      "item_quantities": {
+        "dagger": 1,
+        "rations_standard": 7,
+        "waterskin": 1
+      },
       "origin": "purchase",
       "valuable_names": {},
       "valuable_phrases": {},
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -1822,6 +1860,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -1863,6 +1902,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -1904,6 +1944,7 @@
       "y": 1
     },
     {
+      "area_name": "Dusty hall",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -2077,6 +2118,7 @@
       "y": 1
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -2259,12 +2301,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 6,
       "group_front_ranks": {
         "group-0001": [
           "character-0001"
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2291,6 +2336,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 6,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -2298,6 +2344,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2324,6 +2372,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 6,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -2331,6 +2380,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2357,6 +2408,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 6,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -2364,6 +2416,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2390,6 +2444,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 6,
       "group_front_ranks": {
         "group-0001": [
           "character-0001",
@@ -2397,6 +2452,8 @@
         ]
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2473,7 +2530,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -2503,15 +2562,20 @@
     },
     {
       "code": "battle.side.fled",
+      "count": 5,
       "distance_feet": null,
       "event_type": "monster_fled",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "monster_ids": [],
+      "source_count": null,
       "source_group_id": null,
       "visibility": "player"
     },
     {
       "code": "battle.group.moved",
+      "count": 5,
       "distance_feet": 70,
       "event_type": "group_moved",
       "front_rank": [
@@ -2522,6 +2586,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0001",
@@ -2585,10 +2651,13 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 5,
       "group_front_ranks": {
         "group-0001": []
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2615,10 +2684,13 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 5,
       "group_front_ranks": {
         "group-0001": []
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2644,10 +2716,13 @@
       "front_rank": [
         "character-0003"
       ],
+      "group_count": 5,
       "group_front_ranks": {
         "group-0001": []
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2673,10 +2748,13 @@
       "front_rank": [
         "character-0003"
       ],
+      "group_count": 5,
       "group_front_ranks": {
         "group-0001": []
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2704,10 +2782,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 5,
       "group_front_ranks": {
         "group-0001": []
       },
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "move": "close",
       "ranks": [
         [
@@ -2728,6 +2809,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 5,
       "distance_feet": 130,
       "event_type": "group_moved",
       "front_rank": [
@@ -2737,6 +2819,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0005"
@@ -2795,6 +2879,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 5,
       "distance_feet": 190,
       "event_type": "group_moved",
       "front_rank": [
@@ -2804,6 +2889,8 @@
         "group-0001": []
       },
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "ranks": [
         [
           "character-0005"
@@ -2823,8 +2910,11 @@
     },
     {
       "code": "battle.side.escaped",
+      "count": 5,
       "event_type": "monster_escaped",
       "group_id": "group-0001",
+      "label": "goblin",
+      "label_plural": "goblins",
       "visibility": "player"
     },
     {
@@ -2836,7 +2926,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0001",
       "outcome": "slain",
       "template_id": "goblin",
@@ -2847,7 +2940,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0002",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2858,7 +2954,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0003",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2869,7 +2968,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0004",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2880,7 +2982,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0005",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2891,7 +2996,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "goblin",
+      "group_count": 5,
       "group_id": "group-0001",
+      "group_label": "goblin",
+      "group_label_plural": "goblins",
       "monster_id": "monster-0006",
       "outcome": "routed",
       "template_id": "goblin",
@@ -2946,6 +3054,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2966,6 +3075,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -2986,6 +3096,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3006,6 +3117,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3026,6 +3138,7 @@
       "item_ids": [],
       "item_names": {},
       "item_names_plural": {},
+      "item_quantities": {},
       "origin": "treasure",
       "valuable_names": {},
       "valuable_phrases": {},
@@ -3230,12 +3343,15 @@
       "front_rank": [
         "character-0001"
       ],
+      "group_count": 8,
       "group_front_ranks": {
         "group-0002": [
           "character-0001"
         ]
       },
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "move": "close",
       "ranks": [
         [
@@ -3262,6 +3378,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 8,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -3269,6 +3386,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "move": "close",
       "ranks": [
         [
@@ -3295,6 +3414,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 8,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -3302,6 +3422,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "move": "close",
       "ranks": [
         [
@@ -3328,6 +3450,7 @@
         "character-0001",
         "character-0002"
       ],
+      "group_count": 8,
       "group_front_ranks": {
         "group-0002": [
           "character-0001",
@@ -3335,6 +3458,8 @@
         ]
       },
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "move": "close",
       "ranks": [
         [
@@ -3415,7 +3540,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0007",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3476,7 +3603,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0008",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3537,7 +3666,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0009",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3598,7 +3729,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0010",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3659,7 +3792,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0011",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3720,7 +3855,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0012",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3781,7 +3918,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0013",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3842,7 +3981,9 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "target_dead": true,
       "target_id": "monster-0014",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -3864,7 +4005,10 @@
       "actor_id": "character-0001",
       "code": "battle.melee.fizzled",
       "event_type": "declaration_fizzled",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "item_id": null,
       "item_names": {},
       "item_names_plural": {},
@@ -3878,7 +4022,10 @@
       "actor_id": "character-0002",
       "code": "battle.melee.fizzled",
       "event_type": "declaration_fizzled",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "item_id": null,
       "item_names": {},
       "item_names_plural": {},
@@ -3897,7 +4044,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0007",
       "outcome": "slain",
       "template_id": "trader",
@@ -3908,7 +4058,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0008",
       "outcome": "slain",
       "template_id": "trader",
@@ -3919,7 +4072,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0009",
       "outcome": "slain",
       "template_id": "trader",
@@ -3930,7 +4086,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0010",
       "outcome": "slain",
       "template_id": "trader",
@@ -3941,7 +4100,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0011",
       "outcome": "slain",
       "template_id": "trader",
@@ -3952,7 +4114,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0012",
       "outcome": "slain",
       "template_id": "trader",
@@ -3963,7 +4128,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0013",
       "outcome": "slain",
       "template_id": "trader",
@@ -3974,7 +4142,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "trader",
+      "group_count": 0,
       "group_id": "group-0002",
+      "group_label": "trader",
+      "group_label_plural": "traders",
       "monster_id": "monster-0014",
       "outcome": "slain",
       "template_id": "trader",
@@ -4082,6 +4253,7 @@
       "y": 1
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -4125,6 +4297,7 @@
       "y": 1
     },
     {
+      "area_name": "Crypt",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -4231,6 +4404,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 4,
       "distance_feet": 5,
       "event_type": "group_moved",
       "front_rank": [
@@ -4244,6 +4418,8 @@
         ]
       },
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "ranks": [
         [
           "character-0005",
@@ -4444,7 +4620,9 @@
       "condition": "turned",
       "effect_id": "effect-0002",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0015",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4461,7 +4639,9 @@
       "condition": "turned",
       "effect_id": "effect-0003",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0016",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4478,7 +4658,9 @@
       "condition": "turned",
       "effect_id": "effect-0004",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0017",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4495,7 +4677,9 @@
       "condition": "turned",
       "effect_id": "effect-0005",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "monster-0018",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -4593,6 +4777,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 4,
       "distance_feet": 65,
       "event_type": "group_moved",
       "front_rank": [
@@ -4603,6 +4788,8 @@
         "group-0003": []
       },
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "ranks": [
         [
           "character-0005",
@@ -4750,10 +4937,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4779,10 +4969,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4810,10 +5003,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4839,10 +5035,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4870,10 +5069,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4894,6 +5096,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 4,
       "distance_feet": 125,
       "event_type": "group_moved",
       "front_rank": [
@@ -4903,6 +5106,8 @@
         "group-0003": []
       },
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "ranks": [
         [
           "character-0005"
@@ -4968,10 +5173,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -4999,10 +5207,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -5030,10 +5241,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -5061,10 +5275,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -5092,10 +5309,13 @@
       "front_rank": [
         "character-0005"
       ],
+      "group_count": 4,
       "group_front_ranks": {
         "group-0003": []
       },
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "move": "close",
       "ranks": [
         [
@@ -5116,6 +5336,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 4,
       "distance_feet": 185,
       "event_type": "group_moved",
       "front_rank": [
@@ -5125,6 +5346,8 @@
         "group-0003": []
       },
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "ranks": [
         [
           "character-0005"
@@ -5183,6 +5406,7 @@
     },
     {
       "code": "battle.group.moved",
+      "count": 4,
       "distance_feet": 245,
       "event_type": "group_moved",
       "front_rank": [
@@ -5192,6 +5416,8 @@
         "group-0003": []
       },
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "ranks": [
         [
           "character-0005"
@@ -5211,8 +5437,11 @@
     },
     {
       "code": "battle.side.escaped",
+      "count": 4,
       "event_type": "monster_escaped",
       "group_id": "group-0003",
+      "label": "skeleton",
+      "label_plural": "skeletons",
       "visibility": "player"
     },
     {
@@ -5224,7 +5453,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "skeleton",
+      "group_count": 4,
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "monster_id": "monster-0015",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -5235,7 +5467,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "skeleton",
+      "group_count": 4,
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "monster_id": "monster-0016",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -5246,7 +5481,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "skeleton",
+      "group_count": 4,
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "monster_id": "monster-0017",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -5257,7 +5495,10 @@
       "code": "battle.monster.defeated",
       "event_type": "monster_defeated",
       "family_id": "skeleton",
+      "group_count": 4,
       "group_id": "group-0003",
+      "group_label": "skeleton",
+      "group_label_plural": "skeletons",
       "monster_id": "monster-0018",
       "outcome": "routed",
       "template_id": "skeleton",
@@ -5277,7 +5518,9 @@
       "condition": "turned",
       "effect_id": "effect-0002",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0015",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5293,7 +5536,9 @@
       "condition": "turned",
       "effect_id": "effect-0003",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0016",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5309,7 +5554,9 @@
       "condition": "turned",
       "effect_id": "effect-0004",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0017",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5325,7 +5572,9 @@
       "condition": "turned",
       "effect_id": "effect-0005",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "monster-0018",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5383,6 +5632,7 @@
       "y": 1
     },
     {
+      "area_name": "Kennel",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -5603,6 +5853,7 @@
       "y": 1
     },
     {
+      "area_name": "Second kennel",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -5881,7 +6132,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0007",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0005",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5898,7 +6151,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0008",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5915,7 +6170,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0009",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5932,7 +6189,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0010",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -5949,7 +6208,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0011",
       "event_type": "condition_gained",
+      "target_dead": false,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6203,7 +6464,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0007",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0005",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6219,7 +6482,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0008",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0001",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6235,7 +6500,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0009",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0002",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6251,7 +6518,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0010",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0003",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6267,7 +6536,9 @@
       "condition": "exhausted",
       "effect_id": "effect-0011",
       "event_type": "condition_removed",
+      "target_dead": false,
       "target_id": "character-0004",
+      "target_petrified": false,
       "visibility": "player"
     },
     {
@@ -6448,6 +6719,7 @@
       "y": 0
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "The Halls",
       "dungeon_id": null,
@@ -6479,6 +6751,7 @@
       "y": 1
     },
     {
+      "area_name": "Guard room",
       "code": "exploration.location.entered",
       "display_name": "",
       "dungeon_id": "halls",
@@ -6556,6 +6829,7 @@
       "visibility": "player"
     },
     {
+      "area_name": "",
       "code": "exploration.location.entered",
       "display_name": "Startingdale",
       "dungeon_id": null,
@@ -6684,7 +6958,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.17.0",
+    "engine_version": "2.18.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -6946,15 +7220,15 @@
   },
   "transcript": [
     "character-0001 acquires 150 gp in coin.",
-    "character-0001 acquires sword, chainmail, torch, torch, torch, torch, tinder_box, iron_spikes, rations_standard, and waterskin.",
+    "character-0001 acquires a sword, a suit of chainmail, 24 torches, a tinder box, 12 iron spikes, 7 standard rations, and a waterskin.",
     "character-0002 acquires 150 gp in coin.",
-    "character-0002 acquires sword, chainmail, rations_standard, and waterskin.",
+    "character-0002 acquires a sword, a suit of chainmail, 7 standard rations, and a waterskin.",
     "character-0003 acquires 150 gp in coin.",
-    "character-0003 acquires sword, leather, rations_standard, and waterskin.",
+    "character-0003 acquires a sword, a suit of leather armour, 7 standard rations, and a waterskin.",
     "character-0004 acquires 150 gp in coin.",
-    "character-0004 acquires mace, chainmail, rations_standard, and waterskin.",
+    "character-0004 acquires a mace, a suit of chainmail, 7 standard rations, and a waterskin.",
     "character-0005 acquires 150 gp in coin.",
-    "character-0005 acquires dagger, rations_standard, and waterskin.",
+    "character-0005 acquires a dagger, 7 standard rations, and a waterskin.",
     "The party enters The Halls (level 1).",
     "character-0001 fumbles with the tinder box and gets no flame.",
     "character-0001 fumbles with the tinder box and gets no flame.",
@@ -6966,15 +7240,15 @@
     "character-0001 lights a torch.",
     "The party moves to (1, 0), facing east.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 3 vs 2-in-6. Failure.",
     "The party moves to (1, 0), facing north.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 3 vs 2-in-6. Failure.",
     "The party moves to (1, 0), facing north.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area pit_hall (level 1).",
+    "The party enters the area \"Dusty hall\" (level 1).",
     "Detection roll (trap_spring): 1 vs 2-in-6. Success.",
     "A trap springs (halls:1:pit_hall) on character-0001!",
     "character-0001 takes 1 damage.",
@@ -6988,10 +7262,10 @@
     "character-0002 hears something beyond the south door.",
     "The door south of (3, 0) won't budge. character-0001 strains in vain.",
     "character-0001 forces the door south of (3, 0) open.",
-    "character-0001 uses up iron_spikes.",
+    "character-0001 uses up the iron spike.",
     "An iron spike wedges the door south of (3, 0).",
     "The party moves to (3, 1), facing south.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "Treasure generated at cache-0001 (C): 2000 sp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): no roll, surprised on 1-2. Not surprised.",
@@ -7002,11 +7276,11 @@
     "The party's front rank is now character-0001, character-0002.",
     "Battle round 1 begins.",
     "Initiative (side): party 3, monsters 1. Order: character-0001, character-0002, character-0003, character-0004, character-0005, group-0001.",
-    "character-0001 closes to 5' from group-0001.",
-    "character-0002 closes to 5' from group-0001.",
-    "character-0003 closes to 5' from group-0001.",
-    "character-0004 closes to 5' from group-0001.",
-    "character-0005 closes to 5' from group-0001.",
+    "character-0001 closes to 5' from the 6 goblins (group-0001).",
+    "character-0002 closes to 5' from the 6 goblins (group-0001).",
+    "character-0003 closes to 5' from the 6 goblins (group-0001).",
+    "character-0004 closes to 5' from the 6 goblins (group-0001).",
+    "character-0005 closes to 5' from the 6 goblins (group-0001).",
     "character-0001 misses monster-0001 with Sword: rolled 7+0 = 7, needing 13.",
     "character-0002 hits monster-0001 with Sword: rolled 12+3 = 15, needing 13.",
     "monster-0001 takes 11 damage from character-0002.",
@@ -7015,20 +7289,20 @@
     "monster-0001 is killed.",
     "monster-0001 is at 0/4 hit points.",
     "Morale check for group-0001 (ML 7): rolled 8+0, so they flee or surrender.",
-    "group-0001 breaks and runs!",
-    "group-0001 is now 70' away.",
+    "The 5 goblins (group-0001) break and run!",
+    "The 5 goblins (group-0001) are now 70' away.",
     "Battle round 2 begins.",
     "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, group-0001.",
-    "character-0001 closes to 45' from group-0001.",
-    "character-0002 closes to 45' from group-0001.",
-    "character-0003 closes to 35' from group-0001.",
-    "character-0004 closes to 45' from group-0001.",
-    "character-0005 closes to 25' from group-0001.",
-    "group-0001 is now 130' away.",
+    "character-0001 closes to 45' from the 5 goblins (group-0001).",
+    "character-0002 closes to 45' from the 5 goblins (group-0001).",
+    "character-0003 closes to 35' from the 5 goblins (group-0001).",
+    "character-0004 closes to 45' from the 5 goblins (group-0001).",
+    "character-0005 closes to 25' from the 5 goblins (group-0001).",
+    "The 5 goblins (group-0001) are now 130' away.",
     "Battle round 3 begins.",
     "Initiative (side): party 3, monsters 6. Order: group-0001, character-0001, character-0002, character-0003, character-0004, character-0005.",
-    "group-0001 is now 190' away.",
-    "group-0001 gets away.",
+    "The 5 goblins (group-0001) are now 190' away.",
+    "The 5 goblins (group-0001) get away.",
     "The battle is won.",
     "monster-0001 (goblin) is slain.",
     "monster-0002 (goblin) is routed.",
@@ -7057,10 +7331,10 @@
     "Battle round 1 begins.",
     "character-0005 begins casting fire_ball.",
     "Initiative (side): party 4, monsters 2. Order: character-0001, character-0002, character-0003, character-0004, character-0005, group-0002.",
-    "character-0001 closes to 5' from group-0002.",
-    "character-0002 closes to 5' from group-0002.",
-    "character-0003 closes to 5' from group-0002.",
-    "character-0004 closes to 5' from group-0002.",
+    "character-0001 closes to 5' from the 8 traders (group-0002).",
+    "character-0002 closes to 5' from the 8 traders (group-0002).",
+    "character-0003 closes to 5' from the 8 traders (group-0002).",
+    "character-0004 closes to 5' from the 8 traders (group-0002).",
     "character-0005 casts fire_ball [Damage] at monster-0007, monster-0008, monster-0009, monster-0010, monster-0011, monster-0012, monster-0013, and monster-0014.",
     "monster-0007 fails a save versus spells: rolled 2+0, needing 16.",
     "monster-0007 takes 19 damage from character-0005.",
@@ -7110,8 +7384,8 @@
     "monster-0014 is dead.",
     "monster-0014 is killed.",
     "monster-0014 is at 0/2 hit points.",
-    "character-0001 finds nothing left to strike in group-0002, and makes no attack.",
-    "character-0002 finds nothing left to strike in group-0002, and makes no attack.",
+    "character-0001 finds nothing left to strike in the traders (group-0002), and makes no attack.",
+    "character-0002 finds nothing left to strike in the traders (group-0002), and makes no attack.",
     "The battle is won.",
     "monster-0007 (trader) is slain.",
     "monster-0008 (trader) is slain.",
@@ -7121,11 +7395,11 @@
     "monster-0012 (trader) is slain.",
     "monster-0013 (trader) is slain.",
     "monster-0014 (trader) is slain.",
-    "The fallen leave behind valuable-0001 and valuable-0002.",
+    "The fallen leave behind 2 pieces of jewellery.",
     "The encounter ends (victory).",
     "The party's marching order is now character-0005, character-0001, character-0002, character-0003, character-0004.",
     "The door east of (4, 1) opens.",
-    "character-0001 uses up iron_spikes.",
+    "character-0001 uses up the iron spike.",
     "An iron spike wedges the door east of (4, 1).",
     "The party moves to (5, 1), facing east.",
     "The party moves to (6, 1), facing east.",
@@ -7133,14 +7407,14 @@
     "The party moves to (1, 0), facing east.",
     "The door south of (1, 0) opens.",
     "The party moves to (1, 1), facing south.",
-    "The party enters area crypt (level 2).",
+    "The party enters the area \"Crypt\" (level 2).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 2, surprised on 1-2. Surprised.",
     "Encounter: 4 skeletons at 10'; the party is surprised.",
     "The monsters' bearing: hostile.",
     "Battle is joined!",
     "The party's front rank is now character-0005, character-0001.",
-    "group-0003 is now 5' away.",
+    "The 4 skeletons (group-0003) are now 5' away.",
     "monster-0015 misses character-0001 with weapon: rolled 13+0 = 13, needing 16.",
     "monster-0016 misses character-0001 with weapon: rolled 8+0 = 8, needing 16.",
     "Battle round 2 begins.",
@@ -7167,7 +7441,7 @@
     "character-0005 begins casting magic_missile.",
     "character-0004 begins casting cure_light_wounds.",
     "Initiative (side): party 3, monsters 4. Order: group-0003, character-0005, character-0001, character-0002, character-0003, character-0004.",
-    "group-0003 is now 65' away.",
+    "The 4 skeletons (group-0003) are now 65' away.",
     "character-0005 casts magic_missile [Missiles] at monster-0015.",
     "monster-0015 takes 3 damage from character-0005.",
     "monster-0015 is at 2/7 hit points.",
@@ -7177,24 +7451,24 @@
     "character-0001 misses the retreating monster-0015 with Sword: rolled 5+2 = 7, needing 12.",
     "Battle round 4 begins.",
     "Initiative (side): party 6, monsters 3. Order: character-0005, character-0001, character-0002, character-0003, character-0004, group-0003.",
-    "character-0005 closes to 25' from group-0003.",
-    "character-0001 closes to 45' from group-0003.",
-    "character-0002 closes to 45' from group-0003.",
-    "character-0003 closes to 35' from group-0003.",
-    "character-0004 closes to 45' from group-0003.",
-    "group-0003 is now 125' away.",
+    "character-0005 closes to 25' from the 4 skeletons (group-0003).",
+    "character-0001 closes to 45' from the 4 skeletons (group-0003).",
+    "character-0002 closes to 45' from the 4 skeletons (group-0003).",
+    "character-0003 closes to 35' from the 4 skeletons (group-0003).",
+    "character-0004 closes to 45' from the 4 skeletons (group-0003).",
+    "The 4 skeletons (group-0003) are now 125' away.",
     "Battle round 5 begins.",
     "Initiative (side): party 5, monsters 4. Order: character-0005, character-0001, character-0002, character-0003, character-0004, group-0003.",
-    "character-0005 closes to 45' from group-0003.",
-    "character-0001 closes to 85' from group-0003.",
-    "character-0002 closes to 85' from group-0003.",
-    "character-0003 closes to 65' from group-0003.",
-    "character-0004 closes to 85' from group-0003.",
-    "group-0003 is now 185' away.",
+    "character-0005 closes to 45' from the 4 skeletons (group-0003).",
+    "character-0001 closes to 85' from the 4 skeletons (group-0003).",
+    "character-0002 closes to 85' from the 4 skeletons (group-0003).",
+    "character-0003 closes to 65' from the 4 skeletons (group-0003).",
+    "character-0004 closes to 85' from the 4 skeletons (group-0003).",
+    "The 4 skeletons (group-0003) are now 185' away.",
     "Battle round 6 begins.",
     "Initiative (side): party 2, monsters 3. Order: group-0003, character-0005, character-0001, character-0002, character-0003, character-0004.",
-    "group-0003 is now 245' away.",
-    "group-0003 gets away.",
+    "The 4 skeletons (group-0003) are now 245' away.",
+    "The 4 skeletons (group-0003) get away.",
     "The battle is won.",
     "monster-0015 (skeleton) is routed.",
     "monster-0016 (skeleton) is routed.",
@@ -7214,7 +7488,7 @@
     "The door north of (1, 1) swings shut behind the party.",
     "The party moves to (3, 0), facing east.",
     "The party moves to (3, 1), facing south.",
-    "The party enters area kennel_a (level 2).",
+    "The party enters the area \"Kennel\" (level 2).",
     "Treasure generated at cache-0002 (C): 1000 sp in coin, 0 valuable(s), 0 magic item(s).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 6, surprised on 1-2. Not surprised.",
@@ -7235,7 +7509,7 @@
     "The party moves to (4, 0), facing east.",
     "The party moves to (5, 0), facing east.",
     "The party moves to (5, 1), facing south.",
-    "The party enters area kennel_b (level 2).",
+    "The party enters the area \"Second kennel\" (level 2).",
     "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
     "Surprise (party): rolled 6, surprised on 1-2. Not surprised.",
     "Encounter: 3 goblins at 10'.",
@@ -7342,7 +7616,7 @@
     "The party climbs to level 1 of The Halls.",
     "The party moves to (5, 1), facing west.",
     "The party moves to (4, 1), facing west.",
-    "The party enters area guard_room (level 1).",
+    "The party enters the area \"Guard room\" (level 1).",
     "The party moves to (3, 1), facing west.",
     "The party moves to (3, 0), facing north.",
     "The party moves to (2, 0), facing west.",
