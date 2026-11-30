@@ -7550,9 +7550,9 @@ class _Ready(NamedTuple):
     actor: Any
     """The monster or NPC adventurer that acts."""
     target: Any = None
-    """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the potion an `npc_drink` drinks, or the creature
-    in an `npc_cast`'s `target_id`. None for the other kinds, and for an `npc_cast` of an area spell or with no
-    `target_id`."""
+    """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the sleeper a `wake` wakes, the potion an
+    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, and for an
+    `npc_cast` of an area spell or with no `target_id`."""
     spell: Any = None
     """The spell template an `npc_cast` casts."""
     mode: Any = None
