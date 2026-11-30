@@ -291,3 +291,181 @@ class TestInBattle:
             if len(seen) == 2:
                 break
         assert seen == {"combat.save.passed", "combat.save.failed"}
+
+
+class TestConfusedDuringTheRound:
+    """`Confusion.md` gives the save "each round", so a combatant confused after the round's start makes the round's
+    save before it acts, by the same rule on both sides, and a combatant that has already acted needs none."""
+
+    def test_a_member_confused_before_the_party_acts_saves_then(self):
+        from osrlib.crawl.battle import MonsterAction, member_distance_feet
+        from osrlib.crawl.commands import AwardXP, BattleDeclaration, ResolveBattleRound
+        from test_battle import battle_session, hold_all
+        from test_npc_stale_targets import Fixed, _memorize
+
+        member_id = MEMBERS[0]
+        seen = set()
+        for seed in range(1, 60):
+            session = battle_session(npc=True, count=3, distance=60, seed=seed)
+            session.battle.monsters_hold_rounds = 0
+            for _ in range(2):
+                session.execute(AwardXP(character_id=member_id, amount=2500))
+            group = session.encounter.groups[0]
+            npcs = [session.combatant(npc_id) for npc_id in group.monster_ids]
+            caster = next((npc for npc in npcs if npc.class_id in ("magic_user", "elf")), None)
+            if caster is None:
+                continue
+            caster.level = max(caster.level, 7)
+            _memorize(caster, "confusion")
+            session.action_policies[group.id] = Fixed(
+                MonsterAction(
+                    monster_id=caster.id,
+                    kind="npc_cast",
+                    target_id=member_id,
+                    spell_id="confusion",
+                    spell_mode="confuse",
+                )
+            )
+            close = BattleDeclaration(character_id=member_id, action="move", move="close", target_group_id=group.id)
+            before = member_distance_feet(session, member_id, group.id)
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(close,))))
+            assert result.accepted, _codes(result)
+            if not has_condition(session.member(member_id), Condition.CONFUSED) or session.battle is None:
+                continue
+            codes = [event.event_type for event in result.events]
+            saves = _saves(result, member_id)
+            moved = member_distance_feet(session, member_id, group.id) < before
+            cast_at = codes.index("spell_cast")
+            moved_at = codes.index("member_moved") if "member_moved" in codes else len(codes)
+            if moved_at < cast_at:
+                # The party acted first, so the member had already acted and makes no save.
+                assert saves == [] and moved, seed
+                seen.add("acted")
+            else:
+                (save,) = saves
+                assert moved is (save == "combat.save.passed"), seed
+                seen.add(save)
+            if len(seen) == 3:
+                break
+        assert seen == {"acted", "combat.save.passed", "combat.save.failed"}
+
+    def test_a_monster_confused_before_its_group_acts_saves_then(self):
+        from osrlib.crawl.battle import ScriptedPolicy
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+        from test_battle import battle_session, hold_all, prepare_spell
+
+        seen = set()
+        for seed in range(1, 60):
+            session = battle_session(template_id="ogre", count=2, distance=40, seed=seed)
+            session.battle.monsters_hold_rounds = 0
+            group = session.encounter.groups[0]
+            chosen: list[str] = []
+
+            class Recording:
+                def __init__(self, log: list[str]):
+                    self.log = log
+
+                def choose(self, session, group, stream):
+                    actions = ScriptedPolicy().choose(session, group, stream)
+                    self.log.extend(action.monster_id for action in actions)
+                    return actions
+
+            session.action_policies[group.id] = Recording(chosen)
+            caster = prepare_spell(session, "confusion", level=7)
+            cast = BattleDeclaration(
+                character_id=caster,
+                action="cast",
+                spell_id="confusion",
+                spell_mode="confuse",
+                targets=tuple(group.monster_ids),
+            )
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(cast,))))
+            assert result.accepted, _codes(result)
+            if session.battle is None:
+                continue
+            for ogre in group.monster_ids:
+                saves = _saves(result, ogre)
+                assert len(saves) <= 1, seed
+                if not saves:
+                    # The ogres acted before the cast, and an ogre that has acted makes no save.
+                    seen.add("acted")
+                    continue
+                assert (ogre in chosen) is (saves[0] == "combat.save.passed"), seed
+                seen.add(saves[0])
+            if len(seen) == 3:
+                break
+        assert seen == {"acted", "combat.save.passed", "combat.save.failed"}
+
+    def test_a_voided_cast_is_not_announced(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+        from test_battle import battle_session, hold_all, prepare_spell
+
+        session = battle_session(distance=40)
+        session.battle.monsters_hold_rounds = 1
+        caster = prepare_spell(session, "magic_missile")
+        confuse(session, caster)
+        target = session.encounter.groups[0].monster_ids[0]
+        cast = BattleDeclaration(
+            character_id=caster, action="cast", spell_id="magic_missile", spell_mode="missiles", targets=(target,)
+        )
+        result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(cast,))))
+        assert result.accepted, _codes(result)
+        assert [event for event in result.events if event.event_type == "spell_declared"] == []
+        assert [copy.spell_id for copy in session.member(caster).memorized_spells] == ["magic_missile"]
+
+    def test_a_slow_attacker_confused_after_the_party_block_saves_before_the_attack(self):
+        # A two-handed sword is slow, so its blow comes after both sides' blocks, and the member hasn't acted yet.
+        import positions_fixtures as pf
+        from osrlib.crawl.battle import MonsterAction
+        from osrlib.crawl.commands import (
+            BattleDeclaration,
+            EngageBattle,
+            EquipItem,
+            GrantItem,
+            ResolveBattleRound,
+            SpawnNpcParty,
+            UnequipItem,
+        )
+        from test_battle import hold_all
+        from test_npc_stale_targets import Fixed, _memorize
+
+        seen = set()
+        for seed in range(0, 120):
+            game = pf.session(seed, roster=(pf.HILD, pf.WREN))
+            hild = game.party.members[0].id
+            assert game.execute(UnequipItem(character_id=hild, item_id="sword")).accepted
+            assert game.execute(GrantItem(character_id=hild, item_id="two_handed_sword")).accepted
+            assert game.execute(EquipItem(character_id=hild, item_id="two_handed_sword")).accepted
+            game.execute(SpawnNpcParty(party_kind="basic", distance_feet=5))
+            if game.mode is SessionMode.ENCOUNTER:
+                game.execute(EngageBattle())
+            if game.mode is not SessionMode.BATTLE or game.encounter.groups[0].distance_feet != 5:
+                continue
+            game.battle.monsters_hold_rounds = 0
+            group = game.encounter.groups[0]
+            npcs = [game.combatant(npc_id) for npc_id in group.monster_ids]
+            caster = next((npc for npc in npcs if npc.class_id in ("magic_user", "elf")), None)
+            if caster is None:
+                continue
+            caster.level = max(caster.level, 7)
+            _memorize(caster, "confusion")
+            game.action_policies[group.id] = Fixed(
+                MonsterAction(
+                    monster_id=caster.id, kind="npc_cast", target_id=hild, spell_id="confusion", spell_mode="confuse"
+                )
+            )
+            attack = BattleDeclaration(character_id=hild, action="attack", target_group_id=group.id)
+            result = game.execute(ResolveBattleRound(declarations=hold_all(game, extra=(attack,))))
+            assert result.accepted, _codes(result)
+            (initiative,) = [event for event in result.events if event.event_type == "initiative_rolled"]
+            # The party's block came first, so Hild's blow was queued before the cast confused him.
+            party_first = initiative.order[0] in {member.id for member in game.party.members}
+            if not party_first or not has_condition(game.member(hild), Condition.CONFUSED):
+                continue
+            (save,) = _saves(result, hild)
+            swung = any(event.event_type == "attack_rolled" and event.attacker_id == hild for event in result.events)
+            assert swung is (save == "combat.save.passed"), seed
+            seen.add(save)
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}

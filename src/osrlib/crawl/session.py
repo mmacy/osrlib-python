@@ -842,6 +842,9 @@ class GameSession:
         # The confused combatants who made this battle round's confusion save, so act with free will until the round
         # ends (see `battle._confusion_saves`). Empty between rounds. A save doesn't include it.
         self._free_will: frozenset[str] = frozenset()
+        # The combatants whose confusion save this battle round has already been settled, so the round never gives one
+        # two saves (see `battle._late_confusion_saves`). Empty between rounds. A save doesn't include it.
+        self._confusion_checked: frozenset[str] = frozenset()
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See

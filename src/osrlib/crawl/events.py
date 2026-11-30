@@ -1810,7 +1810,8 @@ class SpellDeclaredEvent(Event):
     """Somebody declared a spell, before anyone knows who acts first.
 
     Emitted by [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] for
-    each caster who declared one, party member or NPC alike, at the start of the round.
+    each caster who declared one, party member or NPC alike, at the start of the round. A confused member who
+    doesn't make the round's confusion save has their declaration voided, and a voided cast posts no event.
 
     In B/X, spells are declared before initiative is rolled. A caster who takes damage
     before their turn loses the spell, and the other side knows what is coming. A lost

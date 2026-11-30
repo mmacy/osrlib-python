@@ -3719,6 +3719,7 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
         events.extend(_confusion_saves(session, party=False))
         events.extend(_monster_block(session, free_round=True))
         session._free_will = frozenset()
+        session._confusion_checked = frozenset()
         state.round += 1
         events.extend(_round_passes(session))
         events.extend(_ranks_check(session))
@@ -5771,11 +5772,11 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         trades = [trade for trade in trades if trade.member_id not in by_table]
         declarations = free
 
-    # Declarations post: spells are table-visible per RAW.
+    # Declarations post: spells are table-visible per RAW. A voided declaration announces nothing.
     pending_casters: dict[str, object] = {}
     for member, declaration in by_member.values():
         # The pre-phase refused any cast that names no spell.
-        if declaration.action == "cast" and declaration.spell_id is not None:
+        if declaration.action == "cast" and declaration.spell_id is not None and member.id not in by_table:
             pending_casters[member.id] = declaration
             events.append(
                 SpellDeclaredEvent(caster_id=member.id, spell_id=declaration.spell_id, reversed=declaration.reversed)
@@ -5827,7 +5828,8 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     slow_attacks: list[tuple[Creature, BattleDeclaration, bool]] = []
 
     def party_block() -> list[Event]:
-        block: list[Event] = []
+        # A member confused since the round's start, by a monster side that acted first, saves before the party acts.
+        block: list[Event] = _late_confusion_saves(session, session.party.living_members())
         block.extend(_party_movement(session, by_member, trades, formation))
         block.extend(_ranks_check(session))
         # The movement step ends with the hides, so damage from here on ends an attempt.
@@ -5924,8 +5926,10 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     # act by then doesn't, and nothing reports it.
     tail = len(events)
     if session.battle is not None:
+        # A slow attacker hasn't acted yet, so one confused since the party's block saves before the attack.
+        events.extend(_late_confusion_saves(session, [member for member, _, _ in slow_attacks]))
         for member, declaration, missile in slow_attacks:
-            if incapacitated(member) or _party_members._afraid(member):
+            if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
                 continue
             # A slow melee attack faces the melee step's check again, where the member stands now. So does a
             # staff's charged strike, the one `use_item` declaration that comes here, and a slow shot faces the
@@ -5983,6 +5987,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     _end_averting(averting)
     session._monster_turns = None
     session._free_will = frozenset()
+    session._confusion_checked = frozenset()
     return [], events
 
 
@@ -7873,6 +7878,8 @@ def _monster_block(
                 group.fled = True
                 events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
             continue
+        # A member confused since the round's start, by a side that acted first, saves before its group acts.
+        events.extend(_late_confusion_saves(session, _living_monsters(session, group)))
         for monster in _living_monsters(session, group):
             if isinstance(monster, MonsterInstance):
                 _settle_breath(monster, session.clock.days)
@@ -8708,6 +8715,10 @@ def _confusion_saves(session, *, party: bool) -> list[Event]:
     will for this round only: the effect stays, and the creature saves again next round, until the spell's duration
     runs out. The ids of those who passed go in `session._free_will`, which `_by_table` reads and the round handler
     clears when the round ends.
+
+    Every party member and monster that is confused now goes in `session._confusion_checked`, whether or not it
+    saved, so `_late_confusion_saves` gives a save later in the round only to a creature the confusion takes hold of
+    after this point.
     """
     combatants: list = list(session.party.living_members()) if party else []
     state = session.battle
@@ -8716,9 +8727,48 @@ def _confusion_saves(session, *, party: bool) -> list[Event]:
             if group.fled or group.fleeing or _group_all_shaken(session, group):
                 continue
             combatants.extend(_living_monsters(session, group))
+    session._free_will = frozenset()
+    everyone = [
+        *session.party.members,
+        *(session.combatant(i) for g in session.encounter.groups for i in g.monster_ids),
+    ]
+    session._confusion_checked = frozenset(
+        creature.id for creature in everyone if has_condition(creature, Condition.CONFUSED)
+    )
+    return _confusion_round_saves(session, combatants)
+
+
+def _late_confusion_saves(session, creatures) -> list[Event]:
+    """Give the round's confusion save to each creature that became confused during the round and hasn't acted yet.
+
+    The OSE SRD's Confusion page gives the save "each round", so a combatant that the confusion takes hold of after
+    the round's start (see `_confusion_saves`), such as a party member confused by an NPC adventurer whose side acted
+    first, makes the round's save before it acts, by the same rule, and acts with free will that round if it makes
+    it. The round handler calls this at the start of the party's block, at the start of each monster group's turn,
+    and before the slow attacks at the end of the round, with the creatures about to act. A creature that has
+    already acted that round isn't among them and needs no save. Each creature gets at most one save a round,
+    because the call adds it to `session._confusion_checked`. The saves draw on the magic stream, so only a round in
+    which confusion takes hold before a confused creature of 2+1 HD or more acts makes a draw it didn't make before.
+    """
+    fresh = [
+        creature
+        for creature in creatures
+        if creature.id not in session._confusion_checked and has_condition(creature, Condition.CONFUSED)
+    ]
+    if not fresh:
+        return []
+    session._confusion_checked = session._confusion_checked | {creature.id for creature in fresh}
+    return _confusion_round_saves(session, fresh)
+
+
+def _confusion_round_saves(session, creatures) -> list[Event]:
+    """Make the round's confusion save for each creature in order, adding those who pass to `session._free_will`.
+
+    A creature makes the save when it's confused, can act, and qualifies by `_confusion_resaves`, on the magic stream.
+    """
     events: list[Event] = []
     free: set[str] = set()
-    for creature in combatants:
+    for creature in creatures:
         if incapacitated(creature):
             continue
         effects = [
@@ -8737,7 +8787,7 @@ def _confusion_saves(session, *, party: bool) -> list[Event]:
         events.extend(save.events)
         if save.passed:
             free.add(creature.id)
-    session._free_will = frozenset(free)
+    session._free_will = session._free_will | free
     return events
 
 
