@@ -658,3 +658,94 @@ class TestAnNpcAdventurersTorch:
                 break
         assert hits, "precondition: the NPC landed a blow"
         assert hits[0].keys == ()
+
+
+def _troll_fear_fight(*, adventure=None, spells=None) -> GameSession:
+    """Two trolls 5' from Hild, Osric, and Wren, a 6th-level magic-user: one troll at 1 hp, the other at 200.
+
+    The weak troll's death is a morale trigger, and the tough one stands, so its group checks morale that round.
+    """
+    game = battle(
+        roster=(HILD, OSRIC, WREN),
+        template_id="troll",
+        count=2,
+        distance=5,
+        adventure=adventure,
+        spells=spells,
+        levels={WREN[0]: 6},
+    )
+    hold_monsters(game)
+    weak, tough = game.encounter.groups[0].monster_ids
+    game.combatant(weak).current_hp = 1
+    game.combatant(tough).max_hp = 200
+    game.combatant(tough).current_hp = 200
+    return game
+
+
+def _morale_scores(events) -> list[int]:
+    return [event.score for event in events if event.code.startswith("combat.morale.")]
+
+
+def _acid_ball():
+    """A *fire ball* whose damage is acid, bundled by an adventure as `acid_ball`."""
+    from osrlib.data import load_spells
+
+    fire_ball = load_spells().get("fire_ball")
+    (mode,) = fire_ball.modes
+    effect = mode.effect.model_copy(update={"params": {**mode.effect.params, "element": "acid"}})
+    return fire_ball.model_copy(
+        update={
+            "id": "acid_ball",
+            "name": "Acid Ball",
+            "modes": (mode.model_copy(update={"effect": effect}),),
+            "overrides_applied": (),
+        }
+    )
+
+
+class TestAreaFireAndTheTrollsFear:
+    """The troll's page: "Fear of fire: Morale 8 when attacked with fire or acid." Its morale is otherwise 10."""
+
+    def test_a_fire_ball_sets_off_the_fear(self):
+        game = _troll_fear_fight(spells={WREN[0]: ("fire_ball",)})
+
+        events = _cast_at_hulks(game)
+
+        assert _morale_scores(events) and set(_morale_scores(events)) == {8}
+
+    def test_a_wand_of_fire_balls_sets_off_the_fear(self):
+        game = _troll_fear_fight()
+        wren = named(game, WREN[0])
+        fallen.grant(game, WREN[0], "wand_of_fire_balls")
+        wand = game.member(wren).inventory.items[-1]
+
+        events = play(
+            game, declare(wren, "use_item", item_id=wand.instance_id, target_group_id=game.encounter.groups[0].id)
+        )
+
+        assert _morale_scores(events) and set(_morale_scores(events)) == {8}
+
+    def test_a_lightning_bolt_does_not(self):
+        game = _troll_fear_fight(spells={WREN[0]: ("lightning_bolt",)})
+
+        events = _cast_at_hulks(game, "lightning_bolt")
+
+        assert _morale_scores(events) and set(_morale_scores(events)) == {10}
+
+    def test_acid_sets_off_the_fear_as_fire_does(self):
+        from osrlib.core.spells import MemorizedSpell, memorize_spells
+        from osrlib.data import load_classes
+
+        acid = _acid_ball()
+        adventure = positions_fixtures.corridor().model_copy(update={"spells": (acid,)})
+        game = _troll_fear_fight(adventure=adventure)
+        wren = game.member(named(game, WREN[0]))
+        wren.spell_book = ("acid_ball",)
+        memorize_spells(
+            wren, load_classes().get("magic_user"), game.effective_spells, [MemorizedSpell(spell_id="acid_ball")]
+        )
+
+        events = _cast_at_hulks(game, "acid_ball")
+
+        assert any("acid" in event.keys for event in _dealt(events)), "precondition: the acid landed"
+        assert _morale_scores(events) and set(_morale_scores(events)) == {8}

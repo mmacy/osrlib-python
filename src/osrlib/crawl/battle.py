@@ -5713,7 +5713,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 from_hiding=from_hiding,
             )
         )
-        block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state))
+        block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged_groups))
         # An area spell can catch a hiding member before the melee step reads who is hiding.
         _note_damage(session, block[hidden_at:])
         block.extend(
@@ -6885,11 +6885,20 @@ def _throw_at_fallen(session, member, body, group, template: GearTemplate) -> li
 
 
 def _note_fire(events, group, fire_damaged) -> None:
+    """Add `group` to `fire_damaged` when `events` hold fire or acid damage dealt to one of its creatures.
+
+    The OSE SRD's troll says "Fear of fire: Morale 8 when attacked with fire or acid", so `_group_morale` reads the
+    set for a fear of fire, and acid counts as fire does. The call reads the events and takes no draw.
+    """
     from osrlib.core.events import DamageDealtEvent
 
     member_ids = set(group.monster_ids)
     for event in events:
-        if isinstance(event, DamageDealtEvent) and "fire" in event.keys and event.target_id in member_ids:
+        if (
+            isinstance(event, DamageDealtEvent)
+            and ("fire" in event.keys or "acid" in event.keys)
+            and event.target_id in member_ids
+        ):
             fire_damaged.add(group.id)
 
 
@@ -7040,8 +7049,12 @@ def _fizzle_cast(session, member, spell_id: str, *, reversed: bool, reason: str,
     return events
 
 
-def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -> list[Event]:
+def _party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged) -> list[Event]:
     """Resolve the party's magic phase: item uses, hand-overs, turning, and casts, in the order they were declared.
+
+    Every cast, scroll read, and device use of the phase passes through here, so the phase adds to `fire_damaged`
+    each group whose creature its fire or acid damaged (see `_note_fire`), as a burning blow or a thrown flask does.
+    A *fire ball* at a group of trolls, from memory, a scroll, or a wand, sets off their fear of fire that round.
 
     A caster the round already disrupted reports `magic.cast.disrupted` and takes no further part. That
     check comes before the re-check below, so a caster who was both hit and silenced reports the
@@ -7227,6 +7240,8 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
     for member, declaration in by_member.values():
         if declaration.action not in ("cast", "hold"):
             events.extend(_release_concentration(session, member.id, state))
+    for group in session.encounter.groups:
+        _note_fire(events, group, fire_damaged)
     return events
 
 
@@ -8379,10 +8394,10 @@ def _morale_score_now(session, group, fire_damaged) -> int:
 
     A ruling (`EncounterGroup.morale_ruling`) overrides the template's score and every alternate. Otherwise the
     alternates of the template of the group's first monster are read in their order, and the last one whose
-    condition holds wins. The conditions the battle decides are fear of fire (the group has taken fire damage this
-    round), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the leader conditions in
-    `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any other condition doesn't
-    apply. The call draws nothing.
+    condition holds wins. The conditions the battle decides are fear of fire (fire or acid damaged the group this
+    round, see `_note_fire`), `"in melee"` (see `_engaged_in_melee`), `"in larger packs"` (see `_pack_holds`), the
+    leader conditions in `_LEADER_CONDITIONS` (see `_led`), and `"in lair"` (see `_in_lair`). An alternate with any
+    other condition doesn't apply. The call draws nothing.
     """
     score = _group_morale_score(session, group)
     assert score is not None, "_group_morale checks the group has a score"
