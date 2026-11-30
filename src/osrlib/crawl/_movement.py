@@ -206,6 +206,8 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
     the party leaves rolls next, and a spring that moves the party, leaves no one standing, or leaves the party unable
     to walk cancels the climb, with no toll and no time spent. The toll's event comes before the arrival's cascade.
     """
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
     dungeon_id, level_number, position = _dungeon_coords(session)
     transition = _transition_at(session, dungeon_id, level_number, _level(session), position)
     if transition is None:

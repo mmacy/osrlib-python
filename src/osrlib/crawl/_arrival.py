@@ -215,8 +215,8 @@ def _room_trap_check(session) -> list[Event]:
 def _cannot_move_rejection(session) -> Rejection | None:
     """Why the party can't walk now, or `None` when it can: it's overloaded, or a living member can't move.
 
-    `MoveParty` refuses with it, and a leave trap whose spring leaves the party unable to walk cancels the step it
-    interrupted, so the command and the trap agree on when a party can move. A member who is paralysed,
+    `MoveParty` and `UseStairs` refuse with it, and a leave trap whose spring leaves the party unable to walk cancels
+    the step it interrupted, so the commands and the trap agree on when a party can move. A member who is paralysed,
     asleep, or held can't move, as `cannot_move` reads the conditions.
     """
     from osrlib.crawl.exploration import exploration_rate

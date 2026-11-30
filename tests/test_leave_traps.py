@@ -509,3 +509,15 @@ def test_a_leave_trap_shows_the_players_nothing_until_the_party_meets_it(trap):
         key = outcome.stopped_at or "identical to the end"
         stops[key] = stops.get(key, 0) + 1
     assert all(key == "identical to the end" or key.startswith("MoveParty") or "Search" in key for key in stops)
+
+
+def test_a_party_that_cannot_walk_is_refused_at_the_stairs():
+    """`UseStairs` refuses a party that `MoveParty` would refuse, and the refusal changes nothing."""
+    session = keep_session(paralysing_trap())
+    place(session, 2)
+    assert sprang(session.execute(MoveParty(direction=EAST)))
+    place(session, 1)
+    before = json.dumps(save_game(session), sort_keys=True)
+    refused = session.execute(UseStairs())
+    assert [rejection.code for rejection in refused.rejections] == ["exploration.move.cannot_move"]
+    assert json.dumps(save_game(session), sort_keys=True) == before

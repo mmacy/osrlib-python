@@ -2429,6 +2429,9 @@ class UseStairs(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `exploration.move.cannot_move` - the party can't climb, as it can't take a
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, or a living
+          member can't move, such as one who is paralysed or asleep.
         - `exploration.stairs.none` - the party's cell has no transition other than a
           passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
