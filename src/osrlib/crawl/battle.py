@@ -2168,11 +2168,12 @@ def _curse_casters(session, group, actor, spent: Collection[str]) -> list | None
     return [actor, *others[: needed - 1]]
 
 
-def _resolve_curse(session, casters, target) -> list[Event]:
+def _resolve_curse(session, group, casters, target) -> list[Event]:
     """Resolve a curse that `casters` make together at a party member: no attack roll, and a save.
 
     The sprite's page says "Five sprites can collectively curse a target (no attack roll; save versus spells). The
-    effect is determined by the referee". A player-visibility `JointSpellEvent` names the casters and the target,
+    effect is determined by the referee". A player-visibility `JointSpellEvent` names the casters, their group, and the
+    target,
     and the target saves in the ability's category on the combat stream, as a save against magic. On a failed save,
     a referee-visibility `HitEffectDueEvent` names the first caster, the target, and the `curse` effect, and the
     session applies nothing, because the referee decides the effect.
@@ -2180,7 +2181,13 @@ def _resolve_curse(session, casters, target) -> list[Event]:
     lead = casters[0]
     _, save = _curse_terms_of(lead)
     events: list[Event] = [
-        JointSpellEvent(caster_ids=tuple(caster.id for caster in casters), target_id=target.id, ability="curse")
+        JointSpellEvent(
+            caster_ids=tuple(caster.id for caster in casters),
+            target_id=target.id,
+            ability="curse",
+            group_id=group.id,
+            **_group_fields(session, group),
+        )
     ]
     result = saving_throw(target, save, magical=True, source=lead, stream=session.streams.get(COMBAT_STREAM))
     events.extend(result.events)
@@ -7650,7 +7657,7 @@ def _monster_block(
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind == "curse":
                 _stop_hiding(session, ready.target.id)
-                events.extend(_resolve_curse(session, casters, ready.target))
+                events.extend(_resolve_curse(session, group, casters, ready.target))
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind in ("melee", "shoot", "npc_shoot"):
                 for swing in range(_haste_swings(session, actor)):

@@ -443,6 +443,11 @@ class TestTheRefereesRuling:
         ]
         assert goblins.fled
         assert session.mode is SessionMode.BATTLE
+        # The group leaves with its label and living count, as the players' view shows it.
+        shown = next(group for group in session.view(Visibility.PLAYER).encounter.groups if group.id == goblins.id)
+        for event in result.events[1:]:
+            assert (event.label, event.label_plural, event.count) == (shown.label, shown.label_plural, shown.count)
+            assert shown.label and shown.count
 
     def test_a_ruling_of_2_that_leaves_nobody_ends_the_battle(self):
         session, goblins = self._spawned()

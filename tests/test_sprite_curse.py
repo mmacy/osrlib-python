@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from osrlib.core.effects import Condition, EffectDefinition
-from osrlib.core.events import AttackRolledEvent, SavingThrowRolledEvent
+from osrlib.core.events import AttackRolledEvent, SavingThrowRolledEvent, Visibility
 from osrlib.core.monsters import MonsterAbility
 from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
@@ -266,6 +266,31 @@ class TestWhatThePlayersSee:
             assert not any(isinstance(copy, HitEffectDueEvent) for copy in copies)
             assert all(player_copy(event) is None for event in events if isinstance(event, HitEffectDueEvent))
             assert curse.ability == "curse" and "curse" in format_message(curse)
+
+    def test_the_event_names_the_group_as_the_view_shows_it(self):
+        session, sprites = _sprites(5)
+        (curse,) = _curses(_round(session))
+        (shown,) = [group for group in session.view(Visibility.PLAYER).encounter.groups if group.id == sprites.id]
+        assert curse.group_id == sprites.id
+        assert (curse.label, curse.label_plural, curse.count) == (shown.label, shown.label_plural, shown.count)
+        casters = ", ".join(curse.caster_ids)
+        assert format_message(curse) == (
+            f"The 5 {shown.label_plural} ({sprites.id}) curse {curse.target_id} together: {casters}."
+        )
+
+    def test_a_line_counts_the_casters_when_fewer_than_the_group_cast(self):
+        event = JointSpellEvent(
+            caster_ids=tuple(f"monster-000{n}" for n in range(1, 6)),
+            target_id="character-0001",
+            group_id="group-0001",
+            label="sprite",
+            label_plural="sprites",
+            count=7,
+        )
+        assert format_message(event) == (
+            "5 of the 7 sprites (group-0001) curse character-0001 together: "
+            "monster-0001, monster-0002, monster-0003, monster-0004, monster-0005."
+        )
 
     def test_the_lines_read_plainly(self):
         event = JointSpellEvent(caster_ids=("monster-0001", "monster-0002"), target_id="character-0001")

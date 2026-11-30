@@ -3814,6 +3814,20 @@ class JointSpellEvent(Event):
     ability: Literal["curse"] = "curse"
     """What the monsters work together: the tag of their ability, `"curse"`, the only joint spell the session
     plays."""
+    group_id: str | None = None
+    """The encounter group the casters belong to, or `None` on an event built without it."""
+    label: str = ""
+    """What to call one creature of the group, such as `"sprite"`: the
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] the player view shows for it, from
+    the same function. Empty on an event built without it."""
+    label_plural: str = ""
+    """What to call two or more creatures of the group, such as `"sprites"`: the
+    [`EncounterGroupView.label_plural`][osrlib.crawl.views.EncounterGroupView.label_plural] the player view shows
+    for it. Empty on an event built without it."""
+    count: int | None = None
+    """How many creatures of the group are alive as they cast, as
+    [`EncounterGroupView.count`][osrlib.crawl.views.EncounterGroupView.count] would show it then, from the same
+    function. It can be more than the casters. `None` on an event built without it."""
 
 
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (

@@ -487,6 +487,24 @@ def _escaped(event: Any) -> str:
     return f"{_capital(group)} {_verb(plural, 'gets', 'get')} away."
 
 
+def _joint_spell(event: Any) -> str:
+    """The line for monsters that curse together, like `"The 5 sprites (group-0001) curse character-0001 together."`.
+
+    When fewer than the group's living creatures cast, the line counts the casters, as in `"5 of the 10 sprites"`.
+    An event without a label names the casters by their ids. The casters' ids end the line either way.
+    """
+    casters = ", ".join(event.caster_ids)
+    cast = len(event.caster_ids)
+    if not getattr(event, "label", "") or event.group_id is None:
+        return f"{cast} monsters {event.ability} {event.target_id} together: {casters}."
+    group, plural = _group(event)
+    if event.count == cast:
+        subject = _capital(group)
+    else:
+        subject, plural = f"{cast} of {group}", cast != 1
+    return f"{subject} {_verb(plural, event.ability + 's', event.ability)} {event.target_id} together: {casters}."
+
+
 def _left_behind(event: Any) -> str:
     """The line for the helpless creatures a running group leaves, which names both groups.
 
@@ -956,11 +974,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         else f"Referee: {event.monster_id}'s {event.attack_name} hit {event.target_id} with {event.effect}, "
         "which the session leaves to you."
     ),
-    "battle.monster.joint_spell": lambda event: (
-        f"{len(event.caster_ids)} monsters {event.ability} {event.target_id} together: "
-        + ", ".join(event.caster_ids)
-        + "."
-    ),
+    "battle.monster.joint_spell": _joint_spell,
     "battle.morale.ruled": lambda event: (
         f"Referee: group {event.group_id} now checks morale at {event.score}."
         if event.score is not None
