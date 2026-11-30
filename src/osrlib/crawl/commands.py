@@ -799,17 +799,17 @@ class OpenDoor(Command):
         - `exploration.door.no_door` - no known door on that side of the cell
           (undiscovered secret doors included).
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
-          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
-          code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door. A hold the party doesn't
           know of gets `exploration.door.stuck` instead.
         - `exploration.door.stuck` - the door is stuck. Force it with
           [`ForceDoor`][osrlib.crawl.commands.ForceDoor].
         - `exploration.door.gate_refused` - the door has an authored
           condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party doesn't
-          meet. The rejection includes the gate's authored refusal text. The session checks
-          the gate after every other check, so this code means the gate is the only obstacle.
+          meet. The rejection includes the gate's authored refusal text.
+        - `exploration.door.locked` - the door is still locked, and no member carries its key. Pick the lock
+          with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member passes gets this
+          code too. The session checks the lock after every other check, so none of the refusals above tells the
+          players whether the door has a lock, and this one means the lock is the only obstacle.
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
@@ -897,7 +897,9 @@ class CloseDoor(Command):
 
     Events:
         [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code
-        `exploration.door.closed`.
+        `exploration.door.closed`. The party saw the open door's edge, so at a door with no lock the session records
+        [`DoorState.known_not_locked`][osrlib.crawl.dungeon.DoorState.known_not_locked], and a
+        [`PickLock`][osrlib.crawl.commands.PickLock] there is refused with `exploration.lock.not_locked`.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.EXPLORING})
@@ -934,9 +936,6 @@ class ForceDoor(Command):
         - `session.command.member_incapacitated` - the member cannot act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
-        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
-          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
-          passes gets this code too.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
           least 3 levels above its caster. A member who is breaks the hold in one round, with no roll. At a hold the
           party doesn't know of, the attempt is accepted and fails as at a stuck door, after the roll a stuck door
@@ -947,6 +946,10 @@ class ForceDoor(Command):
           condition ([`GateSpec`][osrlib.crawl.gates.GateSpec]) the party doesn't
           meet. The session checks the gate before the attempt, so a refused attempt
           makes no noise, alerts nobody, and costs no roll.
+        - `exploration.door.locked` - the door is locked, no member carries its key, and forcing doesn't open
+          a lock. Pick it with [`PickLock`][osrlib.crawl.commands.PickLock] first. A *wizard lock* that no member
+          passes gets this code too. The session checks the lock last, as `OpenDoor` does, so none of the refusals
+          above tells the players whether the door has a lock, and no key turns at a door refused before this check.
 
     Events:
         A [`DoorEvent`][osrlib.crawl.events.DoorEvent] with code `exploration.door.unlocked` and the id of the member
@@ -1080,7 +1083,8 @@ class PickLock(Command):
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.lock.not_locked` - the party knows the door has no lock left to pick: a thief unlocked it,
-          or the party learned that the door has no lock.
+          the party learned that the door has no lock, or the door stands open and has no lock, which the party
+          can see.
         - `exploration.action.requires_light` - the party has no light. Infravision
           isn't enough to pick a lock.
         - `exploration.lock.locked_out` - this member already failed at this lock at
@@ -2425,6 +2429,9 @@ class UseStairs(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `exploration.move.cannot_move` - the party can't climb, as it can't take a
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, or a living
+          member can't move, such as one who is paralysed or asleep.
         - `exploration.stairs.none` - the party's cell has no transition other than a
           passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
@@ -5595,10 +5602,11 @@ class SetTrapState(Command):
     - `"armed"`: the trap is ready to spring again, and it rolls on the next entry, door opening, or
       [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
 
-    The player view shows the current state of every trap the party knows of, for all three states,
-    and shows nothing about a trap the party doesn't know of. The party knows of a trap once it has
-    found the trap, seen it spring, or removed it. So a referee who arms, disarms, or springs a trap
-    the party knows of changes what the players see at once:
+    The player view shows, for each trap the party knows of, the state the party last learned, from a
+    spring, a find, a removal, or a referee ruling it witnessed, and it shows nothing about a trap the
+    party doesn't know of. The party knows of a trap once it has found the trap, seen it spring, or
+    removed it. So a ruling that the party witnesses, the default, on a trap it knows of changes
+    what the players see at once:
 
     - Disarming or springing it shows `"removed"` or `"sprung"` in its `trap_state`.
     - Arming it makes the party forget it, so its `trap_state` shows nothing and a found room trap
@@ -5610,14 +5618,31 @@ class SetTrapState(Command):
       `RemoveTreasureTrap` on the treasure trap. A thief whose removal failed gets another roll.
 
     A ruling on a trap the party doesn't know of changes nothing the players can see, and no
-    attempt comes back. A search or an inspection can't find a trap this command disarmed or sprang,
-    as neither can find a trap that has sprung. The command isn't a way to reset a known trap in
-    secret, because the players see the reset.
+    attempt comes back, whether or not the party witnesses it. A search or an inspection can't find a
+    trap this command disarmed or sprang, as neither can find a trap that has sprung.
 
-    Setting the state the trap already has changes nothing and emits no event. The exception is
-    `"armed"` on an armed trap that the party knows of: one it has found, or one that resets and has
-    sprung in play, which armed itself again. The party forgets it, the attempts come back, and the
-    command emits its event.
+    To change a known trap in secret, such as keepers who reset a pit the party sprang, set `witnessed`
+    to `False`. The trap's true state changes, and play resolves from it: a re-armed pit rolls when the
+    party next walks in. Nothing the players see changes. The player view and the refusals of
+    `RemoveTreasureTrap` go on answering from what the party last learned, which
+    [`DungeonState.trap_beliefs`][osrlib.crawl.dungeon.DungeonState.trap_beliefs] records, no attempt comes
+    back, and the party keeps where it found the trap. The party learns the true state when it meets
+    the trap: the trap springs, a member who hasn't tried finds it with a `Search` or an
+    `InspectTreasure`, a thief's `RemoveTreasureTrap` reaches it, or a witnessed `SetTrapState` rules on
+    it. A pass over the trap that doesn't spring shows the party nothing new, because the spring roll
+    is the referee's. Arming a trap the party has found, without the party seeing it, changes nothing, because
+    the trap is armed already and the party still knows where it is. Arming a trap that the party found and then saw
+    removed or sprung, without the party seeing it, makes it a trap the party hasn't found: it springs when the party
+    triggers it, and a member who hasn't tried can find it, as for a trap the party never knew of. When a thief's
+    `InspectTreasure` finds it again, the party learns that it was armed again, so the thieves'
+    `RemoveTreasureTrap` attempts on it come back.
+
+    Setting the state the trap already has changes nothing and emits no event. There are two
+    exceptions. `"armed"` on an armed trap that the party knows of, one it has found or one that resets
+    and has sprung in play, which armed itself again: the party forgets it, the attempts come back,
+    and the command emits its event. And a witnessed ruling on a trap whose state changed without the
+    party seeing it: the party learns the trap's true state, an arming gives back the attempts as
+    above, and the command emits its event.
 
     An adventure document can contain this command as an authored consequence, so a trigger can
     set a trap's state when a flag is set.
@@ -5652,6 +5677,12 @@ class SetTrapState(Command):
     instead. It's the authored id, not the `feature:` handle that the player view shows."""
     state: Literal["armed", "disarmed", "sprung"]
     """The state to put the trap in: `"armed"`, `"disarmed"`, or `"sprung"`. It has no default."""
+    witnessed: bool = True
+    """Whether the party sees the change. Leave it `True` for a ruling the table watches, such as a party wedging a
+    pressure plate: the player view shows the trap's new state at once. Set it `False` for a change made out of the
+    party's sight, such as keepers who reset a pit the party sprang: the player view and the refusals go on showing
+    what the party last learned until the party meets the trap again. It matters only for a trap the party knows of,
+    because a ruling on a trap the party doesn't know of shows the players nothing either way."""
 
     @model_validator(mode="after")
     def _area_or_feature(self) -> SetTrapState:

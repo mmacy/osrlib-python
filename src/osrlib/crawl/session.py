@@ -195,7 +195,17 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import DoorState, DungeonState, EdgeKind, _level_key_parts, cell_ref, edge_ref
+from osrlib.crawl.dungeon import (
+    DoorState,
+    DungeonState,
+    EdgeKind,
+    _known_trap_state,
+    _learn_trap,
+    _level_key_parts,
+    _records_trap_state,
+    cell_ref,
+    edge_ref,
+)
 from osrlib.crawl.encounter import EncounterState
 from osrlib.crawl.events import (
     AdventureCompletedEvent,
@@ -824,6 +834,9 @@ class GameSession:
         self._monster_turns: Any = None
         # The members whose battle declaration this round names a living creature (see `battle._named_fizzle_reason`).
         self._struck_alive: frozenset[str] = frozenset()
+        # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
+        # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
+        self._rolled_traps: set[str] = set()
         self.ruleset = ruleset
         """The ruleset in play. Its options settle the rules that B/X leaves open, like when
         experience is awarded. See
@@ -1450,6 +1463,7 @@ class GameSession:
             from osrlib.crawl import battle
 
             ranks_before = battle._current_rank_fields(self)
+        self._rolled_traps = set()
         rejections, events = handler(self, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
@@ -3734,11 +3748,21 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
     ref = f"{command.dungeon_id}:{command.level_number}:{trap_id}"
     previous = _current_trap_state(state, ref)
     seen_reset = ref in state.reset_traps
-    if previous == command.state and not (command.state == "armed" and (ref in state.found_traps or seen_reset)):
+    # The party knows of a trap once the player view shows it a state for the trap, which is what the party last
+    # learned. A trap that resets and has gone off in play reads as armed, and the party knows of it.
+    shown = _known_trap_state(state, ref)
+    if shown is not None and not command.witnessed:
+        return [], _set_trap_state_unseen(state, ref, trap.kind, command.state, previous, shown)
+    believed = ref in state.trap_beliefs
+    if (
+        previous == command.state
+        and not believed
+        and not (command.state == "armed" and (ref in state.found_traps or seen_reset))
+    ):
         return [], []
-    # The party knows of a trap once the player view shows it a state for the trap. A trap that resets and has
-    # gone off in play reads as armed, and the party knows of it.
-    known = ref in state.found_traps or seen_reset or (previous != "armed" and ref not in state.unnoticed_traps)
+    # A ruling the party witnesses shows it the trap as it is now, so what it believed goes.
+    _learn_trap(state, ref)
+    known = shown is not None
     for records in (state.removed_traps, state.sprung_traps):
         if ref in records:
             records.remove(ref)
@@ -3770,6 +3794,35 @@ def _handle_set_trap_state(session: GameSession, command: SetTrapState) -> tuple
         if not known and ref not in state.unnoticed_traps:
             state.unnoticed_traps.append(ref)
     return [], [TrapStateSetEvent(trap_ref=ref, kind=trap.kind, state=command.state, previous_state=previous)]
+
+
+def _set_trap_state_unseen(
+    state: DungeonState,
+    ref: str,
+    kind: Literal["room", "treasure"],
+    new_state: Literal["armed", "disarmed", "sprung"],
+    previous: Literal["armed", "disarmed", "sprung"],
+    shown: Literal["found", "sprung", "removed"],
+) -> list[Event]:
+    """Change the true state of a trap the party knows of, without the party seeing it.
+
+    The trap's records change, so play resolves from the new state, but nothing the players are told changes: the
+    party keeps what it has learned (where it found the trap, the doors it met it at, that it saw it go off), no attempt
+    comes back, and `DungeonState.trap_beliefs` keeps the state the player view showed before, unless it already holds
+    an earlier one. The entry goes when the records come to show what the party believes. Arming a trap that is armed
+    already, a found one or a resetting one that went off, changes nothing, because the party still knows where it is.
+    """
+    if previous == new_state:
+        return []
+    state.trap_beliefs.setdefault(ref, shown)
+    for records in (state.removed_traps, state.sprung_traps):
+        if ref in records:
+            records.remove(ref)
+    if new_state != "armed":
+        (state.removed_traps if new_state == "disarmed" else state.sprung_traps).append(ref)
+    if _records_trap_state(state, ref) == state.trap_beliefs[ref]:
+        del state.trap_beliefs[ref]
+    return [TrapStateSetEvent(trap_ref=ref, kind=kind, state=new_state, previous_state=previous)]
 
 
 def _handle_resolve_area(session: GameSession, command: ResolveArea) -> tuple[list[Rejection], list[Event]]:

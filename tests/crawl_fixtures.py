@@ -465,7 +465,7 @@ def build_gated_adventure() -> Adventure:
     reliquary_gate = GateSpec(
         condition=HasItemCondition(item_id="silver_seal"),
         narrative=NarrativeBlock(
-            refusal="The seal-plate is empty; the door does not care that the lock is undone.",
+            refusal="The seal-plate is empty, and the door won't open without the seal.",
             success="The silver seal drops into its plate and the reliquary opens.",
         ),
     )

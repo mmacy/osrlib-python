@@ -7,10 +7,11 @@ Opening a door and opening a treasure cache spring their traps through the same 
 """
 
 from osrlib.core.classes import detection_check
-from osrlib.core.combat import DamageSource, SaveCategory, deal_damage, falling_damage, saving_throw
+from osrlib.core.combat import DamageSource, SaveCategory, cannot_move, deal_damage, falling_damage, saving_throw
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
 from osrlib.core.events import Event
+from osrlib.core.validation import Rejection
 from osrlib.crawl._feature_handles import _area_handle
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
@@ -27,6 +28,8 @@ from osrlib.crawl.dungeon import (
     Position,
     TrapSpec,
     _edge_ref_parts,
+    _learn_trap,
+    _trap_found,
     edge_ref,
     step,
 )
@@ -104,7 +107,7 @@ def _spring_check(
     feature_id: str | None = None,
     area_handle: str | None = None,
     direction: Direction | None = None,
-) -> tuple[list[Event], bool]:
+) -> tuple[list[Event], bool, bool]:
     """Roll one trap's spring die against its `chance_in_six` and resolve the hit.
 
     The one mechanism behind every springing action, whether the party enters a
@@ -116,17 +119,31 @@ def _spring_check(
     `feature_id`, a room's caller passes the area's `area:` handle as `area_handle`, and a door's caller
     passes the side of the door it opened as `direction`. The sprung event includes each one passed.
     A trap that springs is recorded in `sprung_traps`, or in `reset_traps` when it resets, so it rolls
-    again at the next trigger and the player view still knows the party saw it go off.
+    again at the next trigger and the player view still knows the party saw it go off. The players see it spring, so
+    what they believed about it gives way to what it is.
+
+    A trap rolls at most once in a command. A chute's arrival runs the arrival checks again, so a resetting trap whose
+    chute lands in its own area, or two whose chutes land in each other's areas, would otherwise spring without end.
+    A trap that has rolled in the command rolls nothing more, draws nothing, and reports that it didn't spring.
+
+    Returns the events, whether the trap sprang, and whether its effect moved the party (a chute), which is true even
+    when the chute lands on the cell the party stood on.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
+
+    if trap_ref in session._rolled_traps:
+        return [], False, False
+    session._rolled_traps.add(trap_ref)
 
     chance = trap.chance_in_six
     check = detection_check(chance, stream=session.streams.get(EXPLORATION_STREAM))
     events: list[Event] = [
         DetectionRolledEvent(kind="trap_spring", chance=chance, roll=check.roll, passed=check.passed)
     ]
+    relocated = False
     if check.passed:
         state = session.dungeon_state
+        _learn_trap(state, trap_ref)
         if not trap.resets:
             state.sprung_traps.append(trap_ref)
         elif trap_ref not in state.reset_traps:
@@ -141,8 +158,9 @@ def _spring_check(
                 direction=None if direction is None else direction.value,
             )
         )
-        events.extend(_resolve_trap(session, trap, triggerer=triggerer))
-    return events, check.passed
+        effect_events, relocated = _trap_effect(session, trap, triggerer=triggerer)
+        events.extend(effect_events)
+    return events, check.passed, relocated
 
 
 def _record_trap_door(session, trap_ref: str, door: str) -> None:
@@ -183,15 +201,71 @@ def _room_trap_check(session) -> list[Event]:
         return []
     trap_ref = _area_ref(session, area.id)
     state = session.dungeon_state
-    if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+    if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
         return []
     living = session.party.living_members()
     if not living:
         return []
     dungeon_id, level_number, _ = _dungeon_coords(session)
     handle = _area_handle(session, dungeon_id, level_number, area.id)
-    events, _ = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
+    events, _, _ = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
     return events
+
+
+def _cannot_move_rejection(session) -> Rejection | None:
+    """Why the party can't walk now, or `None` when it can: it's overloaded, or a living member can't move.
+
+    `MoveParty` and `UseStairs` refuse with it, and a leave trap whose spring leaves the party unable to walk cancels
+    the step it interrupted, so the commands and the trap agree on when a party can move. A member who is paralysed,
+    asleep, or held can't move, as `cannot_move` reads the conditions.
+    """
+    from osrlib.crawl.exploration import exploration_rate
+
+    if exploration_rate(session) <= 0:
+        return Rejection(code="exploration.move.cannot_move", params={"reason": "overloaded"})
+    for member in session.party.living_members():
+        if cannot_move(member):
+            return Rejection(code="exploration.move.cannot_move", params={"character": member.id})
+    return None
+
+
+def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: Position) -> tuple[list[Event], bool]:
+    """The leave-trigger room trap: a step out of the trapped area springs it, before the step resolves.
+
+    The party is about to move from its cell to `destination` on level `level_number` of `dungeon_id`: a `MoveParty`
+    step, a walk through a passage, a climb by `UseStairs`, or the move back out of a keyed area after an evasion. The
+    trap of the area the party stands in rolls when that area's trigger is `"leave"` and `destination` lies outside the
+    area, so a step between two cells of the area rolls nothing. A trap that has sprung and doesn't reset, a found
+    trap, and a disarmed trap roll nothing, and the engine rolls no die for a party with no one left standing. A spring
+    hits the first living member in marching order.
+
+    Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute),
+    left no one standing, or left the party unable to walk, as `_cannot_move_rejection` decides: a member paralysed or
+    put to sleep can't take the step. The caller then makes no move.
+    """
+    level = _level(session)
+    location = _location(session)
+    area = level.area_at(location.position)
+    if area is None or area.trap is None or area.trap.trigger != "leave":
+        return [], False
+    if (dungeon_id, level_number) == (location.dungeon_id, location.level_number) and level.area_at(
+        destination
+    ) is area:
+        return [], False
+    trap_ref = _area_ref(session, area.id)
+    state = session.dungeon_state
+    if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
+        return [], False
+    living = session.party.living_members()
+    if not living:
+        return [], False
+    here_dungeon, here_level, _ = _dungeon_coords(session)
+    handle = _area_handle(session, here_dungeon, here_level, area.id)
+    events, sprung, relocated = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
+    if not sprung:
+        return events, False
+    stopped = not session.party.living_members() or _cannot_move_rejection(session) is not None
+    return events, relocated or stopped
 
 
 def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[Event]:
@@ -205,8 +279,8 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
     meaning the named `triggerer`, or the first living member in marching order,
     and passes to the next member standing if an earlier spring killed the opener.
     The engine rolls no die for a trap with no living victim left, and a spring whose effect
-    moved the party away from the door (a chute) cancels the springs after it:
-    the party is no longer at the door it opened.
+    moved the party (a chute) cancels the springs after it, even when the chute lands on the cell it left:
+    the party went down the chute and is no longer at the door it opened.
     """
     dungeon_id, level_number, position = _dungeon_coords(session)
     level = _level(session)
@@ -216,16 +290,13 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         if area.trap is None or area.trap.trigger != "open":
             continue
         trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
-        if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+        if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
             continue
-        location = _location(session)
-        if (location.dungeon_id, location.level_number, location.position) != (dungeon_id, level_number, position):
-            break
         living = session.party.living_members()
         if not living:
             break
         victim = triggerer if triggerer in living else living[0]
-        spring_events, sprung = _spring_check(
+        spring_events, sprung, relocated = _spring_check(
             session,
             area.trap,
             trap_ref,
@@ -236,10 +307,18 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         if sprung:
             _record_trap_door(session, trap_ref, edge_ref(dungeon_id, level_number, position, direction))
         events.extend(spring_events)
+        if relocated:
+            break
     return events
 
 
 def _resolve_trap(session, trap: TrapSpec, *, triggerer) -> list[Event]:
+    """Resolve a sprung trap's effect and return its events, as `_trap_effect` does."""
+    events, _ = _trap_effect(session, trap, triggerer=triggerer)
+    return events
+
+
+def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bool]:
     """Resolve a sprung trap's effect: damage is automatic, with no attack roll.
 
     A passed save spares the victim outright when it negates, and always spares
@@ -252,6 +331,9 @@ def _resolve_trap(session, trap: TrapSpec, *, triggerer) -> list[Event]:
     Draws run on the exploration stream, since these are the trap
     procedure's dice. Durations rolled when a condition attaches run on the effects stream
     instead, matching every other effect attachment in the engine.
+
+    Returns the events and whether the transition moved the party, so a caller can tell a chute that lands on the
+    party's own cell from no chute at all.
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -337,20 +419,21 @@ def _resolve_trap(session, trap: TrapSpec, *, triggerer) -> list[Event]:
                 stream=session.streams.get(EFFECTS_STREAM),
             )
             events.extend(attach_events)
-    if effect.transition is not None and someone_failed:
+    transition = effect.transition if someone_failed else None
+    if transition is not None:
         # A slide relocates the whole party. The party model has one location,
         # so a trap transition moves everyone or no one.
         events.extend(
             _relocate(
                 session,
-                effect.transition.to_dungeon_id,
-                effect.transition.to_level_number,
-                effect.transition.to_position,
-                effect.transition.to_facing,
+                transition.to_dungeon_id,
+                transition.to_level_number,
+                transition.to_position,
+                transition.to_facing,
                 via="trap",
             )
         )
-    return events
+    return events, transition is not None
 
 
 def _relocate(

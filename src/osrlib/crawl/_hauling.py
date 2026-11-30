@@ -8,6 +8,7 @@ the party's cell. Under the `immediate` XP timing, the session awards the treasu
 
 from collections import Counter
 
+from osrlib.core.classes import detection_check
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import Event
 from osrlib.core.items import (
@@ -33,7 +34,7 @@ from osrlib.crawl._party_location import _cell_ref
 from osrlib.crawl._party_members import _member_able
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
-from osrlib.crawl.dungeon import DroppedItem, DropPile, _pile_goods
+from osrlib.crawl.dungeon import DroppedItem, DropPile, _known_trap_state, _learn_trap, _pile_goods, _trap_found
 from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, TrapEvent
 
 
@@ -84,16 +85,27 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
         return guarded, []
     trap = feature.trap
     if trap is not None and ref not in state.sprung_traps and ref not in state.removed_traps:
-        spring_events, sprung = _spring_check(session, trap, ref, triggerer=opener, feature_id=target.public_id)
+        spring_events, sprung, _ = _spring_check(session, trap, ref, triggerer=opener, feature_id=target.public_id)
         events.extend(spring_events)
-        if not sprung and ref in state.found_traps:
+        if not sprung and _trap_found(state, ref):
             # The party knows the trap is there and sees it fail to fire. An
             # unknown trap that doesn't spring stays referee-only (no leak).
+            _learn_trap(state, ref)
             events.append(
                 TrapEvent(
                     code="exploration.trap.safe", trap_ref=ref, character_id=opener.id, feature_id=target.public_id
                 )
             )
+    elif trap is not None and _known_trap_state(state, ref) == "found":
+        # The party believes a found trap guards the cache, but it was disarmed or sprung while the party wasn't
+        # looking. The spring die is thrown as for the trap the party believes in, so the change never moves a draw,
+        # and the result is ignored. The players see the trap fail to fire, as they would at an armed one.
+        from osrlib.crawl.session import EXPLORATION_STREAM
+
+        detection_check(trap.chance_in_six, stream=session.streams.get(EXPLORATION_STREAM))
+        events.append(
+            TrapEvent(code="exploration.trap.safe", trap_ref=ref, character_id=opener.id, feature_id=target.public_id)
+        )
     # The spring check may have felled somebody. Whoever is still standing takes the
     # haul, and when the named recipient went down, the rest of the party takes it
     # instead.

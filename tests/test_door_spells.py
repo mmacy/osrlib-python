@@ -357,15 +357,18 @@ def test_wizard_lock_locks_a_door_with_no_lock_and_its_caster_passes():
 
 
 def test_without_its_caster_the_wizard_lock_refuses_the_door():
-    session = game(north=DoorSpec(wizard_lock_level=4))
-    for command in (
-        OpenDoor(direction=Direction.NORTH),
-        ForceDoor(direction=Direction.NORTH, character_id=member(session, "Hild")),
-    ):
-        before = save_game(session)
-        refused = session.execute(command)
-        assert [rejection.code for rejection in refused.rejections] == ["exploration.door.locked"]
-        assert save_game(session) == before
+    """The lock is checked last, so forcing a wizard-locked door that isn't stuck hears that it isn't stuck (#537)."""
+    for stuck, force_code in ((False, "exploration.door.not_stuck"), (True, "exploration.door.locked")):
+        session = game(north=DoorSpec(wizard_lock_level=4, stuck=stuck))
+        open_code = "exploration.door.stuck" if stuck else "exploration.door.locked"
+        for command, code in (
+            (OpenDoor(direction=Direction.NORTH), open_code),
+            (ForceDoor(direction=Direction.NORTH, character_id=member(session, "Hild")), force_code),
+        ):
+            before = save_game(session)
+            refused = session.execute(command)
+            assert [rejection.code for rejection in refused.rejections] == [code]
+            assert save_game(session) == before
 
 
 def test_a_magic_user_three_levels_above_passes_and_learns_of_the_lock():

@@ -136,7 +136,8 @@ def _learn_not_locked(edge, stored: DoorState) -> None:
     """Record that the party has learned a door with no lock isn't locked, as a command past the lock check shows.
 
     `OpenDoor` and `ForceDoor` refuse a locked door, so an `OpenDoor` that opens the door, or a `ForceDoor` attempt at
-    a stuck door, shows the party that the door isn't locked. A door with a lock isn't marked: its `unlocked` is what
+    a stuck door, shows the party that the door isn't locked. A `CloseDoor` shows it too, because the party saw the
+    open door's edge. A door with a lock isn't marked: its `unlocked` is what
     the party knows, and a referee's `SetDoorState` can lock it again.
     """
     if not edge.door.locked:
@@ -375,9 +376,8 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    locked, holder, passer = _lock_refusal(session, edge, state)
-    if locked:
-        return [Rejection(code="exploration.door.locked")], []
+    # The lock is checked last, so a refusal for a hold, a stuck door, or a gate says nothing about whether the door
+    # has a lock: each states one true fact, and only a door that would otherwise open is refused as locked.
     if _held(session, state):
         # A hold the party doesn't know of reads as a stuck door, so the refusal tells it nothing more.
         if state.known_held:
@@ -391,6 +391,9 @@ def _handle_open_door(session, command: OpenDoor) -> tuple[list[Rejection], list
         if refusal:
             params["refusal"] = refusal
         return [Rejection(code="exploration.door.gate_refused", params=params)], []
+    locked, holder, passer = _lock_refusal(session, edge, state)
+    if locked:
+        return [Rejection(code="exploration.door.locked")], []
     # The key turns first, and the toll is paid at the threshold: both events come before the door's event.
     events: list[Event] = _turn_key(session, command.direction, holder)
     events.extend(_pass_wizard_lock(session, command.direction, passer))
@@ -417,12 +420,15 @@ def _handle_close_door(session, command: CloseDoor) -> tuple[list[Rejection], li
     known = _known_door(session, command.direction)
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
-    _, state = known
+    edge, state = known
     if not state.open:
         return [Rejection(code="exploration.door.already_closed")], []
     if state.wedged:
         return [Rejection(code="exploration.door.wedged")], []
-    _materialize_door(session, command.direction).open = False
+    stored = _materialize_door(session, command.direction)
+    stored.open = False
+    # The party saw the open door's edge as it shut it, so it keeps what it saw of the lock.
+    _learn_not_locked(edge, stored)
     x, y = _position(session)
     return [], [DoorEvent(code="exploration.door.closed", x=x, y=y, direction=command.direction.value)]
 
@@ -437,9 +443,6 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     edge, state = known
     if state.open:
         return [Rejection(code="exploration.door.already_open")], []
-    locked, holder, passer = _lock_refusal(session, edge, state)
-    if locked:
-        return [Rejection(code="exploration.door.locked")], []
     breaks_hold = masked = False
     if _held(session, state):
         # "Creatures with at least 3 Hit Dice more than the caster can open the held portal with one round of effort."
@@ -460,6 +463,10 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         if refusal:
             params["refusal"] = refusal
         return [Rejection(code="exploration.door.gate_refused", params=params)], []
+    # The lock is checked last, as `OpenDoor` checks it, so the refusals before it say nothing about a lock.
+    locked, holder, passer = _lock_refusal(session, edge, state)
+    if locked:
+        return [Rejection(code="exploration.door.locked")], []
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     # Any attempt makes noise, so the noise flag marks the next wandering
@@ -702,15 +709,16 @@ def _pick_lock_place(readings: _Readings, direction: Direction) -> tuple[tuple[R
     edge, state = known
     if state.known_wizard_locked and state.wizard_lock_level is not None:
         return (Rejection(code="exploration.lock.wizard_locked"),), {}
-    # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, or the party
-    # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked.
-    # A door the party opened shows it too, open or shut, because nothing clears `opened_by_party`. A save from osrlib
-    # 2.16.0 or earlier has `opened_by_party` on such a door and no record. A door that started open or that the
-    # referee opened tells them nothing. A door with a lock reads only `unlocked`, which a referee's SetDoorState can
-    # clear. A wizard lock the party doesn't know of locks the shut door whatever they learned of its ordinary lock,
-    # as OpenDoor says, so the shortcut is skipped and the pick takes the masked path of `_handle_pick_lock`. While a
-    # knock holds such a door open, the lock doesn't hold it, so the map reads as for an ordinary lock until it shuts.
-    lock_seen = state.known_not_locked or state.opened_by_party
+    # The players know a door with no lock isn't locked once play has shown them: a thief found no lock, the party
+    # opened the door or tried to force it while it was stuck, which OpenDoor and ForceDoor refuse when it's locked,
+    # or the party shut it. A door the party opened shows it too, open or shut, because nothing clears
+    # `opened_by_party`. A save from osrlib 2.16.0 or earlier has `opened_by_party` on such a door and no record. A
+    # door that stands open shows the party its edge, so the party sees whether it has a lock, however it came to be
+    # open. A door with a lock reads only `unlocked`, which a referee's SetDoorState can clear. A wizard lock the party
+    # doesn't know of locks the shut door whatever they learned of its ordinary lock, as OpenDoor says, so the shortcut
+    # is skipped and the pick takes the masked path of `_handle_pick_lock`. While the door stands open, the wizard lock
+    # doesn't hold it, so the map reads as for an ordinary lock until it shuts.
+    lock_seen = state.known_not_locked or state.opened_by_party or state.open
     unknown_wizard_lock = state.wizard_lock_level is not None and not state.open
     if not unknown_wizard_lock and ((lock_seen and not edge.door.locked) or state.unlocked):
         return (Rejection(code="exploration.lock.not_locked"),), {}
@@ -733,9 +741,10 @@ def _pick_lock_rejections(readings: _Readings, direction: Direction) -> dict[str
     only what the party has learned, so the view and the command give the same answer at a door with a lock and at
     one without until the party learns which it is. A door with no wizard lock counts as not locked once its state is
     `unlocked`, or once the door has no lock and the party has learned that: its state is `known_not_locked` or
-    `opened_by_party`. A door with a wizard lock that the party knows of gets `exploration.lock.wizard_locked`, and
-    one whose wizard lock the party doesn't know of counts as locked. Every
-    other door counts as locked, including a door that started open or that the referee opened. At a door with no
+    `opened_by_party`, or it stands open, where the party can see its edge. A door with a wizard lock that the party
+    knows of gets `exploration.lock.wizard_locked`, and one whose wizard lock the party doesn't know of counts as
+    locked while it's shut. Every other door counts as locked, including a shut door that started open or that the
+    referee opened and shut while the party was elsewhere. At a door with no
     lock that counts as locked, the handler accepts the pick and reports that the door isn't locked, with no roll and
     no time spent.
 

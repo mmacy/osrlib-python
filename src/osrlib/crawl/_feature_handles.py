@@ -132,11 +132,30 @@ def _dungeon_state_reference_problems(session) -> list[str]:
         parsed_area = _area_at_ref(session, ref)
         if parsed_area is None or parsed_area[2].encounter is None:
             problems.append(f"keyed_groups key {ref!r} names no area of the adventure with a keyed encounter")
+    trapped = _trap_refs(session)
+    for ref in state.trap_beliefs:
+        if ref not in trapped:
+            problems.append(f"trap_beliefs key {ref!r} names no trap of the adventure")
+        elif ref in state.unnoticed_traps:
+            # A trap in unnoticed_traps is one the party never knew of, so the party can believe nothing about it.
+            problems.append(f"trap_beliefs key {ref!r} names a trap in unnoticed_traps, which the party never knew of")
     if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
         problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
     if state.entry_found_away is not None and state.entry_found_away != state.entry_checked_area:
         problems.append(f"entry_found_away {state.entry_found_away!r} isn't the entry_checked_area")
     return problems
+
+
+def _trap_refs(session) -> set[str]:
+    """The references of every trap the adventure has: each trapped area's, and each trapped cache's."""
+    refs: set[str] = set()
+    for dungeon in session.adventure.dungeons:
+        for level in dungeon.levels:
+            prefix = f"{dungeon.id}:{level.number}:"
+            features = (*level.features, *(feature for area in level.areas for feature in area.features))
+            refs.update(prefix + area.id for area in level.areas if area.trap is not None)
+            refs.update(prefix + feature.id for feature in features if feature.trap is not None)
+    return refs
 
 
 def _location_problems(session, location) -> list[str]:

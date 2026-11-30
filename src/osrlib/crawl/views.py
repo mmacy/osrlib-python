@@ -196,6 +196,7 @@ from osrlib.crawl.dungeon import (
     PartyLocation,
     Position,
     _edge_ref_parts,
+    _known_trap_state,
     _level_key_parts,
     _pile_goods,
     cell_ref,
@@ -1034,7 +1035,11 @@ class EnteredAreaView(_Model):
     `EdgeView.trap_state`.
 
     A trap with [`TrapSpec.resets`][osrlib.crawl.dungeon.TrapSpec.resets] set shows `"sprung"` once it has gone
-    off, though it armed itself again and still rolls, because the party saw it spring and hasn't found it."""
+    off, though it armed itself again and still rolls, because the party saw it spring and hasn't found it. A trap
+    that springs when the party leaves (`trigger` `"leave"`) shows here and on no edge.
+
+    It's the state the party last learned, so a `SetTrapState` with `witnessed=False` doesn't change it until the
+    party meets the trap again. The same holds for `EdgeView.trap_state`."""
 
 
 class MapFeatureView(_Model):
@@ -1069,7 +1074,9 @@ class MapFeatureView(_Model):
     trap, `"sprung"` once the trap has gone off, and `"removed"` once a thief's
     [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] or a referee's
     [`SetTrapState`][osrlib.crawl.commands.SetTrapState] has disarmed it. A trap that `SetTrapState` disarms or
-    springs before the party knows of it stays `None`, and so does a trap that `SetTrapState` arms again."""
+    springs before the party knows of it stays `None`, and so does a trap that `SetTrapState` arms again. It's the
+    state the party last learned, so a `SetTrapState` with `witnessed=False` doesn't change it until the party meets
+    the trap again."""
     emptied: bool = False
     """True for an authored treasure cache the party has emptied with
     [`TakeTreasure`][osrlib.crawl.commands.TakeTreasure].
@@ -3581,19 +3588,7 @@ def _entered_dungeons(session):
 def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", "removed"] | None:
     if not trapped:
         return None
-    state = session.dungeon_state
-    if ref in state.unnoticed_traps:
-        return None
-    if ref in state.removed_traps:
-        return "removed"
-    if ref in state.sprung_traps:
-        return "sprung"
-    if ref in state.found_traps:
-        return "found"
-    if ref in state.reset_traps:
-        # A trap that resets armed itself again, but the party saw it go off.
-        return "sprung"
-    return None
+    return _known_trap_state(session.dungeon_state, ref)
 
 
 _TrapState = Literal["found", "sprung", "removed"]

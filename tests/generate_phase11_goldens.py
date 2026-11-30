@@ -7,8 +7,8 @@ accepted commands:
 - the key-gated door refuses with its authored text, then opens once the key is
   out of the niche and handed to the *last* member in marching order (any
   member's pack satisfies the gate), with its success beat in the transcript;
-- the reliquary's locked-and-gated door refuses on its lock first, then on its
-  gate once a referee undoes the lock, then opens when the seal is in hand;
+- the reliquary's locked-and-gated door refuses on its gate first, then on its
+  lock once the seal is in hand, then opens when a referee undoes the lock;
 - the ferryman's stair takes a token per crossing and refuses once the tokens run
   out: the level-triggered rule, proved by the same command refusing later;
 - the sanctum door refuses for everyone until a referee sets it open, admits the
@@ -62,10 +62,7 @@ SCRIPT: tuple[tuple[Command, str | None], ...] = (
     (GiveItems(character_id="character-0001", recipient_id="character-0004", item_ids=("brass_key",)), None),
     (OpenDoor(direction=Direction.EAST), None),
     (MoveParty(direction=Direction.EAST), None),
-    # The reliquary is locked as well as gated: the lock answers first.
-    (OpenDoor(direction=Direction.SOUTH), "exploration.door.locked"),
-    (SetDoorState(dungeon_id="warren", level_number=1, x=2, y=0, direction=Direction.SOUTH, unlocked=True), None),
-    # Unlocked, and now the gate alone bars the way.
+    # The reliquary is locked as well as gated. The gate answers first, so its refusal says nothing about the lock.
     (OpenDoor(direction=Direction.SOUTH), "exploration.door.gate_refused"),
     (MoveParty(direction=Direction.EAST), None),
     # The ferryman takes the token and the stair opens.
@@ -87,6 +84,9 @@ SCRIPT: tuple[tuple[Command, str | None], ...] = (
     # Shut again, the gate applies again.
     (OpenDoor(direction=Direction.EAST), "exploration.door.gate_refused"),
     (MoveParty(direction=Direction.WEST), None),
+    # The seal is in hand, and now the lock alone bars the way.
+    (OpenDoor(direction=Direction.SOUTH), "exploration.door.locked"),
+    (SetDoorState(dungeon_id="warren", level_number=1, x=2, y=0, direction=Direction.SOUTH, unlocked=True), None),
     # Lock undone and seal in hand: both layers satisfied at last.
     (OpenDoor(direction=Direction.SOUTH), None),
     (MoveParty(direction=Direction.SOUTH), None),

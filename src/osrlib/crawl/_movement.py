@@ -4,13 +4,14 @@ They're `MoveParty`, `TurnParty`, `ReorderParty`, `SetPartyColumns`, `UseStairs`
 `TravelToTown`. A step and a crossing both end in the arrival checks of `osrlib.crawl._arrival`.
 """
 
-from osrlib.core.combat import cannot_move
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import (
     _boundary_events,
+    _cannot_move_rejection,
     _enter_hooks,
     _keyed_encounter_check,
+    _leave_trap_check,
     _relocate,
     _room_trap_check,
     _set_entry_checked,
@@ -45,15 +46,10 @@ from osrlib.crawl.events import LocationEnteredEvent, PartyColumnsSetEvent, Part
 
 
 def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl.exploration import exploration_rate
-
     level = _level(session)
     position = _position(session)
-    if exploration_rate(session) <= 0:
-        return [Rejection(code="exploration.move.cannot_move", params={"reason": "overloaded"})], []
-    for member in session.party.living_members():
-        if cannot_move(member):
-            return [Rejection(code="exploration.move.cannot_move", params={"character": member.id})], []
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
     dungeon_id, level_number, _ = _dungeon_coords(session)
     passage = _passage_at(session, dungeon_id, level_number, level, position, command.direction)
     if passage is not None:
@@ -62,6 +58,9 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
         return [Rejection(code="exploration.move.blocked", params={"direction": command.direction.value})], []
 
     target = step(position, command.direction)
+    leave_events, cancelled = _leave_trap_check(session, dungeon_id, level_number, target)
+    if cancelled:
+        return [], leave_events
     old_area = level.area_at(position)
     state = session.dungeon_state
     explored_before = state.is_explored(_location(session).dungeon_id, _location(session).level_number, target)
@@ -75,7 +74,8 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
     )
     state.mark_explored(location.dungeon_id, location.level_number, target)
     events: list[Event] = [
-        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=command.direction.value)
+        *leave_events,
+        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=command.direction.value),
     ]
     events.extend(_boundary_events(session, old_area, target))
     events.extend(_swing_shut(session))
@@ -119,8 +119,13 @@ def _cross_passage(session, passage: TransitionSpec) -> tuple[list[Rejection], l
         passage.to_dungeon_id, passage.to_level_number, passage.to_position
     )
     dungeon_id, level_number, _ = _dungeon_coords(session)
+    leave_events, cancelled = _leave_trap_check(
+        session, passage.to_dungeon_id, passage.to_level_number, passage.to_position
+    )
+    if cancelled:
+        return [], leave_events
     _find_way_back(session, passage, dungeon_id, level_number)
-    events = _pay_toll(session, passage.requires)
+    events = leave_events + _pay_toll(session, passage.requires)
     events.extend(
         _relocate(
             session,
@@ -197,9 +202,12 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
     """Take the transition on the party's cell, paying its gate's toll at the threshold.
 
     The gate is the last validation step: a refusal costs no draw, no time, and no
-    item, and the toll is taken only once the crossing is certain. The toll's event
-    comes before the arrival's cascade.
+    item, and the toll is taken only once the crossing is certain. A room trap of the party's area that springs when
+    the party leaves rolls next, and a spring that moves the party, leaves no one standing, or leaves the party unable
+    to walk cancels the climb, with no toll and no time spent. The toll's event comes before the arrival's cascade.
     """
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
     dungeon_id, level_number, position = _dungeon_coords(session)
     transition = _transition_at(session, dungeon_id, level_number, _level(session), position)
     if transition is None:
@@ -210,8 +218,13 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
         if refusal:
             params["refusal"] = refusal
         return [Rejection(code="exploration.transition.gate_refused", params=params)], []
+    leave_events, cancelled = _leave_trap_check(
+        session, transition.to_dungeon_id, transition.to_level_number, transition.to_position
+    )
+    if cancelled:
+        return [], leave_events
     _find_way_back(session, transition, dungeon_id, level_number)
-    events = _pay_toll(session, transition.requires)
+    events = leave_events + _pay_toll(session, transition.requires)
     events.extend(
         _relocate(
             session,

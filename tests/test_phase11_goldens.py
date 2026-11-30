@@ -113,14 +113,14 @@ class TestMilestoneBeats:
         consumed = next(event for event in golden["event_log"] if event.get("code") == "exploration.item.consumed")
         assert consumed["character_id"] == "character-0001"
 
-    def test_the_lock_answers_before_the_gate_and_both_are_required(self, golden):
+    def test_the_gate_answers_before_the_lock_and_both_are_required(self, golden):
         codes = [entry["code"] for entry in golden["refusals"]]
         locked = codes.index("exploration.door.locked")
         # The reliquary is the only door addressed from the south.
         seal = next(
             index for index, entry in enumerate(golden["refusals"]) if entry["params"].get("direction") == "south"
         )
-        assert locked < seal, "the lock answers first; the gate has its say only once the lock is undone"
+        assert seal < locked, "the gate answers first, so its refusal says nothing about the lock (#537)"
         assert golden["refusals"][seal]["code"] == "exploration.door.gate_refused"
         assert golden["refusals"][seal]["params"]["refusal"].startswith("The seal-plate is empty")
         # The reliquary door ends the run open, unlocked, and opened by the party.
