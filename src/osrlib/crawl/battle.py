@@ -716,6 +716,13 @@ class MonsterAction(_Model):
     let the monster pick for that kind of action, as a hasted party member's second swing moves to the default target.
     The session picks that member without a draw, and the second attack makes the same kinds of draw as the first.
     When there's no such member, there's no second attack.
+
+    A `"wake"` spends the action like any other, so a monster that has carried out its action can't also wake a
+    sleeper. A confused monster or NPC that acts by the confusion table this round, because it didn't make the round's
+    confusion save, spends its action on the behaviour roll, whatever the roll gives, and the session skips every
+    action its policy chose for it. One that made the save acts with free will and carries out one action of its
+    policy's. A creature confused during the round makes the round's save at the start of its group's turn, so the
+    save never gives it a second action or takes away the one it has.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2173,7 +2180,7 @@ def _can_join_curse(session, monster) -> bool:
     return (
         _curse_ability(monster) is not None
         and not incapacitated(monster)
-        and not has_condition(monster, Condition.CONFUSED)
+        and not _by_table(session, monster)
         and not _shaken(monster)
         and not _cannot_attack(session, monster)
     )
@@ -2245,9 +2252,9 @@ def _haste_swings(session, actor) -> int:
 
     The OSE SRD's Haste page says "Subjects may make double the normal number of attacks per round", so a hasted
     monster rolls its whole attack routine twice, and a hasted NPC adventurer strikes or shoots twice, as a hasted
-    party member's attack declaration resolves twice. A breath, a cast, a drink, and a curse resolve once, because
-    the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices such
-    as wands is also not doubled". The call draws nothing.
+    party member's attack declaration resolves twice. A breath, a cast, a drink, a curse, and a wake resolve once,
+    because the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices
+    such as wands is also not doubled". The call draws nothing.
     """
     return _haste_multiplier(session, actor.id, "attacks_multiplier")
 
@@ -7889,7 +7896,7 @@ def _monster_block(
             actions = npc_actions[group.id]
         else:
             actions = _policy_for(session, group).choose(session, group, session.streams.get(MONSTER_ACTION_STREAM))
-        events.extend(_confused_overrides(session, group, retreating=retreating))
+        events.extend(_confused_overrides(session, group, retreating=retreating, spent=spent))
         _note_damage(session, events)
         moved = False
         attacked = False
@@ -8628,7 +8635,9 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
     return events
 
 
-def _confused_overrides(session, group, *, retreating: Collection[str] = frozenset()) -> list[Event]:
+def _confused_overrides(
+    session, group, *, retreating: Collection[str] = frozenset(), spent: set[str] | None = None
+) -> list[Event]:
     """The confusion check the round handler runs each round: the 2d6 behavior roll of each member acting by the table.
 
     The group's members can be monsters or NPC adventurers. Their save for the round came at the round's start
@@ -8646,10 +8655,15 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     needs no place in the front rank, and it picks among the group's other living, visible members. The pick of a
     party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
     an attack on a hiding member ends the attempt.
+
+    The behaviour roll is the monster's action for the round, whatever it gives, so the call adds each monster that
+    rolls to `spent` (see `_monster_block`). A monster already in `spent` has carried out its action this round and
+    makes no roll.
     """
     events: list[Event] = []
+    spent = spent if spent is not None else set()
     for monster in _living_monsters(session, group):
-        if incapacitated(monster) or not _by_table(session, monster):
+        if incapacitated(monster) or not _by_table(session, monster) or monster.id in spent:
             continue
         confusion_effects = [
             effect
@@ -8658,6 +8672,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
         ]
         if not confusion_effects:
             continue
+        spent.add(monster.id)
         params = confusion_effects[0].definition.params
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)

@@ -132,6 +132,26 @@ class TestExploring:
         ]
         assert save_game(session) == before
 
+    def test_an_all_confused_party_cant_take_the_stairs(self):
+        from osrlib.crawl.commands import UseStairs
+        from test_leave_traps import keep_session, place
+
+        session = keep_session(None)
+        place(session, 1)
+        for member_id in MEMBERS:
+            confuse(session, member_id)
+        before = save_game(session)
+        result = session.execute(UseStairs())
+        assert [(r.code, dict(r.params)) for r in result.rejections] == [
+            ("exploration.move.cannot_move", {"reason": "confused"})
+        ]
+        assert save_game(session) == before
+        led = keep_session(None)
+        place(led, 1)
+        for member_id in MEMBERS[1:]:
+            confuse(led, member_id)
+        assert led.execute(UseStairs()).accepted
+
     def test_the_confused_are_led_along_by_one_who_can_act(self):
         session = quiet_session()
         for member_id in MEMBERS[1:]:
@@ -469,3 +489,194 @@ class TestConfusedDuringTheRound:
             if len(seen) == 2:
                 break
         assert seen == {"combat.save.passed", "combat.save.failed"}
+
+
+def _attacks_by(result, creature_id: str) -> list[str | None]:
+    """The defender of each attack roll the creature made in the round."""
+    return [
+        event.defender_id
+        for event in result.events
+        if event.event_type == "attack_rolled" and getattr(event, "attacker_id", None) == creature_id
+    ]
+
+
+class TestConfusionAndTheOneActionRule:
+    """Each monster or NPC carries out one action a round. One that acts by the confusion table spends it on the
+    behaviour roll, and one that made the round's save carries out one action of its policy's."""
+
+    def test_a_confused_hasted_monster_attacks_once_by_the_table_and_twice_with_free_will(self):
+        from osrlib.crawl.commands import ResolveBattleRound
+        from positions_fixtures import HASTE
+        from test_battle import battle_session, hold_all
+
+        seen = set()
+        for seed in range(1, 60):
+            session = battle_session(template_id="ogre", count=1, distance=5, seed=seed)
+            session.battle.monsters_hold_rounds = 0
+            ogre = session.encounter.groups[0].monster_ids[0]
+            confuse(session, ogre)
+            session.ledger.attach(
+                HASTE, ogre, clock=session.clock, allocator=session.allocator, registry=session.registry()
+            )
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+            assert result.accepted, _codes(result)
+            (save,) = _saves(result, ogre)
+            attacks = _attacks_by(result, ogre)
+            if save == "combat.save.passed":
+                assert len(attacks) == 2, seed  # its policy's melee, twice under *haste*
+            else:
+                assert len(attacks) <= 1, seed  # the behaviour roll's one blow
+            seen.add(save)
+            if len(seen) == 2:
+                break
+        assert seen == {"combat.save.passed", "combat.save.failed"}
+
+    @pytest.mark.parametrize("when", ["round_start", "mid_round"])
+    def test_a_confused_npc_carries_out_one_action(self, when):
+        from osrlib.crawl.battle import MonsterAction
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+        from test_battle import battle_session, hold_all, prepare_spell
+        from test_npc_stale_targets import Fixed
+
+        target = MEMBERS[0]
+        seen = set()
+        for seed in range(1, 80):
+            session = battle_session(npc=True, count=1, distance=5, seed=seed)
+            session.battle.monsters_hold_rounds = 0
+            group = session.encounter.groups[0]
+            npc = session.combatant(group.monster_ids[0])
+            npc.level = max(npc.level, 3)
+            session.action_policies[group.id] = Fixed(MonsterAction(monster_id=npc.id, kind="melee", target_id=target))
+            extra = ()
+            if when == "round_start":
+                confuse(session, npc.id)
+            else:
+                caster = prepare_spell(session, "confusion", level=7)
+                extra = (
+                    BattleDeclaration(
+                        character_id=caster,
+                        action="cast",
+                        spell_id="confusion",
+                        spell_mode="confuse",
+                        targets=(npc.id,),
+                    ),
+                )
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=extra)))
+            assert result.accepted, _codes(result)
+            (initiative,) = [event for event in result.events if event.event_type == "initiative_rolled"]
+            npc_first = initiative.order[0] == group.id
+            saves = _saves(result, npc.id)
+            attacks = _attacks_by(result, npc.id)
+            assert len(attacks) <= 1, seed
+            if when == "mid_round" and npc_first:
+                # It acted on its declaration before the cast, so it makes no save and no second action.
+                assert saves == [] and attacks == [target], seed
+                seen.add("acted")
+                continue
+            (save,) = saves
+            if save == "combat.save.passed":
+                assert attacks == [target], seed
+            seen.add(save)
+            if seen >= {"combat.save.passed", "combat.save.failed"} and (when == "round_start" or "acted" in seen):
+                break
+        expected = {"combat.save.passed", "combat.save.failed"} | ({"acted"} if when == "mid_round" else set())
+        assert seen == expected
+
+    def test_a_monster_confused_mid_round_acts_once(self):
+        from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound
+        from test_battle import battle_session, hold_all, prepare_spell
+
+        for seed in range(1, 30):
+            session = battle_session(template_id="ogre", count=2, distance=5, seed=seed)
+            session.battle.monsters_hold_rounds = 0
+            group = session.encounter.groups[0]
+            caster = prepare_spell(session, "confusion", level=7)
+            cast = BattleDeclaration(
+                character_id=caster,
+                action="cast",
+                spell_id="confusion",
+                spell_mode="confuse",
+                targets=tuple(group.monster_ids),
+            )
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session, extra=(cast,))))
+            assert result.accepted, _codes(result)
+            for ogre in group.monster_ids:
+                assert len(_attacks_by(result, ogre)) <= 1, seed
+
+    @pytest.mark.parametrize("saves", [False, True])
+    def test_a_confused_sprite_in_a_group_of_five(self, saves):
+        from osrlib.core.effects import EffectDefinition
+        from positions_fixtures import attach
+        from test_sprite_curse import _curses, _round, _sprites
+
+        session, sprites = _sprites(5, distance=5)
+        # A sprite has 1 HD, so it saves only under a confusion whose params let 1 HD re-save.
+        confusion = EffectDefinition(
+            kind="confusion",
+            condition=Condition.CONFUSED,
+            permanent=True,
+            params={
+                "behaviour_dice": "1d6",
+                "behaviour_table": ("1-6:attack_caster_group",),
+                "resave_category": "spells",
+                "resave_hd_min_count": 1 if saves else 99,
+            },
+        )
+        confused = sprites.monster_ids[0]
+        attach(session, confusion, confused)
+        seen = set()
+        for _ in range(12):
+            events = _round(session)
+            outcome = [e.code for e in events if e.event_type == "saving_throw_rolled" and e.target_id == confused]
+            curses = _curses(events)
+            assert [e for e in events if e.event_type == "attack_rolled"] == []
+            if outcome == ["combat.save.passed"]:
+                # With free will it joins the others, and the five curse once.
+                assert len(curses) == 1 and confused in curses[0].caster_ids
+            else:
+                # Acting by the table, it can't join, and four sprites are too few to curse.
+                assert curses == []
+            seen.add(tuple(outcome))
+            if session.battle is None:
+                break
+        if saves:
+            assert ("combat.save.passed",) in seen and ("combat.save.failed",) in seen
+        else:
+            assert seen == {()}
+
+
+class TestAnUnidentifiedItem:
+    """A battle accepts the `use_item` of an unidentified magic item, so the fear and the confusion must come first."""
+
+    def test_an_afraid_member_is_refused_and_a_confused_one_does_nothing(self, monkeypatch):
+        from osrlib.core.effects import EffectDefinition
+        from osrlib.crawl.commands import ResolveBattleRound
+        from positions_fixtures import HILD, attach, declare, named, play
+        from test_battle import hold_all
+        from test_unidentified_item_commands import PLAIN, _battle_world, _sword
+
+        game = _battle_world(monkeypatch, PLAIN, 0)
+        hild = named(game, HILD[0])
+        use = declare(hild, "use_item", item_id=_sword(game).instance_id)
+        assert game.execute(SetMemberCondition(character_id=hild, condition="afraid")).accepted
+        before = save_game(game)
+        refused = game.execute(ResolveBattleRound(declarations=hold_all(game, except_ids=(hild,), extra=(use,))))
+        assert _codes(refused) == ["battle.declaration.member_afraid"]
+        assert save_game(game) == before
+
+        confused = _battle_world(monkeypatch, PLAIN, 0)
+        hild = named(confused, HILD[0])
+        never_saves = EffectDefinition(
+            kind="confusion",
+            condition=Condition.CONFUSED,
+            permanent=True,
+            params={
+                "behaviour_dice": "1d6",
+                "behaviour_table": ("1-6:no_action",),
+                "resave_category": "spells",
+                "resave_hd_min_count": 99,
+            },
+        )
+        attach(confused, never_saves, hild)
+        events = play(confused, declare(hild, "use_item", item_id=_sword(confused).instance_id))
+        assert "items.item.no_effect" not in [event.code for event in events]
