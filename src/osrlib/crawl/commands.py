@@ -5628,7 +5628,11 @@ class SetTrapState(Command):
     `InspectTreasure`, a thief's `RemoveTreasureTrap` reaches it, or a witnessed `SetTrapState` rules on
     it. A pass over the trap that doesn't spring shows the party nothing new, because the spring roll
     is the referee's. Arming a trap the party has found, without the party seeing it, changes nothing, because
-    the trap is armed already and the party still knows where it is.
+    the trap is armed already and the party still knows where it is. Arming a trap that the party found and then saw
+    removed or sprung, without the party seeing it, makes it a trap the party hasn't found: it springs when the party
+    triggers it, and a member who hasn't tried can find it, as for a trap the party never knew of. When a thief's
+    `InspectTreasure` finds it again, the party learns that it was armed again, so the thieves'
+    `RemoveTreasureTrap` attempts on it come back.
 
     Setting the state the trap already has changes nothing and emits no event. There are two
     exceptions. `"armed"` on an armed trap that the party knows of, one it has found or one that resets

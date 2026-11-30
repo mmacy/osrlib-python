@@ -28,6 +28,7 @@ from osrlib.crawl.dungeon import (
     TrapSpec,
     _edge_ref_parts,
     _learn_trap,
+    _trap_found,
     edge_ref,
     step,
 )
@@ -191,7 +192,7 @@ def _room_trap_check(session) -> list[Event]:
         return []
     trap_ref = _area_ref(session, area.id)
     state = session.dungeon_state
-    if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+    if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
         return []
     living = session.party.living_members()
     if not living:
@@ -226,7 +227,7 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
         return [], False
     trap_ref = _area_ref(session, area.id)
     state = session.dungeon_state
-    if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+    if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
         return [], False
     living = session.party.living_members()
     if not living:
@@ -261,7 +262,7 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         if area.trap is None or area.trap.trigger != "open":
             continue
         trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
-        if trap_ref in state.sprung_traps or trap_ref in state.found_traps or trap_ref in state.removed_traps:
+        if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
             continue
         location = _location(session)
         if (location.dungeon_id, location.level_number, location.position) != (dungeon_id, level_number, position):

@@ -105,8 +105,13 @@ def build_yard(*, pit: TrapSpec | None = None, vault: TrapSpec | None = None, ch
     )
 
 
-def yard(seed: int = 1, ruleset: Ruleset | None = None, **traps) -> GameSession:
-    session = GameSession.new(build_party(), build_yard(**traps), seed=seed, ruleset=ruleset)
+TWO_THIEVES = (("Brakk", "fighter"), ("Sable", "thief"), ("Wynn", "cleric"), ("Vex", "thief"))
+SECOND_THIEF = "character-0004"
+
+
+def yard(seed: int = 1, ruleset: Ruleset | None = None, roster=None, **traps) -> GameSession:
+    party = build_party() if roster is None else build_party(roster)
+    session = GameSession.new(party, build_yard(**traps), seed=seed, ruleset=ruleset)
     for item_id in ("torch", "tinder_box"):
         assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id, quantity=40)).accepted
     assert session.execute(EnterDungeon(dungeon_id="yard")).accepted
@@ -387,6 +392,108 @@ def test_an_inspection_after_an_unseen_re_arm_finds_the_trap_only_for_a_thief_wh
     assert [rejection.code for rejection in refused.rejections] == ["exploration.search.already_tried"]
 
 
+def test_a_found_pit_sprung_before_the_party_and_re_armed_unseen_springs_on_the_next_entry():
+    session = yard(pit=room_trap("enter"))
+    place(session, (1, 0))
+    assert search_all(session)
+    session.execute(ruling(area="pit", state="sprung"))
+    session.execute(unseen(area="pit"))
+    assert session.dungeon_state.trap_beliefs == {PIT: "sprung"}
+    entered = session.execute(MoveParty(direction=EAST))
+    assert sprang(entered)
+    assert session.dungeon_state.trap_beliefs == {}
+    assert area_state(session, "pit") == "sprung"
+
+
+def _searched_once_seed() -> int:
+    """A seed on which the first member's search finds the pit, and a later member's search finds it once re-armed."""
+
+    def finds(session) -> bool:
+        place(session, (1, 0))
+        relight(session)
+        first = session.execute(Search(character_id=FIGHTER, kind="room_traps"))
+        if "exploration.trap.found" not in codes(first):
+            return False
+        session.execute(ruling(area="pit", state="sprung"))
+        session.execute(unseen(area="pit"))
+        later = session.execute(Search(character_id=THIEF, kind="room_traps"))
+        return "exploration.trap.found" in codes(later)
+
+    return seeds_where(finds, 1, pit=room_trap("enter", 1))[0]
+
+
+def test_a_member_who_has_not_searched_finds_a_found_trap_re_armed_unseen_after_it_sprang():
+    seed = _searched_once_seed()
+    session = yard(seed, pit=room_trap("enter", 1))
+    place(session, (1, 0))
+    relight(session)
+    session.execute(Search(character_id=FIGHTER, kind="room_traps"))
+    session.execute(ruling(area="pit", state="sprung"))
+    session.execute(unseen(area="pit"))
+    refused = session.execute(Search(character_id=FIGHTER, kind="room_traps"))
+    assert [rejection.code for rejection in refused.rejections] == ["exploration.search.already_tried"]
+    found = session.execute(Search(character_id=THIEF, kind="room_traps"))
+    assert "exploration.trap.found" in codes(found)
+    assert session.dungeon_state.trap_beliefs == {}
+    assert session.dungeon_state.found_traps.count(PIT) == 1
+    assert not sprang(session.execute(MoveParty(direction=EAST)))
+    assert area_state(session, "pit") == "found"
+
+
+def _removed_chest(session) -> bool:
+    """The first thief finds the chest's trap and takes it out, so the party has seen it removed."""
+    if not find_chest(session):
+        return False
+    removed = session.execute(RemoveTreasureTrap(character_id=THIEF, feature_id="chest"))
+    return "exploration.trap.removed" in codes(removed)
+
+
+def test_a_thief_who_has_not_tried_finds_a_removed_chest_trap_re_armed_unseen():
+    seed = seeds_where(
+        lambda session: (
+            _removed_chest(session)
+            and not session.execute(unseen(feature="chest")).rejections
+            and "exploration.trap.found"
+            in codes(session.execute(InspectTreasure(character_id=SECOND_THIEF, feature_id="chest")))
+        ),
+        1,
+        chest=chest_trap(),
+        roster=TWO_THIEVES,
+    )[0]
+    session = yard(seed, roster=TWO_THIEVES, chest=chest_trap())
+    assert _removed_chest(session)
+    session.execute(unseen(feature="chest"))
+    assert chest_view(session).trap_state == "removed"
+    found = session.execute(InspectTreasure(character_id=SECOND_THIEF, feature_id="chest"))
+    assert "exploration.trap.found" in codes(found)
+    assert session.dungeon_state.trap_beliefs == {}
+    assert chest_view(session).trap_state == "found"
+    # The party now knows the trap is armed again, so the first thief's removal attempt comes back.
+    assert chest_view(session).remove_trap_rejections[THIEF] == ()
+    assert session.dungeon_state.found_traps.count(CHEST) == 1
+
+
+def _ruled_removed_chest(session) -> bool:
+    """The thief finds the chest's trap, and the referee disarms it in front of the party."""
+    return find_chest(session) and session.execute(ruling(feature="chest", state="disarmed")).accepted
+
+
+def test_opening_a_chest_believed_removed_whose_trap_was_re_armed_shows_no_safe_pass():
+    """An armed trap the party believes gone that doesn't spring shows the players nothing, as an unknown one."""
+    for seed in range(1, 40):
+        session = yard(seed, roster=TWO_THIEVES, chest=chest_trap(1))
+        if not _ruled_removed_chest(session):
+            continue
+        session.execute(unseen(feature="chest"))
+        opened = session.execute(TakeTreasure(feature_id="chest"))
+        if sprang(opened):
+            continue
+        assert "exploration.trap.safe" not in codes(opened)
+        assert session.dungeon_state.trap_beliefs == {CHEST: "removed"}
+        return
+    raise AssertionError("no seed reached a pass over the re-armed trap")
+
+
 # Saves.
 
 
@@ -518,6 +625,12 @@ def _found_chest(session) -> bool:
     return find_chest(session)
 
 
+def _found_then_sprung_pit(session) -> bool:
+    if not _found_pit(session):
+        return False
+    return session.execute(ruling(area="pit", state="sprung")).accepted
+
+
 PAIRS = {
     "pit sprung, re-armed unseen": (dict(pit=room_trap("enter", 2)), _sprung_pit, unseen(area="pit"), PIT),
     "pit sprung, disarmed unseen": (
@@ -544,6 +657,18 @@ PAIRS = {
         dict(chest=chest_trap(2)),
         _found_chest,
         unseen(feature="chest", state="disarmed"),
+        CHEST,
+    ),
+    "pit found, sprung by a ruling, re-armed unseen": (
+        dict(pit=room_trap("enter", 2)),
+        _found_then_sprung_pit,
+        unseen(area="pit"),
+        PIT,
+    ),
+    "chest found and removed, re-armed unseen": (
+        dict(chest=chest_trap(2)),
+        _ruled_removed_chest,
+        unseen(feature="chest"),
         CHEST,
     ),
     "chest found, sprung unseen": (

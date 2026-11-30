@@ -2513,6 +2513,16 @@ def _known_trap_state(state: DungeonState, ref: str) -> Literal["found", "sprung
     return _records_trap_state(state, ref)
 
 
+def _trap_found(state: DungeonState, ref: str) -> bool:
+    """Whether the party has found a trap and still believes it armed, so it doesn't spring and no search finds it.
+
+    A trap in `found_traps` that a referee re-armed while the party wasn't looking, after the party saw it removed or
+    sprung, is not found: the party believes it spent, so it springs when the party triggers it, and a member who
+    hasn't tried finds it with a `Search` or an `InspectTreasure`, as for a trap the party never knew of.
+    """
+    return ref in state.found_traps and state.trap_beliefs.get(ref, "found") == "found"
+
+
 def _learn_trap(state: DungeonState, ref: str) -> None:
     """Drop the party's belief about a trap once the players see its true state: it sprang, or the party found it."""
     state.trap_beliefs.pop(ref, None)
@@ -2620,7 +2630,9 @@ class DungeonState(_Model):
     [`Search`][osrlib.crawl.commands.Search], and treasure traps from a thief's
     [`InspectTreasure`][osrlib.crawl.commands.InspectTreasure]. A room trap here no longer springs. A
     treasure trap here can still spring when the party opens the cache, and it has to be here before
-    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] can take it out."""
+    [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap] can take it out. A trap here that the party
+    saw removed or sprung, and that a referee armed again without the party seeing it, counts as one the party hasn't
+    found until it springs or a member finds it again, because the party believes it spent."""
     trap_doors: dict[str, list[str]] = {}
     """The edges at which the party learned of a room trap from outside its area, as lists of
     [`edge_ref`][osrlib.crawl.dungeon.edge_ref] values keyed by the trap's area reference. For a trap

@@ -34,7 +34,7 @@ from osrlib.crawl._party_location import _cell_ref
 from osrlib.crawl._party_members import _member_able
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
-from osrlib.crawl.dungeon import DroppedItem, DropPile, _known_trap_state, _learn_trap, _pile_goods
+from osrlib.crawl.dungeon import DroppedItem, DropPile, _known_trap_state, _learn_trap, _pile_goods, _trap_found
 from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, TrapEvent
 
 
@@ -87,7 +87,7 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     if trap is not None and ref not in state.sprung_traps and ref not in state.removed_traps:
         spring_events, sprung, _ = _spring_check(session, trap, ref, triggerer=opener, feature_id=target.public_id)
         events.extend(spring_events)
-        if not sprung and ref in state.found_traps:
+        if not sprung and _trap_found(state, ref):
             # The party knows the trap is there and sees it fail to fire. An
             # unknown trap that doesn't spring stays referee-only (no leak).
             _learn_trap(state, ref)
