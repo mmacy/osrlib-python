@@ -944,11 +944,12 @@ class TrapSpec(_Model):
       party finds it.
     - `"leave"` on a room trap: the party steps from a cell of the area to a cell outside it, like a
       portcullis that drops behind a party on its way out. The session rolls before the step resolves,
-      so a spring that drops the party down a chute or leaves no one standing cancels the step. A step
-      between two cells of the area rolls nothing. A [`MoveParty`][osrlib.crawl.commands.MoveParty] step
-      counts, and so does a walk through a passage out of the area and the move back out of a keyed
-      area after the party evades its monsters. Stairs, a trap's slide, and a referee's
-      [`PlaceParty`][osrlib.crawl.commands.PlaceParty] don't. The spring hits the first living member
+      so a spring that drops the party down a chute, leaves no one standing, or leaves the party unable
+      to walk (a member paralysed or asleep) cancels the step. A step between two cells of the area rolls
+      nothing. A [`MoveParty`][osrlib.crawl.commands.MoveParty] step counts, and so do a walk through a
+      passage out of the area, a climb by [`UseStairs`][osrlib.crawl.commands.UseStairs] from a cell of
+      the area, and the move back out of a keyed area after the party evades its monsters. A trap's slide
+      and a referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] don't. The spring hits the first living member
       in marching order. The OSE SRD doesn't describe such a trap, so this is osrlib's reading. The
       party can find it only with a [`Search`][osrlib.crawl.commands.Search] from a cell inside its
       area, and the player view shows its state on the area alone, never on an edge.

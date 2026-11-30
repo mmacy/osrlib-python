@@ -7,10 +7,11 @@ Opening a door and opening a treasure cache spring their traps through the same 
 """
 
 from osrlib.core.classes import detection_check
-from osrlib.core.combat import DamageSource, SaveCategory, deal_damage, falling_damage, saving_throw
+from osrlib.core.combat import DamageSource, SaveCategory, cannot_move, deal_damage, falling_damage, saving_throw
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
 from osrlib.core.events import Event
+from osrlib.core.validation import Rejection
 from osrlib.crawl._feature_handles import _area_handle
 from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._party_location import _area_ref, _cell_ref, _dungeon_coords, _level, _location, _position
@@ -211,18 +212,36 @@ def _room_trap_check(session) -> list[Event]:
     return events
 
 
+def _cannot_move_rejection(session) -> Rejection | None:
+    """Why the party can't walk now, or `None` when it can: it's overloaded, or a living member can't move.
+
+    `MoveParty` refuses with it, and a leave trap whose spring leaves the party unable to walk cancels the step it
+    interrupted, so the command and the trap agree on when a party can move. A member who is paralysed,
+    asleep, or held can't move, as `cannot_move` reads the conditions.
+    """
+    from osrlib.crawl.exploration import exploration_rate
+
+    if exploration_rate(session) <= 0:
+        return Rejection(code="exploration.move.cannot_move", params={"reason": "overloaded"})
+    for member in session.party.living_members():
+        if cannot_move(member):
+            return Rejection(code="exploration.move.cannot_move", params={"character": member.id})
+    return None
+
+
 def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: Position) -> tuple[list[Event], bool]:
     """The leave-trigger room trap: a step out of the trapped area springs it, before the step resolves.
 
     The party is about to move from its cell to `destination` on level `level_number` of `dungeon_id`: a `MoveParty`
-    step, a walk through a passage, or the move back out of a keyed area after an evasion. The trap of the area the
-    party stands in rolls when that area's trigger is `"leave"` and `destination` lies outside the area, so a step
-    between two cells of the area rolls nothing. A trap that has sprung and doesn't reset, a found trap, and a disarmed
-    trap roll nothing, and the engine rolls no die for a party with no one left standing. A spring hits the first
-    living member in marching order.
+    step, a walk through a passage, a climb by `UseStairs`, or the move back out of a keyed area after an evasion. The
+    trap of the area the party stands in rolls when that area's trigger is `"leave"` and `destination` lies outside the
+    area, so a step between two cells of the area rolls nothing. A trap that has sprung and doesn't reset, a found
+    trap, and a disarmed trap roll nothing, and the engine rolls no die for a party with no one left standing. A spring
+    hits the first living member in marching order.
 
-    Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute) or
-    left no one standing, and the caller then makes no move.
+    Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute),
+    left no one standing, or left the party unable to walk, as `_cannot_move_rejection` decides: a member paralysed or
+    put to sleep can't take the step. The caller then makes no move.
     """
     level = _level(session)
     location = _location(session)
@@ -245,7 +264,8 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
     events, sprung, relocated = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
     if not sprung:
         return events, False
-    return events, relocated or not session.party.living_members()
+    stopped = not session.party.living_members() or _cannot_move_rejection(session) is not None
+    return events, relocated or stopped
 
 
 def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[Event]:
@@ -259,8 +279,8 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
     meaning the named `triggerer`, or the first living member in marching order,
     and passes to the next member standing if an earlier spring killed the opener.
     The engine rolls no die for a trap with no living victim left, and a spring whose effect
-    moved the party away from the door (a chute) cancels the springs after it:
-    the party is no longer at the door it opened.
+    moved the party (a chute) cancels the springs after it, even when the chute lands on the cell it left:
+    the party went down the chute and is no longer at the door it opened.
     """
     dungeon_id, level_number, position = _dungeon_coords(session)
     level = _level(session)
@@ -272,14 +292,11 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
         if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
             continue
-        location = _location(session)
-        if (location.dungeon_id, location.level_number, location.position) != (dungeon_id, level_number, position):
-            break
         living = session.party.living_members()
         if not living:
             break
         victim = triggerer if triggerer in living else living[0]
-        spring_events, sprung, _ = _spring_check(
+        spring_events, sprung, relocated = _spring_check(
             session,
             area.trap,
             trap_ref,
@@ -290,6 +307,8 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         if sprung:
             _record_trap_door(session, trap_ref, edge_ref(dungeon_id, level_number, position, direction))
         events.extend(spring_events)
+        if relocated:
+            break
     return events
 
 

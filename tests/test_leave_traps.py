@@ -209,20 +209,70 @@ def test_a_walk_through_a_passage_out_of_the_area_rolls():
     assert position(session) == (2, (0, 0))
 
 
-def test_stairs_and_a_placement_do_not_roll():
+def test_a_climb_out_of_the_area_rolls_before_the_climb():
     session = keep_session(leave_trap(chance_in_six=6))
     place(session, 1)
     down = session.execute(UseStairs())
-    assert down.accepted and not spring_rolls(down)
+    assert down.accepted and sprang(down)
+    codes = [event.code for event in down.events]
+    assert codes.index("exploration.trap.sprung") < codes.index("exploration.location.entered")
     assert position(session) == (2, (0, 0))
-    up = session.execute(UseStairs())
-    assert up.accepted and position(session) == (1, (1, 0))
+
+
+def test_a_placement_does_not_roll():
+    session = keep_session(leave_trap(chance_in_six=6))
+    place(session, 1)
     placed = session.execute(
         PlaceParty(
             location=PartyLocation(kind="dungeon", dungeon_id="keep", level_number=1, position=(3, 0), facing=EAST)
         )
     )
     assert placed.accepted and not spring_rolls(placed)
+
+
+def test_a_chute_cancels_the_climb():
+    transition = TransitionSpec(
+        kind="chute", position=(1, 0), to_dungeon_id="keep", to_level_number=1, to_position=(3, 0), to_facing=EAST
+    )
+    session = keep_session(leave_trap(chance_in_six=6, effect=TrapEffect(transition=transition)))
+    place(session, 1)
+    before = session.clock.rounds
+    down = session.execute(UseStairs())
+    assert down.accepted and sprang(down)
+    assert position(session) == (1, (3, 0))
+    assert "exploration.location.entered" not in [event.code for event in down.events]
+    assert session.clock.rounds == before
+
+
+def paralysing_trap() -> TrapSpec:
+    effect = TrapEffect(condition="paralysed", condition_duration_amount=3, condition_duration_unit="turn")
+    return leave_trap(chance_in_six=6, affects="party", effect=effect)
+
+
+def test_a_spring_that_paralyses_the_party_cancels_the_step():
+    session = keep_session(paralysing_trap())
+    place(session, 2)
+    out = session.execute(MoveParty(direction=EAST))
+    assert out.accepted and sprang(out)
+    assert position(session) == (1, (2, 0))
+    assert "exploration.party.moved" not in [event.code for event in out.events]
+    assert [r.code for r in session.execute(MoveParty(direction=EAST)).rejections] == ["exploration.move.cannot_move"]
+
+
+def test_a_spring_that_paralyses_the_party_cancels_the_passage():
+    session = keep_session(paralysing_trap())
+    place(session, 2)
+    out = session.execute(MoveParty(direction=SOUTH))
+    assert out.accepted and sprang(out)
+    assert position(session) == (1, (2, 0))
+
+
+def test_a_spring_that_paralyses_the_party_cancels_the_climb():
+    session = keep_session(paralysing_trap())
+    place(session, 1)
+    out = session.execute(UseStairs())
+    assert out.accepted and sprang(out)
+    assert position(session) == (1, (1, 0))
 
 
 def test_a_slide_out_of_the_area_does_not_roll_the_leave_trap():
@@ -392,6 +442,14 @@ def test_a_chute_onto_the_cell_the_party_stands_on_cancels_the_step():
     assert position(session) == (1, (2, 0))
     assert all((event.x, event.y) != (3, 0) for event in out.events if isinstance(event, PartyMovedEvent))
     assert session.clock.rounds == before
+
+
+def test_a_spring_that_paralyses_the_party_cancels_the_move_back():
+    effect = TrapEffect(condition="paralysed", condition_duration_amount=3, condition_duration_unit="turn")
+    game, evaded = _evade(leave_trap(chance_in_six=6, affects="party", effect=effect))
+    assert evaded.accepted and sprang(evaded)
+    assert game.dungeon_state.location.position == (6, 0)
+    assert "exploration.party.moved" not in [event.code for event in evaded.events]
 
 
 def test_a_party_wide_kill_on_the_move_back_leaves_the_party_in_the_area():

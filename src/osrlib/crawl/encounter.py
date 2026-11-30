@@ -1716,7 +1716,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
     [`PartyMovedEvent`][osrlib.crawl.events.PartyMovedEvent] at the end of the returned events. The
     move takes no time and runs no arrival checks. A party with no such cell stays where it is. A room trap whose
     [`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] is `"leave"` rolls before the move, and a spring that
-    moves the party or leaves no one standing cancels it.
+    moves the party, leaves no one standing, or leaves the party unable to walk cancels it.
 
     When [`Ruleset.xp_award_timing`][osrlib.core.ruleset.Ruleset.xp_award_timing] is
     `XpAwardTiming.IMMEDIATE`, the party gets the experience for the defeated monsters here, and
@@ -2006,9 +2006,10 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     The party goes back only while it still stands in the area, the cell it came from is next to it and outside
     the area, and the edge between them is still open, so a party that arrived by a stair, a passage, or a slide
     stays where it is. A trap of the area that springs when the party leaves rolls first, and the party stays where
-    the trap left it when the trap moved it or left no one standing. The move reports a `PartyMovedEvent` and the area
-    entry of the cell it lands on, doors left behind swing shut, and nothing else runs: no time passes, and no trap,
-    treasure roll, or encounter checks for the cell it lands on. The party faces the way it went.
+    the trap left it when the trap moved it, left no one standing, or left the party unable to walk. The move reports
+    a `PartyMovedEvent` and the area entry of the cell it lands on, doors left behind swing shut, and nothing else
+    runs: no time passes, and no trap, treasure roll, or encounter checks for the cell it lands on. The party faces
+    the way it went.
     """
     from osrlib.crawl._arrival import _boundary_events, _swing_shut
     from osrlib.crawl._movement import _step_passable

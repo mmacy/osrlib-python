@@ -18,10 +18,11 @@ import json
 
 from crawl_fixtures import build_party
 from osrlib.crawl.adventure import Adventure, TownSpec
-from osrlib.crawl.commands import EnterDungeon, MoveParty, PlaceParty, UseStairs
+from osrlib.crawl.commands import EnterDungeon, MoveParty, OpenDoor, PlaceParty, UseStairs
 from osrlib.crawl.dungeon import (
     AreaSpec,
     Direction,
+    DoorSpec,
     DungeonSpec,
     Edge,
     EdgeKind,
@@ -54,8 +55,18 @@ def trap(trigger: str, effect: TrapEffect, *, chance: int = 6, resets: bool = Tr
     return TrapSpec(kind="room", trigger=trigger, chance_in_six=chance, resets=resets, effect=effect)
 
 
-def level(number: int = 1, *, a: TrapSpec | None = None, b: TrapSpec | None = None, entrance=(0, 0), transitions=()):
+def level(
+    number: int = 1,
+    *,
+    a: TrapSpec | None = None,
+    b: TrapSpec | None = None,
+    entrance=(0, 0),
+    transitions=(),
+    door=False,
+):
     edges = {edge_key((x, 0), EAST): Edge(kind=EdgeKind.OPEN) for x in range(3)}
+    if door:
+        edges[edge_key((1, 0), EAST)] = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
     areas = (AreaSpec(id="a", name="A", cells=((1, 0),), trap=a), AreaSpec(id="b", name="B", cells=((2, 0),), trap=b))
     return LevelSpec(
         number=number,
@@ -228,3 +239,17 @@ def test_a_quest_reward_that_places_the_party_in_the_area_that_completes_it_ends
     assert walked.accepted
     assert position(session) == (1, (1, 0))
     reloads(session)
+
+
+def test_a_door_trap_whose_chute_lands_on_the_cell_the_party_left_stops_the_other_door_trap():
+    """The far side's trap rolls first, and its chute takes the party away from the door even onto the same cell."""
+    session = session_for(
+        level(a=trap("open", chute_to(3), resets=False), b=trap("open", chute_to(1), resets=False), door=True)
+    )
+    assert session.execute(EnterDungeon(dungeon_id="d")).accepted
+    assert session.execute(MoveParty(direction=EAST)).accepted
+    opened = session.execute(OpenDoor(direction=EAST))
+    assert opened.accepted
+    assert spring_rolls(opened) == 1
+    assert codes(opened).count("exploration.trap.sprung") == 1
+    assert position(session) == (1, (1, 0))
