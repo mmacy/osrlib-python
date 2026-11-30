@@ -192,7 +192,18 @@ from collections.abc import Mapping
 from functools import cache
 from typing import Annotated, ClassVar, Literal, Self, Union
 
-from pydantic import ConfigDict, Field, StrictInt, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    GetJsonSchemaHandler,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core.character import Character
@@ -212,6 +223,7 @@ from osrlib.errors import ContentValidationError
 __all__ = [
     "ALL_COMMAND_CLASSES",
     "CONSEQUENCE_COMMAND_CLASSES",
+    "REFEREE_CONDITIONS",
     "ActivateQuest",
     "AddJournalEntry",
     "AddMember",
@@ -4786,32 +4798,45 @@ class HealMember(Command):
         return self
 
 
-_REFEREE_CONDITIONS: frozenset[Condition] = frozenset(
-    {
-        Condition.PARALYSED,
-        Condition.ASLEEP,
-        Condition.BLIND,
-        Condition.CHARMED,
-        Condition.PETRIFIED,
-        Condition.DISEASED,
-        Condition.LYCANTHROPY_INCUBATION,
-        Condition.POISONED,
-        Condition.SILENCED,
-        Condition.ENTANGLED,
-        Condition.AFRAID,
-        Condition.FEEBLEMINDED,
-        Condition.INVISIBLE,
-        Condition.WEAKENED,
-    }
+REFEREE_CONDITIONS: tuple[Condition, ...] = (
+    Condition.PARALYSED,
+    Condition.ASLEEP,
+    Condition.BLIND,
+    Condition.CHARMED,
+    Condition.PETRIFIED,
+    Condition.DISEASED,
+    Condition.LYCANTHROPY_INCUBATION,
+    Condition.POISONED,
+    Condition.SILENCED,
+    Condition.ENTANGLED,
+    Condition.AFRAID,
+    Condition.FEEBLEMINDED,
+    Condition.INVISIBLE,
+    Condition.WEAKENED,
 )
-"""The conditions a referee can set on a member with `SetMemberCondition` and clear with `ClearMemberCondition`."""
+"""The conditions a referee can set on a member with [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition]
+and clear with [`ClearMemberCondition`][osrlib.crawl.commands.ClearMemberCondition], in the order
+[`Condition`][osrlib.core.effects.Condition] declares them.
+
+Read it to build a referee's condition menu. Constructing either command with a condition that isn't here fails
+validation, and the JSON Schema of each command's `condition` field lists these values and no others, so a client
+that builds its form from the schema gets the same list. `SetMemberCondition`'s summary says what each one does to a
+member, and why a referee can't set the others."""
 
 
 def _settable_condition(value: Condition) -> Condition:
-    if value not in _REFEREE_CONDITIONS:
-        allowed = ", ".join(sorted(condition.value for condition in _REFEREE_CONDITIONS))
+    if value not in REFEREE_CONDITIONS:
+        allowed = ", ".join(sorted(condition.value for condition in REFEREE_CONDITIONS))
         raise ValueError(f"a referee can't set {value.value!r} by hand; the conditions a referee sets are {allowed}")
     return value
+
+
+def _list_referee_conditions(json_schema: JsonSchemaValue, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+    """Make a condition command's `condition` property list `REFEREE_CONDITIONS` alone, in place of every condition."""
+    prop = handler.resolve_ref_schema(json_schema)["properties"]["condition"]
+    prop.pop("$ref", None)
+    prop.update(type="string", enum=[condition.value for condition in REFEREE_CONDITIONS])
+    return json_schema
 
 
 class SetMemberCondition(Command):
@@ -4893,11 +4918,16 @@ class SetMemberCondition(Command):
     character_id: str
     """The member who gains the condition, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
     condition: Condition
-    """The condition to set. The command's summary lists the conditions a referee can set, and constructing the
-    command with any other fails validation."""
+    """The condition to set, one of [`REFEREE_CONDITIONS`][osrlib.crawl.commands.REFEREE_CONDITIONS]. The command's
+    summary says what each one does, and constructing the command with any other condition fails validation."""
     rounds: int | None = Field(default=None, ge=1, le=241_920)
     """How long the condition lasts, in rounds, from 1 to 241,920 (28 days), or `None`, the default, for as long as
     the referee's effect runs. A turn is 60 rounds and a day 8,640."""
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler, /) -> JsonSchemaValue:
+        """Return the command's JSON Schema, whose `condition` lists only the conditions a referee can set."""
+        return _list_referee_conditions(super().__get_pydantic_json_schema__(schema, handler), handler)
 
     @field_validator("condition")
     @classmethod
@@ -4939,8 +4969,13 @@ class ClearMemberCondition(Command):
     character_id: str
     """The member whose condition ends, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]."""
     condition: Condition
-    """The condition to end. It's one that `SetMemberCondition` can set, and constructing the command with any other
-    fails validation."""
+    """The condition to end, one of [`REFEREE_CONDITIONS`][osrlib.crawl.commands.REFEREE_CONDITIONS], the conditions
+    `SetMemberCondition` can set. Constructing the command with any other condition fails validation."""
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler, /) -> JsonSchemaValue:
+        """Return the command's JSON Schema, whose `condition` lists only the conditions a referee can set."""
+        return _list_referee_conditions(super().__get_pydantic_json_schema__(schema, handler), handler)
 
     @field_validator("condition")
     @classmethod
