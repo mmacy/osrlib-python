@@ -549,6 +549,18 @@ def test_a_save_whose_belief_names_no_trap_or_holds_another_value_is_refused():
         load_game(document)
 
 
+def test_a_save_that_holds_a_belief_about_a_trap_the_party_never_knew_of_is_refused():
+    """A referee's ruling on a trap the party doesn't know of puts it in `unnoticed_traps` and leaves no belief."""
+    session = yard(pit=room_trap("enter", 1))
+    session.execute(unseen(area="pit", state="disarmed"))
+    assert session.dungeon_state.unnoticed_traps == [PIT] and session.dungeon_state.trap_beliefs == {}
+    document = json.loads(json.dumps(save_game(session)))
+    load_game(document)
+    document["payload"]["dungeon_state"]["trap_beliefs"] = {PIT: "found"}
+    with pytest.raises(ContentValidationError, match="trap_beliefs key 'yard:1:pit' names a trap in unnoticed_traps"):
+        load_game(document)
+
+
 # Pairs of worlds.
 
 MOVES = (EAST, WEST, NORTH, SOUTH)

@@ -637,7 +637,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             cache whose `cell_ref` names no cell, a generated cache whose `lair_area_ref` doesn't fit
             its `origin` and its cell, a drop pile keyed by a cell reference that names no cell, or a
             `trap_beliefs` entry keyed by a reference that names no trapped area or cache. The
-            message identifies each such entry and its reference. It's raised too for a save whose
+            message identifies each such entry and its reference. It's raised for a `trap_beliefs`
+            entry about a trap in `unnoticed_traps`, which the party never knew of. It's raised too for a save whose
             `mode` is `encounter` with no open encounter, or `battle` without both an open encounter
             and an open battle, and for one whose `mode` is `exploring`, `encounter`, or `battle`
             while the party's location is the town. It's raised for a save in which an encounter

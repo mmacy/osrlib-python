@@ -136,6 +136,9 @@ def _dungeon_state_reference_problems(session) -> list[str]:
     for ref in state.trap_beliefs:
         if ref not in trapped:
             problems.append(f"trap_beliefs key {ref!r} names no trap of the adventure")
+        elif ref in state.unnoticed_traps:
+            # A trap in unnoticed_traps is one the party never knew of, so the party can believe nothing about it.
+            problems.append(f"trap_beliefs key {ref!r} names a trap in unnoticed_traps, which the party never knew of")
     if state.entry_checked_area is not None and _area_at_ref(session, state.entry_checked_area) is None:
         problems.append(f"entry_checked_area {state.entry_checked_area!r} names no area of the adventure")
     if state.entry_found_away is not None and state.entry_found_away != state.entry_checked_area:
