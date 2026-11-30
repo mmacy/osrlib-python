@@ -530,22 +530,39 @@ def _group_kind(session, group) -> tuple[str | None, tuple[str, ...]]:
     return family_id, categories
 
 
-def _with_turning_groups(session, events: list[Event], candidates: list) -> list[Event]:
-    """Fill each turning outcome's `group_ids`, and set its `family_id` to what the player view shows for them.
+def _shown_families(session) -> dict[str, str | None]:
+    """Return the family the player view shows for each group of the open encounter, keyed by group id.
+
+    A command that can kill creatures takes this before it resolves, so the events it emits before a
+    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] name each group as it appeared (see
+    `_group_kind`). The call reads state and takes no draw.
+    """
+    state = session.encounter
+    if state is None:
+        return {}
+    return {group.id: _group_kind(session, group)[0] for group in state.groups}
+
+
+def _with_turning_groups(
+    session, events: list[Event], candidates: list, families: dict[str, str | None]
+) -> list[Event]:
+    """Fill each turning outcome's `group_ids`, and set its `family_id` to what the player view showed for them.
 
     The kernel's `turn_undead` knows each kind's template and not the groups, so the session adds them where it
     emits the event. An outcome's groups are the encounter's groups, in order, that had a creature of that kind among
-    the `candidates` the turning reached. Its family is the family `_group_kind` gives every one of those groups, or
-    `None` when they show different families.
+    the `candidates` the turning reached. Its family is the family every one of those groups showed before the
+    turning, from `families` (see `_shown_families`), or `None` when they showed different families. A turning that
+    destroys disguised undead ends their disguise, and the `MonsterRevealedEvent` comes after this event, so the
+    outcome names the family the players saw until then.
     """
     state = session.encounter
     if state is None:
         return events
     reached = {candidate.id for candidate in candidates}
-    shown: list[Event] = []
+    filled: list[Event] = []
     for event in events:
         if not isinstance(event, UndeadTurnedEvent):
-            shown.append(event)
+            filled.append(event)
             continue
         outcomes = []
         for outcome in event.types:
@@ -559,13 +576,13 @@ def _with_turning_groups(session, events: list[Event], candidates: list) -> list
                     for monster_id in group.monster_ids
                 )
             ]
-            families = {_group_kind(session, group)[0] for group in groups}
-            family_id = families.pop() if len(families) == 1 else None
+            shown = {families.get(group.id) for group in groups}
+            family_id = shown.pop() if len(shown) == 1 else None
             outcomes.append(
                 outcome.model_copy(update={"group_ids": tuple(group.id for group in groups), "family_id": family_id})
             )
-        shown.append(event.model_copy(update={"types": tuple(outcomes)}))
-    return shown
+        filled.append(event.model_copy(update={"types": tuple(outcomes)}))
+    return filled
 
 
 def _plural_of(session, label: str, instances: list) -> str:
@@ -1369,6 +1386,7 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
     # A wand fired in an earlier encounter round can leave a dead monster in a group, and a dead
     # monster isn't present to be turned.
     candidates = battle_module._turning_candidates(session)
+    families = _shown_families(session)
     result = turn_undead(
         member,
         definition,
@@ -1379,7 +1397,7 @@ def _handle_turn_undead(session, command: TurnUndead) -> tuple[list[Rejection], 
         registry=session.registry(),
         stream=session.streams.get(MAGIC_STREAM),
     )
-    events = _with_turning_groups(session, list(result.events), candidates)
+    events = _with_turning_groups(session, list(result.events), candidates, families)
     neutralized = all(
         has_condition(monster, Condition.DEAD) or has_condition(monster, Condition.TURNED) for monster in candidates
     )

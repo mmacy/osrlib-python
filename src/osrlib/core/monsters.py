@@ -1399,15 +1399,15 @@ class MonsterTemplate(_Model):
     [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and
     [`categories`][osrlib.crawl.views.EncounterGroupView.categories] of its group, and the `family_id` of the events
     that report its group. The rules still act on this template: its Hit Dice, its attacks, its saving throws, and
-    its own `categories`, which spells, turning, and wards read. So what the players see happen, such as a *sleep* that
-    doesn't take or a bite where a goblin would swing a weapon, can still give the creature away, as it can at a
-    table.
+    its own `categories`, which spells, turning, and wards read, and how it behaves, such as `always_attacks`. So what
+    the players see happen, such as a *sleep* that doesn't take, a bite where a goblin would swing a weapon, or a
+    zombie that attacks on sight where goblins would roll a reaction, can still give the creature away, as it can at
+    a table.
 
     The disguise ends when the creature dies, because the OSE SRD's Doppelgänger page says "Reversion: If killed,
     reverts to its original form." Death is the only end the session applies. From the creature's death on, the
     players see this template's own names, family, and categories, and a
-    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] reports it at the moment it dies. A
-    referee who rules that the party has seen through a disguise has no command to end it before that.
+    [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] reports it at the moment it dies.
 
     The id names a template of the session's catalog, built in or bundled in
     [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters]. An adventure whose template names an id that

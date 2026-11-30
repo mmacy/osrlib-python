@@ -513,9 +513,9 @@ def _unidentified_read_rejections(session, member, target_refs, *, in_battle: bo
 
     This checks only what the players know, and nothing that depends on what the scroll is or holds: each target the
     read names has to be a target a spell can name (see `_party_members._named_spell_target`). The member's ability to
-    act, the light to read by, and the scroll being carried are checked before this. Every kind of scroll takes the
-    same check, so the answer is the same for a spell scroll, a cursed scroll, a protection scroll, and a map. The
-    call reads state and takes no draw.
+    act, the scroll being carried, and the checks of `_scroll_read_rejections` come before this. Every kind of scroll
+    takes the same check, so the answer is the same for a spell scroll, a cursed scroll, a protection scroll, and a
+    map. The call reads state and takes no draw.
     """
     for target_ref in target_refs:
         _, _, refused = _named_spell_target(session, target_ref, in_battle=in_battle, caster_id=member.id)
@@ -525,11 +525,12 @@ def _unidentified_read_rejections(session, member, target_refs, *, in_battle: bo
 
 
 def _unknown_scroll_outcome(session, member, instance: MagicItemInstance, code: str) -> list[Event]:
-    """Report a read of an unidentified spell scroll that casts nothing and spends nothing.
+    """Report a read of an unidentified scroll that casts or conjures nothing and spends nothing.
 
-    `items.scroll.misread` is for a reader whose class can use the scroll: they've read it and learned what's on it,
-    so the scroll is identified first. `items.scroll.unusable` is for a reader whose class can't, who sees only
-    script of a kind they can't use, so the scroll stays unidentified.
+    `items.scroll.misread` is for a reader who has read the scroll and learned what's on it without putting it to
+    work: a reader of a spell scroll whose cast can't take the read. The scroll is identified first.
+    `items.scroll.unusable` is for a reader of a spell scroll whose class can't use it, who sees only script of a kind
+    they can't use, so the scroll stays unidentified.
     """
     events: list[Event] = []
     if code == "items.scroll.misread":
@@ -547,8 +548,8 @@ def _read_unidentified_scroll(session, member, instance: MagicItemInstance, comm
 
     The SRD's Magic Items page says "The most common way of identifying magic items is by trial and error", and a
     refusal costs nothing, so a refusal that depended on the scroll's spells would let a player learn them for
-    free. `_use_scroll` has refused the read already for the facts `_unidentified_read_rejections` checks, and every
-    other read is accepted and takes the round a read takes:
+    free. `_use_scroll` has refused the read already for the facts `_scroll_read_rejections` and
+    `_unidentified_read_rejections` check, and every other read is accepted and takes the round a read takes:
 
     - A reader whose class can't use the scroll casts nothing and spends nothing, and the scroll stays unidentified,
       with `items.scroll.unusable`.
@@ -568,15 +569,63 @@ def _read_unidentified_scroll(session, member, instance: MagicItemInstance, comm
     return [], events
 
 
-def _use_scroll(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
+def _is_spell_scroll(template) -> bool:
+    """Whether a scroll template is a spell scroll, whose reads cast the spells on it.
+
+    The cursed scroll, the protection scrolls, and the treasure maps aren't: a read of one of them resolves in
+    `_read_scroll_without_spells`.
+    """
+    return not template.cursed and template.effect is None and "spell_count" in template.params
+
+
+def _scroll_read_rejections(session, member, instance: MagicItemInstance, template) -> list[Rejection]:
+    """Return why a member can't read a scroll now, from facts the player view shows, or `[]`.
+
+    `UseItem` and a battle's `use_item` declaration both make these checks, after the member's ability to act and
+    the scroll being carried, and in this order:
+
+    1. `exploration.action.requires_light` when the party has no light. Infravision doesn't suffice.
+    2. `items.scroll.spent` for a spell scroll with no spells left. Play removes a spent scroll, so only a save made
+       elsewhere holds one.
+
+    Every answer rests on the party's light or what the view lists of the scroll, so it's the same for every scroll
+    the players can't tell apart. The call reads state and takes no draw.
+    """
     light_rejections = _requires_light(session, member, infravision_suffices=False)
     if light_rejections:
-        return light_rejections, []
-    if not instance.identified:
+        return light_rejections
+    if _is_spell_scroll(template) and not _scroll_spells(instance):
+        return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
+    return []
+
+
+def _use_scroll(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
+    """Read a scroll as `UseItem` does, outside a battle, or say why it can't be read.
+
+    The checks of `_scroll_read_rejections` come first. A scroll the party hasn't identified then takes the check of
+    the targets the read names (see `_unidentified_read_rejections`), and nothing else is refused for it. A spell
+    scroll is read by `_read_spell_scroll` or `_read_unidentified_scroll`, and any other scroll by
+    `_read_scroll_without_spells`, which refuses nothing. A battle's `use_item` declaration makes its own checks
+    and calls the readers itself.
+    """
+    rejections = _scroll_read_rejections(session, member, instance, template)
+    if not rejections and not instance.identified:
         target_refs = command.targets or ((command.target_id,) if command.target_id else ())
         rejections = _unidentified_read_rejections(session, member, target_refs, in_battle=False)
-        if rejections:
-            return rejections, []
+    if rejections:
+        return rejections, []
+    if _is_spell_scroll(template):
+        if not instance.identified:
+            return _read_unidentified_scroll(session, member, instance, command)
+        return _read_spell_scroll(session, member, instance, command)
+    return [], _read_scroll_without_spells(session, member, instance, template)
+
+
+def _read_scroll_without_spells(session, member, instance: MagicItemInstance, template) -> list[Event]:
+    """Read a cursed scroll, a protection scroll, or a treasure map whose checks have passed, and return the events.
+
+    `UseItem` and a battle's `use_item` declaration call it once their checks have passed, and it refuses nothing.
+    """
     events: list[Event] = []
     if template.cursed:
         # Looking at a cursed scroll curses the reader, whatever their class.
@@ -627,7 +676,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
                 slow, member.id, clock=session.clock, allocator=session.allocator, registry=session.registry()
             )
             events.extend(attach_events)
-        return [], events
+        return events
     if template.effect is not None and template.effect.kind == "ward":
         stream = session.streams.get(MAGIC_STREAM)
         _remove_instance(member, instance)
@@ -659,14 +708,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
             ward, member.id, clock=session.clock, allocator=session.allocator, registry=session.registry()
         )
         events.extend(attach_events)
-        return [], events
-    if "spell_count" in template.params:
-        remaining = _scroll_spells(instance)
-        if not remaining:
-            return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})], []
-        if not instance.identified:
-            return _read_unidentified_scroll(session, member, instance, command)
-        return _read_spell_scroll(session, member, instance, command)
+        return events
     # The engine resolves no other scroll, like protection from magic or a treasure
     # map. Reading one is allowed, and the event includes its `manual` text for the
     # game to narrate.
@@ -681,7 +723,7 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
             manual=template.manual,
         )
     )
-    return [], events
+    return events
 
 
 def _device_area_events(session, member, instance: MagicItemInstance, template, group) -> list:

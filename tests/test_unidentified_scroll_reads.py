@@ -6,7 +6,7 @@ wasn't on it (`items.scroll.no_such_spell`), a mode or a target count its spell 
 and a reader of the wrong class (`items.scroll.wrong_caster`) where a cursed or a protection scroll was read. A player
 could learn a scroll's kind, its list, and its spells by trying guesses for free.
 
-Now a read of an unidentified scroll is refused only for the reader's light, the reader's ability to cast, and
+Now a read of an unidentified scroll is refused only for the reader's light, the reader's ability to act, and
 targets that name nothing, and every other read is accepted and takes the read's round. A spell scroll that the
 reader's class can't use reports `items.scroll.unusable` and stays unidentified. A read the cast can't accept
 reports `items.scroll.misread`, casts nothing, spends nothing, and identifies the scroll.

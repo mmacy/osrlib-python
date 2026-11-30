@@ -111,6 +111,37 @@ def test_a_content_packs_bundled_monster_with_an_unknown_treasure_letter_is_a_fi
     assert "pack_hoarder" in findings[0].message
 
 
+@pytest.mark.parametrize(
+    ("appears_as", "message"),
+    [
+        ("no_such_monster", "appears as unknown monster 'no_such_monster'"),
+        ("pack_shifter", "appears as itself"),
+        ("pack_masked", "appears as 'pack_masked', which is disguised as 'goblin' itself"),
+    ],
+)
+def test_a_content_packs_bundled_monster_with_a_disguise_play_cant_show_is_a_finding(appears_as, message):
+    """The pack gets a finding for each fault that refuses an adventure when it loads."""
+    doppelganger = load_monsters().get("doppelganger")
+    masked = doppelganger.model_copy(update={"id": "pack_masked", "appears_as": "goblin"})
+    shifter = doppelganger.model_copy(update={"id": "pack_shifter", "appears_as": appears_as})
+    entry = ContentPackEntry(id="vault", name="Vault")
+    findings = validate_content_pack(pack_with(entry, monsters=(masked, shifter)), load_monsters(), load_equipment())
+
+    assert [(finding.code, finding.entry_id, finding.params) for finding in findings] == [
+        ("pack.monster.invalid_disguise", None, {"monster": "pack_shifter", "appears_as": appears_as})
+    ]
+    assert message in findings[0].message
+
+
+def test_a_content_packs_disguise_that_names_a_bundled_monster_passes():
+    doppelganger = load_monsters().get("doppelganger")
+    villager = load_monsters().get("normal_human").model_copy(update={"id": "pack_villager"})
+    shifter = doppelganger.model_copy(update={"id": "pack_shifter", "appears_as": "pack_villager"})
+    entry = ContentPackEntry(id="vault", name="Vault")
+
+    assert validate_content_pack(pack_with(entry, monsters=(villager, shifter)), load_monsters(), load_equipment()) == ()
+
+
 # ---------------------------------------------------------------------- a trap's chute (item 3)
 
 

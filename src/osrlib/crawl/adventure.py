@@ -1079,17 +1079,28 @@ def _validate_disguises(monsters: MonsterCatalog, errors: list[str]) -> None:
     """
     ids = {template.id: template for template in monsters.monsters}
     for template in monsters.monsters:
-        if template.appears_as is None:
-            continue
-        shown = ids.get(template.appears_as)
-        if template.appears_as == template.id:
-            errors.append(f"monster {template.id!r} appears as itself")
-        elif shown is None:
-            errors.append(f"monster {template.id!r} appears as unknown monster {template.appears_as!r}")
-        elif shown.appears_as is not None:
-            errors.append(
-                f"monster {template.id!r} appears as {shown.id!r}, which is disguised as {shown.appears_as!r} itself"
-            )
+        problem = _disguise_problem(template, ids)
+        if problem is not None:
+            errors.append(problem)
+
+
+def _disguise_problem(template: MonsterTemplate, ids: Mapping[str, MonsterTemplate]) -> str | None:
+    """Return why a template's `appears_as` can't be shown, or `None` when it can or the template isn't disguised.
+
+    `ids` maps each template id of the catalog the disguise is looked up in to its template. A disguise has to name
+    another template there that isn't disguised itself. `validate_adventure` checks an adventure's templates with this,
+    and `load_game` checks the template stored in each saved monster.
+    """
+    if template.appears_as is None:
+        return None
+    shown = ids.get(template.appears_as)
+    if template.appears_as == template.id:
+        return f"monster {template.id!r} appears as itself"
+    if shown is None:
+        return f"monster {template.id!r} appears as unknown monster {template.appears_as!r}"
+    if shown.appears_as is not None:
+        return f"monster {template.id!r} appears as {shown.id!r}, which is disguised as {shown.appears_as!r} itself"
+    return None
 
 
 def _validate_entrance(level: LevelSpec, owner: str, errors: list[str]) -> None:

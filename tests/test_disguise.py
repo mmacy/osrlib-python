@@ -10,7 +10,9 @@ They can't share a dice stream once the fight starts, because the disguised crea
 points when it spawns, so they compare what the players are shown before they act: the whole player view in the
 encounter and in the battle, lit and in the dark, before and after a save and a load, and the candidate judgements
 of every member's attack and spells at every creature. What the players see happen once they act, such as a charm
-that doesn't take or a turning that does, can give the creature away, as it can at a table.
+that doesn't take or a turning that does, can give the creature away, as it can at a table. So can how a creature
+behaves, which a disguise doesn't hide: a zombie disguised as a goblin still attacks on sight, so its encounter opens
+with a stance real goblins would roll for. The pairs here behave alike.
 """
 
 import json
@@ -52,6 +54,19 @@ WIGHT = MonsterTemplate.model_validate(
 )
 """A wight the players see as a bandit."""
 
+GHOULISH = MonsterTemplate.model_validate(
+    {
+        **MONSTERS.get("goblin").model_dump(),
+        "id": "ghoulish",
+        "family_id": "ghoulish",
+        "display_name": "ghoulish",
+        "display_name_plural": "ghoulishes",
+        "categories": ("undead",),
+        "appears_as": "goblin",
+    }
+)
+"""An undead creature of 1 Hit Die the players see as a goblin, which a cleric's turning destroys."""
+
 ROSTER = (pf.HILD, pf.WREN, pf.TAM)
 SPELLS = {"Wren": ("sleep", "charm_person"), "Tam": ()}
 LEVELS = {"Tam": 3}
@@ -62,12 +77,12 @@ def adventure(*templates: MonsterTemplate) -> Adventure:
     return Adventure.model_validate({**base.model_dump(), "monsters": tuple(t.model_dump() for t in templates)})
 
 
-ADVENTURE = adventure(DOPPELGANGER, WIGHT)
+ADVENTURE = adventure(DOPPELGANGER, WIGHT, GHOULISH)
 
 
-def world(template_id: str, *, seed: int = 1, light: bool = True, engage: bool = True, count: int = 2):
+def world(template_id: str, *, seed: int = 1, light: bool = True, engage: bool = True, count: int = 2, levels=LEVELS):
     """The party in the corridor with `count` of `template_id` spawned 20' away, aware of each other."""
-    game = pf.session(seed, ROSTER, spells=SPELLS, levels=LEVELS, light=light, adventure=ADVENTURE)
+    game = pf.session(seed, ROSTER, spells=SPELLS, levels=levels, light=light, adventure=ADVENTURE)
     spawned = game.execute(
         SpawnMonsters(template_id=template_id, count_fixed=count, distance_feet=20, aware=True, party_aware=True)
     )
@@ -147,6 +162,36 @@ def test_a_turning_still_acts_on_the_true_creature():
         (turning,) = [copy for copy in player_events_of(result) if copy.event_type == "undead_turned"]
         reached[template_id] = [(outcome.family_id, outcome.outcome != "unaffected") for outcome in turning.types]
     assert reached == {"bandit": [("bandit", False)], "pale_bandit": [("bandit", True)]}
+
+
+@pytest.mark.parametrize("engage", [False, True])
+def test_a_turning_that_destroys_disguised_undead_names_them_as_they_appeared(engage):
+    """Every event before the reveal shows the disguise, the turning's outcome among them, as the
+    `MonsterRevealedEvent` docstring says. The reveal names the true family after it. A 5th-level cleric destroys
+    undead of 1 Hit Die."""
+    game = world("ghoulish", engage=engage, levels={"Tam": 5})
+    tam = pf.named(game, "Tam")
+    if engage:
+        result = game.execute(
+            ResolveBattleRound(
+                declarations=tuple(
+                    BattleDeclaration(character_id=member.id, action="turn_undead" if member.id == tam else "hold")
+                    for member in game.party.living_members()
+                )
+            )
+        )
+    else:
+        result = game.execute(TurnUndead(character_id=tam))
+    assert result.accepted, result.rejections
+
+    copies = player_events_of(result)
+    (turning,) = [copy for copy in copies if copy.event_type == "undead_turned"]
+    assert [(outcome.family_id, outcome.outcome) for outcome in turning.types] == [("goblin", "destroy")]
+    first_reveal = next(index for index, copy in enumerate(copies) if isinstance(copy, MonsterRevealedEvent))
+    assert copies.index(turning) < first_reveal
+    before = [copy for copy in copies[:first_reveal] if getattr(copy, "family_id", None) is not None]
+    assert {copy.family_id for copy in before} <= {"goblin"}
+    assert {copy.family_id for copy in copies if isinstance(copy, MonsterRevealedEvent)} == {"ghoulish"}
 
 
 def test_the_disguise_ends_when_the_creature_dies():
@@ -270,3 +315,26 @@ def test_a_save_from_2_18_0_loads_with_no_disguise_ended():
         False,
     ]
     assert group_view(game).family_id == "goblin"
+
+
+@pytest.mark.parametrize(
+    ("appears_as", "message"),
+    [
+        ("no_such_monster", "appears as unknown monster 'no_such_monster'"),
+        ("goblin_doppelganger", "appears as itself"),
+        ("pale_bandit", "appears as 'pale_bandit', which is disguised as 'bandit' itself"),
+    ],
+)
+def test_a_save_whose_monster_breaks_the_disguise_rules_is_refused(appears_as, message):
+    """The template stored in a saved monster is checked as the adventure's templates are."""
+    document = save_game(world("goblin_doppelganger", count=1))
+    document["payload"]["monsters"][0]["template"]["appears_as"] = appears_as
+
+    with pytest.raises(ContentValidationError, match=message):
+        load_game(document)
+
+
+def test_a_save_whose_monsters_keep_the_disguise_rules_loads():
+    game = world("goblin_doppelganger", count=1)
+
+    assert group_view(load_game(save_game(game))).family_id == "goblin"

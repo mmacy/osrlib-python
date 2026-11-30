@@ -2380,7 +2380,7 @@ class UseItem(Command):
 
     A scroll the party hasn't identified is named "scroll" in the view, which lists none of its
     spells. A read of one is refused only for what the players know: the member's ability to act,
-    the light, the scroll being carried, and each target in `targets` naming something a spell can
+    the scroll being carried, the light, and each target in `targets` naming something a spell can
     name (`magic.cast.unknown_target`, or `magic.cast.invisible_target` for an invisible monster or
     NPC adventurer of the open encounter). Every other read is accepted and takes the round,
     whatever kind of scroll it is. A cursed scroll, a protection scroll, and a treasure map work as
@@ -2414,8 +2414,9 @@ class UseItem(Command):
         - Potions: `items.use.target_not_allowed` when `target_id` isn't a party member's
           id, and `items.use.target_cannot_drink` when it's the id of a member who is dead or
           turned to stone. A member who is asleep or paralysed can be given a potion to drink.
-        - Scrolls: `exploration.action.requires_light` (reading needs light, and
-          infravision isn't enough). For an identified scroll, `items.scroll.spent`, `items.scroll.wrong_caster`,
+        - Scrolls: `exploration.action.requires_light` (reading needs light, and infravision isn't enough), then
+          `items.scroll.spent` (a spell scroll with no spells left, which only a save made elsewhere holds). For an
+          identified spell scroll, `items.scroll.wrong_caster`,
           `items.scroll.no_such_spell`, and `items.scroll.unknown_spell` (the session's spell
           catalog doesn't have the spell, or no built-in class casts it, so it has no
           [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level] to resolve at), in

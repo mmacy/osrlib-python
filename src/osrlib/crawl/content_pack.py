@@ -86,7 +86,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from osrlib.core.frozen import _Model
 from osrlib.core.items import EquipmentCatalog
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
-from osrlib.crawl.adventure import _unknown_treasure_types
+from osrlib.crawl.adventure import _disguise_problem, _unknown_treasure_types
 from osrlib.crawl.dungeon import AreaTreasureSpec, FeatureSpec, KeyedEncounter, TrapSpec, WanderingSpec
 from osrlib.data import load_magic_items
 from osrlib.errors import ContentValidationError
@@ -379,6 +379,8 @@ class PackFinding(_Model):
     - `pack.treasure.unknown_type`: `treasure_type`, the letter that isn't a treasure type.
     - `pack.monster.unknown_treasure_type`: `monster`, the bundled monster's id, and `treasure_type`,
       the letter that isn't a treasure type.
+    - `pack.monster.invalid_disguise`: `monster`, the bundled monster's id, and `appears_as`, the id its
+      [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] names.
 
     Attributes:
         code: What kind of gap this is.
@@ -407,7 +409,10 @@ class PackFinding(_Model):
       `magic_items`, has an id the magic-item catalog doesn't have.
     - `pack.treasure.unknown_type`: an entry's `treasure` has a letter that isn't a treasure type.
     - `pack.monster.unknown_treasure_type`: a bundled monster's `treasure` has a letter that isn't a
-      treasure type. The finding's `entry_id` is `None`."""
+      treasure type. The finding's `entry_id` is `None`.
+    - `pack.monster.invalid_disguise`: a bundled monster's `appears_as` names no template of `monsters`
+      combined with the pack's monsters, the monster's own id, or a template that is disguised itself. An
+      adventure with such a template is refused when it loads. The finding's `entry_id` is `None`."""
     message: str
     """The details in English: which entry or section, which feature, and which id. It's written for
     a person reading a list of findings. In your code, read `params` instead."""
@@ -448,7 +453,10 @@ def validate_content_pack(
     magic-item catalog, which it loads itself with [`load_magic_items`][osrlib.data.load_magic_items]
     because packs bundle no magic items. It doesn't check the spells a placed scroll states, because the
     adventure you apply the pack to can bundle spells. It checks each treasure type letter in an entry's
-    `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`.
+    `treasure` and in a bundled monster's `treasure` against the treasure types, `A` to `V`. It checks each
+    bundled monster's [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] as
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] does, against `monsters` combined with the
+    pack's monsters.
 
     It never raises for a gap. A dangling reference is as allowed in a pack as in an adventure you're
     still writing, so the gaps come back as data.
@@ -497,6 +505,18 @@ def validate_content_pack(
                     code="pack.monster.unknown_treasure_type",
                     message=f"bundled monster {template.id!r} has unknown treasure type {letter!r}",
                     params={"monster": template.id, "treasure_type": letter},
+                )
+            )
+    shown_catalog = {template.id: template for template in monsters.monsters}
+    shown_catalog.update((template.id, template) for template in pack.monsters)
+    for template in pack.monsters:
+        problem = _disguise_problem(template, shown_catalog)
+        if problem is not None:
+            findings.append(
+                PackFinding(
+                    code="pack.monster.invalid_disguise",
+                    message=f"bundled {problem}",
+                    params={"monster": template.id, "appears_as": template.appears_as or ""},
                 )
             )
 
