@@ -549,7 +549,7 @@
       },
       "params": {
         "direction": "south",
-        "refusal": "The seal-plate is empty; the door does not care that the lock is undone."
+        "refusal": "The seal-plate is empty, and the door won't open without the seal."
       }
     },
     {
