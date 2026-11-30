@@ -749,3 +749,35 @@ class TestAreaFireAndTheTrollsFear:
 
         assert any("acid" in event.keys for event in _dealt(events)), "precondition: the acid landed"
         assert _morale_scores(events) and set(_morale_scores(events)) == {8}
+
+
+class TestASwordLightInAHostileSave:
+    @pytest.mark.parametrize("value", [7, [1, 2], True])
+    def test_a_light_that_names_its_sword_by_no_string_is_refused_when_it_loads(self, value):
+        """A light no command could reach would burn on for good, so the save is refused, as a bad radius is."""
+        from osrlib.errors import ContentValidationError
+
+        document = json.loads(SAVE_2_18_0.read_text(encoding="utf-8"))
+        (effect,) = [
+            effect
+            for effect in document["payload"]["ledger"]["effects"]
+            if effect["definition"]["params"].get("source") == "sword"
+        ]
+        effect["definition"]["params"]["instance_id"] = value
+
+        with pytest.raises(ContentValidationError):
+            load_game(document)
+
+    def test_a_string_that_names_no_sword_loads_and_goes_out_on_the_next_command(self):
+        document = json.loads(SAVE_2_18_0.read_text(encoding="utf-8"))
+        (effect,) = [
+            effect
+            for effect in document["payload"]["ledger"]["effects"]
+            if effect["definition"]["params"].get("source") == "sword"
+        ]
+        effect["definition"]["params"]["instance_id"] = "magic-item-bogus"
+        game = load_game(document)
+
+        result = game.execute(UseItem(character_id=named(game, OSRIC[0]), item_id=_sword(game, OSRIC[0]).instance_id))
+
+        assert "exploration.light.extinguished" in [event.code for event in result.events]

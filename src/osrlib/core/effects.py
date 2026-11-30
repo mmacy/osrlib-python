@@ -1193,6 +1193,7 @@ class EffectDefinition(_Model):
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
       `behaviour_table` is a band and an outcome, like `"2-5:attack_caster_group"`.
     - `light` and `continual_light`: `light_radius_feet`, or `radius_feet` when that's absent, is a whole number.
+      On a light whose `source` is `"sword"`, `instance_id`, when present, is a string.
     - `darkness` and `continual_darkness`: `blocks_infravision` is a flag.
     - `infravision`: `range_feet` is a whole number.
     - `protection_ward`: `affected_1_3`, `affected_4_5`, and `affected_6_plus` are whole numbers, `all_affected` is
@@ -1440,8 +1441,20 @@ def _burning_oil_dice(params: Mapping[str, Any]) -> str:
     return _dice_param(params, "dice", "1d8", minimum=0)
 
 
+def _check_light(params: Mapping[str, Any]) -> None:
+    """Check a light's radius, and the sword its `instance_id` names on a sword's light.
+
+    A sword's light has `source` `"sword"`, and the crawl keeps it with the sword whose instance id is its
+    `instance_id`, so that param has to be a string when it's present. A light saved before the session recorded the
+    id has none.
+    """
+    _light_radius_feet(params)
+    if params.get("source") == "sword" and "instance_id" in params and not isinstance(params["instance_id"], str):
+        raise ValueError(f"a sword's light names its sword by a string instance_id, got {params['instance_id']!r}")
+
+
 _EFFECT_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
-    **dict.fromkeys(_LIGHT_EFFECT_KINDS, _light_radius_feet),
+    **dict.fromkeys(_LIGHT_EFFECT_KINDS, _check_light),
     **dict.fromkeys(_DARKNESS_EFFECT_KINDS, _check_darkness),
     "infravision": _infravision_range_feet,
     "protection_ward": _check_protection_ward,
