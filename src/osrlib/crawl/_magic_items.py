@@ -1,6 +1,7 @@
 """Using magic items, and identifying them and attaching the effects of worn ones.
 
 `UseItem` drinks a potion, reads a scroll, activates a rod, staff, or wand, or turns a sword's light on or off. A
+command of another item the party hasn't identified is accepted and does nothing when the item has no such power. A
 battle's item declarations use the same functions, and `EquipItem` and `UnequipItem` attach and release a worn item's
 effects through them.
 """
@@ -822,6 +823,55 @@ def _toggle_sword_light(session, member, instance: MagicItemInstance, template) 
     return [], events
 
 
+def _unidentified_item_answers(instance: MagicItemInstance, template) -> bool:
+    """Whether a use of the item takes the path of an unidentified item that `_use_unidentified_item` resolves.
+
+    That's an item the party hasn't identified whose category has no use of its own: a sword, any other magic
+    weapon, armour or a shield, a ring, or a miscellaneous item. A potion, a scroll, and a rod, staff, or wand have
+    their own uses and their own checks. A command can set off a `light` effect on an item of any of these
+    categories, because an adventure's own magic items can give one to any item, and the player view names such an
+    item only by its category or by the weapon or armour underneath it. So every one of them takes the command alike.
+    """
+    return not instance.identified and template.category not in (
+        MagicItemCategory.POTION,
+        MagicItemCategory.SCROLL,
+        MagicItemCategory.ROD,
+        MagicItemCategory.STAFF,
+        MagicItemCategory.WAND,
+    )
+
+
+def _unknown_item_outcome(session, member, instance: MagicItemInstance) -> list[Event]:
+    """Report a command of an unidentified item that has no power a command sets off.
+
+    Nothing happens, so the item stays unidentified, and the `ItemUsedEvent` at `items.item.unusable` names it by
+    its masked name. The call draws nothing.
+    """
+    return [
+        ItemUsedEvent(
+            code="items.item.unusable",
+            character_id=member.id,
+            instance_id=instance.instance_id,
+            **_item_name_fields([instance]),
+        )
+    ]
+
+
+def _use_unidentified_item(session, member, instance: MagicItemInstance, template) -> list[Event]:
+    """Command an item that `_unidentified_item_answers` accepts, as `UseItem` and a battle's `use_item` do.
+
+    The SRD's Magic Items page says "The most common way of identifying magic items is by trial and error", and a
+    refusal costs nothing, so a refusal that depended on what the item is would tell the players for free whether
+    it has a power a command sets off. Every such command is accepted and takes what a real command takes: the
+    round outside a battle, and the member's action in one. An item whose effect is a `light`, as the Sword +1, Light
+    and the Sword +1, Flaming have, lights and is identified (see `_toggle_sword_light`). Any other item does nothing
+    and stays unidentified (see `_unknown_item_outcome`). Neither draws.
+    """
+    if template.effect is not None and template.effect.kind == "light":
+        return _toggle_sword_light(session, member, instance, template)[1]
+    return _unknown_item_outcome(session, member, instance)
+
+
 def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[Event]]:
     member, rejections = _member_able(session, command.character_id)
     if rejections:
@@ -837,6 +887,8 @@ def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[E
         rejections, events = _use_scroll(session, member, instance, template, command)
     elif template.category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
         rejections, events = _use_device(session, member, instance, template, command)
+    elif _unidentified_item_answers(instance, template):
+        rejections, events = [], _use_unidentified_item(session, member, instance, template)
     elif template.effect is not None and template.effect.kind == "light":
         rejections, events = _toggle_sword_light(session, member, instance, template)
     else:

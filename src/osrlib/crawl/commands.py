@@ -2238,6 +2238,13 @@ class UseItem(Command):
     damage. The light has no duration, stays with the sword when it changes hands, and goes out
     when no member carries the sword.
 
+    The player view names a magic item the party hasn't identified only by its category, or by the
+    weapon or armour underneath it, as in "a sword with a faint aura". So a command of such an item
+    that isn't a potion, a scroll, or a device is accepted whatever the item is, and takes the round.
+    A sword that lights on command is lit and identified. Any other item does nothing, stays unidentified,
+    and reports `items.item.unusable`. Once the item is identified, a command of an item with no use
+    is refused with `items.use.not_usable` at no cost.
+
     A device is a wand, a staff, or a rod. `target_id` is the id of whoever the item is used on:
     the party member who drinks a potion, a creature for a staff of healing's touch, or an
     encounter group for a device that covers an area. When the member reads a scroll with several
@@ -2279,8 +2286,8 @@ class UseItem(Command):
         - `session.command.member_incapacitated` - the member can't act.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
-        - `items.use.not_usable` - the item has no use, or the member's class can't
-          use the device.
+        - `items.use.not_usable` - the item is identified and has no use, or the member's class
+          can't use the device.
 
         By kind of item:
 
@@ -2320,9 +2327,9 @@ class UseItem(Command):
         [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent] for a cursed item,
         the first time the item is used. An
         [`ItemUsedEvent`][osrlib.crawl.events.ItemUsedEvent] records what happened:
-        a potion drunk, potions mixed, a scroll read, a device activated, or a cursed
-        scroll's curse. The events of the item's effect follow: healing, saving throws,
-        damage, effects attached, and a scroll's
+        a potion drunk, potions mixed, a scroll read, a device activated, a cursed
+        scroll's curse, or a command of an unidentified item that did nothing. The events
+        of the item's effect follow: healing, saving throws, damage, effects attached, and a scroll's
         [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], each a separate event. While
         exploring, one round passes. During an encounter, the encounter round's events
         follow instead. During a pursuit, a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent]
@@ -3700,9 +3707,13 @@ class BattleDeclaration(_Model):
     id for a splash weapon thrown at a group, like a flask of oil or a vial of holy water. A
     declaration that names the sword +1, light or the sword +1, flaming gives the sword's command:
     it lights the sword, or puts it out when it burns, in the magic phase, and it's the member's
-    action for the round. A flaming sword that burns deals fire from the next round on. The session refuses any other
-    mundane item, like a torch or a rope, an item the member doesn't carry, or a magic item that
-    can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
+    action for the round. A flaming sword that burns deals fire from the next round on. Any other
+    magic item the party hasn't identified, other than a potion, a scroll, or a device, is accepted
+    too, because the player view doesn't show whether it has a power a command sets off. It takes the
+    member's action, does nothing, stays unidentified, and reports `items.item.unusable`, as
+    [`UseItem`][osrlib.crawl.commands.UseItem] describes. The session refuses any other
+    mundane item, like a torch or a rope, an item the member doesn't carry, or an identified magic
+    item that can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
     the group, so a declaration with no `target_group_id` and an item the member can't throw
     gets this code, not `battle.declaration.unknown_group`. To swing a torch, wield it and
     declare an `attack`.

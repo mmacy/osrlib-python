@@ -4978,6 +4978,9 @@ def _validate_magic_item_declaration(
         if effect_spec is not None and effect_spec.kind == "healing":
             return _healing_touch(session, declaration, member, instance, placement)[1]
         return []
+    if _magic_items._unidentified_item_answers(instance, template):
+        # Any item the party hasn't identified takes the command alike (see `_magic_items._use_unidentified_item`).
+        return []
     if template.effect is not None and template.effect.kind == "light":
         # The command of the Sword +1, Light or the Sword +1, Flaming lights the sword or puts it out.
         return []
@@ -5189,6 +5192,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     (see `_magic_items._left_to_referee`) has the device's `manual` text on that event and resolves nothing else.
     That's a device with no effect the session resolves, and a staff of power or wizardry used with no group. A
     staff's charged strike never comes here, because it's a blow with a slow weapon (see `_resolve_strike`).
+
+    A sword's command lights the sword or puts it out. Any other item the party hasn't identified, other than a
+    potion, a scroll, or a device, does nothing and stays unidentified, with `items.item.unusable` (see
+    `_magic_items._use_unidentified_item`).
     """
     from osrlib.crawl import _magic_items
 
@@ -5236,6 +5243,8 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
                 events.extend(_magic_items._device_area_events(session, member, instance, template, group))
         _magic_items._spend_device_charge(instance, template)
         return events
+    if _magic_items._unidentified_item_answers(instance, template):
+        return _magic_items._use_unidentified_item(session, member, instance, template)
     if template.effect is not None and template.effect.kind == "light":
         return _magic_items._toggle_sword_light(session, member, instance, template)[1]
     return events
@@ -7113,9 +7122,14 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state) -
             events.extend(_resolve_magic_item_use(session, member, declaration, state))
             # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
             events.extend(_split_off_shaken(session))
-            if category not in (MagicItemCategory.POTION, MagicItemCategory.SWORD):
-                # Unleashing a device or scroll is an attack for invisibility's
-                # purposes (see the adaptations register). Drinking is not, and nor is a sword's command.
+            if category in (
+                MagicItemCategory.SCROLL,
+                MagicItemCategory.ROD,
+                MagicItemCategory.STAFF,
+                MagicItemCategory.WAND,
+            ):
+                # Unleashing a device or scroll is an attack for invisibility's purposes (see the adaptations
+                # register). Drinking is not, and nor is the command of a sword or of another item.
                 events.extend(_break_invisibility(session, member))
             acted.add(member.id)
             continue
