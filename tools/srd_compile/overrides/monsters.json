@@ -606,7 +606,7 @@
   },
   {
     "id": "large_herd_animal",
-    "reason": "Size hand-curated: the SRD gives no size statistic, and the herd animal's SRD entry names it 'Large Herd Animal', so osrlib's reading counts it as larger than human-sized.",
+    "reason": "Size hand-curated: the SRD gives no size statistic, and the herd animal's SRD entry calls it 'Large Herd Animal', so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
   },
   {
@@ -621,7 +621,7 @@
   },
   {
     "id": "mastodon",
-    "reason": "Size hand-curated: the SRD gives no size statistic, and the mastodon's SRD entry gives it Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's own measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
+    "reason": "Size hand-curated: the SRD gives no size statistic, and the mastodon's SRD entry gives it Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
   },
   {
@@ -641,7 +641,7 @@
   },
   {
     "id": "normal_rhinoceros",
-    "reason": "Size hand-curated: the SRD gives no size statistic, and the rhinoceros's SRD entry gives every rhinoceros Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's own measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
+    "reason": "Size hand-curated: the SRD gives no size statistic, and the rhinoceros's SRD entry gives every rhinoceros Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
   },
   {
@@ -726,7 +726,7 @@
   },
   {
     "id": "stegosaurus",
-    "reason": "Size hand-curated: the SRD gives no size statistic, and the stegosaurus's SRD entry gives it Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's own measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
+    "reason": "Size hand-curated: the SRD gives no size statistic, and the stegosaurus's SRD entry gives it Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
   },
   {
@@ -811,7 +811,7 @@
   },
   {
     "id": "woolly_rhinoceros",
-    "reason": "Size hand-curated: the SRD gives no size statistic, and the rhinoceros's SRD entry gives every rhinoceros Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's own measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
+    "reason": "Size hand-curated: the SRD gives no size statistic, and the rhinoceros's SRD entry gives every rhinoceros Trample, '+4 to-hit human-sized or smaller creatures.', the Halfling page's measure of a large opponent, so osrlib's reading counts it as larger than human-sized.",
     "set": { "large": true }
   }
 ]

@@ -1537,7 +1537,7 @@ class MonsterTemplate(_Model):
     page's description uses a size word for the creature (large, huge, massive, gigantic, gargantuan, or the
     tyrannosaurus's "Great"), states a height, length, or wingspan greater than 6', such as the ogre's "8–10’ tall"
     or the dragons' "gigantic, carnivorous, winged reptiles", or gives the creature Trample, whose "+4 to-hit
-    human-sized or smaller creatures" is the Halfling page's own measure. "Giant" alone doesn't count, because the
+    human-sized or smaller creatures" is the Halfling page's measure. "Giant" alone doesn't count, because the
     SRD uses it for creatures bigger than their ordinary kind, such as the 3' giant ferret, but the lesser efreeti's
     "giant men" does. A page that says none of these leaves it `False`. Set it on a template you write for a creature
     larger than a human. The player view doesn't show it.
