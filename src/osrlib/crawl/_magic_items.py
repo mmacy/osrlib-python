@@ -528,9 +528,9 @@ def _unknown_scroll_outcome(session, member, instance: MagicItemInstance, code: 
     """Report a read of an unidentified scroll that casts or conjures nothing and spends nothing.
 
     `items.scroll.misread` is for a reader who has read the scroll and learned what's on it without putting it to
-    work: a reader of a spell scroll whose cast can't take the read. The scroll is identified first.
-    `items.scroll.unusable` is for a reader of a spell scroll whose class can't use it, who sees only script of a kind
-    they can't use, so the scroll stays unidentified.
+    work: a reader of a spell scroll whose cast can't take the read, or a silenced reader of a protection scroll. The
+    scroll is identified first. `items.scroll.unusable` is for a reader of a spell scroll whose class can't use it,
+    who sees only script of a kind they can't use, so the scroll stays unidentified.
     """
     events: list[Event] = []
     if code == "items.scroll.misread":
@@ -591,6 +591,11 @@ def _scroll_read_rejections(session, member, instance: MagicItemInstance, templa
     2. `exploration.action.requires_light` when the party has no light. Infravision doesn't suffice.
     3. `items.scroll.spent` for a spell scroll with no spells left. Play removes a spent scroll, so only a save made
        elsewhere holds one.
+    4. `magic.cast.caster_incapacitated` with the `condition` `silenced` for a silenced member reading an identified
+       scroll that is read aloud to work, a protection scroll. The page's protection scroll works by "Reading the
+       script aloud". A spell scroll is read aloud too, and its reader takes the cast's own checks. A silenced reader of
+       an unidentified protection scroll isn't refused, because the refusal would tell the players its kind (see
+       `_read_scroll_without_spells`).
 
     Every answer rests on the member's conditions, the party's light, or what the view lists of the scroll, so it's the
     same for every scroll the players can't tell apart. The call reads state and takes no draw.
@@ -602,7 +607,27 @@ def _scroll_read_rejections(session, member, instance: MagicItemInstance, templa
         return light_rejections
     if _is_spell_scroll(template) and not _scroll_spells(instance):
         return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
+    if instance.identified and _silenced_reader(member, template):
+        return [
+            Rejection(
+                code="magic.cast.caster_incapacitated",
+                params={"caster": member.id, "condition": Condition.SILENCED.value},
+            )
+        ]
     return []
+
+
+def _silenced_reader(member, template) -> bool:
+    """Whether a silenced member reads a scroll without spells that works only when it's read aloud.
+
+    The template's `read_aloud` param marks a scroll that works by being read aloud. A spell scroll has it too, but
+    its reader takes the cast's own check of silence, so this is False for it.
+    """
+    return (
+        not _is_spell_scroll(template)
+        and bool(template.params.get("read_aloud"))
+        and has_condition(member, Condition.SILENCED)
+    )
 
 
 def _use_scroll(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
@@ -630,8 +655,12 @@ def _use_scroll(session, member, instance: MagicItemInstance, template, command)
 def _read_scroll_without_spells(session, member, instance: MagicItemInstance, template) -> list[Event]:
     """Read a cursed scroll, a protection scroll, or a treasure map whose checks have passed, and return the events.
 
-    `UseItem` and a battle's `use_item` declaration call it once their checks have passed, and it refuses nothing.
+    `UseItem` and a battle's `use_item` declaration call it once their checks have passed, and it refuses nothing. A
+    silenced reader of an unidentified protection scroll reads it silently: the scroll is identified, nothing is
+    conjured or spent, and the read reports `items.scroll.misread`, as a misread spell scroll does.
     """
+    if _silenced_reader(member, template):
+        return _unknown_scroll_outcome(session, member, instance, "items.scroll.misread")
     events: list[Event] = []
     if template.cursed:
         # Looking at a cursed scroll curses the reader, whatever their class.

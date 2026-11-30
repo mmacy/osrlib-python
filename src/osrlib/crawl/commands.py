@@ -2389,7 +2389,8 @@ class UseItem(Command):
     `spell_id` names, or its first spell, when that spell is on it and the mode and targets are ones
     the cast accepts. Otherwise the read casts nothing and spends nothing, identifies the scroll, and
     reports `items.scroll.misread`. A member who can't cast now, such as one who is silenced, still
-    reads it that way. So a guess never costs a spell, but it costs the round, and the refusals
+    reads it that way, and so does a silenced member who reads a protection scroll: it's identified, and
+    nothing is conjured or spent. So a guess never costs a spell, but it costs the round, and the refusals
     below that depend on a scroll's contents are given only for an identified scroll.
 
     Modes:
@@ -2417,8 +2418,9 @@ class UseItem(Command):
         - Scrolls: `items.scroll.reader_blind` (the OSE SRD's Scrolls and Maps page says "A scroll can only be
           used if there is enough light to read by", so a blind member reads no scroll), then
           `exploration.action.requires_light` (reading needs light, and infravision isn't enough), then
-          `items.scroll.spent` (a spell scroll with no spells left, which only a save made elsewhere holds). For an
-          identified spell scroll, `items.scroll.wrong_caster`,
+          `items.scroll.spent` (a spell scroll with no spells left, which only a save made elsewhere holds). A
+          silenced member reading an identified protection scroll, which works by "Reading the script aloud", gets
+          `magic.cast.caster_incapacitated`. For an identified spell scroll, `items.scroll.wrong_caster`,
           `items.scroll.no_such_spell`, and `items.scroll.unknown_spell` (the session's spell
           catalog doesn't have the spell, or no built-in class casts it, so it has no
           [`minimum_caster_level`][osrlib.core.spells.minimum_caster_level] to resolve at), in

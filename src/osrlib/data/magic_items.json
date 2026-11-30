@@ -4282,7 +4282,9 @@
       ],
       "name": "Scroll of Protection from Elementals",
       "overrides_applied": [],
-      "params": {},
+      "params": {
+        "read_aloud": true
+      },
       "quantity_dice": null,
       "usable_by": {
         "caster": null,
@@ -4354,7 +4356,9 @@
       ],
       "name": "Scroll of Protection from Lycanthropes",
       "overrides_applied": [],
-      "params": {},
+      "params": {
+        "read_aloud": true
+      },
       "quantity_dice": null,
       "usable_by": {
         "caster": null,
@@ -4394,7 +4398,9 @@
       ],
       "name": "Scroll of Protection from Magic",
       "overrides_applied": [],
-      "params": {},
+      "params": {
+        "read_aloud": true
+      },
       "quantity_dice": null,
       "usable_by": {
         "caster": null,
@@ -4461,7 +4467,9 @@
       ],
       "name": "Scroll of Protection from Undead",
       "overrides_applied": [],
-      "params": {},
+      "params": {
+        "read_aloud": true
+      },
       "quantity_dice": null,
       "usable_by": {
         "caster": null,
@@ -4732,6 +4740,7 @@
       "name": "Spell Scroll (1 spell)",
       "overrides_applied": [],
       "params": {
+        "read_aloud": true,
         "spell_count": 1
       },
       "quantity_dice": null,
@@ -4773,6 +4782,7 @@
       "name": "Spell Scroll (2 spells)",
       "overrides_applied": [],
       "params": {
+        "read_aloud": true,
         "spell_count": 2
       },
       "quantity_dice": null,
@@ -4814,6 +4824,7 @@
       "name": "Spell Scroll (3 spells)",
       "overrides_applied": [],
       "params": {
+        "read_aloud": true,
         "spell_count": 3
       },
       "quantity_dice": null,
@@ -4855,6 +4866,7 @@
       "name": "Spell Scroll (5 spells)",
       "overrides_applied": [],
       "params": {
+        "read_aloud": true,
         "spell_count": 5
       },
       "quantity_dice": null,
@@ -4896,6 +4908,7 @@
       "name": "Spell Scroll (7 spells)",
       "overrides_applied": [],
       "params": {
+        "read_aloud": true,
         "spell_count": 7
       },
       "quantity_dice": null,
