@@ -310,6 +310,7 @@ def test_no_lantern_light_is_made_or_lost_without_an_event(seed):
                     grant_condition(target, Condition.ASLEEP, None)
             assert_consistent(game)
             continue
+        # A member who leaves play here gives everything to `actor`, burning torches and lanterns among it.
         before = {"lantern": lantern_lights(game), "torch": torch_lights(game)}
         result = game.execute(command)
         for source, count in (("lantern", lantern_lights(game)), ("torch", torch_lights(game))):

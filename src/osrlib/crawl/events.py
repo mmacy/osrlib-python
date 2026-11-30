@@ -1143,8 +1143,8 @@ class LightEvent(Event):
     [`RemoveMember`][osrlib.crawl.commands.RemoveMember] hands over their goods leaves the party with them. The
     `.left_party` event comes after the [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], one for each
     light, and its `character_id` is the member who left. A light that moved to the member's `give_to` with its item,
-    as a burning lantern's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come when time
-    passing makes it day or night while the party stands on a level whose
+    as a burning lantern's or torch's does, still burns in the party and gets no such event. `.dawn` and `.dusk` come
+    when time passing makes it day or night while the party stands on a level whose
     [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, so daylight lights the party or stops lighting
     it. Their `source` is `"daylight"` and their `character_id` is `None`. A span of time that passes several dawns
     and dusks has one event for each, in order."""

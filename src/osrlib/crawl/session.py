@@ -3134,7 +3134,9 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
     """Move everything a leaving member carries to `recipient`, as a `GiveItems` of all of it would.
 
     An equipped magic item releases its effects first, with events, and every item arrives
-    unequipped in the recipient's pack. Mundane gear joins the recipient's stacks. A revealed
+    unequipped in the recipient's pack. Mundane gear joins the recipient's stacks. A burning
+    lantern's light, and each torch burning in the member's hand, go to the recipient with the time
+    they have left, and the event lists them in `lit_item_ids`. A revealed
     curse held only its wearer, so a cursed item arrives no longer stuck, as *remove curse* would
     leave it. Returns the releases and one `ItemsGivenEvent`, or no events when the member
     carried nothing.
@@ -3161,11 +3163,18 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
     recipient_purse = recipient.inventory.purse
     for denomination in ("pp", "gp", "ep", "sp", "cp"):
         setattr(recipient_purse, denomination, getattr(recipient_purse, denomination) + getattr(purse, denomination))
-    from osrlib.crawl._light import _carry_lantern_lights, _lanterns_carried
+    from osrlib.crawl._light import _burning_torches, _carry_lantern_lights, _lanterns_carried
 
     lanterns = _lanterns_carried(giver)
     giver.inventory = Inventory()
     lit = ["lantern"] * _carry_lantern_lights(session, giver, recipient, lanterns, burning_first=True)
+    # A burning torch is in the hand, so it goes with the rest, keeping its time and whether it was lit in hand.
+    torches = _burning_torches(session, _member_id(giver))
+    for effect in torches:
+        effect.target_ref = _member_id(recipient)
+    item_ids.extend(["torch"] * len(torches))
+    lit.extend(["torch"] * len(torches))
+    named_torch = [load_equipment().get("torch")] if torches else []
     if item_ids or moved.total_coins:
         events.append(
             ItemsGivenEvent(
@@ -3175,7 +3184,7 @@ def _hand_over_everything(session: GameSession, giver: Character, recipient: Cha
                 item_ids=tuple(item_ids),
                 coins_gp_value=moved.value_gp,
                 coins=moved,
-                **_goods_name_fields([*inventory.all_instances(), *inventory.valuables]),
+                **_goods_name_fields([*inventory.all_instances(), *inventory.valuables, *named_torch]),
             )
         )
     return events

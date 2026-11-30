@@ -5066,11 +5066,13 @@ class RemoveMember(Command):
     The session also drops what it tracks about the member. The effects on them end without
     events, and their death record, their food and water counts, and the record of when they
     last prepared spells are deleted. An effect the member cast on another member lasts its full
-    duration. A burning torch leaves with its bearer. A burning lantern given to `give_to` arrives
-    burning, with the time it has left, because a lantern's light goes with the lantern, and it is
-    listed in [`ItemsGivenEvent.lit_item_ids`][osrlib.crawl.events.ItemsGivenEvent.lit_item_ids].
-    Without `give_to`, the lantern and its light leave with the member. Each light still burning on
-    the member after the hand-over, such as a burning torch or a light spell, gets a
+    duration. A burning lantern given to `give_to` arrives burning, with the time it has left,
+    because a lantern's light goes with the lantern, and so does a torch burning in the member's
+    hand, as a `GiveItems` of it would. Each is listed in
+    [`ItemsGivenEvent.lit_item_ids`][osrlib.crawl.events.ItemsGivenEvent.lit_item_ids]. The sword
+    +1, light and the sword +1, flaming arrive burning too. Without `give_to`, every light the
+    member carries leaves with them. Each light still burning on the member after the hand-over,
+    such as a burning torch when there's no `give_to` or a light spell, gets a
     [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.left_party` after the
     [`MemberRemovedEvent`][osrlib.crawl.events.MemberRemovedEvent], so a client that follows the
     party's light from events knows the light is gone. A light that moves to `give_to` with its item
