@@ -9,7 +9,7 @@ from osrlib.core.combat import COMBAT_STREAM, DamageSource, destroy_equipment
 from osrlib.core.items import Coins, MagicItemInstance
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
-from osrlib.crawl.commands import GrantItem
+from osrlib.crawl.commands import GrantItem, PurchaseEquipment
 from osrlib.crawl.events import (
     CurseRevealedEvent,
     ItemAcquiredEvent,
@@ -32,7 +32,7 @@ def test_one_item_and_several():
         item_names={"torch": "torch"},
         item_names_plural={"torch": "torches"},
     )
-    assert format_message(one) == f"{LEAD} acquires 1 torch."
+    assert format_message(one) == f"{LEAD} acquires torch."
     several = ItemAcquiredEvent(
         character_id=LEAD,
         item_ids=("torch", "magic-item-0003", "valuable-0001", "valuable-0002", "valuable-0007"),
@@ -56,8 +56,49 @@ def test_one_item_and_several():
         coins=Coins(gp=3),
     )
     assert format_message(several) == (
-        f"{LEAD} acquires 6 torches, 1 potion, 2 gems, the Prior's chain of office, and 3 gp in coin."
+        f"{LEAD} acquires 6 torches, potion, 2 gems, the Prior's chain of office, and 3 gp in coin."
     )
+
+
+def test_a_count_of_one_prints_the_name_alone():
+    keys = ItemAcquiredEvent(
+        character_id=LEAD,
+        item_ids=("brass_key", "toll_token"),
+        item_names={"brass_key": "Brass key", "toll_token": "Ferryman's token"},
+        item_names_plural={"brass_key": "Brass keys", "toll_token": "Ferryman's tokens"},
+    )
+    assert format_message(keys) == f"{LEAD} acquires Brass key and Ferryman's token."
+
+
+OLD_PURCHASE = {
+    "code": "exploration.item.acquired",
+    "visibility": "player",
+    "event_type": "item_acquired",
+    "character_id": LEAD,
+    "item_ids": ["torch", "torch", "sword"],
+    "coins_gp_value": 0,
+    "coins": {"pp": 0, "gp": 0, "ep": 0, "sp": 0, "cp": 0},
+    "origin": "purchase",
+    "item_names": {"torch": "torch", "sword": "sword"},
+    "item_names_plural": {"torch": "torches", "sword": "swords"},
+    "valuable_names": {},
+    "valuable_phrases": {},
+}
+"""A purchase of two lots of torches and a sword, as osrlib 2.18.0 wrote it: one id for each lot, no unit counts."""
+
+
+def test_an_old_purchase_names_its_lots_without_a_number():
+    """A 2.18.0 purchase lists `torch` once per lot of six, so its line can't count the torches."""
+    event = parse_any_event(OLD_PURCHASE)
+    assert format_message(event) == f"{LEAD} acquires torches and sword."
+    one_lot = parse_any_event({**OLD_PURCHASE, "item_ids": ["torch"]})
+    assert format_message(one_lot) == f"{LEAD} acquires torch."
+
+
+def test_a_new_purchase_counts_its_units():
+    game = session()
+    event = acquired(game.execute(PurchaseEquipment(character_id=LEAD, item_ids=("torch", "torch", "sword"))))
+    assert format_message(event) == f"{LEAD} acquires 12 torches and sword."
 
 
 def test_a_single_item_whose_name_starts_with_a_number_keeps_its_name_alone():
@@ -81,7 +122,7 @@ def test_a_purchase_of_one_lot_of_torches_reads_as_six():
 def test_an_unidentified_item_keeps_its_masked_name():
     game = session()
     event = acquired(game.execute(GrantItem(character_id=LEAD, item_id="potion_of_healing")))
-    assert format_message(event) == f"{LEAD} acquires 1 potion."
+    assert format_message(event) == f"{LEAD} acquires potion."
     assert "healing" not in format_message(event)
 
 
@@ -103,7 +144,7 @@ def test_the_other_item_lines_name_their_items():
     dropped = ItemsDroppedEvent(character_id=LEAD, item_ids=("iron_spikes",) * 3, **names)
     assert format_message(dropped) == f"{LEAD} drops 3 iron spikes."
     loot = LootDroppedEvent(item_ids=("iron_spikes",), **names)
-    assert format_message(loot) == "The fallen leave behind 1 iron spike."
+    assert format_message(loot) == "The fallen leave behind iron spike."
     sold = TreasureSoldEvent(
         character_id=LEAD,
         instance_ids=("valuable-0001", "valuable-0002"),
@@ -150,7 +191,7 @@ def test_destroyed_equipment_has_ids_and_the_names_the_other_events_use():
     assert event.destroyed_item_names_plural["torch"] == "torches"
     assert "a sword with a faint aura" in event.item_names, "the older field keeps its values"
     line = format_message(event)
-    assert f"{torches} torches" in line and "1 sword with a faint aura" in line
+    assert f"{torches} torches" in line and "and sword with a faint aura" in line
 
 
 def test_a_destroyed_event_from_an_older_log_keeps_its_line():

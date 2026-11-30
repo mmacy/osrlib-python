@@ -132,7 +132,7 @@ Emptying the shrine cache on the second trip splits the 50 gp and assigns `jade-
 ```text
 > take idol_shrine
   character-0001 acquires 13 gp in coin.
-  character-0002 acquires 1 Jade Idol of the Barrow King and 13 gp in coin.
+  character-0002 acquires Jade Idol of the Barrow King and 13 gp in coin.
   character-0003 acquires 12 gp in coin.
   character-0004 acquires 12 gp in coin.
   Quest The Jade Idol: objective Recover the idol is done. The idol comes up out of the hollow, cold as well-water.

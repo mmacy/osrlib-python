@@ -298,13 +298,17 @@ def _coins(event: Any) -> str:
 
 
 def _item_parts(event: Any, ids: Any) -> list[str]:
-    """The items an event lists by `ids`, named, like `["6 torches", "the Prior's chain of office", "1 potion"]`.
+    """The items an event lists by `ids`, named, like `["6 torches", "the Prior's chain of office", "potion"]`.
 
     Each name comes once, with its count: the event's `item_quantities` when it has them, or how many times `ids`
-    lists the id, summed over the ids with that name, so two gems read "2 gems". A valuable with a name of its own
-    takes its phrase from `valuable_phrases`, and every other item takes its name from `item_names` and
-    `item_names_plural`, so an unidentified item keeps its masked name. An event recorded before the events named
-    their items has no `item_names`, and its parts are its ids, as they were.
+    lists the id, summed over the ids with that name, so two gems read "2 gems". A count of one prints the name
+    alone. A valuable with a name of its own takes its phrase from `valuable_phrases`, and every other item takes
+    its name from `item_names` and `item_names_plural`, so an unidentified item keeps its masked name. An event
+    recorded before the events named their items has no `item_names`, and its parts are its ids, as they were.
+
+    A purchase lists an id once for each lot it bought, such as `torch` once for six torches, so a purchase recorded
+    before the events stated `item_quantities` gives no unit count. Its parts are the names without a number, the
+    plural name when the purchase listed the id more than once.
     """
     names = getattr(event, "item_names", None) or {}
     if not names:
@@ -312,6 +316,7 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
     plurals = getattr(event, "item_names_plural", None) or {}
     phrases = getattr(event, "valuable_phrases", None) or {}
     quantities = getattr(event, "item_quantities", None) or {}
+    numbered = bool(quantities) or getattr(event, "origin", None) != "purchase"
     counts: dict[str, int] = {}
     for item_id in ids:
         counts[item_id] = counts.get(item_id, 0) + 1
@@ -324,20 +329,18 @@ def _item_parts(event: Any, ids: Any) -> list[str]:
         name = names.get(item_id, item_id)
         part = parts.setdefault(f"name:{name}", [name, plurals.get(item_id, name), 0])
         part[2] += quantities.get(item_id, listed)
-    return [_counted(name, plural, count) for name, plural, count in parts.values()]
+    return [_counted(name, plural, count, numbered) for name, plural, count in parts.values()]
 
 
-def _counted(name: str, plural: str | None, count: int) -> str:
-    """One part of an item list: `"6 torches"`, `"1 sword"`, or a phrase as it is when `plural` is `None`.
+def _counted(name: str, plural: str | None, count: int, numbered: bool = True) -> str:
+    """One part of an item list: `"6 torches"`, `"sword"`, or a phrase as it is when `plural` is `None`.
 
-    A single item whose name starts with a number, such as `"50' coil of rope"`, keeps its name alone, because
-    `"1 50' coil of rope"` doesn't read as English.
+    A count of one prints the name alone. A larger count prints the number and the plural name, or the plural name
+    alone when `numbered` is `False`.
     """
-    if plural is None:
+    if plural is None or count == 1:
         return name
-    if count == 1:
-        return name if name[:1].isdigit() else f"1 {name}"
-    return f"{count} {plural}"
+    return f"{count} {plural}" if numbered else plural
 
 
 def _destroyed_parts(event: Any) -> list[str]:
@@ -363,10 +366,10 @@ def _item_name(event: Any, item_id: str) -> str:
 
 
 def _goods(event: Any) -> str:
-    """The items and coins an event moved, like `"6 torches, 1 potion, 3 pp, and 40 cp in coin"`.
+    """The items and coins an event moved, like `"6 torches, potion, 3 pp, and 40 cp in coin"`.
 
     With coins, the items and the denominations make one list, with "and" before the last part. Items
-    alone make the same kind of list, like `"1 brass key and 1 toll token"`.
+    alone make the same kind of list, like `"brass key and toll token"`.
     """
     items = _item_parts(event, event.item_ids)
     coins = _coin_parts(event)
