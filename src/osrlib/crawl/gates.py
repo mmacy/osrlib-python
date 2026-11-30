@@ -71,7 +71,7 @@ shows how to build all three in an adventure you can run.
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from osrlib.core.character import Character
 from osrlib.core.effects import EffectsLedger
@@ -298,7 +298,7 @@ class TimeOfDayCondition(_Model):
     includes this condition, and you never set it yourself."""
     period: Literal["day", "night"]
     """When the condition holds: `"day"` or `"night"`."""
-    negate: bool = False
+    negate: StrictBool = False
     """Whether the condition holds outside `period` instead of during it."""
 
 

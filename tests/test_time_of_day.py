@@ -93,7 +93,19 @@ class TestTheHour:
         with pytest.raises(ValidationError):
             Adventure.model_validate(document)
 
-    @pytest.mark.parametrize(("field", "value"), [("start_hour", 24), ("start_hour", -1), ("dawn_hour", 24)])
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("start_hour", 24),
+            ("start_hour", -1),
+            ("dawn_hour", 24),
+            ("start_hour", True),
+            ("start_hour", "8"),
+            ("start_hour", 8.0),
+            ("dawn_hour", False),
+            ("dusk_hour", "18"),
+        ],
+    )
     def test_an_hour_out_of_bounds_is_refused(self, field, value):
         document = json.loads(_adventure().model_dump_json())
         document[field] = value
@@ -132,6 +144,11 @@ class TestTheCondition:
             assert held is not daytime
             assert condition_holds(negated, members=[], flags={}, ledger=ledger, daytime=daytime) is daytime
             assert condition_holds(day, members=[], flags={}, ledger=ledger, daytime=daytime) is daytime
+
+    @pytest.mark.parametrize("negate", ["yes", 1, "true"])
+    def test_negate_takes_only_a_boolean(self, negate):
+        with pytest.raises(ValidationError):
+            TimeOfDayCondition.model_validate({"condition_type": "time_of_day", "period": "night", "negate": negate})
 
     def test_it_needs_to_know_whether_its_day(self):
         with pytest.raises(ValueError, match="daytime"):

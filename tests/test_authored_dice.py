@@ -133,11 +133,34 @@ class TestTheDiceForms:
             (DamageMember, {"amount": 2, "amount_dice": "1d6"}),
             (HealMember, {"amount_dice": "2d6x100"}),
             (HealMember, {}),
+            (GrantCoins, {"coins_dice": "1d4-4"}),
+            (DamageMember, {"amount_dice": "1d4-1000"}),
+            (HealMember, {"amount_dice": "2d6-12"}),
         ],
     )
     def test_a_form_that_cant_play_fails_validation(self, model, fields):
         with pytest.raises(ValidationError):
             model(character_id="character-0001", **fields)
+
+    def test_dice_that_can_never_roll_above_0_are_refused_when_the_document_loads(self):
+        """A roll below 1 counts as 1, so `1d4-4` always gives 1, and the document is refused instead."""
+        trigger = {"id": "roof", "when": {"pattern_type": "flag_set", "key": "roof"}}
+        document = _trigger_adventure().model_dump(mode="json")
+        for consequence in (
+            {"command_type": "grant_coins", "character_id": "@first", "coins_dice": "1d4-4"},
+            {"command_type": "damage_member", "character_id": "@first", "amount_dice": "1d4-4"},
+            {"command_type": "heal_member", "character_id": "@first", "amount_dice": "1d4-4"},
+        ):
+            document["triggers"] = [{**trigger, "consequences": [consequence]}]
+            with pytest.raises(ValidationError, match="can roll at most 0"):
+                type(build_adventure()).model_validate(document)
+        document["triggers"] = [
+            {
+                **trigger,
+                "consequences": [{"command_type": "grant_coins", "character_id": "@first", "coins_dice": "1d4-3"}],
+            }
+        ]
+        type(build_adventure()).model_validate(document)
 
     def test_the_largest_rolls_that_fit_are_accepted(self):
         GrantCoins(character_id="c", coins_dice="1d10x100000")
@@ -217,8 +240,12 @@ class TestGrantValuable:
         assert dict(event.valuable_names) == {piece.instance_id: "Black pearl"}
         assert dict(event.valuable_phrases) == {piece.instance_id: "the hermit's pearl"}
         assert dict(event.item_names) == {piece.instance_id: "gem"}
+        assert "value_gp" not in event.model_dump()
         view = game.view(Visibility.PLAYER)
         assert view.valuable_names[piece.instance_id] == "Black pearl"
+        # Once carried, the piece's value shows in the inventory, as a piece taken from a cache does.
+        shown = view.party[0].inventory["valuables"]
+        assert [entry["value_gp"] for entry in shown if entry["instance_id"] == piece.instance_id] == [100]
         assert _streams(game) == before
 
     def test_a_rolled_piece_takes_its_value_from_the_tables_on_the_treasure_stream(self):
@@ -252,7 +279,18 @@ class TestGrantValuable:
 
     @pytest.mark.parametrize(
         "fields",
-        [{"value_gp": -1}, {"value_gp": 1_000_001}, {"weight_coins": 10_001}, {"name": "x" * 201}, {"kind": "pearl"}],
+        [
+            {"value_gp": -1},
+            {"value_gp": 1_000_001},
+            {"weight_coins": 10_001},
+            {"name": "x" * 201},
+            {"kind": "pearl"},
+            {"value_gp": True},
+            {"value_gp": "100"},
+            {"value_gp": 100.0},
+            {"weight_coins": False},
+            {"weight_coins": "10"},
+        ],
     )
     def test_a_value_out_of_bounds_fails_validation(self, fields):
         fields = {"kind": "gem", **fields}

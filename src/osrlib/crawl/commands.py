@@ -401,14 +401,17 @@ _HARM_LIMIT = 1_000
 
 
 def _bounded_dice(expression: str, limit: int, what: str) -> str:
-    """Return a dice expression that parses and can roll at most `limit`, or raise `ValueError`.
+    """Return a dice expression that parses and can roll from 1 to `limit`, or raise `ValueError`.
 
     The parser caps the number of dice, the modifier, and the multiplier, so one roll is cheap, and this bound keeps
-    the total within what the command's fixed amount allows.
+    the total within what the command's fixed amount allows. An expression whose highest total is below 1, such as
+    `"1d4-10"`, is refused too, because a roll below 1 counts as 1 and the dice would never matter.
     """
     highest = _highest_total(parse(_dice_that_parse(expression)))
     if highest > limit:
         raise ValueError(f"{expression!r} can roll {highest}, and {what} is at most {limit:,}")
+    if highest < 1:
+        raise ValueError(f"{expression!r} can roll at most {highest}, and {what} is at least 1")
     return expression
 
 
@@ -4323,8 +4326,9 @@ class GrantCoins(Command):
     coins_dice: str | None = None
     """How many coins of `denomination` to grant, as a dice expression such as `"1d6x100"` or `"3d6"`, or `None` when
     `coins` states them. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
-    expression, and one that can roll more than 1,000,000, fails validation when the command is constructed. The
-    players see the coins the roll gives, in the `ItemAcquiredEvent`, and not the expression."""
+    expression, one that can roll more than 1,000,000, and one that can't roll above 0, such as `"1d4-10"`, fail
+    validation when the command is constructed. The players see the coins the roll gives, in the
+    `ItemAcquiredEvent`, and not the expression."""
     denomination: Literal["cp", "sp", "ep", "gp", "pp"] = "gp"
     """The coins `coins_dice` counts: `"cp"`, `"sp"`, `"ep"`, `"gp"`, the default, or `"pp"`. A grant with `coins`
     doesn't read it."""
@@ -4397,13 +4401,14 @@ class GrantValuable(Command):
     """What to call the piece in the middle of a sentence, such as `"the hermit's pearl"`, at most 200 characters, or
     empty for the phrase osrlib makes from `name`. It works as
     [`ValuableSpec.phrase`][osrlib.crawl.dungeon.ValuableSpec.phrase] does, and the players see it."""
-    value_gp: int | None = Field(default=None, ge=0, le=1_000_000)
-    """What the piece is worth in gold pieces, from 0 to 1,000,000, or `None`, the default, to roll it on the tables
-    for `kind`. It sells for this much in town. The player view doesn't show it, as it doesn't show a rolled piece's
-    value."""
-    weight_coins: int | None = Field(default=None, ge=0, le=10_000)
-    """What the piece weighs in coins, from 0 to 10,000, or `None`, the default, for the weight the treasure
-    encumbrance rows give its kind: 1 coin for a gem and 10 for a piece of jewellery, as for a rolled piece."""
+    value_gp: StrictInt | None = Field(default=None, ge=0, le=1_000_000)
+    """What the piece is worth in gold pieces, a whole number from 0 to 1,000,000, or `None`, the default, to roll it on
+    the tables for `kind`. It sells for this much in town. Once the member carries the piece, the players see its
+    value in the inventory's `valuables`, as they see the value of a piece taken from a cache. The
+    `ItemAcquiredEvent` for the grant doesn't include it."""
+    weight_coins: StrictInt | None = Field(default=None, ge=0, le=10_000)
+    """What the piece weighs in coins, a whole number from 0 to 10,000, or `None`, the default, for the weight the
+    treasure encumbrance rows give its kind: 1 coin for a gem and 10 for a piece of jewellery, as for a rolled piece."""
 
 
 class RemoveItem(Command):
@@ -4637,9 +4642,9 @@ class DamageMember(Command):
     it. The session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check
     has passed, and a roll below 1 counts as 1. A referee-visible
     [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the damage's events, and the
-    players see the damage, not the dice. A malformed expression, and one that can roll more than 1,000, fails
-    validation when the command is constructed. The total is dealt as one amount, so a damage reduction that counts
-    each die doesn't apply, as for `amount`."""
+    players see the damage, not the dice. A malformed expression, one that can roll more than 1,000, and one that
+    can't roll above 0 fail validation when the command is constructed. The total is dealt as one amount, so a
+    damage reduction that counts each die doesn't apply, as for `amount`."""
     element: Element | None = None
     """The damage's element, such as `fire` or `acid`, or `None` for physical damage. Fire and acid count against the
     regeneration of a member who wears a ring of regeneration, so that ring can't heal the damage. The element is in
@@ -4708,8 +4713,8 @@ class HealMember(Command):
     session rolls it on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] after every check has
     passed, so a refused healing draws nothing, and a roll below 1 counts as 1. A referee-visible
     [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the dice comes before the healing's events, and the
-    players see the healing, not the dice. A malformed expression, and one that can roll more than 1,000, fails
-    validation when the command is constructed."""
+    players see the healing, not the dice. A malformed expression, one that can roll more than 1,000, and one that
+    can't roll above 0 fail validation when the command is constructed."""
     healing_source: Literal["magical", "natural"] = "magical"
     """The kind of healing: `"magical"`, the default, for anything instant, or `"natural"` for rest. A `diseased`
     member heals nothing from `"magical"` healing, and a cursed scroll's slow healing halves it. The value is the
