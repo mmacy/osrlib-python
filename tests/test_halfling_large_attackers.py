@@ -23,8 +23,10 @@ SRD = Path(__file__).resolve().parents[1] / "srd"
 _GIGANTIC_REPTILES = "gigantic, carnivorous, winged reptiles"
 _LARGE_HYDRA = "Large, dragon-like creatures"
 
-# Every built-in monster whose SRD page gives it a size word or a dimension greater than 6', with the page's words.
-# Every other built-in template leaves `large` False.
+_TRAMPLE = "+4 to-hit human-sized or smaller creatures."
+
+# Every built-in monster whose SRD page gives it a size word, a dimension greater than 6', or Trample, with the page's
+# words. Every other built-in template leaves `large` False.
 CURATED = {
     "air_elemental_greater": "Huge vortexes of whirling air.",
     "air_elemental_intermediate": "Huge vortexes of whirling air.",
@@ -40,11 +42,13 @@ CURATED = {
     "cave_bear": "15’ tall grizzly bears",
     "cloud_giant": "20’ tall humanoids",
     "cyclops": "20’ tall humanoids",
+    "devil_swine": "Corpulent humans who can change into huge swine.",
     "dire_wolf": "Large, savage, semi-intelligent wolves",
     "dragon_turtle": "Gargantuan sea monsters",
     "earth_elemental_greater": "Huge, humanoid figures of earth or stone.",
     "earth_elemental_intermediate": "Huge, humanoid figures of earth or stone.",
     "earth_elemental_lesser": "Huge, humanoid figures of earth or stone.",
+    "efreeti_lesser": "Manifest as giant men with demonic faces",
     "elephant": "Massive, tusked animals",
     "fire_elemental_greater": "8’ tall, 8’ across / 12’ tall, 12’ across / 16’ tall, 16’ across",
     "fire_elemental_intermediate": "8’ tall, 8’ across / 12’ tall, 12’ across / 16’ tall, 16’ across",
@@ -65,21 +69,24 @@ CURATED = {
     "grizzly_bear": "Aggressive, 9’ tall",
     "hill_giant": "12’ tall humanoids",
     "horned_chameleon": "7’ long lizards",
+    "hydra_10": _LARGE_HYDRA,
+    "hydra_11": _LARGE_HYDRA,
+    "hydra_12": _LARGE_HYDRA,
     "hydra_5": _LARGE_HYDRA,
     "hydra_6": _LARGE_HYDRA,
     "hydra_7": _LARGE_HYDRA,
     "hydra_8": _LARGE_HYDRA,
     "hydra_9": _LARGE_HYDRA,
-    "hydra_10": _LARGE_HYDRA,
-    "hydra_11": _LARGE_HYDRA,
-    "hydra_12": _LARGE_HYDRA,
     "killer_whale": "25’ long, carnivorous whales",
     "large_crocodile": "20’ or more long",
+    "large_herd_animal": "Large Herd Animal",
     "large_roc": "Gigantic birds of prey",
     "mako_shark": "15’ long",
+    "mastodon": _TRAMPLE,
     "minotaur": "Large, brutish, bull-headed men",
     "narwhal": "15’ long, intelligent, magical whales",
     "normal_crocodile": "Large reptiles",
+    "normal_rhinoceros": _TRAMPLE,
     "ogre": "8–10’ tall",
     "owl_bear": "Huge (8’ tall, 1,500 pounds)",
     "polar_bear": "stand 11’ tall",
@@ -96,6 +103,7 @@ CURATED = {
     "sea_serpent_lesser": "20’–30’ long, serpent-like sea monsters",
     "small_roc": "Gigantic birds of prey",
     "sperm_whale": "Gargantuan whales up to 60’ long",
+    "stegosaurus": _TRAMPLE,
     "stone_giant": "14’ tall humanoids",
     "storm_giant": "22’ tall humanoids",
     "tarantella": "7’ long, hairy hunting spiders",
@@ -112,6 +120,7 @@ CURATED = {
     "water_elemental_lesser": "Huge waves of water.",
     "weasel_giant": "8’ to 9’ long",
     "white_dragon": _GIGANTIC_REPTILES,
+    "woolly_rhinoceros": _TRAMPLE,
 }
 
 

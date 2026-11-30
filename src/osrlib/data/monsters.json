@@ -5823,7 +5823,7 @@
       "id": "devil_swine",
       "intelligent": null,
       "intro": "Corpulent humans who can change into huge swine. Love to eat human flesh. Lurk in isolated human settlements close to forests or marshes.",
-      "large": false,
+      "large": true,
       "morale": 10,
       "morale_alternates": [],
       "movement": [
@@ -5851,7 +5851,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Lycanthrope.md",
       "saves": {
         "save_as": "9",
@@ -7632,7 +7634,7 @@
       "id": "efreeti_lesser",
       "intelligent": true,
       "intro": "Highly magical, free-willed, intelligent beings from the elemental plane of fire. Manifest as giant men with demonic faces and an aura of heat and smoke. Solidify out of billowing smoke clouds.",
-      "large": false,
+      "large": true,
       "morale": 12,
       "morale_alternates": [],
       "movement": [
@@ -7662,7 +7664,8 @@
       },
       "overrides_applied": [
         "categories",
-        "intelligent"
+        "intelligent",
+        "large"
       ],
       "page": "Efreeti_%28Lesser%29.md",
       "saves": {
@@ -17456,7 +17459,7 @@
       "id": "large_herd_animal",
       "intelligent": null,
       "intro": "For example: elk or moose.",
-      "large": false,
+      "large": true,
       "morale": 5,
       "morale_alternates": [],
       "movement": [
@@ -17479,7 +17482,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Herd_Animal.md",
       "saves": {
         "save_as": "2",
@@ -18447,7 +18452,7 @@
       "id": "mastodon",
       "intelligent": null,
       "intro": "Shaggy elephants with large tusks. Live in icy or Lost World regions.",
-      "large": false,
+      "large": true,
       "morale": 8,
       "morale_alternates": [],
       "movement": [
@@ -18470,7 +18475,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Mastodon.md",
       "saves": {
         "save_as": "8",
@@ -21279,7 +21286,7 @@
       "id": "normal_rhinoceros",
       "intelligent": null,
       "intro": "Dim, armoured, herbivorous mammals.",
-      "large": false,
+      "large": true,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -21302,7 +21309,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Rhinoceros.md",
       "saves": {
         "save_as": "3",
@@ -27301,7 +27310,7 @@
       "id": "stegosaurus",
       "intelligent": null,
       "intro": "Stocky, herbivorous dinosaurs with a ridge of plates along their backs, and a tail studded with spikes (used to deter attackers). Dwell in sub-tropical Lost World environments.",
-      "large": false,
+      "large": true,
       "morale": 7,
       "morale_alternates": [],
       "movement": [
@@ -27324,7 +27333,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Stegosaurus.md",
       "saves": {
         "save_as": "6",
@@ -33450,7 +33461,7 @@
       "id": "woolly_rhinoceros",
       "intelligent": null,
       "intro": "Giant rhinoceroses adapted for cold climates: their bodies covered with shaggy, white fur. Live in herds, in cold Lost World areas.",
-      "large": false,
+      "large": true,
       "morale": 6,
       "morale_alternates": [],
       "movement": [
@@ -33473,7 +33484,9 @@
           "see_below": false
         }
       },
-      "overrides_applied": [],
+      "overrides_applied": [
+        "large"
+      ],
       "page": "Rhinoceros.md",
       "saves": {
         "save_as": "4",
