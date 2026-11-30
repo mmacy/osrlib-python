@@ -2662,13 +2662,18 @@ class ItemUsedEvent(Event):
     """`items.potion.drunk` for a potion taken on its own, `items.potion.mixed` when it meets
     another still in effect, which ends both and paralyses the drinker for three turns,
     `items.scroll.read` for a scroll, `items.scroll.cursed` for a cursed scroll, which curses its
-    reader, and `items.device.activated` for a rod, staff, or wand. `items.item.no_effect` is a command of an item the
-    party hasn't identified, other than a potion, a scroll, or a device, that has no power a command sets off: nothing
-    happens, and the item stays unidentified. In a battle it's also the outcome for such an item that a monster's
-    attack identified between the declaration and the magic phase. A read of a spell scroll the party hasn't
-    identified that casts nothing is `items.scroll.misread` when the reader's class can use the scroll, which the read
-    identifies, and `items.scroll.unusable` when it can't, which leaves the scroll unidentified. Neither spends a
-    spell."""
+    reader, and `items.device.activated` for a rod, staff, or wand.
+
+    Three codes report a command of an item the party hasn't identified that puts nothing to work. The command
+    was accepted because the player view doesn't show what the item does, it cost the round or the member's action,
+    and nothing was cast, conjured, or spent:
+
+    - `items.item.no_effect`: an item other than a potion, a scroll, or a device that has no power a command sets
+      off. The item stays unidentified. In a battle it's also the outcome for such an item that a monster's attack
+      identified between the declaration and the magic phase.
+    - `items.scroll.unusable`: a spell scroll whose list the reader's class can't use. The scroll stays unidentified.
+    - `items.scroll.misread`: a scroll the reader read without putting it to work, a spell scroll whose cast can't
+      take the read or a protection scroll read by a silenced member. The read identifies the scroll."""
 
     event_type: Literal["item_used"] = "item_used"
     """The event type, `item_used`, which identifies this class in serialized form."""

@@ -6,7 +6,7 @@ battle's item declarations use the same functions, and `EquipItem` and `UnequipI
 effects through them.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from osrlib.core._params import _whole_number_param
@@ -524,25 +524,6 @@ def _unidentified_read_rejections(session, member, target_refs, *, in_battle: bo
     return []
 
 
-def _unknown_scroll_outcome(session, member, instance: MagicItemInstance, code: str) -> list[Event]:
-    """Report a read of an unidentified scroll that casts or conjures nothing and spends nothing.
-
-    `items.scroll.misread` is for a reader who has read the scroll and learned what's on it without putting it to
-    work: a reader of a spell scroll whose cast can't take the read, or a silenced reader of a protection scroll. The
-    scroll is identified first. `items.scroll.unusable` is for a reader of a spell scroll whose class can't use it,
-    who sees only script of a kind they can't use, so the scroll stays unidentified.
-    """
-    events: list[Event] = []
-    if code == "items.scroll.misread":
-        events.extend(_identify_item_events(session, member, instance))
-    events.append(
-        ItemUsedEvent(
-            code=code, character_id=member.id, instance_id=instance.instance_id, **_item_name_fields([instance])
-        )
-    )
-    return events
-
-
 def _read_unidentified_scroll(session, member, instance: MagicItemInstance, command) -> tuple[list[Rejection], list]:
     """Try to read a spell scroll whose spells the party doesn't know, as `UseItem` does outside a battle.
 
@@ -562,10 +543,10 @@ def _read_unidentified_scroll(session, member, instance: MagicItemInstance, comm
     the draws a refused read took before.
     """
     if not _scroll_reader_can_use(member, instance):
-        return [], _unknown_scroll_outcome(session, member, instance, "items.scroll.unusable")
+        return [], _nothing_happens(session, member, instance, "items.scroll.unusable")
     refused, events = _read_spell_scroll(session, member, instance, command)
     if refused:
-        return [], _unknown_scroll_outcome(session, member, instance, "items.scroll.misread")
+        return [], _nothing_happens(session, member, instance, "items.scroll.misread")
     return [], events
 
 
@@ -633,16 +614,21 @@ def _silenced_reader(member, template) -> bool:
 def _use_scroll(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
     """Read a scroll as `UseItem` does, outside a battle, or say why it can't be read.
 
-    The checks of `_scroll_read_rejections` come first. A scroll the party hasn't identified then takes the check of
-    the targets the read names (see `_unidentified_read_rejections`), and nothing else is refused for it. A spell
+    The checks of `_shown_use_rejections` come first: those of `_scroll_read_rejections`, and for a scroll the party
+    hasn't identified, the check of the targets the read names (see `_unidentified_read_rejections`). Nothing else is
+    refused for an unidentified scroll. A spell
     scroll is read by `_read_spell_scroll` or `_read_unidentified_scroll`, and any other scroll by
     `_read_scroll_without_spells`, which refuses nothing. A battle's `use_item` declaration makes its own checks
     and calls the readers itself.
     """
-    rejections = _scroll_read_rejections(session, member, instance, template)
-    if not rejections and not instance.identified:
-        target_refs = command.targets or ((command.target_id,) if command.target_id else ())
-        rejections = _unidentified_read_rejections(session, member, target_refs, in_battle=False)
+    target_refs = command.targets or ((command.target_id,) if command.target_id else ())
+    rejections = _shown_use_rejections(
+        session,
+        member,
+        instance,
+        template,
+        lambda: _unidentified_read_rejections(session, member, target_refs, in_battle=False),
+    )
     if rejections:
         return rejections, []
     if _is_spell_scroll(template):
@@ -660,7 +646,7 @@ def _read_scroll_without_spells(session, member, instance: MagicItemInstance, te
     conjured or spent, and the read reports `items.scroll.misread`, as a misread spell scroll does.
     """
     if _silenced_reader(member, template):
-        return _unknown_scroll_outcome(session, member, instance, "items.scroll.misread")
+        return _nothing_happens(session, member, instance, "items.scroll.misread")
     events: list[Event] = []
     if template.cursed:
         # Looking at a cursed scroll curses the reader, whatever their class.
@@ -1018,20 +1004,85 @@ def _unidentified_item_answers(instance: MagicItemInstance, template) -> bool:
     )
 
 
-def _unknown_item_outcome(session, member, instance: MagicItemInstance) -> list[Event]:
-    """Report a command of an unidentified item that has no power a command sets off.
+def _nothing_happens(session, member, instance: MagicItemInstance, code: str) -> list[Event]:
+    """Report a command of an unidentified item, or a read of an unidentified scroll, that puts nothing to work.
 
-    Nothing happens, so the item stays unidentified, and the `ItemUsedEvent` at `items.item.no_effect` names it by
-    its masked name. The call draws nothing.
+    The command is accepted and costs what a real one costs, and nothing is cast, conjured, or spent. The
+    `ItemUsedEvent`'s code says what the member learned, and the call identifies the item only when the member learned
+    what it is:
+
+    - `items.item.no_effect`: a command of an item other than a potion, a scroll, or a device that has no power a
+      command sets off. Nothing happens, and the item stays unidentified.
+    - `items.scroll.unusable`: a read of a spell scroll whose list the reader's class can't use. The reader sees only
+      script of a kind they can't use, and the scroll stays unidentified.
+    - `items.scroll.misread`: a read of a scroll the reader has read and learned without putting it to work: a spell
+      scroll whose cast can't take the read, or a protection scroll read by a silenced member. The scroll is identified
+      first.
+
+    The event names the item by the name the player view gives it after the call. The call draws nothing.
     """
-    return [
+    events: list[Event] = []
+    if code == "items.scroll.misread":
+        events.extend(_identify_item_events(session, member, instance))
+    events.append(
         ItemUsedEvent(
-            code="items.item.no_effect",
-            character_id=member.id,
-            instance_id=instance.instance_id,
-            **_item_name_fields([instance]),
+            code=code, character_id=member.id, instance_id=instance.instance_id, **_item_name_fields([instance])
         )
-    ]
+    )
+    return events
+
+
+def _shown_use_rejections(
+    session, member, instance: MagicItemInstance, template, target_rejections: Callable[[], list[Rejection]]
+) -> list[Rejection]:
+    """Return why a member can't read the scroll or command the unidentified item, from what the players know, or `[]`.
+
+    `UseItem` and a battle's `use_item` declaration both call it, after the checks of the member's ability to act and
+    the item being carried, for a scroll of any kind and for an unidentified item that `_unidentified_item_answers`
+    accepts. `UseItem` makes the ability check with `_party_members._member_able`, which refuses a confused member,
+    and a frightened one while an encounter is open, before anything about the item. In a battle the declaration's own
+    checks come first: a frightened member may only retreat, and a confused member's use is voided when the round's
+    confusion save fails.
+
+    A scroll takes the checks of `_scroll_read_rejections`, its reader's sight, the light, a spent scroll, and a
+    silenced reader of an identified protection scroll, and then, while the party hasn't identified it, the check of
+    the targets the read names, which the caller passes as `target_rejections` because a battle names targets by its
+    own rules. An unidentified item of any other kind takes no further check, because the player view shows
+    nothing more of it than its category. Every answer is the same for every item the players can't tell apart. The
+    call reads state and takes no draw.
+    """
+    if template.category is not MagicItemCategory.SCROLL:
+        return []
+    rejections = _scroll_read_rejections(session, member, instance, template)
+    if rejections or instance.identified:
+        return rejections
+    return target_rejections()
+
+
+def _use_ends_invisibility(template, events: list[Event]) -> bool:
+    """Whether a battle's item use, which produced `events`, ends the member's invisibility.
+
+    The OSE SRD's Invisibility page says "If the subject attacks or casts a spell, the invisibility is broken". A use
+    that puts a power of the item to work ends it, whether the session resolves the power or leaves it to the referee:
+    a spell read from a spell scroll, which spends the spell whether it takes effect or fizzles, a protection scroll's
+    circle, and a rod's, staff's, or wand's power. The session can't tell whether a power it leaves to the referee is
+    an attack, and a referee can give back an invisibility that ended wrongly with `SetMemberCondition`, but can't end
+    one that wrongly lasted. A use where nothing happens leaves the member invisible: `items.item.no_effect`,
+    `items.scroll.unusable`, `items.scroll.misread`, and `items.scroll.fizzled`. So do a treasure map, a cursed scroll,
+    whose curse falls on the reader, a potion, and a sword's light. A staff's charged strike is a blow, and
+    `_resolve_strike` ends invisibility for it.
+
+    Args:
+        template: The item's template.
+        events: What the use produced, from `battle._resolve_magic_item_use`.
+    """
+    codes = {event.code for event in events if isinstance(event, ItemUsedEvent)}
+    if template.category is MagicItemCategory.SCROLL:
+        # The spell scrolls and the protection scrolls work by being read aloud (see `_silenced_reader`).
+        return "items.scroll.read" in codes and bool(template.params.get("read_aloud"))
+    if template.category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
+        return "items.device.activated" in codes
+    return False
 
 
 def _use_unidentified_item(session, member, instance: MagicItemInstance, template) -> list[Event]:
@@ -1042,13 +1093,13 @@ def _use_unidentified_item(session, member, instance: MagicItemInstance, templat
     it has a power a command sets off. Every such command is accepted and takes what a real command takes: the
     round outside a battle, and the member's action in one. An item whose effect is a `light`, as the Sword +1, Light
     and the Sword +1, Flaming have, lights and is identified (see `_toggle_sword_light`). Any other item does nothing
-    and stays unidentified (see `_unknown_item_outcome`). Neither draws. A battle's magic phase also resolves here
+    and stays unidentified (see `_nothing_happens`). Neither draws. A battle's magic phase also resolves here
     the use of a worn item that a monster's attack identified after the round was accepted, so the declaration still
     ends in its event.
     """
     if template.effect is not None and template.effect.kind == "light":
         return _toggle_sword_light(session, member, instance, template)[1]
-    return _unknown_item_outcome(session, member, instance)
+    return _nothing_happens(session, member, instance, "items.item.no_effect")
 
 
 def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[Event]]:
@@ -1067,7 +1118,8 @@ def _handle_use_item(session, command: UseItem) -> tuple[list[Rejection], list[E
     elif template.category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
         rejections, events = _use_device(session, member, instance, template, command)
     elif _unidentified_item_answers(instance, template):
-        rejections, events = [], _use_unidentified_item(session, member, instance, template)
+        rejections = _shown_use_rejections(session, member, instance, template, list)
+        events = [] if rejections else _use_unidentified_item(session, member, instance, template)
     elif template.effect is not None and template.effect.kind == "light":
         rejections, events = _toggle_sword_light(session, member, instance, template)
     else:

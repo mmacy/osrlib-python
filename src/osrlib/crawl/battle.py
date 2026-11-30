@@ -217,9 +217,11 @@ During a round, the session also applies these rules without a command for them:
 - A thief who hides is hiding until the attempt ends. The monsters pass over a thief whose hide in
   shadows roll passed while they can pick another member, and the thief can back-stab from hiding, as
   [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] describes.
-- A member's invisibility ends when the member attacks, throws or uses an item other than a
-  potion, or turns undead. [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member
-  casts.
+- A member's invisibility ends when the member attacks, throws, turns undead, or uses an item for an
+  attack or a cast: a spell read from a scroll, a protection scroll's circle, or a rod's, staff's, or
+  wand's power, whether the session resolves it or leaves it to the referee. A use where nothing happens,
+  a treasure map, a cursed scroll, a potion, and a sword's light leave it.
+  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts.
 - Each attack on a target protected by *mirror image* removes one image instead, and no attack
   roll is made.
 - A scroll of protection keeps some monsters from attacking the party in melee. Its protection
@@ -5025,13 +5027,18 @@ def _validate_magic_item_declaration(
     if category is MagicItemCategory.POTION:
         return _drinker(session, declaration, member, instance, placement)[1]
     if category is MagicItemCategory.SCROLL:
-        # The reader's blindness, the light, a spent scroll, and a silenced reader of an identified protection scroll.
-        rejections = _magic_items._scroll_read_rejections(session, member, instance, template)
-        if rejections:
+        # The checks of what the players know come first, the same for every kind of scroll the party hasn't
+        # identified. Judging the contents of an unidentified scroll, as the read comes up, follows a public re-check
+        # that has already judged its targets.
+        rejections = _magic_items._shown_use_rejections(
+            session,
+            member,
+            instance,
+            template,
+            list if judge_contents else lambda: _unidentified_scroll_rejections(session, declaration, member),
+        )
+        if rejections or (not instance.identified and not judge_contents):
             return rejections
-        if not instance.identified and not judge_contents:
-            # Every kind of scroll the party hasn't identified takes the same checks, of what the players know.
-            return _unidentified_scroll_rejections(session, declaration, member)
         if not _magic_items._is_spell_scroll(template):
             return []
         remaining = _scroll_spells(instance)
@@ -5101,7 +5108,7 @@ def _validate_magic_item_declaration(
         return []
     if _magic_items._unidentified_item_answers(instance, template):
         # Any item the party hasn't identified takes the command alike (see `_magic_items._use_unidentified_item`).
-        return []
+        return _magic_items._shown_use_rejections(session, member, instance, template, list)
     if template.effect is not None and template.effect.kind == "light":
         # The command of the Sword +1, Light or the Sword +1, Flaming lights the sword or puts it out.
         return []
@@ -5484,9 +5491,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     if not instance.identified:
         # `_resolve_magic_item_use` has checked again what the players know.
         if not _magic_items._scroll_reader_can_use(member, instance):
-            return _magic_items._unknown_scroll_outcome(session, member, instance, "items.scroll.unusable")
+            return _magic_items._nothing_happens(session, member, instance, "items.scroll.unusable")
         if _validate_magic_item_declaration(session, declaration, member, instance, judge_contents=True):
-            return _magic_items._unknown_scroll_outcome(session, member, instance, "items.scroll.misread")
+            return _magic_items._nothing_happens(session, member, instance, "items.scroll.misread")
     spell_id = declaration.spell_id or remaining[0]
     spell = _magic_items._scroll_spell(session, spell_id)
     if spell is None:
@@ -7306,10 +7313,6 @@ def _fizzle_cast(session, member, spell_id: str, *, reversed: bool, reason: str,
     return events
 
 
-_SCROLL_READS_THAT_CAST_NOTHING = frozenset({"items.scroll.fizzled", "items.scroll.misread", "items.scroll.unusable"})
-"""The codes of a read of an unidentified scroll that casts nothing, which leaves the reader's invisibility."""
-
-
 def _party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged) -> list[Event]:
     """Resolve the party's magic phase: item uses, hand-overs, turning, and casts, in the order they were declared.
 
@@ -7408,15 +7411,11 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
             events.extend(used)
             # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
             events.extend(_split_off_shaken(session))
-            if category in (
-                MagicItemCategory.SCROLL,
-                MagicItemCategory.ROD,
-                MagicItemCategory.STAFF,
-                MagicItemCategory.WAND,
-            ) and not any(event.code in _SCROLL_READS_THAT_CAST_NOTHING for event in used):
-                # Unleashing a device or scroll is an attack for invisibility's purposes (see the adaptations
-                # register). Drinking is not, nor is the command of a sword or of another item, nor a read of an
-                # unidentified scroll that casts nothing.
+            # An attack or a cast ends invisibility, and an item use counts as one when it puts a power of the item to
+            # work (see `_magic_items._use_ends_invisibility`).
+            from osrlib.crawl import _magic_items
+
+            if _magic_items._use_ends_invisibility(magic_item_template(instance), used):
                 events.extend(_break_invisibility(session, member))
             acted.add(member.id)
             continue

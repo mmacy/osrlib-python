@@ -2342,12 +2342,15 @@ class UseItem(Command):
     damage. The light has no duration, stays with the sword when it changes hands, and goes out
     when no member carries the sword.
 
-    The player view names a magic item the party hasn't identified only by its category, or by the
-    weapon or armour underneath it, as in "a sword with a faint aura". So a command of such an item
-    that isn't a potion, a scroll, or a device is accepted whatever the item is, and takes the round.
-    A sword that lights on command is lit and identified. Any other item does nothing, stays unidentified,
-    and reports `items.item.no_effect`. Once the item is identified, a command of an item with no use
-    is refused with `items.use.not_usable` at no cost.
+    The player view names a magic item the party hasn't identified only by its category, as "a ring" or
+    "a scroll", or by the weapon or armour underneath it, as in "a sword with a faint aura". So a command
+    of such an item is accepted or refused only on what the view shows, and an accepted one takes the
+    round whatever the item turns out to be. The checks come in one order: the member can act, the
+    member carries the item, and then, for a scroll, the checks listed under Rejections. An unidentified
+    item that isn't a potion, a scroll, or a device takes no further check. A sword that lights on command
+    is lit and identified. Any other such item does nothing, stays unidentified, and reports
+    `items.item.no_effect`. Once the item is identified, a command of an item with no use is refused with
+    `items.use.not_usable` at no cost.
 
     A device is a wand, a staff, or a rod. `target_id` is the id of whoever the item is used on:
     the party member who drinks a potion, a creature for a staff of healing's touch, or an
@@ -2378,20 +2381,18 @@ class UseItem(Command):
     missile, so it takes one target, even when a 6th-level magic-user reads it. The session
     refuses a read before it uses up the scroll.
 
-    A scroll the party hasn't identified is named "scroll" in the view, which lists none of its
-    spells. A read of one is refused only for what the players know: the member's ability to act,
-    the scroll being carried, the member's sight, the light, and each target in `targets` naming something a spell can
-    name (`magic.cast.unknown_target`, or `magic.cast.invisible_target` for an invisible monster or
-    NPC adventurer of the open encounter). Every other read is accepted and takes the round,
-    whatever kind of scroll it is. A cursed scroll, a protection scroll, and a treasure map work as
-    before. A spell scroll that the member's class can't use casts nothing and spends nothing, stays
-    unidentified, and reports `items.scroll.unusable`. One the class can use casts the spell
-    `spell_id` names, or its first spell, when that spell is on it and the mode and targets are ones
-    the cast accepts. Otherwise the read casts nothing and spends nothing, identifies the scroll, and
-    reports `items.scroll.misread`. A member who can't cast now, such as one who is silenced, still
-    reads it that way, and so does a silenced member who reads a protection scroll: it's identified, and
-    nothing is conjured or spent. So a guess never costs a spell, but it costs the round, and the refusals
-    below that depend on a scroll's contents are given only for an identified scroll.
+    A scroll the party hasn't identified lists none of its spells in the view. Under the same rule, a read
+    of one is refused only for the member's sight, the light, a spent scroll, and each target in `targets`
+    that a spell can't name (`magic.cast.unknown_target`, or `magic.cast.invisible_target` for an
+    invisible monster or NPC adventurer of the open encounter). A cursed scroll, a protection scroll, and a
+    treasure map work as an identified one does. A spell scroll that the member's class can't use casts
+    nothing and spends nothing, stays unidentified, and reports `items.scroll.unusable`. One the class can
+    use casts the spell `spell_id` names, or its first spell, when that spell is on it and the mode and
+    targets are ones the cast accepts. Otherwise the read casts nothing and spends nothing, identifies the
+    scroll, and reports `items.scroll.misread`. A member who can't cast now, such as one who is silenced,
+    still reads it that way, and so does a silenced member who reads a protection scroll: it's identified,
+    and nothing is conjured or spent. So a guess never costs a spell, but it costs the round, and the
+    refusals below that depend on a scroll's contents are given only for an identified scroll.
 
     Modes:
         `exploring`, `encounter`
