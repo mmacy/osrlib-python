@@ -776,6 +776,19 @@ class MemberEffectView(_Model):
     """Rounds left before the effect expires, never below zero. `None` when the effect has no
     expiry, and for any effect a potion gave, because by the rules the referee tracks a potion's
     duration and never tells the players."""
+    light_source: str | None = None
+    """What gives a `light` effect its light: `"torch"`, `"lantern"`, or `"sword"` (the sword +1,
+    light or the sword +1, flaming), the same string as the `source` of the
+    [`LightEvent`][osrlib.crawl.events.LightEvent] that lit it. `None` for any other effect, and for
+    a light a spell or a potion gave."""
+    in_hand: bool = False
+    """Whether a torch's light is a torch burning in the member's hand that a battle `attack` with no
+    `weapon_id` swings. A torch lit from a stack the member wielded is in hand, and so is one handed
+    over from a member whose torch was. A battle `attack` that names no weapon swings such a torch
+    after any true weapon the member wields (see
+    [`BattleDeclaration.weapon_id`][osrlib.crawl.commands.BattleDeclaration.weapon_id]). A torch lit
+    from the pack is `False`, and an `attack` swings it only when it names `"torch"`. Always `False`
+    for an effect that isn't a torch's light."""
 
 
 class EdgeView(_Model):
@@ -2899,6 +2912,20 @@ def _masked_inventory(member) -> dict:
     }
 
 
+def _light_fields(effect) -> dict:
+    """The `light_source` and `in_hand` of a member's effect in the player view, as keywords.
+
+    Only a `light` effect that a torch, a lantern, or a sword gave has a source. Only a torch's light can be in hand,
+    and only when its `in_hand` param is true, which `load_game` checks is a boolean.
+    """
+    if effect.definition.kind != "light":
+        return {}
+    source = effect.definition.params.get("source")
+    if source not in ("torch", "lantern", "sword"):
+        return {}
+    return {"light_source": source, "in_hand": source == "torch" and effect.definition.params.get("in_hand") is True}
+
+
 def _effect_remaining_rounds(session, effect) -> int | None:
     """Remaining rounds for the member-effect view, with potion durations hidden.
 
@@ -2972,6 +2999,7 @@ def build_player_view(session) -> PlayerView:
             character_id=effect.target_ref,
             kind=effect.definition.kind,
             remaining_rounds=_effect_remaining_rounds(session, effect),
+            **_light_fields(effect),
         )
         for effect in session.ledger.effects
         if effect.target_ref in member_ids

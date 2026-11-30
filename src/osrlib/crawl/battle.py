@@ -3855,7 +3855,7 @@ def _default_weapon_id(session, member, distance: int) -> str | None:
             kind.append((held.instance_id if is_magic else held.template.id, facet))
     if not missile and "torch" not in [weapon_id for weapon_id, _ in improvised]:
         if any(
-            effect.definition.params.get("in_hand") for effect in _light._burning_torches(session, member.id)
+            effect.definition.params.get("in_hand") is True for effect in _light._burning_torches(session, member.id)
         ):
             improvised.append(("torch", getattr(load_equipment().get("torch"), "combat", None)))
     suitable = weapons + improvised

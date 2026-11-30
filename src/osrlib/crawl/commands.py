@@ -3437,8 +3437,12 @@ class BattleDeclaration(_Model):
       improvised weapon is a gear item, like a torch, that has the `melee` quality. So a member
       who lit a torch and then drew a sword swings the sword. The torch counts only when nothing
       else suits the attack. A burning torch counts as wielded when the member lit it from a stack
-      they wield, so a member who wields one torch and lights it still swings it. A torch lit
-      from the pack counts only when the declaration names it.
+      they wield, so a member who wields one torch and lights it still swings it, and so does a
+      member it was handed to burning. A torch lit from the pack counts only when the declaration
+      names it. The view shows which: the torch's light in
+      [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] has `light_source` `"torch"`,
+      and its [`in_hand`][osrlib.crawl.views.MemberEffectView.in_hand] is true when a default
+      attack swings it.
     - For a missile attack, it takes the first weapon whose long range reaches the group. When
       none reaches, it takes the first missile weapon, and the session refuses the round with
       `combat.attack.out_of_range` before any of it resolves.

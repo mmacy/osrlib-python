@@ -854,3 +854,89 @@ class TestATorchHandedOverBurning:
         assert unarmed.attack_name != "improvised"
         assert _dealt(default)[0].keys == ()
         assert _dealt(named_torch)[0].keys == ("fire",)
+
+
+class TestATorchMarkInAHostileSave:
+    @pytest.mark.parametrize("value", ["yes", 1, [], None])
+    def test_an_in_hand_mark_that_is_not_true_or_false_is_refused_when_it_loads(self, monkeypatch, value):
+        """The mark makes a torch the bearer's default weapon, so a value play can't read is refused at load."""
+        from osrlib.errors import ContentValidationError
+        from osrlib.persistence import save_game
+
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",))
+        game = positions_fixtures.session(3, (HILD,), light=True, spare_torches=0)
+        document = json.loads(json.dumps(save_game(game)))
+        (effect,) = [
+            effect
+            for effect in document["payload"]["ledger"]["effects"]
+            if effect["definition"]["params"].get("source") == "torch"
+        ]
+        assert effect["definition"]["params"]["in_hand"] is True, "precondition: the torch was lit in hand"
+        assert load_game(json.loads(json.dumps(document))) is not None
+        effect["definition"]["params"]["in_hand"] = value
+
+        with pytest.raises(ContentValidationError):
+            load_game(document)
+
+
+def _torch_effects(game: GameSession, member_id: str) -> list:
+    return [
+        effect
+        for effect in build_player_view(game).effects
+        if effect.character_id == member_id and effect.light_source == "torch"
+    ]
+
+
+class TestTheViewShowsATorchInHand:
+    """`MemberEffectView.in_hand` tells a client what an `attack` with no `weapon_id` swings."""
+
+    @pytest.mark.parametrize("wielded", [True, False])
+    def test_a_torch_lit_in_hand_and_one_lit_from_the_pack_show_apart(self, monkeypatch, wielded):
+        """Hild lights the one torch she wields, or a torch from her pack. Only the first is her default weapon."""
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",) if wielded else ())
+        game = positions_fixtures.session(3, (HILD,), light=True, spare_torches=0 if wielded else 1)
+
+        (torch,) = _torch_effects(game, named(game, HILD[0]))
+
+        assert torch.kind == "light"
+        assert torch.in_hand is wielded
+
+    def test_the_two_worlds_differ_only_in_that_mark(self, monkeypatch):
+        def view(wielded: bool) -> dict:
+            monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",) if wielded else ())
+            game = positions_fixtures.session(3, (HILD,), light=True, spare_torches=0 if wielded else 1)
+            return build_player_view(game).model_dump(mode="json")
+
+        in_hand, from_pack = view(True), view(False)
+
+        assert in_hand["effects"] != from_pack["effects"]
+        assert [{**effect, "in_hand": False} for effect in in_hand["effects"]] == from_pack["effects"]
+        assert {**in_hand, "effects": None} == {**from_pack, "effects": None}
+
+    def test_other_lights_show_their_source_and_are_never_in_hand(self, monkeypatch):
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], (FLAMING,))
+        game = positions_fixtures.session(3, (HILD,))
+        assert game.execute(UseItem(character_id=named(game, HILD[0]), item_id=_sword(game).instance_id)).accepted
+
+        (light,) = [effect for effect in build_player_view(game).effects if effect.kind == "light"]
+
+        assert (light.light_source, light.in_hand) == ("sword", False)
+
+    @pytest.mark.parametrize("how", ["give", "take", "battle"])
+    def test_the_mark_shows_on_the_new_holder_after_a_hand_over(self, monkeypatch, how):
+        game = _torch_handed_over(monkeypatch, wielded=True, how=how)
+
+        (torch,) = _torch_effects(game, named(game, OSRIC[0]))
+
+        assert torch.in_hand
+        assert not _torch_effects(game, named(game, HILD[0]))
+
+    def test_the_mark_shows_on_the_member_given_everything_by_one_who_leaves(self, monkeypatch):
+        monkeypatch.setitem(positions_fixtures.WEAPONS, HILD[0], ("torch",))
+        game = positions_fixtures.session(3, (HILD, OSRIC), light=True, spare_torches=0)
+        hild, osric = named(game, HILD[0]), named(game, OSRIC[0])
+
+        assert game.execute(RemoveMember(character_id=hild, give_to=osric)).accepted
+
+        (torch,) = _torch_effects(game, osric)
+        assert torch.in_hand

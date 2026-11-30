@@ -1193,7 +1193,8 @@ class EffectDefinition(_Model):
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
       `behaviour_table` is a band and an outcome, like `"2-5:attack_caster_group"`.
     - `light` and `continual_light`: `light_radius_feet`, or `radius_feet` when that's absent, is a whole number.
-      On a light whose `source` is `"sword"`, `instance_id`, when present, is a string.
+      On a light whose `source` is `"sword"`, `instance_id`, when present, is a string. On a light whose `source` is
+      `"torch"`, `in_hand`, when present, is `True` or `False`.
     - `darkness` and `continual_darkness`: `blocks_infravision` is a flag.
     - `infravision`: `range_feet` is a whole number.
     - `protection_ward`: `affected_1_3`, `affected_4_5`, and `affected_6_plus` are whole numbers, `all_affected` is
@@ -1442,15 +1443,18 @@ def _burning_oil_dice(params: Mapping[str, Any]) -> str:
 
 
 def _check_light(params: Mapping[str, Any]) -> None:
-    """Check a light's radius, and the sword its `instance_id` names on a sword's light.
+    """Check a light's radius, the sword its `instance_id` names on a sword's light, and a torch's `in_hand` mark.
 
     A sword's light has `source` `"sword"`, and the crawl keeps it with the sword whose instance id is its
     `instance_id`, so that param has to be a string when it's present. A light saved before the session recorded the
-    id has none.
+    id has none. A torch's light has `source` `"torch"`, and its `in_hand` mark, when present, is `True` or `False`,
+    because the crawl makes a torch lit in hand the bearer's default weapon.
     """
     _light_radius_feet(params)
     if params.get("source") == "sword" and "instance_id" in params and not isinstance(params["instance_id"], str):
         raise ValueError(f"a sword's light names its sword by a string instance_id, got {params['instance_id']!r}")
+    if params.get("source") == "torch" and "in_hand" in params and not isinstance(params["in_hand"], bool):
+        raise ValueError(f"a torch's in_hand mark is true or false, got {params['in_hand']!r}")
 
 
 _EFFECT_PARAM_CHECKS: dict[str, Callable[[Mapping[str, Any]], object]] = {
