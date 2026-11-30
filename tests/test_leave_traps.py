@@ -350,6 +350,50 @@ def test_the_move_back_out_of_a_keyed_area_after_an_evasion_rolls():
     assert game.dungeon_state.location.position == (5, 0)
 
 
+def _den_chute(to_position: tuple) -> TrapSpec:
+    transition = TransitionSpec(
+        kind="chute", position=(6, 0), to_dungeon_id="den", to_level_number=1, to_position=to_position, to_facing=EAST
+    )
+    return leave_trap(chance_in_six=6, effect=TrapEffect(transition=transition))
+
+
+def test_a_chute_onto_the_cell_the_party_stands_on_cancels_the_move_back():
+    """The chute lands on the party's own cell and facing, so only the spring's report shows that it moved the party."""
+    game, evaded = _evade(_den_chute((6, 0)))
+    assert evaded.accepted and sprang(evaded)
+    assert game.dungeon_state.location.position == (6, 0)
+    assert all((event.x, event.y) != (5, 0) for event in evaded.events if isinstance(event, PartyMovedEvent))
+    # The chute's arrival met the den's goblins again, and the party is still in the den with them.
+    assert "encounter.started" in [event.code for event in evaded.events]
+    assert game.mode.value == "encounter" and game.encounter is not None
+    load_game(json.loads(json.dumps(save_game(game)))).view(Visibility.PLAYER)
+
+
+def test_a_chute_to_another_cell_of_the_keyed_area_opens_its_encounter_from_the_move_back():
+    game, evaded = _evade(_den_chute((8, 0)))
+    assert evaded.accepted and sprang(evaded)
+    codes = [event.code for event in evaded.events]
+    assert codes.index("encounter.ended") < codes.index("exploration.trap.sprung") < codes.index("encounter.started")
+    assert "exploration.party.moved" not in codes
+    assert game.dungeon_state.location.position == (8, 0)
+    assert game.mode.value == "encounter" and game.encounter is not None
+    load_game(json.loads(json.dumps(save_game(game)))).view(Visibility.PLAYER)
+
+
+def test_a_chute_onto_the_cell_the_party_stands_on_cancels_the_step():
+    transition = TransitionSpec(
+        kind="chute", position=(2, 0), to_dungeon_id="keep", to_level_number=1, to_position=(2, 0), to_facing=EAST
+    )
+    session = keep_session(leave_trap(chance_in_six=6, effect=TrapEffect(transition=transition)))
+    place(session, 2)
+    before = session.clock.rounds
+    out = session.execute(MoveParty(direction=EAST))
+    assert out.accepted and sprang(out)
+    assert position(session) == (1, (2, 0))
+    assert all((event.x, event.y) != (3, 0) for event in out.events if isinstance(event, PartyMovedEvent))
+    assert session.clock.rounds == before
+
+
 def test_a_party_wide_kill_on_the_move_back_leaves_the_party_in_the_area():
     game, evaded = _evade(leave_trap(chance_in_six=6, affects="party", effect=TrapEffect(kills=True)))
     assert evaded.accepted and sprang(evaded)
