@@ -17,6 +17,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
+    ClearMemberCondition,
     DropItems,
     Evade,
     GiveItems,
@@ -147,6 +148,18 @@ class TestInBattle:
             )
             assert _codes(result) == ["battle.declaration.member_afraid"]
             assert save_game(session) == before
+
+    def test_a_referee_who_clears_the_fear_frees_the_member(self):
+        session = battle_session(distance=40)
+        session.battle.monsters_hold_rounds = 1
+        _frighten(session)
+        group = session.encounter.groups[0].id
+        close = BattleDeclaration(character_id=FIGHTER, action="move", move="close", target_group_id=group)
+        assert _codes(_round(session, close)) == ["battle.declaration.member_afraid"]
+        rejections = session.view(Visibility.REFEREE).clear_member_condition_rejections[FIGHTER]
+        assert rejections["afraid"] == ()
+        assert session.execute(ClearMemberCondition(character_id=FIGHTER, condition="afraid")).accepted
+        assert _round(session, close).accepted
 
     def test_a_retreat_is_accepted_and_the_member_falls_back_alone(self):
         session = battle_session(distance=40)
