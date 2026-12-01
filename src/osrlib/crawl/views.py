@@ -1348,8 +1348,10 @@ class EncounterGroupView(_Model):
 
     In a battle it's empty while no living member can see the group, as
     [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, for example a group in the dark beyond
-    every member's infravision, because the players can't see what such a group is doing. Outside a battle the view
-    has no sight model, and the field lists the conditions of every living member."""
+    every member's infravision, because the players can't see what such a group is doing. The condition events about
+    such a group's creatures have referee visibility for the same reason, decided by the sight of the party once the
+    command has resolved, so the players' copy of a command's events agrees with this field after the command. Outside
+    a battle the view has no sight model, and the field lists the conditions of every living member."""
     condition_counts: dict[str, int] = {}
     """How many living members of the group have each visible condition, keyed by the condition's
     serialized value. Its keys are the values in `visible_conditions`, in the same order.
@@ -4149,9 +4151,8 @@ def _encounter_view(session) -> EncounterView | None:
         _check_declaration,
         _formation_width,
         _group_front_ranks,
-        _group_lit,
+        _group_sight,
         _judge_declaration,
-        _members_seeing,
         _placement,
         _ranks_toward_nearest,
         _signed_distance,
@@ -4186,8 +4187,7 @@ def _encounter_view(session) -> EncounterView | None:
         if battle is not None:
             distances = {member_id: _signed_distance(session, member_id, group) for member_id in living_ids}
             front_rank = group_front_ranks[group.id]
-            lit = _group_lit(session, group, placement)
-            seen_by = tuple(_members_seeing(session, group, placement, lit=lit))
+            lit, seen_by = _group_sight(session, group, placement)
             if not seen_by:
                 # In a battle the players see a group's conditions only while a member can see the group.
                 held, conditions = [], []

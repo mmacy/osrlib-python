@@ -4917,8 +4917,9 @@ class HealMember(Command):
     `source` of the `HealingAppliedEvent`.
 
     osrlib 2.18.0 named this field `source`, which took the place of the field that records who issued the command.
-    The command still reads that form: a `source` of `"magical"` or `"natural"` is read as the kind of healing, unless
-    `healing_source` is also given, and the issuer is then `None`. The interpreter's stamps start `trigger:` or
+    The command still reads that form, and a `source` of `"magical"` or `"natural"` is never kept as the issuer. Sent
+    without `healing_source`, it's read as the kind of healing. Sent beside `healing_source`, it's dropped, and
+    `healing_source` gives the kind. Either way the issuer is `None`. The interpreter's stamps start `trigger:` or
     `quest:`, so neither word is ever one of its stamps, and a stamp of your own that is exactly `"magical"` or
     `"natural"` is read as the kind of healing."""
 
