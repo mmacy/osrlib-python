@@ -1524,6 +1524,25 @@ class MonsterTemplate(_Model):
     that can't be reasoned with. The players see the stance and the battle, and nothing else.
     """
 
+    large: bool = False
+    """Whether the creature is larger than human-sized, as its SRD page describes it.
+
+    The OSE SRD's Halfling page says "halflings gain a +2 bonus to Armour Class when attacked by large opponents
+    (greater than human-sized)". A battle in a [`GameSession`][osrlib.crawl.session.GameSession] reads this field
+    for each attack a monster makes and sets
+    [`AttackContext.attacker_large`][osrlib.core.combat.AttackContext.attacker_large] from it, so a halfling's
+    defensive bonus applies against a large monster.
+
+    The SRD stat blocks have no size row, so the built-in templates set it by osrlib's reading of each page: where the
+    page's description uses a size word for the creature (large, huge, massive, gigantic, gargantuan, or the
+    tyrannosaurus's "Great"), states a height, length, or wingspan greater than 6', such as the ogre's "8–10’ tall"
+    or the dragons' "gigantic, carnivorous, winged reptiles", or gives the creature Trample, whose "+4 to-hit
+    human-sized or smaller creatures" is the Halfling page's measure. "Giant" alone doesn't count, because the
+    SRD uses it for creatures bigger than their ordinary kind, such as the 3' giant ferret, but the lesser efreeti's
+    "giant men" does. A page that says none of these leaves it `False`. Set it on a template you write for a creature
+    larger than a human. The player view doesn't show it.
+    """
+
     overrides_applied: tuple[str, ...] = ()
     """The field paths, like `"categories"`, that a correction changed when this template was compiled from the SRD.
 

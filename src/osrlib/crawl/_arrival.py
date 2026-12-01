@@ -9,7 +9,14 @@ Opening a door and opening a treasure cache spring their traps through the same 
 from osrlib.core.classes import detection_check
 from osrlib.core.combat import DamageSource, SaveCategory, cannot_move, deal_damage, falling_damage, saving_throw
 from osrlib.core.dice import roll
-from osrlib.core.effects import EFFECTS_STREAM, EffectDefinition, _burning_oil_dice, _web_entangle_definition
+from osrlib.core.effects import (
+    EFFECTS_STREAM,
+    Condition,
+    EffectDefinition,
+    _burning_oil_dice,
+    _web_entangle_definition,
+    has_condition,
+)
 from osrlib.core.events import Event
 from osrlib.core.validation import Rejection
 from osrlib.crawl._feature_handles import _area_handle
@@ -213,11 +220,13 @@ def _room_trap_check(session) -> list[Event]:
 
 
 def _cannot_move_rejection(session) -> Rejection | None:
-    """Why the party can't walk now, or `None` when it can: it's overloaded, or a living member can't move.
+    """Why the party can't walk now, or `None` when it can: it's overloaded, or a member can't move or direct it.
 
     `MoveParty` and `UseStairs` refuse with it, and a leave trap whose spring leaves the party unable to walk cancels
     the step it interrupted, so the commands and the trap agree on when a party can move. A member who is paralysed,
-    asleep, or held can't move, as `cannot_move` reads the conditions.
+    asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's Confusion page says its subjects
+    "become unable to control their actions", so a party whose living members are all confused goes nowhere, with the
+    `reason` param `confused`. A party with one member who isn't confused leads the others along.
     """
     from osrlib.crawl.exploration import exploration_rate
 
@@ -226,6 +235,9 @@ def _cannot_move_rejection(session) -> Rejection | None:
     for member in session.party.living_members():
         if cannot_move(member):
             return Rejection(code="exploration.move.cannot_move", params={"character": member.id})
+    living = session.party.living_members()
+    if living and all(has_condition(member, Condition.CONFUSED) for member in living):
+        return Rejection(code="exploration.move.cannot_move", params={"reason": "confused"})
     return None
 
 
@@ -241,7 +253,8 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
 
     Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute),
     left no one standing, or left the party unable to walk, as `_cannot_move_rejection` decides: a member paralysed or
-    put to sleep can't take the step. The caller then makes no move.
+    put to sleep can't take the step, and nor can a party whose living members are all confused. The caller then
+    makes no move.
     """
     level = _level(session)
     location = _location(session)

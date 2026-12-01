@@ -304,6 +304,7 @@ __all__ = [
     "UseItem",
     "UseStairs",
     "Wait",
+    "WakeMember",
     "WedgeDoor",
     "parse_command",
 ]
@@ -562,7 +563,8 @@ class MoveParty(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party cannot move: it is overloaded,
-          or a living member is unable to walk.
+          a living member is unable to walk, or every living member is confused, with the `reason` param
+          `"confused"`.
         - `exploration.move.blocked` - a wall, a closed door, an undiscovered secret
           door, or the edge of the map is on that side, and no passage stands there, or only a hidden
           passage that the party hasn't found.
@@ -951,6 +953,7 @@ class ForceDoor(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.door.already_open` - the door already stands open.
         - `exploration.door.held` - a *hold portal* that the party knows of holds the door, and the member isn't at
@@ -1050,6 +1053,7 @@ class ListenAtDoor(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.door.no_door` - no known door on that side of the cell.
         - `exploration.action.requires_light` - the party is in the dark and the
           listener lacks infravision.
@@ -1095,6 +1099,7 @@ class PickLock(Command):
         - `exploration.lock.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.lock.no_tools` - the member carries no thieves' tools.
@@ -1174,6 +1179,7 @@ class Search(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.action.requires_light` - the party is in the dark and the
           searcher lacks infravision.
         - `exploration.search.already_tried` - this member already searched this
@@ -1235,6 +1241,7 @@ class InspectTreasure(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, ambiguous,
@@ -1298,6 +1305,7 @@ class RemoveTreasureTrap(Command):
         - `exploration.trap.not_a_thief` - the member is alive and has no thief skills, whether or not the
           member can act.
         - `session.command.member_incapacitated` - the member cannot act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.member_weakened` - the member is weakened by *raise dead*, which
           keeps them from using a class ability.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
@@ -1392,6 +1400,7 @@ class TakeTreasure(Command):
         - `session.command.no_living_members` - nobody is left alive to carry anything.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
         - `session.command.member_incapacitated` - the recipient can't act.
+        - `session.command.member_confused` - the recipient is confused and can't be told to act.
         - `exploration.feature.unknown` - `feature_id` is malformed, stale, or
           ambiguous, no available cache by that id is on this cell, or there's no
           pile on it.
@@ -1506,6 +1515,7 @@ class DropItems(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           dropped.
@@ -1574,6 +1584,8 @@ class GiveItems(Command):
           no party member.
         - `session.command.member_incapacitated` - the giver or the recipient can't
           act.
+        - `session.command.member_confused` - the giver or the recipient is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the giver or the recipient is afraid and fleeing.
         - `exploration.give.same_member` - the giver and the recipient are the same member.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
@@ -1656,6 +1668,8 @@ class TakeItems(Command):
         - `session.command.wrong_mode` - a battle is underway, or the session has ended.
         - `session.command.unknown_member` - `character_id` or `from_id` matches no party member.
         - `session.command.member_incapacitated` - the taker can't act.
+        - `session.command.member_confused` - the taker is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the taker is afraid and fleeing.
         - `exploration.take.source_petrified` - the member in `from_id` has been turned to stone.
         - `exploration.take.source_able` - the member in `from_id` can act, or is the taker.
         - `exploration.item.nothing_named` - `item_ids` is empty and `coins` has no coins.
@@ -1705,6 +1719,77 @@ class TakeItems(Command):
     purse to the taker's."""
 
 
+class WakeMember(Command):
+    """Wake a party member whom a *sleep* spell put to sleep, by shaking or slapping them awake.
+
+    The OSE SRD's Sleep page says "**Awakening:** Enchanted creatures can be forcefully awakened (e.g. by
+    slapping)." `character_id` is the member who acts, and `target_id` is the sleeper. The command ends every
+    effect of the kind `sleep` on the sleeper, the kind a *sleep* spell attaches, whether a member, a monster, an
+    NPC adventurer, a scroll, or a device cast it. The sleeper can act again at once.
+
+    The rule is about creatures "enchanted by this spell", so only that sleep ends this way. The session refuses a
+    sleeper with `exploration.wake.not_enchanted` when any sleep on them comes from another source: a referee's
+    [`SetMemberCondition`][osrlib.crawl.commands.SetMemberCondition] with `asleep`, whose effect has the kind
+    `asleep`, or an authored trap's sleep, whose kind is `trap_asleep`. The kinds are in
+    [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects], so the refusal reveals nothing that the view
+    doesn't already show.
+
+    It's legal in town, while exploring, and during an encounter, with the timing of
+    [`TakeItems`][osrlib.crawl.commands.TakeItems]. In town and while exploring, it takes no game time. During an
+    encounter, it uses up the encounter round, and the monsters then act on their reaction to the party, as for a
+    [`Wait`][osrlib.crawl.commands.Wait]. While monsters pursue the party, that round is a round of the pursuit. In
+    a battle, declare a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] with `action="wake"`
+    instead, which takes the member's action for the round.
+
+    [`PlayerView.wake_member_rejections`][osrlib.crawl.views.PlayerView.wake_member_rejections] says, for each pair
+    of members, whether the session would refuse the pair now, from the same check the command makes.
+
+    Modes:
+        `town`, `exploring`, `encounter`
+
+    Rejections:
+        - `session.command.wrong_mode` - a battle is underway, or the session has ended.
+        - `session.command.unknown_member` - `character_id` or `target_id` matches no party member.
+        - `session.command.member_incapacitated` - the member who acts can't act.
+        - `session.command.member_confused` - the member who acts is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member who acts is afraid and fleeing.
+        - `party.member.dead` - the member in `target_id` is dead.
+        - `exploration.wake.target_petrified` - the member in `target_id` has been turned to stone.
+        - `exploration.wake.not_asleep` - the member in `target_id` isn't asleep, or is the member who acts.
+        - `exploration.wake.not_enchanted` - a sleep on the member in `target_id` doesn't come from the *sleep*
+          spell.
+
+    Events:
+        A [`SleeperWokenEvent`][osrlib.crawl.events.SleeperWokenEvent], then an
+        [`EffectReleasedEvent`][osrlib.core.events.EffectReleasedEvent] and a
+        [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] for each sleep that ends. In an
+        encounter, the encounter round's events follow. During a pursuit, a
+        [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] round follows instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import WakeMember
+
+        command = WakeMember(character_id="character-0001", target_id="character-0003")
+        print(command.command_type)
+        # wake_member
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.ENCOUNTER}
+    )
+
+    command_type: Literal["wake_member"] = "wake_member"
+    character_id: str
+    """The member who wakes the sleeper, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. This member acts,
+    so they have to be alive and able to act. During an encounter, the waking is this member's action for the
+    round."""
+    target_id: str
+    """The sleeping member, by [`MemberView.id`][osrlib.crawl.views.MemberView.id]. Every sleep on them has to come
+    from the *sleep* spell."""
+
+
 class LightSource(Command):
     """Light a torch or a lantern, or set fire to a dropped flask of oil (one round).
 
@@ -1730,6 +1815,7 @@ class LightSource(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.light.not_a_source` - `item_id` isn't `torch`, `lantern`,
           or `oil_flask`.
         - `exploration.item.not_carried` - the member doesn't carry the torch or the
@@ -1821,6 +1907,7 @@ class ExtinguishSource(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.light.not_burning` - the member has no torch or lantern burning.
 
     Events:
@@ -1858,6 +1945,7 @@ class EquipItem(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.not_carried` - nothing by that id is in the member's pack.
         - `items.equip.armour_forbidden`, `items.equip.armour_not_allowed`,
           `items.equip.shield_forbidden`, `items.equip.weapon_not_allowed`,
@@ -1906,6 +1994,7 @@ class UnequipItem(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `exploration.item.not_equipped` - the member has nothing by that id equipped.
         - `items.curse.stuck` - a cursed item whose curse has been revealed can't be
           taken off.
@@ -2016,6 +2105,7 @@ class PrepareSpells(Command):
         - `magic.memorize.not_a_caster` - the member is alive and their class casts no spells, whether or not
           the member can act.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.memorize.needs_sleep` - the party hasn't slept since this caster's last
           preparation.
         - `magic.memorize.unknown_spell` - a selection matches no spell in the session's
@@ -2078,6 +2168,7 @@ class LearnSpell(Command):
           session has ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.book.not_arcane` - the member's class isn't an arcane caster.
         - `magic.book.unknown_spell` - `spell_id`, or a spell already in the caster's
           book, matches no spell in the session's catalog.
@@ -2128,6 +2219,7 @@ class CastSpell(Command):
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act. A living member whose class casts no
           spells skips this check and gets the refusals below, as they would if they could act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `magic.cast.unknown_spell` - `spell_id` matches no spell in the session's catalog.
         - `magic.cast.silenced_area` - a *silence* effect covers the party's cell.
         - `magic.cast.unknown_target` - a target id isn't a party member's. No encounter is open
@@ -2296,6 +2388,8 @@ class UseItem(Command):
           ended.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
         - `items.use.not_usable` - the item is identified and has no use, or the member's class
@@ -2457,8 +2551,9 @@ class UseStairs(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party can't climb, as it can't take a
-          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, or a living
-          member can't move, such as one who is paralysed or asleep.
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living
+          member can't move, such as one who is paralysed or asleep, or every living member is confused, with the
+          `reason` param `"confused"`.
         - `exploration.stairs.none` - the party's cell has no transition other than a
           passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
@@ -2598,6 +2693,7 @@ class PurchaseEquipment(Command):
         - `session.command.wrong_mode` - the party is not in town.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `session.command.unknown_item` - an entry matches no equipment item.
         - `items.purchase.not_stocked` - an entry is an item the adventure
           bundles, which the shop doesn't sell.
@@ -2722,6 +2818,7 @@ class ExchangeCoins(Command):
         - `session.command.wrong_mode` - the party is not in town.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
         - `items.coins.insufficient` - the purse has fewer coins of some denomination than `coins` asks for. The
           `coin` param is the first such denomination, from `pp` to `cp`.
         - `town.exchange.inexact` - the value of `coins` isn't a whole number of `into` coins. The `remainder_cp`
@@ -2950,6 +3047,8 @@ class Parley(Command):
           nobody can talk during a pursuit.
         - `session.command.unknown_member` - `character_id` matches no party member.
         - `session.command.member_incapacitated` - the speaker can't act.
+        - `session.command.member_confused` - the speaker is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the speaker is afraid and fleeing.
 
     Events:
         [`ReactionRolledEvent`][osrlib.core.events.ReactionRolledEvent], and a
@@ -3001,7 +3100,7 @@ class Evade(Command):
           play never reaches.
         - `encounter.evade.already_evading` - a pursuit is already running.
         - `encounter.evade.nobody_able_to_act` - no living member can act, because each one
-          is paralysed, petrified, or asleep. A party with nobody able to act can't run.
+          is paralysed, petrified, asleep, or confused. A party with nobody able to act can't run.
         - `encounter.evade.cannot_move` - the party can't run. The `reason` param says why, and
           the `character` param names the first living member in marching order that it applies
           to. With `entangled`, the member is caught in a *web*. With `overloaded`, the member
@@ -3083,6 +3182,10 @@ class EngageBattle(Command):
         - `session.command.wrong_mode` - no encounter is open.
         - `encounter.none_active` - a second check behind the mode gate, which normal
           play never reaches.
+        - `encounter.engage.nobody_able_to_act` - no living member can choose to fight, because each one is
+          paralysed, petrified, asleep, or confused. Such a party can only [`Wait`][osrlib.crawl.commands.Wait].
+          [`EncounterView.engage_rejections`][osrlib.crawl.views.EncounterView.engage_rejections] states the answer
+          before you send the command.
 
     Events:
         [`BattleStartedEvent`][osrlib.crawl.events.BattleStartedEvent]. A monster group
@@ -3186,6 +3289,8 @@ class TurnUndead(Command):
         - `magic.turning.not_a_turner` - the member is alive and their class can't turn undead, whether or not
           the member can act.
         - `session.command.member_incapacitated` - the member can't act.
+        - `session.command.member_confused` - the member is confused and can't be told to act.
+        - `session.command.member_afraid` - during an encounter, the member is afraid and fleeing.
         - `magic.turning.caster_incapacitated` - a condition on the member prevents
           the attempt.
 
@@ -3294,6 +3399,11 @@ class BattleDeclaration(_Model):
       session checks it as [`GiveItems`][osrlib.crawl.commands.GiveItems] is checked, and the
       two members have to reach each other once the round's moves are made. The session refuses
       the `GiveItems` command in a battle.
+    - `wake` uses `targets`. The member shakes awake the member named as the one id in `targets`, whom a *sleep*
+      spell put to sleep. It's the waker's action for the round, and it resolves in the party's magic phase with
+      the round's item uses. The session checks it as [`WakeMember`][osrlib.crawl.commands.WakeMember] is
+      checked, and the two members have to reach each other once the round's moves are made, as for a
+      `give_item`. The session refuses the `WakeMember` command in a battle.
     - `turn_undead` uses nothing else. It reaches every living monster in the groups that
       haven't fled when it resolves. Turning resolves with the spells in the round. A hit
       can't disrupt it, because it's a class ability, not a spell.
@@ -3309,8 +3419,15 @@ class BattleDeclaration(_Model):
       in `declarers` needs a declaration.
 
     Only `attack` and `move` take a `move`. The session refuses a `cast` that sets one with
-    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `hide`,
+    `battle.declaration.cast_cannot_move`, and a `turn_undead`, `use_item`, `give_item`, `wake`, `hide`,
     or `hold` that sets one with `battle.declaration.move_not_combinable`.
+
+    A member who is afraid, as [`MemberView.conditions`][osrlib.crawl.views.MemberView.conditions] shows, flees: the
+    OSE SRD's *cause fear* makes its target "flee for the duration", and a wand of fear's creatures "flee from the
+    wielder of the wand at maximum speed". The only declaration the session accepts from them is a `move` with
+    `move="retreat"`, or a `hold` when they can't move, as a member caught in a *web* can't. Any other declaration
+    gets `battle.declaration.member_afraid`. When every other declarer retreats too, the party retreats as a
+    formation and the battle ends in flight. Otherwise the frightened member falls back alone each round.
 
     `gaze_defense` goes with any action. It guards the member against a petrifying gaze, like
     a basilisk's or a medusa's, for this round only. Its values are `avert_eyes` and `mirror`.
@@ -3326,11 +3443,12 @@ class BattleDeclaration(_Model):
     [`MemberView.id`][osrlib.crawl.views.MemberView.id]. It has to be one of the ids in
     [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers], and each of those
     members needs a separate declaration in the same round."""
-    action: Literal["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold"]
+    action: Literal["attack", "cast", "turn_undead", "move", "use_item", "give_item", "hide", "hold", "wake"]
     """What this member does. `attack` strikes or shoots at a group, after a `close` when the
     declaration sets one, `cast` casts a spell, `turn_undead` presents a holy symbol, `move` moves
     the member toward the monsters or away from them, `use_item` uses a magic item or throws an
-    item, `give_item` hands an item to another member, `hide` has a thief try to hide in shadows,
+    item, `give_item` hands an item to another member, `wake` shakes awake a member a *sleep* spell put
+    to sleep, `hide` has a thief try to hide in shadows,
     and `hold` does nothing. This field determines which other fields apply, and `hide` and `hold`
     need none of them.
 
@@ -3591,11 +3709,16 @@ class BattleDeclaration(_Model):
       `session.command.unknown_member`, a member who can't act with
       `session.command.member_incapacitated`, and a member out of reach with
       `battle.declaration.member_out_of_reach`.
+    - For a `wake`, it's the id of the sleeping member. The session refuses an id that isn't a party member's with
+      `session.command.unknown_member`, and a sleeper with the refusals of
+      [`WakeMember`][osrlib.crawl.commands.WakeMember]: `party.member.dead`, `exploration.wake.target_petrified`,
+      `exploration.wake.not_asleep`, and `exploration.wake.not_enchanted`. Then it refuses a sleeper out of reach
+      with `battle.declaration.member_out_of_reach`.
 
     `battle.declaration.member_out_of_reach` and `battle.declaration.target_count` have the
     declaring member's id as their `character` param. The first has the named member's id as
-    `target`, and so do a `give_item`'s `session.command.unknown_member` and
-    `session.command.member_incapacitated`."""
+    `target`, and so do a `give_item`'s or a `wake`'s `session.command.unknown_member`, a `give_item`'s
+    `session.command.member_incapacitated`, and a `wake`'s refusals of the sleeper."""
     move: Literal["close", "fighting_withdrawal", "retreat"] | None = None
     """Which movement this member makes this round, with a `move` action or, for `close` only, with an
     `attack`.
@@ -3961,6 +4084,9 @@ class ResolveBattleRound(Command):
 
         - Any action: `battle.declaration.no_mirror` when the member declares a
           `gaze_defense` of `mirror` and carries no mirror.
+        - Any declaration by a member who is afraid, except a `move` with `move="retreat"`, or a `hold` with no
+          move when the member can't move: `battle.declaration.member_afraid`, before every other check of the
+          declaration. A frightened member flees, as the OSE SRD's *cause fear* and wand of fear say.
         - Move declarations: `battle.declaration.missing_move`,
           `battle.declaration.unknown_group`, and `battle.declaration.cannot_move`.
         - A `move` set on an action that can't take it: `battle.declaration.cast_cannot_move`
@@ -6580,6 +6706,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     ResolveArea,
     GrantValuable,
     SetGroupMorale,
+    WakeMember,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

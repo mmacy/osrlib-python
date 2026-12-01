@@ -1286,7 +1286,7 @@ class TestSilencedCellInBattle:
 
 
 class TestConfusedPartyResave:
-    def test_confused_member_resaves_on_the_magic_stream_before_the_behavior_roll(self):
+    def test_confused_member_resaves_on_the_magic_stream_and_stays_confused(self):
         from osrlib.crawl.commands import AwardXP
 
         session = battle_session(distance=40, seed=9, engage=False)
@@ -1321,10 +1321,8 @@ class TestConfusedPartyResave:
             if getattr(event, "category", None) == "spells" and getattr(event, "target_id", "") == "character-0001"
         ]
         assert saves, "the above-2-HD re-save never rolled"
-        if saves[0].code == "combat.save.passed":
-            assert not has_condition(session.member("character-0001"), Condition.CONFUSED)
-        else:
-            assert has_condition(session.member("character-0001"), Condition.CONFUSED)
+        # A save gives free will for the round only, so the confusion stays either way (#388).
+        assert has_condition(session.member("character-0001"), Condition.CONFUSED)
 
 
 class TestWithdrawIsNotADeclaration:

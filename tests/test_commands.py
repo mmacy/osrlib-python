@@ -187,6 +187,7 @@ def sample_command(command_class):
         "ResolveArea": dict(dungeon_id="delve", level_number=1, area_id="room_a"),
         "GrantValuable": dict(character_id="pc-1", kind="gem", name="Black pearl", value_gp=100),
         "SetGroupMorale": dict(group_id="group-0001", score=8),
+        "WakeMember": dict(character_id="pc-1", target_id="pc-3"),
     }
     return command_class(**samples[command_class.__name__])
 

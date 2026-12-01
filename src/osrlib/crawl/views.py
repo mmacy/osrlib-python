@@ -119,7 +119,7 @@ from pydantic import ConfigDict, Field, SerializeAsAny, ValidationInfo, field_va
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character, _armour_as_tested
 from osrlib.core.classes import level_title
-from osrlib.core.combat import _HELPLESS, TargetingMode, incapacitated
+from osrlib.core.combat import _HELPLESS, TargetingMode
 from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.events import Event
 from osrlib.core.frozen import _Model
@@ -170,23 +170,26 @@ from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
-from osrlib.crawl._party_members import _member_movement_rate, _slowed_rate
+from osrlib.crawl._party_members import _member_movement_rate, _member_unable, _slowed_rate
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
+from osrlib.crawl._waking import _wake_rejections
 from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import BattleState, _rank_width
 from osrlib.crawl.commands import (
     REFEREE_CONDITIONS,
     BattleDeclaration,
     Command,
+    EngageBattle,
     Evade,
     PurchaseHealing,
     Search,
     SessionMode,
     TakeItems,
     TurnUndead,
+    WakeMember,
 )
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -209,6 +212,7 @@ from osrlib.crawl.encounter import (
     _EVADE_DROPS,
     EncounterState,
     _chase_pursuers,
+    _engage_rejections,
     _evade_rejections,
     _group_kind,
     _turn_undead_rejections,
@@ -617,8 +621,9 @@ class MemberView(_Model):
     `magic.memorize.not_a_caster`, `magic.memorize.unknown_spell`, `magic.memorize.wrong_list`,
     `magic.memorize.not_in_book`, and `magic.memorize.slots_exceeded`. The list doesn't depend on
     the moment, so it's the same before the party has slept (`magic.memorize.needs_sleep`), during an
-    encounter or a battle (`session.command.wrong_mode`), and while the member can't act
-    (`session.command.member_incapacitated`). The selections as a whole still have to fit
+    encounter or a battle (`session.command.wrong_mode`), while the member can't act
+    (`session.command.member_incapacitated`), and while the member is confused (`session.command.member_confused`).
+    The selections as a whole still have to fit
     `spell_slots` at each spell level.
 
     The form of a copy is up to the caster's kind. An arcane caster may select the reversed form of a
@@ -722,6 +727,7 @@ class MemberView(_Model):
 
     - `session.command.wrong_mode`: the session isn't in town or exploring.
     - `session.command.member_incapacitated`: the member is a caster who can't act.
+    - `session.command.member_confused`: the member is a caster who is confused.
     - `magic.memorize.needs_sleep`: the party hasn't slept since the member last prepared, which
       `needs_sleep_to_prepare` gives by itself.
 
@@ -895,6 +901,7 @@ class EdgeView(_Model):
       a door once, and the refusal never lifts. The attempt is recorded for the door, so the refusal holds from the
       cell on either side of it, and a different door is a new door.
     - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `session.command.member_confused`, for a member who is confused.
     - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
       infravision or a darkness effect stops it.
 
@@ -921,6 +928,7 @@ class EdgeView(_Model):
       petrified, or asleep, and `exploration.lock.no_tools`, for a thief who carries no thieves' tools.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light. Infravision isn't enough to pick
       a lock.
 
@@ -1134,6 +1142,7 @@ class MapFeatureView(_Model):
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The check doesn't read whether the cache is trapped, so the map is the same for a trapped cache and for one with
@@ -1163,6 +1172,7 @@ class MapFeatureView(_Model):
       petrified, or asleep.
     - `session.command.member_incapacitated`, for a dead member, and for a thief who is paralysed, petrified, or
       asleep.
+    - `session.command.member_confused`, for a thief who is confused.
     - `exploration.action.requires_light`, for a thief when the party has no light.
 
     The map has an entry for every party member, the dead included, on each cache whose `id` is in
@@ -1555,14 +1565,16 @@ class EncounterView(_Model):
     off, so you can combine this list with the weapon's qualities and never read the flag."""
     can_hide: tuple[str, ...] = ()
     """The declarers who can declare `hide` this round, in marching order: those whose class has
-    thief skills, as the thief's does, and who don't stand in the party's front rank, the first row
-    of the ranks toward any group that hasn't fled and has a living member. Empty outside a battle.
+    thief skills, as the thief's does, who aren't afraid, and who don't stand in the party's front
+    rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
+    outside a battle. It comes from the checks the round runs on a `hide`.
 
     It reads the battle as it stands, as each group's `front_rank` does. The session judges a
     `hide` where the members will stand once the round's declared moves are made, so a member in
     this list who would end up in the front rank because of another member's move is refused with
     `battle.declaration.hide_in_front_rank`. A member outside it gets
-    `battle.declaration.hide_not_a_thief` or `battle.declaration.hide_in_front_rank`. To learn who
+    `battle.declaration.member_afraid`, `battle.declaration.hide_not_a_thief`,
+    `session.command.member_weakened`, or `battle.declaration.hide_in_front_rank`. To learn who
     can hide beside the declarations planned so far, read
     [`BattleRoundPreview.can_hide`][osrlib.crawl.battle.BattleRoundPreview.can_hide]."""
     hiding: tuple[str, ...] = ()
@@ -1583,14 +1595,16 @@ class EncounterView(_Model):
     can_back_stab: tuple[str, ...] = ()
     """The declarers who can declare an `attack` with
     [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in
-    marching order: those whose class has the `back_stab` ability, as the thief's does, in the
-    party's free round (see `party_free_round`) or while they're in `hiding`. Empty outside a battle.
+    marching order: those whose class has the `back_stab` ability, as the thief's does, who aren't
+    afraid, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
+    outside a battle.
 
-    The session refuses a back-stab by any other declarer with `battle.declaration.back_stab_no_ability`
-    or `battle.declaration.back_stab_target_aware`, and never refuses one by a member here with
-    either code. A member who can't act isn't a declarer, so they aren't here, even while they're in
-    `hiding`. Like `hiding`, the list holds every member who has hidden, whatever the secret hide in
-    shadows roll was, so it never tells the players whether a hide worked.
+    The session refuses a back-stab by any other declarer with `battle.declaration.member_afraid`,
+    `battle.declaration.back_stab_no_ability`, or `battle.declaration.back_stab_target_aware`, and
+    never refuses one by a member here with any of those codes. A member who can't act isn't a
+    declarer, so they aren't here, even while they're in `hiding`. Like `hiding`, the list holds
+    every member who has hidden, whatever the secret hide in shadows roll was, so it never tells the
+    players whether a hide worked.
 
     The list doesn't read the declaration, so the session can still refuse a back-stab by a member
     here for what the declaration says: `battle.declaration.back_stab_not_attack` when the action
@@ -1696,7 +1710,9 @@ class EncounterView(_Model):
       Each round of a pursuit comes from a [`Wait`][osrlib.crawl.commands.Wait] or a
       [`DropItems`][osrlib.crawl.commands.DropItems] instead.
     - `encounter.evade.nobody_able_to_act`, for every value, when no living member can act, because each one is
-      paralysed, petrified, or asleep.
+      paralysed, petrified, asleep, or confused. The OSE SRD's Confusion page says its subjects "become unable to
+      control their actions", so a confused member can't choose to run, and the members who can act carry the confused
+      ones as they carry the sleepers.
     - `encounter.evade.cannot_move`, for every value, with the `reason` param `"entangled"`, when a living member is
       caught in a *web*. The `character` param names the first such member in marching order.
     - `encounter.evade.cannot_move`, with the `reason` param `"overloaded"`, when a living member would still carry
@@ -1740,6 +1756,8 @@ class EncounterView(_Model):
       can't turn undead, whether or not they can act.
     - `session.command.member_incapacitated`, in the `encounter` mode, for a member who is dead and for a member of a
       class that turns undead who is paralysed, petrified, or asleep.
+    - `session.command.member_confused`, in the `encounter` mode, for a member of a class that turns undead who is
+      confused.
     - `magic.turning.caster_incapacitated`, whose `condition` param is `"weakened"`, for a member of a class that
       turns undead who can act but is weakened, as *raise dead* leaves a character.
     - `battle.declaration.no_target`, in a battle, when no living monster is left in a group that hasn't fled.
@@ -1754,6 +1772,16 @@ class EncounterView(_Model):
     `EncounterView`, and the session refuses a `TurnUndead` with `session.command.wrong_mode`. An `EncounterView` that
     osrlib 2.15.0 built, such as one in a stored feed entry, has no `turn_undead_rejections`, and it validates with the
     map empty."""
+    engage_rejections: tuple[Rejection, ...] = ()
+    """Why the session would refuse an [`EngageBattle`][osrlib.crawl.commands.EngageBattle] now, from the check the
+    command makes. An empty tuple means that the session accepts it.
+
+    The one code you'll meet is `encounter.engage.nobody_able_to_act`, in the `encounter` mode, when no living member
+    can choose what the party does, because each one is paralysed, petrified, asleep, or confused, and at least one
+    isn't turned to stone. Such a party can only [`Wait`][osrlib.crawl.commands.Wait], and the monsters act on their
+    reaction to it each round. The tuple is
+    empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
+    `EncounterView` that osrlib 2.18.0 built validates with it empty."""
 
 
 class ObjectiveView(_Model):
@@ -1858,7 +1886,8 @@ class SuppliesView(_Model):
     """Whether the party has what [`LightSource`][osrlib.crawl.commands.LightSource] needs to light a carried torch
     or lantern now.
 
-    It's true when a living member who can act carries a torch, or carries a lantern that isn't burning and an oil
+    It's true when a living member who can act and isn't confused carries a torch, or carries a lantern that isn't
+    burning and an oil
     flask, and either carries a tinder box or stands in a party where a living member already has a flame burning.
     `LightSource` uses the same carrying check. So while the session is in a mode that accepts `LightSource`,
     `"town"` or `"exploring"`, some `LightSource` that names a torch or a lantern is accepted when
@@ -1867,7 +1896,7 @@ class SuppliesView(_Model):
     [`PlayerView.mode`][osrlib.crawl.views.PlayerView.mode] to learn whether the party can light anything this
     moment. When the reserve isn't zero and this is false, the likely cause is that no member who carries a torch
     or a lantern has a tinder box, that the oil and the lantern are in different packs, that every lantern with oil
-    beside it is already burning, or that the carriers can't act.
+    beside it is already burning, or that the carriers can't act or are confused.
 
     An accepted command strikes the tinder box when the party has no flame, and the strike can fail, so an
     accepted command doesn't always light the source. Setting fire to a flask dropped on the
@@ -2337,6 +2366,7 @@ class PlayerView(_Model):
       searches a cell once for each kind. The refusal lifts on another cell, and a member's `"room_traps"` search of
       a cell comes back when the party discovers a secret door on one of the cell's sides.
     - `session.command.member_incapacitated`, for a member who is dead, paralysed, petrified, or asleep.
+    - `session.command.member_confused`, for a member who is confused.
     - `exploration.action.requires_light`, for a member who can't see: the party has no light, and the member has no
       infravision or a darkness effect stops it.
 
@@ -2617,12 +2647,30 @@ class PlayerView(_Model):
     - `exploration.take.source_petrified`, for every taker who can act, under a member who has been turned to stone.
     - `session.command.member_incapacitated`, for a taker who is dead, paralysed, petrified, or asleep. This check
       comes first, so a taker who can't act gets it under every member.
+    - `session.command.member_confused`, for a taker who is confused, under every member.
 
     Each member has an entry, the dead included, and each entry lists every other member. A member never takes from
     themself, so a member isn't a key of their own entry. The map is filled in the `town`, `exploring`, and
     `encounter` modes, and it's empty in every other mode, because the session refuses every `TakeItems` there with
     `session.command.wrong_mode`. A `PlayerView` that osrlib 2.16.0 or earlier built validates with this map
     empty."""
+    wake_member_rejections: dict[str, dict[str, tuple[Rejection, ...]]] = {}
+    """Why the session would refuse a [`WakeMember`][osrlib.crawl.commands.WakeMember] now, for each pair of party
+    members, keyed by the sleeper and then by the member who would wake them, each by
+    [`MemberView.id`][osrlib.crawl.views.MemberView.id], in marching order.
+
+    Read it on a member's character sheet to offer "wake" only where the session accepts it. Each value is a tuple of
+    [`Rejection`][osrlib.core.validation.Rejection] models with the `code` and `params` that a `WakeMember` of that
+    sleeper by that member gets, from the same check the command makes. An empty tuple means that the session
+    accepts the pair. The waker's checks come first, so a member who can't act gets the same refusal under every
+    sleeper, such as `session.command.member_incapacitated`. Under a member who can act, every waker who can act gets
+    `exploration.wake.not_asleep`.
+
+    Each member has an entry, the dead included, and each entry lists every other member. The map is filled in the
+    `town`, `exploring`, and `encounter` modes, and it's empty in every other mode, because the session refuses every
+    `WakeMember` there with `session.command.wrong_mode`. In a battle, a `wake` declaration's rejections come from
+    [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round]. A `PlayerView` that osrlib 2.18.0 or earlier
+    built validates with this map empty."""
 
 
 class ExplorationCounters(_Model):
@@ -3102,6 +3150,7 @@ def build_player_view(session) -> PlayerView:
         encounter=_encounter_view(session),
         supplies=_supplies_view(session),
         take_items_rejections=_take_items_rejections(session),
+        wake_member_rejections=_wake_member_rejections(session),
     )
 
 
@@ -3117,6 +3166,21 @@ def _take_items_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]
             if taker is not source
         }
         for source in members
+    }
+
+
+def _wake_member_rejections(session) -> dict[str, dict[str, tuple[Rejection, ...]]]:
+    """The view's `wake_member_rejections`, from `_wake_rejections`, the check `WakeMember` makes of its members."""
+    if session.mode not in WakeMember.allowed_modes:
+        return {}
+    members = session.party.members
+    return {
+        sleeper.id: {
+            waker.id: tuple(_wake_rejections(session, waker.id, sleeper.id)[2])
+            for waker in members
+            if waker is not sleeper
+        }
+        for sleeper in members
     }
 
 
@@ -3262,8 +3326,9 @@ _TRACKED_SUPPLIES = frozenset(
 def _supplies_view(session) -> SuppliesView:
     """The view's `supplies`, from one pass over the living members' packs and one over the effects ledger.
 
-    `light_reserve_usable` asks `_light_carry_rejection`, the carrying check `LightSource` applies, so the two can't
-    disagree. The flag leaves the mode out, and a client reads `PlayerView.mode` for that.
+    `light_reserve_usable` asks `_member_unable` for the moment of town and exploring, where `LightSource` is legal,
+    and `_light_carry_rejection`, the carrying check `LightSource` applies, so the two can't disagree. The flag
+    leaves the mode out, and a client reads `PlayerView.mode` for that.
     """
     living = session.party.living_members()
     living_ids = {member.id for member in living}
@@ -3301,7 +3366,7 @@ def _supplies_view(session) -> SuppliesView:
             totals[item_id] += count
         if member.id in fed_ids:
             member_rations.append((member.id, counts["rations_standard"] + counts["rations_iron"]))
-        if not usable and not incapacitated(member):
+        if not usable and _member_unable(member, in_battle=False, in_encounter=False) is None:
             carried = {item_id for item_id, count in counts.items() if count > 0}
             usable = any(
                 _light_carry_rejection(
@@ -4075,10 +4140,10 @@ def _encounter_view(session) -> EncounterView | None:
     from osrlib.crawl.battle import (
         _able_declarers,
         _back_stabbers,
+        _check_declaration,
         _formation_width,
         _group_front_ranks,
         _group_lit,
-        _hide_rejection,
         _judge_declaration,
         _members_seeing,
         _placement,
@@ -4161,7 +4226,13 @@ def _encounter_view(session) -> EncounterView | None:
     ranks = tuple(tuple(row) for row in _ranks_toward_nearest(session, placement))
     if battle is not None:
         # The lists come from the checks the round runs, so the view never offers what the session refuses.
-        can_hide = tuple(member.id for member in declarers if _hide_rejection(session, member, placement) is None)
+        can_hide = tuple(
+            member.id
+            for member in declarers
+            if not _check_declaration(
+                session, BattleDeclaration(character_id=member.id, action="hide"), member, placement=placement
+            )[0]
+        )
         # The player view lists who is hiding. How each roll went stays in `BattleState.hiding`, for the referee.
         hiding = tuple(member.id for member in session.party.members if member.id in battle.hiding)
         can_back_stab = _back_stabbers(session, declarers)
@@ -4206,6 +4277,7 @@ def _encounter_view(session) -> EncounterView | None:
             else {}
         ),
         turn_undead_rejections=turnings,
+        engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
     )
 
 

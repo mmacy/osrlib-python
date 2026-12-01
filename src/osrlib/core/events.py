@@ -1350,7 +1350,9 @@ class DeclarationFizzledEvent(Event):
     died or turned to stone, or the two members no longer stand within 5' of each other. A potion the carrier
     drinks never fizzles. A `give_item` hand-over fizzles with the code `battle.give.fizzled` when the recipient
     can no longer act, or the two members no longer stand within 5' of each other. Either event has the item in
-    `item_id` and the member it was for in `target_id`.
+    `item_id` and the member it was for in `target_id`. A `wake` fizzles with the code `battle.wake.fizzled` when the
+    waker can no longer act, the sleeper is awake already or has died, or the two members no longer stand within 5'
+    of each other, with the sleeper in `target_id` and no `item_id`.
 
     A melee attack fizzles when the party's melee step comes and the attack has nothing left to strike, or the
     member stands in the wrong place. The session judges a melee attack before the round starts, as if every move the
@@ -1397,19 +1399,20 @@ class DeclarationFizzledEvent(Event):
             "battle.give.fizzled",
             "battle.melee.fizzled",
             "battle.missile.fizzled",
+            "battle.wake.fizzled",
         }
     )
     """The codes: `magic.device.fizzled` for a wand, staff, or rod use, `magic.potion.fizzled` for a potion given to
     another member, `magic.turning.fizzled` for a turning, `battle.give.fizzled` for a hand-over,
-    `battle.melee.fizzled` for a melee attack, and `battle.missile.fizzled` for a shot, a thrown weapon, or a thrown
-    flask."""
+    `battle.melee.fizzled` for a melee attack, `battle.missile.fizzled` for a shot, a thrown weapon, or a thrown
+    flask, and `battle.wake.fizzled` for a `wake`."""
 
     event_type: Literal["declaration_fizzled"] = "declaration_fizzled"
     """The fixed string that identifies this event class in a serialized event."""
 
     code: str
     """Which declaration fizzled: `magic.device.fizzled`, `magic.potion.fizzled`, `magic.turning.fizzled`,
-    `battle.give.fizzled`, `battle.melee.fizzled`, or `battle.missile.fizzled`."""
+    `battle.give.fizzled`, `battle.melee.fizzled`, `battle.missile.fizzled`, or `battle.wake.fizzled`."""
 
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: everyone sees the action fail."""
@@ -1429,8 +1432,9 @@ class DeclarationFizzledEvent(Event):
 
     target_id: str | None = None
     """On a `magic.potion.fizzled` or a `battle.give.fizzled` event, the id of the member the potion or the item
-    was for, the one id in the declaration's `targets`. On a `battle.melee.fizzled` or a `battle.missile.fizzled`
-    event for an attack or a thrown flask that named a creature in `targets`, that creature's id. It's `None` on the
+    was for, the one id in the declaration's `targets`. On a `battle.wake.fizzled` event, the sleeper's id. On a
+    `battle.melee.fizzled` or a `battle.missile.fizzled` event for an attack or a thrown flask that named a creature in
+    `targets`, that creature's id. It's `None` on the
     other codes and events, and on an event from a log written before the field existed."""
 
     group_id: str | None = None
@@ -1474,8 +1478,10 @@ class DeclarationFizzledEvent(Event):
     - `items.use.target_cannot_drink`: the member a potion was for died or turned to stone earlier in the round.
     - `session.command.member_incapacitated`: the member a hand-over was for can no longer act, for example
       because the member died or fell asleep earlier in the round.
-    - `battle.declaration.member_out_of_reach`: the two members of a potion, a hand-over, or a staff of healing's
-      touch no longer stand within 5' of each other.
+    - `battle.declaration.member_out_of_reach`: the two members of a potion, a hand-over, a `wake`, or a staff of
+      healing's touch no longer stand within 5' of each other.
+    - `exploration.wake.not_asleep` and `party.member.dead`: the member a `wake` was for woke or died earlier in the
+      round.
     - `items.use.target_cannot_be_healed` and `items.use.target_healed_today`: the creature a staff of healing
       was to touch died or turned to stone, or the staff already healed it today.
 

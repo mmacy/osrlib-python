@@ -967,6 +967,12 @@ _allow(
     "JointSpellEvent.caster_ids",
     "JointSpellEvent.target_id",
 )
+_allow(
+    "party member ids; a monster's or an NPC's waking is referee visibility, so a player event never names a "
+    "creature the party can't see (issue #566)",
+    "SleeperWokenEvent.waker_id",
+    "SleeperWokenEvent.sleeper_id",
+)
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

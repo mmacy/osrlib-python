@@ -12,7 +12,7 @@ Each round is one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRoun
 one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each living party member who
 can act. A declaration's
 [`action`][osrlib.crawl.commands.BattleDeclaration.action] is `attack`, `cast`, `turn_undead`,
-`move`, `use_item`, `give_item`, `hide`, or `hold`.
+`move`, `use_item`, `give_item`, `wake`, `hide`, or `hold`.
 
 The battle reference uses these terms:
 
@@ -46,7 +46,8 @@ The battle reference uses these terms:
   monster keeps its place while it lives, even when it can't act, as a party member does in the party's front rank. With
   `formation_width_limit` off, every living monster of the group is in it.
 - The **formation** is the party moving as one body. A `fighting_withdrawal` or a `retreat` that
-  every declarer makes is a formation move. Every other move is the declaring member's alone.
+  every declarer makes is a formation move. Every other move is the declaring member's alone. A confused
+  declarer who doesn't make the round's confusion save doesn't count, and goes with the formation.
 - A **declarer** is a party member who has to declare an action this round. Every living member
   who can act is one, and
   [`EncounterView.declarers`][osrlib.crawl.views.EncounterView.declarers] lists them.
@@ -414,6 +415,7 @@ from osrlib.core.events import (
     Event,
     SavingThrowRolledEvent,
     SpellDisruptedEvent,
+    Visibility,
 )
 from osrlib.core.frozen import _Model
 from osrlib.core.items import (
@@ -464,7 +466,7 @@ from osrlib.core.spells import (
     validate_turn_undead,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl import _light, _party_location, _party_members, _spells
+from osrlib.crawl import _light, _party_location, _party_members, _spells, _waking
 from osrlib.crawl._group_fields import _group_fields, _living_count
 from osrlib.crawl.commands import BattleDeclaration, ResolveBattleRound, SessionMode
 from osrlib.crawl.dungeon import Direction, EdgeKind, Position
@@ -714,6 +716,13 @@ class MonsterAction(_Model):
     let the monster pick for that kind of action, as a hasted party member's second swing moves to the default target.
     The session picks that member without a draw, and the second attack makes the same kinds of draw as the first.
     When there's no such member, there's no second attack.
+
+    A `"wake"` spends the action like any other, so a monster that has carried out its action can't also wake a
+    sleeper. A confused monster or NPC that acts by the confusion table this round, because it didn't make the round's
+    confusion save, spends its action on the behaviour roll, whatever the roll gives, and the session skips every
+    action its policy chose for it. One that made the save acts with free will and carries out one action of its
+    policy's. A creature confused during the round makes the round's save at the start of its group's turn, so the
+    save never gives it a second action or takes away the one it has.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -721,8 +730,9 @@ class MonsterAction(_Model):
     monster_id: str
     """The id of the monster or NPC that acts. It has to be one of the `monster_ids` of the group the
     policy is choosing for. The session skips an action with any other id, a party member's included,
-    and an action by a monster or NPC that's dead, can't act, is confused, or is turned."""
-    kind: str  # close | breath | melee | shoot | curse | hold | npc_shoot | npc_cast | npc_drink
+    and an action by a monster or NPC that's dead, can't act, is turned, or is confused and didn't make the round's
+    confusion save. A confused one that made it acts with free will that round, so its action resolves."""
+    kind: str  # close | breath | melee | shoot | curse | hold | wake | npc_shoot | npc_cast | npc_drink
     """What the monster does:
 
     - `"close"` moves the whole group up to one encounter movement rate, the acting monster's,
@@ -777,14 +787,23 @@ class MonsterAction(_Model):
       attack, one at a target that isn't a living, visible party member, and one with too few monsters to join it,
       and then nobody's action is spent.
     - `"hold"` does nothing.
+    - `"wake"` shakes awake the creature in `target_id`, a member of the acting monster's group whom a *sleep*
+      spell put to sleep. The OSE SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by
+      slapping)." A group stands together on the range track, so every member of it is beside the others. It's the
+      acting monster's or NPC's action for the round, and any of them can wake a sleeper, not only the front rank.
+      The session skips a `"wake"` whose target isn't a member of the group, or whose target the session would refuse
+      to [`WakeMember`][osrlib.crawl.commands.WakeMember] for the same reasons: dead, turned to stone, not asleep, or
+      asleep from a source other than the spell, such as an effect of your own. The waking takes no draw.
+      [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] gives this action to an NPC with nothing else to do,
+      and the default monster policy, [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy], never does.
     - `"npc_shoot"`, `"npc_cast"`, and `"npc_drink"` are for NPC adventurers only, and the session
       skips them for a monster. They make a missile attack on `target_id`, cast `spell_id`, and
       drink the potion `item_id`. The session skips a shot by an NPC who wields no missile weapon.
 
     The session skips an action of any other kind."""
     target_id: str | None = None
-    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, and an `"npc_cast"` of a spell with
-    one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, `"wake"`, and an `"npc_cast"` of a
+    spell with one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
@@ -862,6 +881,11 @@ class ActionPolicy(Protocol):
     The built-in policies pass over a thief whose hide in shadows roll passed while they can pick
     another member. To do the same, read
     [`BattleState.hiding`][osrlib.crawl.battle.BattleState.hiding].
+
+    A policy can have a monster or an NPC shake awake a member of its group whom a *sleep* spell put to sleep, with an
+    action of the kind `"wake"`. [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] does that for an NPC with
+    nothing else to do. [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] never does, as its reference states,
+    so a game whose monsters wake each other registers a policy of its own.
 
     To keep the default tactics and change one thing, wrap a
     [`ScriptedPolicy`][osrlib.crawl.battle.ScriptedPolicy] or a
@@ -969,7 +993,9 @@ class ActionPolicy(Protocol):
             The actions to resolve, in the order they resolve. Return an empty list for a group that
             does nothing. Leave out members that are dead, incapacitated, or confused, as the built-in
             policies do. The session skips an action for a member who is dead, can't act, is
-            confused, or is turned. It resolves confusion itself.
+            confused, or is turned. It resolves confusion itself. A confused member makes its save for the
+            round before the session asks your policy, and the built-in policies give an action to one that
+            made it, because it acts with free will that round. The session resolves such an action.
         """
         ...
 
@@ -1031,6 +1057,11 @@ class ScriptedPolicy:
     others of the set get no action, because the curse spends theirs, and the monsters left over take a `hold`. So
     ten sprites curse twice a round, four sprites hold, and sprites never close. The policy draws once for each
     curse's target.
+
+    The policy never wakes a monster that a *sleep* spell put to sleep. The OSE SRD's Sleep page lets creatures be
+    shaken awake, but the monster data doesn't say which monsters have the wit to do it, so the choice is left to a
+    policy of your own, which can give a monster a [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind
+    `"wake"`. [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] does wake its sleepers.
 
     Among the targets left, the monster prefers members who can still fight:
 
@@ -1152,8 +1183,9 @@ class ScriptedPolicy:
         Returns:
             The [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s for each living monster that
             can act, in the group's member order: one action, or a `close` followed by a `melee`
-            when the group's move will bring a member within reach. Incapacitated and confused
-            monsters get none, because the session resolves confusion itself.
+            when the group's move will bring a member within reach. Incapacitated monsters get none, and
+            so do confused monsters that didn't make the round's confusion save, because the session resolves
+            their confusion itself.
         """
         actions: list[MonsterAction] = []
         placement = _placement(session)
@@ -1163,7 +1195,7 @@ class ScriptedPolicy:
         arrival: list | None = None  # the targets once the group's close is made, worked out at its first close
         curse_leads, cursing = _curse_plan(session, group)
         for monster in _living_monsters(session, group):
-            if incapacitated(monster) or has_condition(monster, Condition.CONFUSED):
+            if incapacitated(monster) or _by_table(session, monster):
                 continue  # the round handler resolves confusion, not the policy
             if _curse_ability(monster) is not None:
                 # A curser curses with its fellows, or holds, because it has no attack to make alone.
@@ -1262,6 +1294,14 @@ class NpcPartyPolicy:
        invisible members. Like a monster, it passes over a member turned to stone while a target
        that isn't stone is in reach. Unlike a ghoul or a thoul, it doesn't pass over a paralysed
        member.
+    6. An NPC within reach of the player party that would take no action under the fifth rule, because it has no
+       member to attack or stands behind the NPC group's front rank, where the session skips its melee, shakes awake
+       a member of the NPC group whom a *sleep* spell put to sleep, with a
+       [`MonsterAction`][osrlib.crawl.battle.MonsterAction] of the kind `"wake"`. Each NPC wakes the first sleeper in
+       the group's order that no other NPC wakes this round, and an NPC with no sleeper left to wake acts under the
+       fifth rule. The OSE
+       SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by slapping)." An NPC never gives up
+       a heal, a potion, a cast, a shot, or an attack to wake a sleeper, and the choice takes no draw.
 
     Like a monster, an NPC who picks one member to cast at, shoot at, or attack passes over a thief
     whose hide in shadows roll passed, as
@@ -1364,8 +1404,8 @@ class NpcPartyPolicy:
         Returns:
             The [`MonsterAction`][osrlib.crawl.battle.MonsterAction]s for each living member that
             can act, in the group's member order: one action, or a `close` followed by a `melee`
-            when the group's move will bring a member within reach. Incapacitated and confused
-            members get none.
+            when the group's move will bring a member within reach. Incapacitated members get none,
+            and so do confused members that didn't make the round's confusion save.
         """
         actions: list[MonsterAction] = []
         living = _living_monsters(session, group)
@@ -1377,8 +1417,10 @@ class NpcPartyPolicy:
         catalog = session.effective_spells
         cures = {npc.id: _npc_cure_action(session, group, npc, living, catalog) for npc in living}
         cure_available = any(action is not None for action in cures.values())
+        # The band's members whom a *sleep* spell put to sleep, in group order, for the members with nothing else to do.
+        sleepers = [npc for npc in living if _waking._sleeper_rejection(session, npc) is None]
         for npc in living:
-            if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
+            if incapacitated(npc) or _by_table(session, npc):
                 continue
             cure = cures[npc.id]
             if cure is not None:
@@ -1435,6 +1477,11 @@ class NpcPartyPolicy:
             else:
                 reachable = _reachable_targets(session, npc, pool)
                 targets = _passing_over_statues(_passing_over_hidden(session, reachable))
+                if sleepers and (not targets or not _in_front_rank(session, npc, group)):
+                    # An NPC with no one to strike, or behind the band's front rank, whose melee the session would
+                    # skip, wakes a sleeper of the band instead.
+                    actions.append(MonsterAction(monster_id=npc.id, kind="wake", target_id=sleepers.pop(0).id))
+                    continue
                 if not targets:
                     actions.append(MonsterAction(monster_id=npc.id, kind="hold"))
                     continue
@@ -1541,7 +1588,7 @@ def _npc_cure_action(session, group, npc, living, catalog) -> MonsterAction | No
     asks this of every member before it decides whether a wounded member drinks a potion, so a cure that a silenced,
     sleeping, or confused cleric can't cast doesn't stop the group's potions. The call reads state and takes no draw.
     """
-    if incapacitated(npc) or has_condition(npc, Condition.CONFUSED):
+    if incapacitated(npc) or _by_table(session, npc):
         return None
     cure = _npc_cure_spell(npc, catalog)
     wounded = [
@@ -2133,7 +2180,7 @@ def _can_join_curse(session, monster) -> bool:
     return (
         _curse_ability(monster) is not None
         and not incapacitated(monster)
-        and not has_condition(monster, Condition.CONFUSED)
+        and not _by_table(session, monster)
         and not _shaken(monster)
         and not _cannot_attack(session, monster)
     )
@@ -2205,9 +2252,9 @@ def _haste_swings(session, actor) -> int:
 
     The OSE SRD's Haste page says "Subjects may make double the normal number of attacks per round", so a hasted
     monster rolls its whole attack routine twice, and a hasted NPC adventurer strikes or shoots twice, as a hasted
-    party member's attack declaration resolves twice. A breath, a cast, a drink, and a curse resolve once, because
-    the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices such
-    as wands is also not doubled". The call draws nothing.
+    party member's attack declaration resolves twice. A breath, a cast, a drink, a curse, and a wake resolve once,
+    because the page says "The number of spells a subject may cast per round is not doubled" and "The use of devices
+    such as wands is also not doubled". The call draws nothing.
     """
     return _haste_multiplier(session, actor.id, "attacks_multiplier")
 
@@ -2978,6 +3025,7 @@ class BattleCandidate(_Model):
     - A potion given to another member, or a touch with an item such as a staff of healing, is a
       `use_item` with `item_id`, at member ids in `targets`.
     - Handing over an item is a `give_item` with `item_id`, at member ids in `targets`.
+    - Shaking a sleeping member awake is a `wake`, at member ids in `targets`.
 
     Name `weapon_id` in every `attack` candidate. When you leave it out, the session picks the
     weapon at the member's projected distance to each group, so an accepted answer doesn't say
@@ -3533,21 +3581,22 @@ def _could_hide(session, replacements: _Replacements, member) -> bool:
 def _back_stabbers(session, declarers) -> tuple[str, ...]:
     """The declarers whose back-stab the round wouldn't refuse for the member, in the order of `declarers`.
 
-    Each declarer is judged by `_back_stab_rejection` on a bare-handed `attack` that sets `back_stab`, so
-    the list is who passes `battle.declaration.back_stab_no_ability` and
-    `battle.declaration.back_stab_target_aware`, the two checks that read the member and not the
-    declaration. Neither check reads where the members stand, so the round's planned moves don't change
-    the list. [`EncounterView.can_back_stab`][osrlib.crawl.views.EncounterView.can_back_stab] and
+    Each declarer is judged by `_afraid_rejection` and `_back_stab_rejection` on a bare-handed `attack` that
+    sets `back_stab`, the first checks `_check_declaration` runs, so the list is who passes
+    `battle.declaration.member_afraid`, `battle.declaration.back_stab_no_ability`, and
+    `battle.declaration.back_stab_target_aware`, the checks that read the member and not the declaration.
+    None of them reads where the members stand, so the round's planned moves don't change the list.
+    [`EncounterView.can_back_stab`][osrlib.crawl.views.EncounterView.can_back_stab] and
     [`BattleRoundPreview.can_back_stab`][osrlib.crawl.battle.BattleRoundPreview.can_back_stab] both come
     from here. The call reads state and takes no draw.
     """
+    stabs = (
+        (member, BattleDeclaration(character_id=member.id, action="attack", back_stab=True)) for member in declarers
+    )
     return tuple(
         member.id
-        for member in declarers
-        if _back_stab_rejection(
-            session, BattleDeclaration(character_id=member.id, action="attack", back_stab=True), member
-        )
-        is None
+        for member, stab in stabs
+        if (_afraid_rejection(stab, member) or _back_stab_rejection(session, stab, member)) is None
     )
 
 
@@ -3674,7 +3723,10 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
     if end_events is not None:
         return [*events, *end_events]
     if monsters_free_round:
+        events.extend(_confusion_saves(session, party=False))
         events.extend(_monster_block(session, free_round=True))
+        session._free_will = frozenset()
+        session._confusion_checked = frozenset()
         state.round += 1
         events.extend(_round_passes(session))
         events.extend(_ranks_check(session))
@@ -3959,8 +4011,8 @@ def _combination_rejection(declaration: BattleDeclaration) -> Rejection | None:
 
     A `move` action takes any move, and an `attack` takes a `close`. A `cast` that sets any move gets
     `battle.declaration.cast_cannot_move`, because the OSE SRD says "The spell caster cannot move and cast a
-    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `hide`, or a `hold` that sets any
-    move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get `battle.declaration.move_not_combinable`.
+    spell in the same round". A `turn_undead`, a `use_item`, a `give_item`, a `wake`, a `hide`, or a `hold` that sets
+    any move, and an `attack` with a `fighting_withdrawal` or a `retreat`, get `battle.declaration.move_not_combinable`.
     Both have the member's id as `character`. The call takes no draw.
     """
     if declaration.move is None or declaration.action == "move":
@@ -4162,12 +4214,36 @@ def _check_declaration(
     The second item is the pre-phase's decision between a missile and a melee attack (see `_check_attack`), or
     None when the checks refuse the declaration before they make it, or when the declaration isn't an `attack`.
     """
-    refused = _back_stab_rejection(session, declaration, member) or _combination_rejection(declaration)
+    refused = (
+        _afraid_rejection(declaration, member)
+        or _back_stab_rejection(session, declaration, member)
+        or _combination_rejection(declaration)
+    )
     if refused is not None:
         return [refused], None
     if declaration.action == "attack":
         return _check_attack(session, declaration, member, placement or _placement(session))
     return _check_action(session, declaration, member, placement), None
+
+
+def _afraid_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
+    """Return why a frightened member can't make this declaration, or None when they can.
+
+    A member who is afraid (see `_afraid`) flees: the OSE SRD's *cause fear* makes its target "flee for the duration",
+    and a wand of fear's creatures "flee from the wielder of the wand at maximum speed". So the only declaration the
+    session accepts from them is a `move` with `move="retreat"`, the run at full rate, or a `hold` with no move when
+    they can't move, as a member caught in a *web* can't. Anything else gets `battle.declaration.member_afraid`, with
+    the member's id as `character`, before every other check. The call reads state and takes no draw.
+    """
+    if not _party_members._afraid(member):
+        return None
+    if cannot_move(member):
+        allowed = declaration.action == "hold" and declaration.move is None
+    else:
+        allowed = declaration.action == "move" and declaration.move == "retreat"
+    if allowed:
+        return None
+    return Rejection(code="battle.declaration.member_afraid", params={"character": member.id})
 
 
 def _check_attack(
@@ -4472,6 +4548,8 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
         return validate_attack(member, defender, instance.template, context, ruleset=session.ruleset)
     if declaration.action == "give_item":
         return _hand_over(session, declaration, member, placement or _placement(session))[1]
+    if declaration.action == "wake":
+        return _wake_declaration(session, declaration, member, placement or _placement(session))[1]
     if declaration.action == "turn_undead":
         rejections = validate_turn_undead(member, member.definition)
         if rejections:
@@ -5130,6 +5208,56 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
     return recipient, []
 
 
+def _wake_declaration(session, declaration: BattleDeclaration, waker, placement: _Placement):
+    """Return the member a declared `wake` shakes awake, with every reason it can't, as a `(sleeper, rejections)` pair.
+
+    A `wake` gives the sleeper as the one id in `targets`. It gets `battle.declaration.target_count` when `targets`
+    doesn't have exactly one id (see `_sole_target`), `session.command.unknown_member` when the id isn't a party
+    member's, the sleeper's refusals of [`WakeMember`][osrlib.crawl.commands.WakeMember] (see `_sleeper_rejection`),
+    and then `battle.declaration.member_out_of_reach` when the two members stand farther than 5' apart in `placement`
+    (see `_reach_rejection`). The refusals of the sleeper have the waker's id as `character` and the sleeper's id as
+    `target`. The sleeper is None when there are rejections. The call reads state and takes no draw.
+    """
+    sleeper_id, rejections = _sole_target(declaration, waker.id, required=True)
+    if sleeper_id is None:
+        return None, rejections
+    try:
+        sleeper = session.member(sleeper_id)
+        refused = _waking._sleeper_rejection(session, sleeper)
+    except ValueError:
+        sleeper, refused = None, Rejection(code="session.command.unknown_member", params={})
+    if refused is not None or sleeper is None:
+        refused = refused or Rejection(code="session.command.unknown_member", params={})
+        return None, [
+            refused.model_copy(update={"params": {**refused.params, "character": waker.id, "target": sleeper_id}})
+        ]
+    out_of_reach = _reach_rejection(placement, waker.id, sleeper.id)
+    if out_of_reach is not None:
+        return None, [out_of_reach]
+    return sleeper, []
+
+
+def _resolve_wake(session, waker, declaration: BattleDeclaration) -> list[Event]:
+    """Resolve a `wake` declaration in the magic phase, with the party's item uses.
+
+    The declaration is judged again first, where the members stand now. When the sleeper has woken or died since, or
+    the two members now stand out of reach of each other, the wake fizzles with a `DeclarationFizzledEvent` at
+    `battle.wake.fizzled`, with the sleeper in `target_id` and the first rejection code of the re-check in `reason`.
+    Otherwise the sleeper wakes as [`WakeMember`][osrlib.crawl.commands.WakeMember] wakes them. It takes no draw.
+    """
+    sleeper, rejections = _wake_declaration(session, declaration, waker, _placement(session))
+    if sleeper is None:
+        return [
+            DeclarationFizzledEvent(
+                code="battle.wake.fizzled",
+                actor_id=waker.id,
+                target_id=declaration.targets[0],
+                reason=rejections[0].code,
+            )
+        ]
+    return _waking._wake(session, waker, sleeper)
+
+
 def _fizzled_item_names(session, actor_id: str, item_id: str | None) -> _GoodsNameFields:
     """Return a fizzled declaration's `item_names`, `item_names_plural`, `valuable_names`, and `valuable_phrases`.
 
@@ -5640,12 +5768,22 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     _state_ranks(session)
     state.round += 1
     events: list[Event] = [BattleRoundEvent(round=state.round)]
+    # Each confused combatant's save for the round comes first, so everyone knows who acts with free will.
+    events.extend(_confusion_saves(session, party=True))
+    by_table = frozenset(member.id for member, _ in by_member.values() if _by_table(session, member))
+    if by_table:
+        # A confused member who didn't save acts by the table, so their whole declaration is void, the move
+        # included. The formation is the members acting with free will, and it carries the others along.
+        free = [declaration for member, declaration in by_member.values() if member.id not in by_table]
+        formation = _formation_move(free) if free else None
+        trades = [trade for trade in trades if trade.member_id not in by_table]
+        declarations = free
 
-    # Declarations post: spells are table-visible per RAW.
+    # Declarations post: spells are table-visible per RAW. A voided declaration announces nothing.
     pending_casters: dict[str, object] = {}
     for member, declaration in by_member.values():
         # The pre-phase refused any cast that names no spell.
-        if declaration.action == "cast" and declaration.spell_id is not None:
+        if declaration.action == "cast" and declaration.spell_id is not None and member.id not in by_table:
             pending_casters[member.id] = declaration
             events.append(
                 SpellDeclaredEvent(caster_id=member.id, spell_id=declaration.spell_id, reversed=declaration.reversed)
@@ -5695,10 +5833,20 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     # Each slow attack and each staff's charged strike, with whether it's a missile attack. The party's attack
     # steps fill it.
     slow_attacks: list[tuple[Creature, BattleDeclaration, bool]] = []
+    # The members whose declaration has resolved this round, so a confusion that takes hold of them afterwards gives
+    # them neither a save nor a second action (see `_late_confusion_saves` and `_confused_party_overrides`).
+    party_acted: set[str] = set()
 
     def party_block() -> list[Event]:
-        block: list[Event] = []
+        # A member confused since the round's start, by a monster side that acted first, saves before the party acts.
+        block: list[Event] = _late_confusion_saves(session, session.party.living_members())
         block.extend(_party_movement(session, by_member, trades, formation))
+        # A hold, a move, and a hide resolve in the movement step.
+        party_acted.update(
+            member.id
+            for member, declaration in by_member.values()
+            if declaration.action in ("hold", "move", "hide") and not _by_table(session, member)
+        )
         block.extend(_ranks_check(session))
         # The movement step ends with the hides, so damage from here on ends an attempt.
         hidden_at = len(block)
@@ -5713,9 +5861,18 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 engaged=engaged,
                 closing=closing,
                 from_hiding=from_hiding,
+                acted=party_acted,
             )
         )
         block.extend(_party_magic(session, by_member, pending_casters, disrupted, acted, state, fire_damaged_groups))
+        party_acted.update(member.id for member, _ in by_member.values() if member.id in acted)
+        # A member a fellow member's *confusion* caught in the magic step, whose melee or slow attack is still to come,
+        # saves before the melee step. One who has acted makes no save.
+        block.extend(
+            _late_confusion_saves(
+                session, [member for member in session.party.living_members() if member.id not in party_acted]
+            )
+        )
         # An area spell can catch a hiding member before the melee step reads who is hiding.
         _note_damage(session, block[hidden_at:])
         block.extend(
@@ -5729,9 +5886,10 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                 engaged=engaged,
                 closing=closing,
                 from_hiding=from_hiding,
+                acted=party_acted,
             )
         )
-        block.extend(_confused_party_overrides(session, by_member, fire_damaged_groups))
+        block.extend(_confused_party_overrides(session, by_member, fire_damaged_groups, acted=party_acted))
         _note_damage(session, block[hidden_at:])
         # Party hits and failed saves disrupt declared NPC casters too (the RAW
         # trigger applies to either side).
@@ -5794,8 +5952,10 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     # act by then doesn't, and nothing reports it.
     tail = len(events)
     if session.battle is not None:
+        # A slow attacker hasn't acted yet, so one confused since the party's block saves before the attack.
+        events.extend(_late_confusion_saves(session, [member for member, _, _ in slow_attacks]))
         for member, declaration, missile in slow_attacks:
-            if incapacitated(member):
+            if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
                 continue
             # A slow melee attack faces the melee step's check again, where the member stands now. So does a
             # staff's charged strike, the one `use_item` declaration that comes here, and a slow shot faces the
@@ -5844,7 +6004,7 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         # A member who can't act, or is confused, at the end of the round stops hiding.
         for member_id in list(state.hiding):
             hider = session.member(member_id)
-            if incapacitated(hider) or has_condition(hider, Condition.CONFUSED):
+            if incapacitated(hider) or _by_table(session, hider):
                 _stop_hiding(session, member_id)
         events.extend(_ranks_check(session))
         end = _check_ends(session, party_retreating=formation == "retreat")
@@ -5852,6 +6012,8 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
             events.extend(end)
     _end_averting(averting)
     session._monster_turns = None
+    session._free_will = frozenset()
+    session._confusion_checked = frozenset()
     return [], events
 
 
@@ -6058,7 +6220,7 @@ def _engaged_at_acceptance(session, by_member, placement: _Placement) -> frozens
 def _party_movement(session, by_member, trades: Sequence[_Trade], formation: str | None) -> list[Event]:
     """Run the party's movement step: the formation's move, or each member's own move.
 
-    A defensive move that every declarer makes moves the whole formation (see the
+    A defensive move that every declarer acting with free will makes moves the whole formation (see the
     [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/), under the battle
     round). Every group's distance grows by `_formation_feet`, and no member's advance changes. A
     formation retreat moves the party off at the OSE SRD's "full encounter movement rate", and the
@@ -6094,7 +6256,10 @@ def _party_movement(session, by_member, trades: Sequence[_Trade], formation: str
                 )
             )
     else:
-        declared = {member.id: declaration for member, declaration in by_member.values()}
+        # A confused member acting by the behaviour table makes no move of their own (see `_by_table`).
+        declared = {
+            member.id: declaration for member, declaration in by_member.values() if not _by_table(session, member)
+        }
         events = _members_move(session, _plan_member_moves(session, declared, trades))
     events.extend(_move_line_back(session))
     events.extend(_hides(session, by_member))
@@ -6281,6 +6446,7 @@ def _party_attacks(
     engaged: Collection[str],
     closing: Collection[str],
     from_hiding: Collection[str] = frozenset(),
+    acted: set[str] | None = None,
 ) -> list[Event]:
     """Resolve the party's missile or melee attacks, and queue the slow ones for the end of the round.
 
@@ -6318,8 +6484,12 @@ def _party_attacks(
     fizzles. A slow one ends it at the end of the round instead, when it comes up again. `from_hiding` contains the
     members whose back-stab from hiding the pre-phase accepted. Such a back-stab skips the front rank check (see
     `_melee_fizzle`) and gets the move silently roll that decides whether it's a back-stab (see `_attack_comes_up`).
+
+    The call adds to `acted` each member whose attack or throw resolved or fizzled here. A slow attack queued for the
+    end of the round hasn't come up yet, so it adds nothing.
     """
     events: list[Event] = []
+    acted = acted if acted is not None else set()
     checked = 0
     for member, declaration in by_member.values():
         # A change of ranks that the previous member's attack caused comes right after that attack's events. A
@@ -6330,7 +6500,8 @@ def _party_attacks(
         staff = _strike_staff(member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
-        if incapacitated(member) or has_condition(member, Condition.CONFUSED):
+        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+        if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
         if declaration.action == "use_item" and staff is None:
             if member.inventory.magic_item(declaration.item_id or "") is not None:
@@ -6349,6 +6520,7 @@ def _party_attacks(
             events.extend(
                 [thrown] if thrown is not None else _resolve_use_item(session, member, declaration, fire_damaged)
             )
+            acted.add(member.id)
             continue
         group = _group_by_id(session, declaration.target_group_id)
         if group is None:
@@ -6378,11 +6550,13 @@ def _party_attacks(
         if fizzled is not None:
             _stop_hiding(session, member.id)
             events.append(fizzled)
+            acted.add(member.id)
             continue
         if WeaponQuality.SLOW in getattr(_declaration_facet(weapon), "qualities", ()):
             slow_attacks.append((member, declaration, is_missile))
             continue
         events.extend(_attack_comes_up(session, member, declaration, from_hiding, fired, fire_damaged))
+        acted.add(member.id)
     events.extend(_ranks_check(session))
     return events
 
@@ -6930,7 +7104,7 @@ def _hides(session, by_member) -> list[Event]:
         declaration = declared.get(member.id)
         if declaration is None or declaration.action != "hide":
             continue
-        if incapacitated(member) or has_condition(member, Condition.CONFUSED):
+        if incapacitated(member) or _by_table(session, member):
             continue
         check = thief_skill_check(
             member, member.definition, "hide_in_shadows", stream=session.streams.get(COMBAT_STREAM)
@@ -7101,13 +7275,21 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item"):
+        if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
             continue
-        if incapacitated(member) or has_condition(member, Condition.CONFUSED):
+        # A member an earlier member's *confusion* caught in this step hasn't acted yet, so they save now.
+        events.extend(_late_confusion_saves(session, [member]))
+        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+        if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
             continue
         if declaration.action == "give_item":
             _stop_hiding(session, member.id)
             events.extend(_resolve_hand_over(session, member, declaration))
+            acted.add(member.id)
+            continue
+        if declaration.action == "wake":
+            _stop_hiding(session, member.id)
+            events.extend(_resolve_wake(session, member, declaration))
             acted.add(member.id)
             continue
         if declaration.action == "use_item":
@@ -7273,11 +7455,14 @@ def _release_concentration(session, caster_id: str, state) -> list[Event]:
     return events
 
 
-def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
+def _confused_party_overrides(session, by_member, fire_damaged, *, acted: Collection[str] = frozenset()) -> list[Event]:
     """A confused party member's declaration is overridden by the behavior roll.
 
-    This mirrors the monster override. The re-save for anyone above 2 HD runs
-    first on the magic stream, with a character counting their level. Then
+    This mirrors the monster override. The save for the round, for anyone above 2 HD, came at the round's
+    start (see `_confusion_saves`), or before the member acted when the confusion took hold during the round (see
+    `_late_confusion_saves`), and a member who made it acted on their declaration, so they're skipped here. A member
+    in `acted`, whose declaration resolved this round before the confusion took hold, has had their action and makes
+    no roll either. For a member who acts by the table (see `_by_table`),
     `attack_caster_group` sends the member at the nearest monster group's front
     rank, picked uniformly on the combat stream, when the member could strike that group
     hand to hand as `_melee_rejection` judges it: within 5' of it and in its front rank.
@@ -7296,7 +7481,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        if incapacitated(member) or not has_condition(member, Condition.CONFUSED):
+        if incapacitated(member) or not _by_table(session, member) or member.id in acted:
             continue
         stance_modifier = _gaze_stance_modifier(member, declaration)
         confusion_effects = [
@@ -7306,19 +7491,7 @@ def _confused_party_overrides(session, by_member, fire_damaged) -> list[Event]:
         ]
         if not confusion_effects:
             continue
-        effect = confusion_effects[0]
-        params = effect.definition.params
-        if _confusion_resaves(member, params):
-            save = saving_throw(
-                member,
-                _confusion_resave_category(params),
-                magical=True,
-                stream=session.streams.get(MAGIC_STREAM),
-            )
-            events.extend(save.events)
-            if save.passed:
-                events.extend(session.ledger.release(effect.effect_id, session.registry()))
-                continue
+        params = confusion_effects[0].definition.params
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
         if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, member):
@@ -7415,9 +7588,9 @@ class _Ready(NamedTuple):
     actor: Any
     """The monster or NPC adventurer that acts."""
     target: Any = None
-    """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the potion an `npc_drink` drinks, or the creature
-    in an `npc_cast`'s `target_id`. None for the other kinds, and for an `npc_cast` of an area spell or with no
-    `target_id`."""
+    """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the sleeper a `wake` wakes, the potion an
+    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, and for an
+    `npc_cast` of an area spell or with no `target_id`."""
     spell: Any = None
     """The spell template an `npc_cast` casts."""
     mode: Any = None
@@ -7444,8 +7617,10 @@ def _ready(
     The session carries out an action when all of these hold:
 
     - `monster_id` is one of the group's `monster_ids`, and that monster or NPC can act. It isn't incapacitated,
-      confused, turned, or afraid. A confused one acts by its behaviour roll instead (see `_confused_overrides`).
+      confused without the round's save, turned, or afraid. A confused one without the save acts by its behaviour
+      roll instead (see `_confused_overrides`).
     - The `kind` is one of the kinds that `MonsterAction.kind` lists. A `hold` needs nothing more.
+    - A `wake` has a `target_id` that's a member of the group whom `_sleeper_rejection` passes.
     - A `close` is the first `close` of the round that moves the group (`moved` is False), by one that can move.
     - A `breath` is by a monster with a breath weapon it hasn't used up today (see `validate_breath`), whose state
       allows an attack: not weakened or blind (see `_cannot_attack`). The SRD calls a breath an attack. A breath with
@@ -7479,13 +7654,20 @@ def _ready(
     if action.monster_id not in group.monster_ids:
         return None
     actor = session.combatant(action.monster_id)
-    if actor is None or incapacitated(actor) or has_condition(actor, Condition.CONFUSED):
+    if actor is None or incapacitated(actor) or _by_table(session, actor):
         return None
     if _shaken(actor):
         return None
     monster = isinstance(actor, MonsterInstance)
     if action.kind == "hold":
         return _Ready(actor)
+    if action.kind == "wake":
+        if action.target_id is None or action.target_id not in group.monster_ids:
+            return None
+        sleeper = session.combatant(action.target_id)
+        if sleeper is None or _waking._sleeper_rejection(session, sleeper) is not None:
+            return None
+        return _Ready(actor, sleeper)
     if action.kind == "close":
         return None if moved or cannot_move(actor) else _Ready(actor)
     if action.kind == "breath":
@@ -7734,6 +7916,8 @@ def _monster_block(
                 group.fled = True
                 events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
             continue
+        # A member confused since the round's start, by a side that acted first, saves before its group acts.
+        events.extend(_late_confusion_saves(session, _living_monsters(session, group)))
         for monster in _living_monsters(session, group):
             if isinstance(monster, MonsterInstance):
                 _settle_breath(monster, session.clock.days)
@@ -7810,6 +7994,8 @@ def _monster_block(
                 events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
                 _watch_disruption(events, pending_casters, disrupted, acted)
+            elif action.kind == "wake":
+                events.extend(_waking._wake(session, actor, ready.target, visibility=Visibility.REFEREE))
             elif action.kind == "npc_drink":
                 from osrlib.crawl import _magic_items
 
@@ -8165,8 +8351,13 @@ def _leave_helpless_behind(session, group) -> list[Event]:
 
 
 def _shaken(combatant) -> bool:
-    """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one."""
-    return has_condition(combatant, Condition.TURNED) or has_condition(combatant, Condition.AFRAID)
+    """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one.
+
+    Fear is `_afraid`, the one test the party's side reads too (see `_afraid_rejection`). The two sides differ on
+    purpose in what the fear makes them do: a monster's group splits and the frightened members run off the range
+    track, while a party member, whom a player controls, has to declare a retreat each round and stays on the track.
+    """
+    return has_condition(combatant, Condition.TURNED) or _party_members._afraid(combatant)
 
 
 def _split_off_shaken(session) -> list[Event]:
@@ -8476,10 +8667,11 @@ def _group_morale(session, group, fire_damaged) -> list[Event]:
 
 
 def _confused_overrides(session, group, *, retreating: Collection[str] = frozenset()) -> list[Event]:
-    """The confusion check the round handler runs each round: re-save, then the 2d6 behavior roll.
+    """The confusion check the round handler runs each round: the 2d6 behavior roll of each member acting by the table.
 
-    The group's members can be monsters or NPC adventurers, and `_confusion_resaves` decides who re-saves.
-    The re-save runs on the magic stream, and the behavior roll and its pick of a
+    The group's members can be monsters or NPC adventurers. Their save for the round came at the round's start
+    (see `_confusion_saves`), on the magic stream, and one that made it acts by its policy, so it's skipped here.
+    The behavior roll and its pick of a
     target in its group run on the combat stream. The round handler makes these rolls,
     distinct from the ledger's tick-time effects. A confused monster's attack on a party member in
     `retreating` gets the retreat's +2 and ignores the shield, as every attack on that member does.
@@ -8492,10 +8684,14 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
     needs no place in the front rank, and it picks among the group's other living, visible members. The pick of a
     party member passes over a thief hiding unseen while it can pick another member (see `_passing_over_hidden`), and
     an attack on a hiding member ends the attempt.
+
+    The behaviour roll is the monster's action for the round, whatever it gives. The call runs at the start of the
+    group's turn, before any of the group's actions, and `_ready` skips every action a policy chose for a monster that
+    acts by the table, so the roll is the only thing such a monster does that round.
     """
     events: list[Event] = []
     for monster in _living_monsters(session, group):
-        if incapacitated(monster):
+        if incapacitated(monster) or not _by_table(session, monster):
             continue
         confusion_effects = [
             effect
@@ -8504,19 +8700,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
         ]
         if not confusion_effects:
             continue
-        effect = confusion_effects[0]
-        params = effect.definition.params
-        if _confusion_resaves(monster, params):
-            save = saving_throw(
-                monster,
-                _confusion_resave_category(params),
-                magical=True,
-                stream=session.streams.get(MAGIC_STREAM),
-            )
-            events.extend(save.events)
-            if save.passed:
-                events.extend(session.ledger.release(effect.effect_id, session.registry()))
-                continue
+        params = confusion_effects[0].definition.params
         behaviour = roll(_confusion_behaviour_dice(params), session.streams.get(COMBAT_STREAM)).total
         outcome = _behaviour_outcome(params, behaviour)
         if outcome in ("attack_caster_group", "attack_own_group") and _cannot_attack(session, monster):
@@ -8547,6 +8731,107 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 events.extend(_resolve_melee(session, monster, target, group, retreating=False))
         # no_action: the confused creature babbles.
+    return events
+
+
+def _by_table(session, creature) -> bool:
+    """Whether a confused creature acts by the confusion behaviour table this round, not by its own will.
+
+    That's a confused creature who didn't make this round's saving throw (see `_confusion_saves`), either because the
+    save failed or because the creature gets none. A creature that made it acts with free will for the round, as the
+    OSE SRD's Confusion page says. Between rounds, every confused creature acts by the table. The call reads state and
+    takes no draw.
+    """
+    return has_condition(creature, Condition.CONFUSED) and getattr(creature, "id", None) not in session._free_will
+
+
+def _confusion_saves(session, *, party: bool) -> list[Event]:
+    """Make each confused combatant's saving throw for the round, at the round's start, and record who made it.
+
+    The OSE SRD's Confusion page says "Subjects of 2+1 HD or greater: May save versus spells each round to resist the
+    spell's effect, acting with free will that round if they make the save." Both sides take the save by this one
+    rule, before anyone acts or chooses, so a monster's policy and an NPC's declaration already know who acts freely.
+    The saves come in marching order for the party when `party` is true, then in each acting group's order, on the
+    magic stream. A group acts when it hasn't fled, isn't running, and isn't held by the party's surprise. A creature
+    makes the save when it's confused, can act, and qualifies by `_confusion_resaves`. A save that passes gives free
+    will for this round only: the effect stays, and the creature saves again next round, until the spell's duration
+    runs out. The ids of those who passed go in `session._free_will`, which `_by_table` reads and the round handler
+    clears when the round ends.
+
+    Every party member and monster that is confused now goes in `session._confusion_checked`, whether or not it
+    saved, so `_late_confusion_saves` gives a save later in the round only to a creature the confusion takes hold of
+    after this point.
+    """
+    combatants: list = list(session.party.living_members()) if party else []
+    state = session.battle
+    if state is None or state.monsters_hold_rounds == 0:
+        for group in session.encounter.groups:
+            if group.fled or group.fleeing or _group_all_shaken(session, group):
+                continue
+            combatants.extend(_living_monsters(session, group))
+    session._free_will = frozenset()
+    everyone = [
+        *session.party.members,
+        *(session.combatant(i) for g in session.encounter.groups for i in g.monster_ids),
+    ]
+    session._confusion_checked = frozenset(
+        creature.id for creature in everyone if has_condition(creature, Condition.CONFUSED)
+    )
+    return _confusion_round_saves(session, combatants)
+
+
+def _late_confusion_saves(session, creatures) -> list[Event]:
+    """Give the round's confusion save to each creature that became confused during the round and hasn't acted yet.
+
+    The OSE SRD's Confusion page gives the save "each round", so a combatant that the confusion takes hold of after
+    the round's start (see `_confusion_saves`), such as a party member confused by an NPC adventurer whose side acted
+    first, makes the round's save before it acts, by the same rule, and acts with free will that round if it makes
+    it. The SRD doesn't say when such a creature saves, so the timing is osrlib's reading: the round handler calls
+    this with the creatures about to act at the start of the party's block, before each member's magic in the magic
+    step, after the magic step for the members whose declaration hasn't resolved, at the start of each monster
+    group's turn, and before the slow attacks at the end of the round. A creature that has already acted that round
+    isn't among them and needs no save. Each creature gets at most one save a round,
+    because the call adds it to `session._confusion_checked`. The saves draw on the magic stream, so only a round in
+    which confusion takes hold before a confused creature of 2+1 HD or more acts makes a draw it didn't make before.
+    """
+    fresh = [
+        creature
+        for creature in creatures
+        if creature.id not in session._confusion_checked and has_condition(creature, Condition.CONFUSED)
+    ]
+    if not fresh:
+        return []
+    session._confusion_checked = session._confusion_checked | {creature.id for creature in fresh}
+    return _confusion_round_saves(session, fresh)
+
+
+def _confusion_round_saves(session, creatures) -> list[Event]:
+    """Make the round's confusion save for each creature in order, adding those who pass to `session._free_will`.
+
+    A creature makes the save when it's confused, can act, and qualifies by `_confusion_resaves`, on the magic stream.
+    """
+    events: list[Event] = []
+    free: set[str] = set()
+    for creature in creatures:
+        if incapacitated(creature):
+            continue
+        effects = [
+            effect
+            for effect in session.ledger.active_on(creature.id)
+            if effect.definition.condition is Condition.CONFUSED
+        ]
+        if not effects or not _confusion_resaves(creature, effects[0].definition.params):
+            continue
+        save = saving_throw(
+            creature,
+            _confusion_resave_category(effects[0].definition.params),
+            magical=True,
+            stream=session.streams.get(MAGIC_STREAM),
+        )
+        events.extend(save.events)
+        if save.passed:
+            free.add(creature.id)
+    session._free_will = session._free_will | free
     return events
 
 
@@ -8655,6 +8940,7 @@ def _resolve_routine(
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
                 monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
+                attacker_large=_template_large(monster),
             )
             result = resolve_attack(
                 monster,
@@ -8670,6 +8956,15 @@ def _resolve_routine(
                 events.extend(_apply_hit_effects(session, monster, target, attack))
             events.extend(_identify_worn_items(session, target))
     return events
+
+
+def _template_large(monster) -> bool:
+    """Whether a monster's template says it's larger than human-sized (see `MonsterTemplate.large`).
+
+    An NPC adventurer is a character, and characters are human-sized or smaller, so it's never large.
+    """
+    template = getattr(monster, "template", None)
+    return bool(getattr(template, "large", False))
 
 
 def _routine(monster: MonsterInstance, routine: int | None) -> AttackRoutine | None:

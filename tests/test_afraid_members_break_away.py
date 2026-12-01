@@ -200,7 +200,13 @@ class TestInABattle:
         runners = session.encounter.groups[1]
         at = runners.distance_feet
 
-        events = play(session)
+        # The cone caught the party's front rank too, and a frightened member can only retreat (#407).
+        frightened = tuple(
+            BattleDeclaration(character_id=member.id, action="move", move="retreat")
+            for member in session.party.living_members()
+            if has_condition(member, Condition.AFRAID)
+        )
+        events = play(session, *frightened)
 
         assert [event.source_group_id for event in events if isinstance(event, MonstersLeftBehindEvent)] == [runners.id]
         stuck = next(group for group in session.encounter.groups if group.monster_ids == [stuck_id])

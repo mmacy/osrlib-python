@@ -209,7 +209,9 @@ class Condition(_StrEnum):
     ASLEEP = "asleep"
     """Unconscious. Like `paralysed`, the creature can't attack, cast, or move, it counts as incapacitated for
     morale, and a melee attack against it hits automatically. A melee hit with a bladed weapon also kills the
-    sleeper outright, with no damage roll. *Cure light wounds* doesn't cure it."""
+    sleeper outright, with no damage roll. *Cure light wounds* doesn't cure it. A sleep from the *sleep* spell, an
+    effect of the kind `sleep`, ends when a companion shakes the sleeper awake, with
+    [`WakeMember`][osrlib.crawl.commands.WakeMember] or a battle's `wake` declaration."""
 
     BLIND = "blind"
     """Unable to see. [`validate_attack`][osrlib.core.combat.validate_attack] rejects the creature's attacks with
@@ -275,7 +277,10 @@ class Condition(_StrEnum):
     """Panicked by a fear effect. *Remove fear* cures it. When the fear is magical, the subject first saves versus
     spells at +1 for each level of the curing caster, and keeps the fear if the save fails. The battle procedure in
     [`osrlib.crawl.battle`][osrlib.crawl.battle] counts a monster group as routed when every living member is
-    afraid or `turned`."""
+    afraid or `turned`, and splits the afraid members off a group that fights on, to run. A party member who is afraid
+    flees too: in a battle the only declaration the session accepts from them is a retreat, or a hold when they can't
+    move, and while an encounter is open no command can name them as the one who acts. While exploring, with nothing
+    to flee from, the fear limits nothing until it ends."""
 
     FEEBLEMINDED = "feebleminded"
     """Unable to think clearly enough to cast. [`validate_cast`][osrlib.core.spells.validate_cast] rejects the
@@ -298,7 +303,16 @@ class Condition(_StrEnum):
 
     CONFUSED = "confused"
     """Acting at random. Apart from immunity, no core rule reads it. The battle procedure in
-    [`osrlib.crawl.battle`][osrlib.crawl.battle] chooses the creature's action, so you don't."""
+    [`osrlib.crawl.battle`][osrlib.crawl.battle] chooses the creature's action, so you don't.
+
+    In a battle in a [`GameSession`][osrlib.crawl.session.GameSession], a confused party member still declares, and
+    the session accepts any declaration from them, because the OSE SRD gives a subject of 2+1 HD or more a save each
+    round, "acting with free will that round if they make the save". The save comes at the start of the round. A
+    member who makes it carries out their declaration, all of it. A member who fails it, or who gets none at 2 HD or
+    lower, has the whole declaration voided, the move included, and acts by the behaviour table. So tell the player
+    that a confused member's order might not be followed. The save gives free will for that round only, and the
+    confusion lasts its duration. Outside a battle, the session refuses a confused member as the one who acts in a
+    command, with `session.command.member_confused`."""
 
     WEAKENED = "weakened"
     """Drained of strength. The creature can't attack or cast, and no healing restores its hit points. *Raise

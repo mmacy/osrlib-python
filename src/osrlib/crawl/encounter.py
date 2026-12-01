@@ -1042,8 +1042,8 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     """Spend the round a party command took in an encounter: a pursuit round in a pursuit, an encounter round otherwise.
 
     [`Wait`][osrlib.crawl.commands.Wait], [`DropItems`][osrlib.crawl.commands.DropItems],
-    [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems], and
-    [`UseItem`][osrlib.crawl.commands.UseItem] each take one
+    [`GiveItems`][osrlib.crawl.commands.GiveItems], [`TakeItems`][osrlib.crawl.commands.TakeItems],
+    [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
     is left to spend, and the call returns no events. Before the round, the call splits off the members that the
@@ -1165,11 +1165,16 @@ def _evade_rejections(session, drop: str) -> list[Rejection]:
 
 
 def _nobody_able_to_act(session) -> bool:
-    """Whether every living member is dead, paralysed, petrified, or asleep, so nobody in the party can act.
+    """Whether no living member can choose what the party does: each is paralysed, petrified, asleep, or confused.
 
-    This is the test that `session.command.member_incapacitated` and the battle's declarers use.
+    The incapacitated states are the test that `session.command.member_incapacitated` and the battle's declarers use.
+    A confused member counts too, because the OSE SRD's Confusion page says its subjects "become unable to control
+    their actions". `Evade` and `EngageBattle` refuse such a party, and during a pursuit it's forced to stop. The call
+    reads state and takes no draw.
     """
-    return all(incapacitated(member) for member in session.party.living_members())
+    return all(
+        incapacitated(member) or has_condition(member, Condition.CONFUSED) for member in session.party.living_members()
+    )
 
 
 def _entangled_member(session):
@@ -1249,12 +1254,30 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
     return [], events
 
 
+def _engage_rejections(session) -> list[Rejection]:
+    """Return the rejections that an `EngageBattle` gets from its handler now, after the check for an encounter.
+
+    `_handle_engage_battle` and the player view's `EncounterView.engage_rejections` both call this. A party in which
+    no living member can choose what to do, because each is paralysed, petrified, asleep, or confused (see
+    `_nobody_able_to_act`), can't choose to fight, so it gets `encounter.engage.nobody_able_to_act`, and only `Wait`
+    passes the round. A party in which nobody stands, because every member is dead or turned to stone, is accepted,
+    and the battle that opens ends at once in defeat, as it did before. The player view shows each member's
+    conditions, so the answer reveals nothing hidden. The call draws nothing and changes nothing.
+    """
+    if _nobody_able_to_act(session) and _anyone_standing(session.party):
+        return [Rejection(code="encounter.engage.nobody_able_to_act")]
+    return []
+
+
 def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import battle as battle_module
 
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
+    rejections = _engage_rejections(session)
+    if rejections:
+        return rejections, []
     # The party gets a free round only if the monsters were surprised: the
     # round they would have sat out becomes the party's free round.
     party_free = state.monsters_skip_rounds > 0
@@ -1344,7 +1367,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
     state = session.encounter
     if state is None:
         return [Rejection(code="encounter.none_active")], []
-    member, rejections = _party_members._member_able(session, command.character_id)
+    member, rejections = _party_members._member_able(session, command.character_id, afraid_may_act=True)
     if rejections:
         return rejections, []
     rejections = _items._validate_carried(member, command.item_ids, command.coins)
