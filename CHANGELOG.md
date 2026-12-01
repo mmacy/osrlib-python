@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-11-30
+
 ### Added
 
 - [`TakeItems`][osrlib.crawl.commands.TakeItems] takes a helpless member's burning torch, and [`GiveItems`][osrlib.crawl.commands.GiveItems] and a battle's `give_item` declaration hand over a member's own (#564). A `"torch"` in a take takes a torch burning in the member's hand before an unlit torch from their pack, and a `"torch"` in a give gives an unlit torch first and the burning one only when no unlit one is left, because the giver chooses. Its light moves to the new holder with the time it has left. The new [`ItemsTakenEvent.lit_item_ids`][osrlib.crawl.events.ItemsTakenEvent.lit_item_ids] lists each torch and lantern that arrived burning, and it's empty by default. In 2.18.0 a lit torch had no item left in the pack, so no command or declaration could take or give it, and a dead member's torch burned down on the body. A `GiveItems`, a `TakeItems` from a helpless member, or a battle's `give_item` that named a torch when the member had no unlit one left was refused with `exploration.item.not_carried`, and is now accepted.
@@ -1162,7 +1164,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.18.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.19.0...HEAD
+[2.19.0]: https://github.com/mmacy/osrlib-python/compare/v2.18.0...v2.19.0
 [2.18.0]: https://github.com/mmacy/osrlib-python/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...v2.17.0
 [2.16.0]: https://github.com/mmacy/osrlib-python/compare/v2.15.0...v2.16.0
