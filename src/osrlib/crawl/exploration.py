@@ -854,7 +854,7 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
         events.extend(
             encounter_module._open_encounter(
                 session,
-                groups=[(*encounter_module._group_labels(party.members), party.members)],
+                groups=[(*encounter_module._group_labels(session, party.members), party.members)],
                 kind="wandering",
                 monsters_roll_surprise=True,
             )
@@ -869,7 +869,7 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     events.extend(
         encounter_module._open_encounter(
             session,
-            groups=[(*encounter_module._group_labels(instances, row_name=row.name), instances)],
+            groups=[(*encounter_module._group_labels(session, instances, row_name=row.name), instances)],
             kind="wandering",
             monsters_roll_surprise=False,  # wandering monsters know the dungeon
         )

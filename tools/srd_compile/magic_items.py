@@ -908,6 +908,11 @@ def _compile_misc(srd_dir: Path) -> tuple[list[dict], list[dict]]:
     return rows, list(templates.values())
 
 
+def _read_aloud(notes: list[str]) -> bool:
+    """Whether a scroll section's prose says the scroll works by reading it aloud, as its "Activation" line does."""
+    return any("Reading the script aloud" in line for line in notes)
+
+
 def _compile_scrolls(srd_dir: Path, weights: dict[str, int]) -> tuple[list[dict], list[dict], dict]:
     page = _read(srd_dir, "Scrolls_and_Maps.md")
     rows = []
@@ -924,6 +929,10 @@ def _compile_scrolls(srd_dir: Path, weights: dict[str, int]) -> tuple[list[dict]
         *_page_prose(page, heading="Guardians"),
     ]
     curses = _parse_curses(page)
+    # The page's spell scroll and protection scroll both work by "Reading the script aloud", and the session refuses a
+    # silenced reader of such a scroll. The cursed scroll's curse comes from "looking", and a map isn't read aloud.
+    spell_scroll_aloud = {"read_aloud": True} if _read_aloud(spell_scroll_notes) else {}
+    protection_aloud = {"read_aloud": True} if _read_aloud(protection_notes) else {}
     protection_headings = {
         "Prot. from Elementals": "Protection from Elementals",
         "Prot. from Lycanthropes": "Protection from Lycanthropes",
@@ -944,7 +953,7 @@ def _compile_scrolls(srd_dir: Path, weights: dict[str, int]) -> tuple[list[dict]
                     manual=[*spell_scroll_notes, *scroll_notes],
                     weight_coins=weights["scroll"],
                     usable_by={"kind": "caster", "caster": "any"},
-                    params={"spell_count": count},
+                    params={"spell_count": count, **spell_scroll_aloud},
                 )
         elif name == "Cursed Scroll":
             item_id = "cursed_scroll"
@@ -968,6 +977,7 @@ def _compile_scrolls(srd_dir: Path, weights: dict[str, int]) -> tuple[list[dict]
                     "scroll",
                     manual=[*protection_notes, *_page_prose(page, heading=heading), *scroll_notes],
                     weight_coins=weights["scroll"],
+                    params=protection_aloud,
                 )
         elif name.startswith("Treasure Map: "):
             numeral = name.removeprefix("Treasure Map: ").lower()

@@ -973,6 +973,23 @@ _allow(
     "SleeperWokenEvent.waker_id",
     "SleeperWokenEvent.sleeper_id",
 )
+_allow(
+    "what a disguised creature is, which the players see once it dies and reverts, as the player view shows it from "
+    "then on (issue #302)",
+    "MonsterRevealedEvent.family_id",
+    "MonsterRevealedEvent.display_name",
+    "MonsterRevealedEvent.display_name_plural",
+    "MonsterRevealedEvent.categories",
+)
+_allow(
+    "the family the creature showed the players until it died, the one the player view showed (issue #302)",
+    "MonsterRevealedEvent.apparent_family_id",
+)
+_allow(
+    "session ids that count up, never authored",
+    "MonsterRevealedEvent.monster_id",
+    "MonsterRevealedEvent.group_id",
+)
 
 BASE_FIELDS = ("event_type", "code", "visibility")
 """Every event's own fields: the class's fixed type, the message code, and who may see it."""

@@ -152,6 +152,7 @@ __all__ = [
     "MonsterDefeatedEvent",
     "MonsterEscapedEvent",
     "MonsterDisintegratedEvent",
+    "MonsterRevealedEvent",
     "MonsterFledEvent",
     "MonstersLeftBehindEvent",
     "MonstersSpawnedEvent",
@@ -1547,6 +1548,48 @@ class ParleyUnansweredEvent(Event):
     them."""
 
 
+class MonsterRevealedEvent(Event):
+    """A disguised creature died and reverted to its true form in front of the party.
+
+    A template that sets [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] shows the players another
+    creature until it dies. The OSE SRD's Doppelgänger page says "Reversion: If killed, reverts to its original
+    form." The session emits this event in the command in which the creature dies, right after the
+    [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] that reports its death, and from that event on the
+    player view and the events show the creature as what it is. Events before it name the creature as what it
+    appeared to be, and events after it name its own family, so a stored log read in order stays consistent. The
+    group keeps its [`label`][osrlib.crawl.encounter.EncounterGroup.label], which names the group as the party first
+    saw it, and its family in the view becomes `None` once its members show more than one family.
+
+    The players see it, because the creature changes in front of them. Its fields state only what the creature now
+    shows: its own template's names, family, and categories, never the template's id.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.monster.revealed"})
+    """The only message code this event uses."""
+
+    event_type: Literal["monster_revealed"] = "monster_revealed"
+    """The event type, `monster_revealed`, which identifies this class in serialized form."""
+    code: str = "encounter.monster.revealed"
+    """The message code, always `encounter.monster.revealed`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the creature revert."""
+    monster_id: str
+    """The creature's session id, like `"monster-0001"`."""
+    group_id: str | None = None
+    """The id of the encounter group the creature belongs to, or `None` when it's in none."""
+    family_id: str
+    """The creature's own [`family_id`][osrlib.core.monsters.MonsterTemplate.family_id], which the players now see."""
+    display_name: str
+    """The creature's own [`display_name`][osrlib.core.monsters.MonsterTemplate.display_name], like
+    `"doppelganger"`."""
+    display_name_plural: str = ""
+    """The creature's own [`display_name_plural`][osrlib.core.monsters.MonsterTemplate.display_name_plural]."""
+    apparent_family_id: str
+    """The family the creature showed until now, the `family_id` of the template it appeared as."""
+    categories: tuple[str, ...] = ()
+    """The creature's own [`categories`][osrlib.core.monsters.MonsterTemplate.categories]."""
+
+
 class EvasionEvent(Event):
     """The party tried to get away, and either got away or is being chased.
 
@@ -2612,15 +2655,25 @@ class ItemUsedEvent(Event):
             "items.scroll.cursed",
             "items.device.activated",
             "items.item.no_effect",
+            "items.scroll.misread",
+            "items.scroll.unusable",
         }
     )
     """`items.potion.drunk` for a potion taken on its own, `items.potion.mixed` when it meets
     another still in effect, which ends both and paralyses the drinker for three turns,
     `items.scroll.read` for a scroll, `items.scroll.cursed` for a cursed scroll, which curses its
-    reader, and `items.device.activated` for a rod, staff, or wand. `items.item.no_effect` is a command of an item the
-    party hasn't identified, other than a potion, a scroll, or a device, that has no power a command sets off: nothing
-    happens, and the item stays unidentified. In a battle it's also the outcome for such an item that a monster's
-    attack identified between the declaration and the magic phase."""
+    reader, and `items.device.activated` for a rod, staff, or wand.
+
+    Three codes report a command of an item the party hasn't identified that puts nothing to work. The command
+    was accepted because the player view doesn't show what the item does, it cost the round or the member's action,
+    and nothing was cast, conjured, or spent:
+
+    - `items.item.no_effect`: an item other than a potion, a scroll, or a device that has no power a command sets
+      off. The item stays unidentified. In a battle it's also the outcome for such an item that a monster's attack
+      identified between the declaration and the magic phase.
+    - `items.scroll.unusable`: a spell scroll whose list the reader's class can't use. The scroll stays unidentified.
+    - `items.scroll.misread`: a scroll the reader read without putting it to work, a spell scroll whose cast can't
+      take the read or a protection scroll read by a silenced member. The read identifies the scroll."""
 
     event_type: Literal["item_used"] = "item_used"
     """The event type, `item_used`, which identifies this class in serialized form."""
@@ -3947,6 +4000,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     GroupMoraleSetEvent,
     JointSpellEvent,
     SleeperWokenEvent,
+    MonsterRevealedEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

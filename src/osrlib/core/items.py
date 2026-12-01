@@ -1229,6 +1229,8 @@ class MagicItemTemplate(_Model):
     that may wield it whatever their weapon policy says: the magic-user, on the staves of power, striking, and wizardry.
     `manual_powers` is true on a staff that strikes and has other powers, which the session leaves to the referee in
     `manual`: the staves of power and wizardry. A use of such a staff that strikes no group is one of those powers.
+    `read_aloud` is true on a scroll that works by being read aloud, the spell scrolls and the protection scrolls, and
+    a silenced member can't put one to work.
     """
     manual: tuple[str, ...] = ()
     """The item's page text, for the parts you adjudicate yourself. Show these lines to the referee."""

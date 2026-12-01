@@ -217,9 +217,11 @@ During a round, the session also applies these rules without a command for them:
 - A thief who hides is hiding until the attempt ends. The monsters pass over a thief whose hide in
   shadows roll passed while they can pick another member, and the thief can back-stab from hiding, as
   [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] describes.
-- A member's invisibility ends when the member attacks, throws or uses an item other than a
-  potion, or turns undead. [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member
-  casts.
+- A member's invisibility ends when the member attacks, throws, turns undead, or uses an item for an
+  attack or a cast: a spell read from a scroll, a protection scroll's circle, or a rod's, staff's, or
+  wand's power, whether the session resolves it or leaves it to the referee. A use where nothing happens,
+  a treasure map, a cursed scroll, a potion, and a sword's light leave it.
+  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts.
 - Each attack on a target protected by *mirror image* removes one image instead, and no attack
   roll is made.
 - A scroll of protection keeps some monsters from attacking the party in melee. Its protection
@@ -2075,7 +2077,40 @@ def _group_front_rank(session, group) -> list[MonsterInstance]:
 
 
 def _monster_pool(session, group) -> list[MonsterInstance]:
-    return [monster for monster in _group_front_rank(session, group) if not has_condition(monster, Condition.INVISIBLE)]
+    """The monsters of the group's front rank that a party member's blow without a named target can go to.
+
+    They're the front rank (see `_group_front_rank`) without the monsters whose invisibility keeps the party from
+    striking them (see `_invisible_to_party`).
+    """
+    return [
+        monster for monster in _group_front_rank(session, group) if not _invisible_to_party(session, monster, group)
+    ]
+
+
+def _party_sees_group(session, group) -> bool:
+    """Whether a living member can see the group now, as `EncounterGroupView.seen_by` reports it.
+
+    The call reads state and takes no draw.
+    """
+    placement = _placement(session)
+    return bool(_members_seeing(session, group, placement, lit=_group_lit(session, group, placement)))
+
+
+def _invisible_to_party(session, creature, group) -> bool:
+    """Whether the creature's invisibility keeps the party from naming or striking it, a creature of `group`.
+
+    An invisible creature can't be targeted. In a battle, though, a group that the living members can't see shows no
+    conditions in the player view, because the players can't see what such a group is doing. There, the darkness
+    already hides every creature of the group, and the session accepts an attack or a spell at any of them, so
+    invisibility makes no difference: an invisible creature of such a group is named, struck, and judged as a visible
+    one is (#602). So a refusal, a fizzle, or the choice of whom a blow goes to never shows the players that a
+    creature they can't see is invisible. A creature of a group a member can see, a party member (whose `group` is
+    `None`), and any creature outside a battle, where the view has no sight model, is kept out by its invisibility.
+    The call reads state and takes no draw.
+    """
+    if not has_condition(creature, Condition.INVISIBLE):
+        return False
+    return group is None or session.battle is None or _party_sees_group(session, group)
 
 
 NPC_PARTY_MORALE = 9
@@ -4352,15 +4387,15 @@ def _living_target_rejection(session, member, creature, group, *, missile: bool)
     rank (see `_in_front_rank`), the first living members as many as the formation width allows, which are the ones
     the party's melee reaches. A missile reaches any member of the group, at the group's range, which
     `validate_attack` checks. An invisible creature gets `battle.declaration.invisible_target`, with its id as
-    `target`, the code a spell aimed at it gets. A melee blow at a creature behind its group's front rank gets
-    `battle.declaration.unknown_target`, with the member's id as `character`, the creature's id as `target`, and the
-    reason `"out_of_reach"`. The player view shows that a group
-    has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal names which one, as a
-    spell's refusal of an invisible target does. The front rank follows the order of the view's `members`. The call
-    reads state and takes no draw.
+    `target`, the code a spell aimed at it gets, unless the members can't see its group (see `_invisible_to_party`). A
+    melee blow at a creature behind its group's front rank gets `battle.declaration.unknown_target`, with the member's
+    id as `character`, the creature's id as `target`, and the reason `"out_of_reach"`. The player view shows that a
+    group a member can see has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal
+    names which one, as a spell's refusal of an invisible target does. The front rank follows the order of the view's
+    `members`. The call reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
-    if has_condition(creature, Condition.INVISIBLE):
+    if _invisible_to_party(session, creature, group):
         return Rejection(code="battle.declaration.invisible_target", params={"target": creature.id})
     if not missile and not _in_front_rank(session, creature, group):
         return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
@@ -4387,7 +4422,7 @@ def _named_still_there(session, named, group, *, missile: bool) -> bool:
     return (
         not has_condition(named, Condition.DEAD)
         and named.id in group.monster_ids
-        and not has_condition(named, Condition.INVISIBLE)
+        and not _invisible_to_party(session, named, group)
         and (missile or _in_front_rank(session, named, group))
     )
 
@@ -4948,7 +4983,13 @@ def _party_area(
 
 
 def _validate_magic_item_declaration(
-    session, declaration: BattleDeclaration, member, instance, *, placement: _Placement | None = None
+    session,
+    declaration: BattleDeclaration,
+    member,
+    instance,
+    *,
+    placement: _Placement | None = None,
+    judge_contents: bool = False,
 ) -> list[Rejection]:
     """The `use_item` declaration widened: potions, scrolls, and devices (magic phase).
 
@@ -4978,7 +5019,7 @@ def _validate_magic_item_declaration(
     pre-phase passes the projection of the round's declared moves, so a member who
     steps into a front rank another member leaves can strike.
     """
-    from osrlib.crawl import _light, _magic_items
+    from osrlib.crawl import _magic_items
 
     template = magic_item_template(instance)
     category = template.category
@@ -4986,14 +5027,21 @@ def _validate_magic_item_declaration(
     if category is MagicItemCategory.POTION:
         return _drinker(session, declaration, member, instance, placement)[1]
     if category is MagicItemCategory.SCROLL:
-        light_rejections = _light._requires_light(session, member, infravision_suffices=False)
-        if light_rejections:
-            return light_rejections
-        if template.cursed or "spell_count" not in template.params:
+        # The checks of what the players know come first, the same for every kind of scroll the party hasn't
+        # identified. Judging the contents of an unidentified scroll, as the read comes up, follows a public re-check
+        # that has already judged its targets.
+        rejections = _magic_items._shown_use_rejections(
+            session,
+            member,
+            instance,
+            template,
+            list if judge_contents else lambda: _unidentified_scroll_rejections(session, declaration, member),
+        )
+        if rejections or (not instance.identified and not judge_contents):
+            return rejections
+        if not _magic_items._is_spell_scroll(template):
             return []
         remaining = _scroll_spells(instance)
-        if not remaining:
-            return [Rejection(code="items.scroll.spent", params={"item": instance.instance_id})]
         definition = member.definition
         from osrlib.core.spells import caster_profile
 
@@ -5006,8 +5054,8 @@ def _validate_magic_item_declaration(
             thief_params = _magic_items._thief_scroll_use(definition)
             if thief_params is None or member.level < _whole_number_param(thief_params, "min_level", 10):
                 return [Rejection(code="items.scroll.wrong_caster", params={"item": instance.instance_id})]
-        # The reader's class is checked before the spell they name, as `_magic_items._use_scroll` does, so a member
-        # who can't read the scroll gets the same refusal whatever spell they guess.
+        # The reader's class is checked before the spell they name, as `_magic_items._read_spell_scroll` does, so a
+        # member who can't read the scroll gets the same refusal whatever spell they guess.
         spell_id = declaration.spell_id or remaining[0]
         if spell_id not in remaining:
             return [Rejection(code="items.scroll.no_such_spell", params={"spell": spell_id})]
@@ -5060,11 +5108,37 @@ def _validate_magic_item_declaration(
         return []
     if _magic_items._unidentified_item_answers(instance, template):
         # Any item the party hasn't identified takes the command alike (see `_magic_items._use_unidentified_item`).
-        return []
+        return _magic_items._shown_use_rejections(session, member, instance, template, list)
     if template.effect is not None and template.effect.kind == "light":
         # The command of the Sword +1, Light or the Sword +1, Flaming lights the sword or puts it out.
         return []
     return [Rejection(code="battle.declaration.item_unusable", params={"item": instance.instance_id})]
+
+
+def _unidentified_scroll_rejections(session, declaration: BattleDeclaration, member) -> list[Rejection]:
+    """Judge a `use_item` read of a spell scroll whose spells the party doesn't know, by the facts the players have.
+
+    It's the battle's form of `_magic_items._unidentified_read_rejections`: a group the declaration names has to be
+    in the battle and not fled, and each id in `targets` has to name a creature, a member, or a cell that a spell can
+    name. A fallen creature counts, because some spells can be aimed at a
+    body and the players don't know which spell they'll read. Nothing that depends on what the scroll holds is
+    checked, so the declaration gets the same answer whatever kind of scroll it is and whatever is on it. A spell
+    scroll's read is judged by its contents when it comes up (see `_resolve_scroll_cast`). The call reads state and
+    takes no draw.
+    """
+    from osrlib.crawl import _magic_items
+
+    if declaration.target_group_id is not None:
+        group = _group_by_id(session, declaration.target_group_id)
+        if group is None or group.fled:
+            return [Rejection(code="battle.declaration.unknown_group", params={"character": member.id})]
+    named = []
+    for target_ref in declaration.targets:
+        creature, group = _party_members._actable_target(session, target_ref)
+        if creature is not None and group is not None and has_condition(creature, Condition.DEAD):
+            continue
+        named.append(target_ref)
+    return _magic_items._unidentified_read_rejections(session, member, named, in_battle=True)
 
 
 def _strike_target_rejections(session, declaration: BattleDeclaration, member, group) -> list[Rejection]:
@@ -5318,6 +5392,11 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     Only a potion given to another member can fizzle. A potion the carrier drinks needs no reach, and
     `_party_magic` skips a carrier who can no longer act.
 
+    A read of a scroll the party hasn't identified, or of a scroll without spells, is judged again first with the
+    checks it passed at the top of the round. When one fails now, the read fizzles with a `DeclarationFizzledEvent` at
+    `items.scroll.fizzled`, and the scroll stays as it was. Otherwise a spell scroll is read in `_resolve_scroll_cast`,
+    and any other scroll in `_magic_items._read_scroll_without_spells`.
+
     A device use spends a charge and emits `items.device.activated`. A use the session leaves to the referee
     (see `_magic_items._left_to_referee`) has the device's `manual` text on that event and resolves nothing else.
     That's a device with no effect the session resolves, and a staff of power or wizardry used with no group. A
@@ -5342,12 +5421,25 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
             return [_member_fizzle(session, "magic.potion.fizzled", member, declaration, rejections)]
         return _magic_items._use_potion(session, member, drinker, instance, template)
     if category is MagicItemCategory.SCROLL:
-        if template.cursed or template.effect is not None or "spell_count" not in template.params:
-            command_like = _ScrollFields(
-                spell_id=declaration.spell_id, mode=declaration.spell_mode, targets=declaration.targets, target_id=None
-            )
-            _, events = _magic_items._use_scroll(session, member, instance, template, command_like)
-            return events
+        spell_scroll = _magic_items._is_spell_scroll(template)
+        if not instance.identified or not spell_scroll:
+            # A read of a scroll the party hasn't identified was judged by what the players know (see
+            # `_unidentified_scroll_rejections`), and a read of a scroll without spells has no other checks. When one
+            # of those checks fails now, the reader never reads it, so nothing is spent or identified, whatever kind
+            # of scroll it is.
+            public = _validate_magic_item_declaration(session, declaration, member, instance)
+            if public:
+                return [
+                    DeclarationFizzledEvent(
+                        code="items.scroll.fizzled",
+                        actor_id=member.id,
+                        item_id=instance.instance_id,
+                        reason=public[0].code,
+                        **_fizzled_item_names(session, member.id, instance.instance_id),
+                    )
+                ]
+        if not spell_scroll:
+            return _magic_items._read_scroll_without_spells(session, member, instance, template)
         return _resolve_scroll_cast(session, member, instance, template, declaration)
     if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
         effect_spec = template.effect
@@ -5380,16 +5472,6 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     return _magic_items._use_unidentified_item(session, member, instance, template)
 
 
-class _ScrollFields:
-    """A duck-typed stand-in with the fields of `UseItem`, for the exploration scroll reader."""
-
-    def __init__(self, *, spell_id, mode, targets, target_id) -> None:
-        self.spell_id = spell_id
-        self.mode = mode
-        self.targets = targets
-        self.target_id = target_id
-
-
 def _resolve_scroll_cast(session, member, instance, template, declaration: BattleDeclaration) -> list[Event]:
     """Read one spell off a scroll in the magic phase, at the scroll's caster level.
 
@@ -5406,6 +5488,12 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     remaining = _scroll_spells(instance)
     if not remaining:
         return []
+    if not instance.identified:
+        # `_resolve_magic_item_use` has checked again what the players know.
+        if not _magic_items._scroll_reader_can_use(member, instance):
+            return _magic_items._nothing_happens(session, member, instance, "items.scroll.unusable")
+        if _validate_magic_item_declaration(session, declaration, member, instance, judge_contents=True):
+            return _magic_items._nothing_happens(session, member, instance, "items.scroll.misread")
     spell_id = declaration.spell_id or remaining[0]
     spell = _magic_items._scroll_spell(session, spell_id)
     if spell is None:
@@ -5417,7 +5505,7 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     # The declaration is judged again, with the checks it passed at the top of the round,
     # because the phases before this one can change what those checks read (see the
     # adaptations register). The scroll is spent afterwards either way: the reader read it.
-    rejections = _validate_magic_item_declaration(session, declaration, member, instance)
+    rejections = _validate_magic_item_declaration(session, declaration, member, instance, judge_contents=True)
     left = tuple(spell_name for spell_name in remaining if spell_name != spell_id) + tuple(
         spell_id for _ in range(remaining.count(spell_id) - 1)
     )
@@ -7236,14 +7324,17 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
     check comes before the re-check below, so a caster who was both hit and silenced reports the
     disruption the players saw.
 
-    A cast, a scroll read in `_resolve_scroll_cast`, a device use (a wand, staff, or rod), and a turning
-    are each checked again just before they resolve, with the checks they passed at the top of the round.
-    One that now fails fizzles instead of resolving. The re-check takes no draw, so a declaration that
+    A cast, a scroll read (see `_resolve_magic_item_use` and `_resolve_scroll_cast`), a device use (a wand, staff,
+    or rod), and a turning are each checked again just before they resolve, with the checks they passed at the top
+    of the round. One that now fails fizzles instead of resolving. The re-check takes no draw, so a declaration that
     passes it resolves with the same draws as before. A potion and a `give_item` are checked again too,
     where the members stand now. One that fails doesn't happen, and the item stays where it was.
 
-    - A fizzled cast or scroll read reports a `SpellDisruptedEvent` at `magic.cast.fizzled`. The caster
-      loses the memorized copy, or the scroll loses its spell, as with a disruption.
+    - A fizzled cast or read of an identified spell scroll reports a `SpellDisruptedEvent` at `magic.cast.fizzled`.
+      The caster loses the memorized copy, or the scroll loses its spell, as with a disruption.
+    - A fizzled read of any other scroll, an unidentified one or one without spells, reports a
+      `DeclarationFizzledEvent` at `items.scroll.fizzled`, with the scroll as `item_id`. The reader never reads it, so
+      nothing is spent or identified (see `_resolve_magic_item_use`).
     - A fizzled device use reports a `DeclarationFizzledEvent` at `magic.device.fizzled`, with the
       instance id as `item_id`. The device spends no charge, isn't identified, emits no
       `items.device.activated`, and breaks no invisibility.
@@ -7316,17 +7407,15 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
                     )
                     acted.add(member.id)
                     continue
-            events.extend(_resolve_magic_item_use(session, member, declaration, state))
+            used = _resolve_magic_item_use(session, member, declaration, state)
+            events.extend(used)
             # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
             events.extend(_split_off_shaken(session))
-            if category in (
-                MagicItemCategory.SCROLL,
-                MagicItemCategory.ROD,
-                MagicItemCategory.STAFF,
-                MagicItemCategory.WAND,
-            ):
-                # Unleashing a device or scroll is an attack for invisibility's purposes (see the adaptations
-                # register). Drinking is not, and nor is the command of a sword or of another item.
+            # An attack or a cast ends invisibility, and an item use counts as one when it puts a power of the item to
+            # work (see `_magic_items._use_ends_invisibility`).
+            from osrlib.crawl import _magic_items
+
+            if _magic_items._use_ends_invisibility(magic_item_template(instance), used):
                 events.extend(_break_invisibility(session, member))
             acted.add(member.id)
             continue
@@ -7343,9 +7432,10 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
                 events.extend(_release_concentration(session, member.id, state))
                 acted.add(member.id)
                 continue
-            from osrlib.crawl.encounter import _with_turning_groups
+            from osrlib.crawl.encounter import _shown_families, _with_turning_groups
 
             candidates = _turning_candidates(session)
+            families = _shown_families(session)
             result = turn_undead(
                 member,
                 member.definition,
@@ -7356,7 +7446,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
                 registry=session.registry(),
                 stream=session.streams.get(MAGIC_STREAM),
             )
-            events.extend(_with_turning_groups(session, list(result.events), candidates))
+            events.extend(_with_turning_groups(session, list(result.events), candidates, families))
             events.extend(_split_off_shaken(session))
             events.extend(_break_invisibility(session, member))
             events.extend(_release_concentration(session, member.id, state))
@@ -8200,7 +8290,7 @@ def _npc_target_rejection(session, npc, target) -> Rejection | None:
         return None
     if has_condition(target, Condition.DEAD):
         return Rejection(code="magic.cast.unknown_target", params={"target": target.id})
-    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id)[2]
+    return _party_members._named_spell_target(session, target.id, in_battle=True, caster_id=npc.id, by_npc=True)[2]
 
 
 def _resolve_npc_cast(

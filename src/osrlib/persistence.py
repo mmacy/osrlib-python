@@ -120,7 +120,7 @@ from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
-from osrlib.crawl.adventure import Adventure, _validate_canonical_references
+from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, SessionMode, parse_command
 from osrlib.crawl.dungeon import DungeonState
@@ -678,9 +678,12 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             grid, a keyed encounter's or a wandering table's unknown monster, a keyed encounter's
             alignment outside its monster's options, a feature's unknown item or magic item, or a
             transition, or a trap's transition, that leads to a level that doesn't exist or to a cell
-            off its grid, or a hidden stairs, trapdoor, or chute that shares its cell with another. A
-            saved adventure that breaks only an authoring rule that play tolerates, such as an area
-            with no cell of its own, still loads. A retry with the same document fails
+            off its grid, or a hidden stairs, trapdoor, or chute that shares its cell with another. The
+            template stored in each saved monster gets the same check of its
+            [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] as the adventure's templates, against
+            the session's catalog, and the call raises this error for one that names no template, the template's
+            own id, or a disguised template. A saved adventure that breaks only an authoring rule that play
+            tolerates, such as an area with no cell of its own, still loads. A retry with the same document fails
             the same way. The call checks the JSON type of every field it reads, at every depth, before it restores any
             of them. A value of the wrong type anywhere in the payload, such as a `quests` that is a list,
             a `listener_state` entry that is a number, or an `exploration.heard_areas` that holds numbers,
@@ -746,6 +749,16 @@ def load_game(document: Mapping[str, object]) -> GameSession:
         if problems:
             raise ContentValidationError("save dungeon_state failed validation:\n" + "\n".join(problems))
         session.monsters = {instance.id: instance for instance in saved.monsters}
+        catalog = {template.id: template for template in session.effective_monsters.monsters}
+        problems = sorted(
+            {
+                f"{instance.id}: {problem}"
+                for instance in saved.monsters
+                if (problem := _disguise_problem(instance.template, catalog)) is not None
+            }
+        )
+        if problems:
+            raise ContentValidationError("save monsters failed validation:\n" + "\n".join(problems))
         session.npcs = {}
         for npc in saved.npcs:
             if npc.id is None:

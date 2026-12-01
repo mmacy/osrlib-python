@@ -227,6 +227,8 @@ from osrlib.crawl.events import (
     LocationEnteredEvent,
     MemberAddedEvent,
     MemberRemovedEvent,
+    MonsterDefeatedEvent,
+    MonsterRevealedEvent,
     MonstersSpawnedEvent,
     NoteRecordedEvent,
     ObjectiveCompletedEvent,
@@ -1484,6 +1486,7 @@ class GameSession:
         from osrlib.crawl._magic_items import _carry_sword_flames
 
         events.extend(_carry_sword_flames(self))
+        events = self._reveal_disguises(events)
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
@@ -2539,6 +2542,72 @@ class GameSession:
                 events.extend(_magic_items._identify_item_events(self, member, bag))
         return events
 
+    def _reveal_disguises(self, events: list[Event]) -> list[Event]:
+        """End the disguise of each disguised creature that has died, and return `events` with a reveal for each.
+
+        A creature whose template sets [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] shows the players
+        what it appears to be until it dies (see `encounter._shown_template`). Every way a creature dies passes
+        through `execute`, so this is the one place that ends a disguise. The
+        [`MonsterRevealedEvent`][osrlib.crawl.events.MonsterRevealedEvent] goes right after the event that reports the
+        creature's death, or at the end when no event reports it, and the creature's `disguise_ended` is set. The
+        call takes no draw.
+        """
+        from osrlib.core.effects import has_condition
+
+        pending = {
+            monster_id: monster
+            for monster_id, monster in self.monsters.items()
+            if monster.template.appears_as is not None
+            and not monster.disguise_ended
+            and has_condition(monster, Condition.DEAD)
+        }
+        if not pending:
+            return events
+
+        def reveal(monster: MonsterInstance) -> MonsterRevealedEvent:
+            template = monster.template
+            try:
+                apparent = self.effective_monsters.get(template.appears_as or "")
+            except ValueError:
+                apparent = template
+            monster.disguise_ended = True
+            group_id = next(
+                (
+                    group.id
+                    for group in (self.encounter.groups if self.encounter is not None else ())
+                    if monster.id in group.monster_ids
+                ),
+                next(
+                    (
+                        event.group_id
+                        for event in events
+                        if isinstance(event, MonsterDefeatedEvent) and event.monster_id == monster.id
+                    ),
+                    None,
+                ),
+            )
+            return MonsterRevealedEvent(
+                monster_id=monster.id,
+                group_id=group_id,
+                family_id=template.family_id,
+                display_name=template.display_name,
+                display_name_plural=template.display_name_plural,
+                apparent_family_id=apparent.family_id,
+                categories=template.categories,
+            )
+
+        shown: list[Event] = []
+        for event in events:
+            shown.append(event)
+            if (
+                isinstance(event, ConditionGainedEvent)
+                and event.condition == Condition.DEAD.value
+                and event.target_id in pending
+            ):
+                shown.append(reveal(pending.pop(event.target_id)))
+        shown.extend(reveal(monster) for monster in pending.values())
+        return shown
+
     def _record_deaths(self, events: Sequence[Event]) -> None:
         """Record party deaths with the clock round and the cause just resolved.
 
@@ -3591,7 +3660,7 @@ def _handle_spawn_monsters(session: GameSession, command: SpawnMonsters) -> tupl
     events.extend(
         encounter_module._open_encounter(
             session,
-            groups=[(*encounter_module._group_labels(instances), instances)],
+            groups=[(*encounter_module._group_labels(session, instances), instances)],
             kind="spawned",
             distance_feet=command.distance_feet,
             monsters_aware=command.aware,
@@ -3622,7 +3691,7 @@ def _handle_spawn_npc_party(session: GameSession, command: SpawnNpcParty) -> tup
     events.extend(
         encounter_module._open_encounter(
             session,
-            groups=[(*encounter_module._group_labels(party.members), party.members)],
+            groups=[(*encounter_module._group_labels(session, party.members), party.members)],
             kind="spawned",
             distance_feet=command.distance_feet,
         )

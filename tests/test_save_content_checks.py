@@ -722,7 +722,10 @@ def test_a_scroll_of_a_spell_the_catalog_lacks_is_refused_when_read_and_the_sess
 
 
 def test_a_scroll_of_a_spell_the_catalog_lacks_is_refused_in_a_battle_declaration():
-    game = load_game(_with_item(_base("battle"), "spell_scroll_3", {"state": {"spells": ["no_such_spell"]}}))
+    # An identified scroll: an unidentified one's read is judged by its spell only when it comes up (#394).
+    game = load_game(
+        _with_item(_base("battle"), "spell_scroll_3", {"identified": True, "state": {"spells": ["no_such_spell"]}})
+    )
     wren = pf.named(game, "Wren")
     scroll = next(
         i for i in game.member(wren).inventory.all_instances() if getattr(i, "template_id", "") == "spell_scroll_3"

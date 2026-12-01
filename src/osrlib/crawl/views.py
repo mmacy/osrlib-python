@@ -1310,9 +1310,11 @@ class EncounterGroupView(_Model):
     Hit Dice. For a template the adventure bundles in
     [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters], the value is the template's `id`
     unless its author set `family_id`. An author who disguises a creature as another, like a
-    doppelganger the players see as a goblin, sets the template's `family_id` to the family the players
-    should see, `"goblin"`, as well as its `display_name`. The players also see the template's
-    [`categories`][osrlib.core.monsters.MonsterTemplate.categories]. A group your code opens with
+    doppelganger the players see as a goblin, sets the template's
+    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] to the template the players should see,
+    `"goblin"`. Until the creature dies, its group then shows that template's family, label, and categories. A
+    disguised creature that has died shows its own family, so a group with a dead doppelganger and a living one
+    shows `None`. A group your code opens with
     [`start_encounter`][osrlib.crawl.encounter.start_encounter] under a label of its own still reports
     its templates' family here.
 
@@ -1328,7 +1330,11 @@ class EncounterGroupView(_Model):
 
     Use it to offer what works only against one kind of creature. Turning and holy water affect a group
     with `"undead"`, and *hold person* affects a group with `"person"`. The players see these categories,
-    as they see `family_id`. Which members can turn is the other half of offering a turning, and
+    as they see `family_id`. A creature disguised with
+    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] counts with the categories of the template it
+    appears as until it dies, so a wight disguised as a bandit shows `("person",)`. The rules read its own
+    categories, so a turning or a *hold person* tried on it still acts on what it is. Which members can turn is the
+    other half of offering a turning, and
     [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives it."""
     count: int
     """How many of the group are still alive."""

@@ -343,7 +343,8 @@ class TestExplicitBattleSpellTargets:
 
     @pytest.mark.parametrize("enemy", ["monster", "npc"])
     def test_visibility_checks_still_apply_to_current_enemy_ids(self, enemy):
-        session = npc_battle_session() if enemy == "npc" else battle_session()
+        # The torch reaches the enemies at 20', so the members see them and an invisible one is refused (#602).
+        session = npc_battle_session(distance=20) if enemy == "npc" else battle_session(distance=20)
         target_id = session.encounter.groups[-1].monster_ids[0]
         session.combatant(target_id).conditions = (
             ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9999"),
@@ -1424,9 +1425,11 @@ class TestAScrollDeclarationIsJudgedAtTheScrollsLevel:
 
         reader = session.member("character-0004")  # the magic-user
         reader.level = 6  # three missiles from memory; one off a 1st-level scroll
+        # Identified, so the declaration is judged by the scroll's spell before the round (#394).
         scroll = MagicItemInstance(
             instance_id="magic-item-9001",
             template_id="spell_scroll_1",
+            identified=True,
             state={"spell_list": "magic_user", "spells": ("magic_missile",)},
         )
         reader.inventory.items.append(scroll)

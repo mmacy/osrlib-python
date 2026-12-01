@@ -3,7 +3,8 @@
 Before, `UseItem` looked the guessed `spell_id` up on the scroll before it checked the reader's class, so a fighter
 holding an unidentified scroll got `items.scroll.wrong_caster` for a spell on it and `items.scroll.no_such_spell` for
 one that wasn't. The session now checks the reader's class first, out of battle and in a battle's `use_item`
-declaration, so the fighter gets `items.scroll.wrong_caster` whatever they guess.
+declaration, so the fighter gets `items.scroll.wrong_caster` whatever they guess. Since #394 that holds for an
+identified scroll, and a read of an unidentified one isn't refused for its contents at all.
 """
 
 import positions_fixtures as pf
@@ -26,9 +27,10 @@ def _give_scroll(game: GameSession, member_id: str, *, identified: bool = False)
 
 
 def test_a_fighter_gets_the_same_refusal_for_any_guess():
+    """An identified scroll. An unidentified one isn't refused at all (see `test_unidentified_scroll_reads.py`)."""
     game = pf.session(1, (pf.HILD, pf.WREN), light=True)
     hild = pf.named(game, "Hild")
-    _give_scroll(game, hild)
+    _give_scroll(game, hild, identified=True)
 
     codes = {
         guess: [
@@ -56,7 +58,7 @@ def test_a_reader_of_an_identified_scroll_is_told_a_spell_isnt_on_it():
 def test_a_fighters_battle_declaration_gets_the_same_refusal_for_any_guess():
     game = pf.battle((pf.HILD, pf.WREN), light=True)
     hild = pf.named(game, "Hild")
-    _give_scroll(game, hild)
+    _give_scroll(game, hild, identified=True)
 
     for guess in ("fire_ball", "sleep"):
         read = BattleDeclaration(

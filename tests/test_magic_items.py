@@ -455,9 +455,9 @@ class TestScrollsInPlay:
 
     def test_wrong_caster_rejected_and_thief_fizzle_wired(self):
         session, member, scroll = session_with_item(
-            "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("shield",)}
+            "spell_scroll_1", identified=True, state={"spell_list": "magic_user", "spells": ("shield",)}
         )
-        # The fighter can read nothing arcane.
+        # The fighter can read nothing arcane. The scroll is identified, so the read is refused (#394).
         result = session.execute(
             UseItem(character_id=member.id, item_id=scroll.instance_id, spell_id="shield", mode=scroll_mode("shield"))
         )
@@ -572,9 +572,11 @@ class TestBattleScrollTargets:
             target_id = group.monster_ids[0]
             group.fled = True
         reader = session.member("character-0004")
+        # An identified scroll, so the read is judged by its spell before the round (#394).
         scroll = MagicItemInstance(
             instance_id="magic-item-9001",
             template_id="spell_scroll_1",
+            identified=True,
             state={"spell_list": "magic_user", "spells": (spell_id,)},
         )
         reader.inventory.items.append(scroll)
@@ -824,7 +826,7 @@ class TestScrollReadsAreJudgedAtTheScrollsLevel:
         from osrlib.core.spells import MAGIC_STREAM
 
         session, member, scroll = session_with_item(
-            "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("magic_missile",)}
+            "spell_scroll_1", identified=True, state={"spell_list": "magic_user", "spells": ("magic_missile",)}
         )
         member.class_id = "magic_user"
         member.level = 6  # three missiles from memory; one off a 1st-level scroll
