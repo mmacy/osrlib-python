@@ -644,7 +644,13 @@ class ConditionGainedEvent(Event):
     """Fixed at `effects.condition.gained`."""
 
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: a creature going rigid or falling asleep is plain to see."""
+    """Player visibility: a creature going rigid or falling asleep is plain to see.
+
+    In a battle, a [`GameSession`][osrlib.crawl.session.GameSession] gives the event referee visibility when its
+    creature belongs to a group that the party can't see once the command has resolved, as
+    [`EncounterGroupView.seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, because the player view
+    shows no conditions for such a group. The event for the `dead` condition always has player visibility, because
+    the player view shows each slain creature as defeated."""
 
     target_id: str
     """The entity id of the creature that gained the condition."""
@@ -686,7 +692,11 @@ class ConditionRemovedEvent(Event):
     """Fixed at `effects.condition.removed`."""
 
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility: everyone can see a creature come out of a condition."""
+    """Player visibility: everyone can see a creature come out of a condition.
+
+    In a battle, a [`GameSession`][osrlib.crawl.session.GameSession] gives the event referee visibility when its
+    creature belongs to a group that the party can't see, by the rule
+    [`ConditionGainedEvent.visibility`][osrlib.core.events.ConditionGainedEvent.visibility] describes."""
 
     target_id: str
     """The entity id of the creature that lost the condition."""

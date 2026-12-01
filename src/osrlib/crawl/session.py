@@ -1473,6 +1473,11 @@ class GameSession:
             from osrlib.crawl import battle
 
             ranks_before = battle._current_rank_fields(self)
+        from osrlib.crawl import battle as battle_module
+
+        # Who the players can't see before the command decides the visibility of the events about a creature that
+        # the command takes out of the encounter.
+        unseen_before = battle_module._unseen_creatures(self)
         self._rolled_traps = set()
         rejections, events = handler(self, command)
         if rejections:
@@ -1490,6 +1495,7 @@ class GameSession:
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
+        events = battle_module._withhold_unseen(self, events, unseen_before)
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
         # over: this command's events plus what earlier listeners authored. A

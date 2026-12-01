@@ -411,10 +411,15 @@ from osrlib.core.effects import (
 )
 from osrlib.core.events import (
     AttackRolledEvent,
+    ConditionGainedEvent,
+    ConditionRemovedEvent,
     DamageAbsorbedEvent,
     DamageDealtEvent,
     DeclarationFizzledEvent,
+    EquipmentDestroyedEvent,
     Event,
+    LevelDrainedEvent,
+    MirrorImageDestroyedEvent,
     SavingThrowRolledEvent,
     SpellDisruptedEvent,
     Visibility,
@@ -2861,6 +2866,71 @@ def _members_seeing(session, group, placement: _Placement, *, lit: bool) -> list
         if reach > 0 and placement.distance(member.id, group) <= reach:
             seeing.append(member.id)
     return seeing
+
+
+def _group_sight(session, group, placement: _Placement) -> tuple[bool, tuple[str, ...]]:
+    """Whether the party's light reaches the group, and the living members who can see it, in marching order.
+
+    This is the sight test of a battle: the player view's `lit` and `seen_by` come from it, and so does the visibility
+    of the events about a group that the party can't see (see `_withhold_unseen`). The call reads state and takes no
+    draw.
+    """
+    lit = _group_lit(session, group, placement)
+    return lit, tuple(_members_seeing(session, group, placement, lit=lit))
+
+
+def _unseen_creatures(session) -> frozenset[str]:
+    """The ids of the creatures in every group of the open battle that the party can't see (see `_group_sight`).
+
+    It's empty when no battle is open, because outside a battle the player view shows every group's conditions. The
+    call reads state and takes no draw.
+    """
+    if session.battle is None or session.encounter is None:
+        return frozenset()
+    placement = _placement(session)
+    return frozenset(
+        monster_id
+        for group in session.encounter.groups
+        if not _group_sight(session, group, placement)[1]
+        for monster_id in group.monster_ids
+    )
+
+
+def _withhold_unseen(session, events: list[Event], unseen_before: frozenset[str]) -> list[Event]:
+    """Give the referee alone each condition event about a creature of a group that the party can't see (#618).
+
+    In a battle the player view shows a group's conditions only while a member can see the group, so a
+    `ConditionGainedEvent` or `ConditionRemovedEvent` about a creature of an unseen group has referee visibility, and
+    a client that builds a board from the players' events arrives at the view. `GameSession.execute` calls this for
+    every accepted command's events before they go to the event log, so every path that changes a creature's
+    conditions comes through it.
+
+    The test is the view's after the command: a creature in a group of the open encounter counts as unseen when a
+    battle is still open and the group's `seen_by` is empty. A creature in no group of an open encounter, as after the
+    encounter ended, counts as unseen when it was in `unseen_before`, the `_unseen_creatures` of the session before the
+    command. The `dead` condition is never withheld, because the player
+    view shows each slain creature as defeated whether or not its group is seen. The call takes no draw and changes
+    only the visibility of the events it withholds.
+    """
+    if not unseen_before and session.battle is None:
+        return events
+    unseen_now = _unseen_creatures(session)
+    present = (
+        {monster_id for group in session.encounter.groups for monster_id in group.monster_ids}
+        if session.encounter is not None
+        else set()
+    )
+    shown: list[Event] = []
+    for event in events:
+        if (
+            isinstance(event, (ConditionGainedEvent, ConditionRemovedEvent))
+            and event.visibility is Visibility.PLAYER
+            and event.condition != Condition.DEAD.value
+            and (event.target_id in unseen_now if event.target_id in present else event.target_id in unseen_before)
+        ):
+            event = event.model_copy(update={"visibility": Visibility.REFEREE})
+        shown.append(event)
+    return shown
 
 
 def _nearest_group(session, member_id: str):
@@ -8819,9 +8889,41 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
             ]
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
-                events.extend(_resolve_melee(session, monster, target, group, retreating=False))
+                blow = _resolve_melee(session, monster, target, group, retreating=False)
+                events.extend(_blow_unseen(session, group, blow))
         # no_action: the confused creature babbles.
     return events
+
+
+_BLOW_EVENTS = (
+    AttackRolledEvent,
+    DamageDealtEvent,
+    DamageAbsorbedEvent,
+    MirrorImageDestroyedEvent,
+    SavingThrowRolledEvent,
+    EquipmentDestroyedEvent,
+    LevelDrainedEvent,
+)
+"""The events of a blow that `_blow_unseen` gives the referee alone: the attack, what it did, and the saves it
+called for."""
+
+
+def _blow_unseen(session, group, events: list[Event]) -> list[Event]:
+    """Give the referee alone the events of a blow between two creatures of `group` when the party can't see the group.
+
+    A confused creature that attacks a fellow does so where the players can see it only while a member sees the
+    group (see `_group_sight`), so its attack, damage, and saving throw events are the referee's when no member does
+    (#618). A death the blow causes stays with the players, because the player view shows each slain creature as
+    defeated. Condition events follow the rule of `_withhold_unseen`. The call takes no draw.
+    """
+    if _group_sight(session, group, _placement(session))[1]:
+        return events
+    return [
+        event.model_copy(update={"visibility": Visibility.REFEREE})
+        if isinstance(event, _BLOW_EVENTS) and event.visibility is Visibility.PLAYER
+        else event
+        for event in events
+    ]
 
 
 def _by_table(session, creature) -> bool:
