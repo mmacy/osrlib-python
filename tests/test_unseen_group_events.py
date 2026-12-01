@@ -237,9 +237,11 @@ def test_a_group_seen_by_the_end_of_the_command_tells_the_players_of_conditions_
     )
     events = send(game, board, ResolveBattleRound(declarations=declarations))
 
-    assert game.view(Visibility.PLAYER).encounter.groups[0].seen_by, "precondition: Hild's torch reaches them now"
+    after = game.view(Visibility.PLAYER).encounter.groups[0]
+    assert after.seen_by, "precondition: Hild's torch reaches them now"
     asleep = [event for event in events if isinstance(event, ConditionGainedEvent) and event.condition == "asleep"]
     assert asleep and all(event.visibility is Visibility.PLAYER for event in asleep)
+    assert board.counts(after) == dict(after.condition_counts) == {"asleep": len(asleep)}
 
 
 CONFUSED_AT_FELLOWS = EffectDefinition(
@@ -380,3 +382,60 @@ def test_a_disguised_creature_slain_in_an_unseen_group_still_shows_the_players_i
         if isinstance(copy, ConditionGainedEvent) and copy.target_id == monster_id and copy.condition == "dead"
     )
     assert isinstance(copies[death + 1], MonsterRevealedEvent), "the players get the reveal right after the death"
+
+
+def test_a_group_that_goes_dark_when_the_torchbearer_dies_keeps_the_rounds_conditions_from_the_players():
+    """Sight is judged after the command, so a sleep that lands before the only torch falls is the referee's.
+
+    Nim carries the party's only torch and has 1 hit point. Wren's *sleep* takes gnolls of a lit group, and then a gnoll
+    kills Nim in the same round, so the group is dark once the round has resolved. One gnoll was asleep before the
+    round, which the view showed, so the board starts with it.
+    """
+    from osrlib.core.events import DeathEvent
+    from osrlib.crawl.commands import SetGroupMorale
+    from positions_fixtures import NIM
+
+    game = battle(
+        roster=(NIM, ("Wren", "magic_user")),
+        template_id="gnoll",
+        count=16,
+        distance=5,
+        adventure=hall(),
+        light=True,
+        spells={"Wren": ("sleep",)},
+        first_seed=5,
+    )
+    nim, wren = game.party.members
+    nim.current_hp = 1
+    group_id = game.encounter.groups[0].id
+    assert game.execute(SetGroupMorale(group_id=group_id, score=12)).accepted, "the gnolls stay to fight"
+    attach(
+        game,
+        EffectDefinition(kind="sleep", condition=Condition.ASLEEP, permanent=True),
+        game.encounter.groups[0].monster_ids[0],
+    )
+    before = game.view(Visibility.PLAYER).encounter.groups[0]
+    assert before.seen_by and dict(before.condition_counts) == {"asleep": 1}, "precondition: the torch lights them"
+    board = Board().start(game)
+
+    declarations = (
+        BattleDeclaration(character_id=nim.id, action="hold"),
+        BattleDeclaration(
+            character_id=wren.id, action="cast", spell_id="sleep", spell_mode="hd_budget", target_group_id=group_id
+        ),
+    )
+    result = game.execute(ResolveBattleRound(declarations=declarations))
+    assert result.accepted, result.rejections
+    events = list(result.events)
+    monsters = set(game.encounter.groups[0].monster_ids)
+    asleep = [i for i, e in enumerate(events) if isinstance(e, ConditionGainedEvent) and e.target_id in monsters]
+    death = next(i for i, e in enumerate(events) if isinstance(e, DeathEvent) and e.target_id == nim.id)
+    assert asleep and asleep[0] < death, "precondition: the sleep lands before Nim falls"
+    after = game.view(Visibility.PLAYER).encounter.groups[0]
+    assert after.seen_by == (), "precondition: the group is dark once the round has resolved"
+
+    group_events = [e for e in events if isinstance(e, CONDITION_EVENTS) and e.target_id in monsters]
+    assert all(event.visibility is Visibility.REFEREE for event in group_events)
+    board.apply(events)
+    assert board.counts(after) == {"asleep": 1}, "the board keeps what the view showed before the round"
+    assert dict(after.condition_counts) == {}
