@@ -1349,9 +1349,9 @@ class EncounterGroupView(_Model):
     In a battle it's empty while no living member can see the group, as
     [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, for example a group in the dark beyond
     every member's infravision, because the players can't see what such a group is doing. The condition events about
-    such a group's creatures have referee visibility for the same reason, so a client that applies the players' events
-    to the conditions it shows arrives at this field. Outside a battle the view has no sight model, and the field lists
-    the conditions of every living member."""
+    such a group's creatures have referee visibility for the same reason, decided by the sight of the party once the
+    command has resolved, so the players' copy of a command's events agrees with this field after the command. Outside
+    a battle the view has no sight model, and the field lists the conditions of every living member."""
     condition_counts: dict[str, int] = {}
     """How many living members of the group have each visible condition, keyed by the condition's
     serialized value. Its keys are the values in `visible_conditions`, in the same order.

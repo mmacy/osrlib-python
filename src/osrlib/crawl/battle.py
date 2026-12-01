@@ -2901,7 +2901,7 @@ def _withhold_unseen(session, events: list[Event], unseen_before: frozenset[str]
 
     In a battle the player view shows a group's conditions only while a member can see the group, so a
     `ConditionGainedEvent` or `ConditionRemovedEvent` about a creature of an unseen group has referee visibility, and
-    a client that builds a board from the players' events arrives at the view. `GameSession.execute` calls this for
+    the players' copy of a command's events agrees with the view after the command. `GameSession.execute` calls this for
     every accepted command's events before they go to the event log, so every path that changes a creature's
     conditions comes through it.
 
