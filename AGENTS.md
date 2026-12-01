@@ -69,6 +69,15 @@ A crash is an exception other than a documented one raised from `GameSession.exe
 - A crash fix includes a test that reproduces the crash.
 - A release waits until the work already in flight is complete. When no other work is in flight or planned for the session, fix the crash and release at once, following the runbook in `.claude/skills/release/SKILL.md`.
 
+## Defects found along the way
+
+A defect you notice while working on something else is yours to handle, by fixing it or by filing it. Never leave it unrecorded.
+
+- Fix it in the current change only when all three hold: it's in a file the change already edits, a client or a player couldn't observe the fix (it adds no refusal, changes no draw, event, field, or saved value, and needs no changelog bullet of its own), and the fix needs no review of its own.
+- Otherwise file an issue that says where the defect is and how to reproduce it, and name the issue in your report. Filing the issue is handling it.
+- In a review, a defect the branch introduced is fixed in the branch. A defect that `main` already has gets an issue, not a fix in the branch. A branch gets one fix round, and a second review checks only those fixes. Anything else it finds becomes an issue.
+- A crash is the exception, and "Crashes come first" above governs it.
+
 ## Releasing
 
 The version lives in `pyproject.toml` alone and the bump procedure is: edit the version, run `uv lock`, and nothing else. The golden comparisons normalize the `engine_version` stamp, so **regenerating a golden file for a version bump is a defect by definition**. The goldens keep the stamp of the engine that produced them. A PR that changes user-visible behavior adds its `CHANGELOG.md` bullet in the same PR. Keep the bullet to one or two sentences that say what changed for a user, and end it with a link to the pull request. The pull request description, the docs, and the adaptations register hold the detail. Don't rewrite existing bullets to fit this. The full runbook (the annotated tag that drives `release.yml`, the local dry run, and recovery) is `.claude/skills/release/SKILL.md`.
