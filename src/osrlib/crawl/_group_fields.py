@@ -1,7 +1,8 @@
 """What the players are told about an encounter group: what to call it and how many of it are alive.
 
-The player view's [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] and every player event that names a
-group read these functions, so an event never says more about a group than the view does at the same moment.
+The player view's [`EncounterGroupView`][osrlib.crawl.views.EncounterGroupView] and the player events that state a
+group's label or living count read these functions, so such an event never says more about a group than the view does
+at the same moment.
 """
 
 from typing import Any
