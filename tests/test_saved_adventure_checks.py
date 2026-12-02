@@ -9,6 +9,11 @@ The sweep builds saves through commands from two adventures (the shared two-leve
 trigger, and a wandering table, and the keep with its passages), corrupts every reference in the stored adventure,
 and checks one of two outcomes: `load_game` refuses the save, or the session walks every cell of every level, takes
 each treasure, crosses each transition, rests, and builds both views without raising.
+
+The sweep corrupts a reference once for each kind of list entry that contains it. Every area, dungeon, and quest is
+its own kind, and so is every monster template and every kind of feature or transition. The rows of a wandering table
+and the levels of a dungeon have no kind, so the sweep corrupts the monsters of the first row but not the monsters of
+every row.
 """
 
 import copy
@@ -20,6 +25,7 @@ import pytest
 
 import crawl_fixtures as cf
 import positions_fixtures as pf
+import sweep_patterns
 import test_passages as tp
 from osrlib.core.combat import incapacitated
 from osrlib.core.events import Visibility
@@ -196,27 +202,44 @@ def _references(node, path=()) -> Iterator[tuple[tuple, object]]:
             yield from _references(value, (*path, index))
 
 
-def _corruptions(value) -> Iterator[object]:
+def _corruptions(value) -> Iterator[tuple[str, object]]:
+    """The corruptions of one reference, each with a label that identifies the corruption whatever the value is."""
     if isinstance(value, bool):
         return
     if isinstance(value, int):
-        yield from (0, 99, -1)
+        yield from (("zero", 0), ("past the end", 99), ("negative", -1))
     elif isinstance(value, str):
-        yield from ("zz_unknown", "")
+        yield from (("unknown", "zz_unknown"), ("empty", ""))
     elif isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) for v in value):
-        yield from ([99, 99], [-1, 0])
+        yield from (("cell past the end", [99, 99]), ("negative cell", [-1, 0]))
     elif isinstance(value, list):
-        yield [*value, "zz_unknown"]
+        yield "one unknown more", [*value, "zz_unknown"]
         if value:
-            yield value[1:]
+            yield "first one dropped", value[1:]
     elif isinstance(value, dict):
-        yield {**value, "zz_unknown": 1}
+        yield "unknown key", {**value, "zz_unknown": 1}
+
+
+KIND = sweep_patterns.kind_by("template_id", "kind", "id")
+"""What a list entry in the adventure is: a monster's template, a feature's or a transition's kind, or, for an area,
+a dungeon, a quest, or anything else with an id, the entry itself. A wandering table's row and a level have none."""
 
 
 def _sweep(name: str) -> Iterator[tuple[tuple, object, dict]]:
+    """Each corruption of a reference in the stored adventure, skipping a corruption that repeats an earlier one.
+
+    A corruption repeats another when it's the same corruption of a reference at a path with the same pattern, such
+    as the monster ids of another row of a wandering table, or the same reference on another level.
+    """
     document = _base(name)
-    for path, value in _references(document["payload"]["adventure"]):
-        for new in _corruptions(value):
+    adventure = document["payload"]["adventure"]
+    swept: set[tuple] = set()
+    for path, value in _references(adventure):
+        pattern = sweep_patterns.pattern(adventure, path, KIND)
+        for label, new in _corruptions(value):
+            if (pattern, label) in swept:
+                continue
+            swept.add((pattern, label))
             corrupted = copy.deepcopy(document)
             node = corrupted["payload"]["adventure"]
             for step in path[:-1]:

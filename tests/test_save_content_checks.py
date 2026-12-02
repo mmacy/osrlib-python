@@ -8,6 +8,10 @@ adventurers), corrupts every id field, every id-keyed map, and every free-form `
 one of two outcomes for each corruption: `load_game` refuses the save with `ContentValidationError`, or the loaded
 session builds both views and plays a few commands without raising.
 
+The sweep corrupts a field once for each kind of thing that contains it, not once for each list entry or map key
+that leads to it. It corrupts each field of a party member, an item, a monster, and an effect once for each class,
+template, or effect kind in the save, so the goblins of a group get one set of corruptions between them.
+
 The params of an effect definition in the ledger are left out of the sweep, because issue #426 covers them.
 """
 
@@ -20,6 +24,7 @@ from collections.abc import Iterator
 import pytest
 
 import positions_fixtures as pf
+import sweep_patterns
 from osrlib.core.character import Character, party_from_document, party_to_document
 from osrlib.core.clock import TimeUnit
 from osrlib.core.combat import incapacitated
@@ -421,25 +426,44 @@ def _swept_npcs(npcs: list[dict]) -> set[int]:
     return set(first.values())
 
 
+KIND = sweep_patterns.kind_by("template_id", "template.id", "class_id", "definition.kind")
+"""What a list entry or a map entry in a save is: a magic item's template, a mundane item's or a monster's embedded
+template, a character's or an NPC adventurer's class, or an effect's kind."""
+
+KEYED = ID_KEYED - {"state"}
+"""The maps whose keys the sweep's patterns treat as list indices. A key of a `state` map is a field name, not an id."""
+
+
 def _sweep(name: str) -> Iterator[tuple[tuple, str, object, dict]]:
+    """Each corruption of the save with its path, skipping a corruption that repeats an earlier one.
+
+    A corruption repeats another when it applies the same operation and value at a path with the same pattern. The
+    kinds in a pattern separate the corruptions of each class of character and each item template, because play
+    reads a fighter's fields and a magic-user's, or a sword's and a ring's, in different ways.
+    """
     document = _base(name)
     blocks = SWEPT[name]
     npcs = _swept_npcs(document["payload"].get("npcs", []))
+    swept: set[tuple] = set()
     for block, content in document["payload"].items():
         if block in LEFT_OUT or (blocks is not None and block not in blocks):
             continue
         for path, value, kind in _paths(content, (block,)):
             if block == "npcs" and len(path) > 1 and path[1] not in npcs:
                 continue
+            cases: list[tuple[str, object]] = []
             audited = _audited(path, kind)
             if audited:
-                for op, new in _corruptions(value, kind):
-                    yield path, op, new, _corrupted(document, path, op, new)
+                cases.extend(_corruptions(value, kind))
             if kind == "leaf" and _numeric(path, value):
-                for new in NUMERIC:
-                    if audited and new == -1:
-                        continue
-                    yield path, "set", new, _corrupted(document, path, "set", new)
+                cases.extend(("set", new) for new in NUMERIC if not (audited and new == -1))
+            pattern = sweep_patterns.pattern(document["payload"], path, KIND, keyed=KEYED)
+            for op, new in cases:
+                key = (pattern, op, repr(new))
+                if key in swept:
+                    continue
+                swept.add(key)
+                yield path, op, new, _corrupted(document, path, op, new)
 
 
 def _declarations(game: GameSession, chosen: dict[str, BattleDeclaration]) -> tuple[BattleDeclaration, ...]:
@@ -603,8 +627,8 @@ def _timed_outcome(document: dict) -> str:
 
 @pytest.mark.parametrize("name", BASES)
 def test_a_corrupted_save_is_refused_when_it_loads_or_plays(name):
-    """Every corruption of an id, an id-keyed map, a state mapping, or a whole number is refused by `load_game` or
-    plays (#427). A case that runs past `CASE_SECONDS` fails as a hang."""
+    """Each corruption of an id, an id-keyed map, a state mapping, or a whole number that `_sweep` keeps is refused by
+    `load_game` or plays (#427). A case that runs past `CASE_SECONDS` fails as a hang."""
     outcomes = {"refused": 0, "played": 0}
     for path, op, new, document in _sweep(name):
         try:

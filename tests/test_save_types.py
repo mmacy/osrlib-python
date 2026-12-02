@@ -8,6 +8,11 @@ listener's state, and replaces each node of each payload, one at a time, with ea
 also gives each empty list and map one entry of each type. Each case ends in one of two outcomes: `load_game`
 refuses the save with `ContentValidationError`, or the loaded session builds both views, plays a command, and saves
 and loads again.
+
+The sweep changes a node once for each kind of list entry that contains it, not once for each entry. Each type of
+command and event, each class of character, each template of item and monster, and each kind of effect is its own
+kind. In a second command of the same type, the sweep changes a field only to a JSON type that it didn't already
+apply to the same field of the first command.
 """
 
 import copy
@@ -17,6 +22,7 @@ import signal
 import pytest
 
 import positions_fixtures as pf
+import sweep_patterns
 from osrlib.core.character import party_to_document
 from osrlib.core.events import Visibility, parse_event
 from osrlib.core.ruleset import Ruleset
@@ -149,14 +155,34 @@ def _changed(document: dict, path: tuple, new: object, *, add: bool = False) -> 
     return document
 
 
+KIND = sweep_patterns.kind_by(
+    "command_type", "event_type", "template_id", "template.id", "class_id", "definition.kind", "tag", "kind", "id"
+)
+"""What a list entry in a save is: a command's or an event's type, an item's or a monster's template, a character's
+class, an effect's kind, a monster ability's tag, or, in the adventure, a kind of feature or anything with an id."""
+
+
 def _cases(document: dict):
+    """Each change of a node to another JSON type, and each entry added to an empty list or map, skipping a change
+    that repeats an earlier one: the same change at a path with the same pattern."""
+    swept: set[tuple] = set()
+
+    def first(*key: object) -> bool:
+        if key in swept:
+            return False
+        swept.add(key)
+        return True
+
     for path, value in _nodes(document["payload"]):
+        pattern = sweep_patterns.pattern(document["payload"], path, KIND)
+        where = "/".join(map(str, path))
         for label, new in WRONG.items():
-            if label != _json_type(value):
-                yield f"{'/'.join(map(str, path))} = {label}", _changed(document, path, new)
+            if label != _json_type(value) and first(pattern, label):
+                yield f"{where} = {label}", _changed(document, path, new)
         if value in ([], {}):
             for label, new in WRONG.items():
-                yield f"{'/'.join(map(str, path))} gets a {label} entry", _changed(document, path, new, add=True)
+                if first(pattern, label, "entry"):
+                    yield f"{where} gets a {label} entry", _changed(document, path, new, add=True)
 
 
 def _play(game: GameSession) -> None:
