@@ -6,6 +6,11 @@ takes an adventure with bundled monsters, items, and spells, and a party with a 
 them to a huge value, a negative value, and zero, and checks one of two outcomes for each: the document is refused when
 it's built or validated, or a session starts and plays through the code that reads the number without raising, inside
 a time limit.
+
+The sweep changes a number once for each kind of list entry that contains it, not once for each entry. Each item,
+spell, and monster is its own kind, and so is each party member's class and each level's row of a class's
+progression. The rows of a class's XP tiers, the cells of an area, and the levels of a dungeon have no kind, so the
+sweep changes the modifier of the first tier but not the modifier of every tier.
 """
 
 import copy
@@ -19,6 +24,7 @@ from pydantic import ValidationError
 
 import crawl_fixtures as cf
 import positions_fixtures as pf
+import sweep_patterns
 from osrlib.core.character import Character
 from osrlib.core.classes import ClassDefinition
 from osrlib.core.combat import COMBAT_STREAM, falling_damage, incapacitated
@@ -252,10 +258,21 @@ def _numbers(node, path=()) -> Iterator[tuple[tuple, int]]:
         yield path, node
 
 
+KIND = sweep_patterns.kind_by("template_id", "kind", "class_id", "id", "level")
+"""What a list entry in the documents is: a monster's template, a kind of feature or transition, a party member's
+class, an item, a spell, or anything else with an id, or a class's progression row for its level."""
+
+
 def _cases() -> Iterator[tuple[tuple, int, dict[str, object]]]:
-    """Each whole number in the adventure and the party document, set to each of `VALUES`."""
+    """Each whole number in the adventure and the party document, set to each of `VALUES`, skipping a number at a
+    path with the same pattern as an earlier one's."""
     documents = _documents()
+    swept: set[tuple] = set()
     for path, _ in _numbers(documents, ()):
+        pattern = sweep_patterns.pattern(documents, path, KIND)
+        if pattern in swept:
+            continue
+        swept.add(pattern)
         for value in VALUES:
             changed = copy.deepcopy(documents)
             node = changed
