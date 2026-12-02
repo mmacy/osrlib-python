@@ -102,7 +102,7 @@ jobs:
         run: uv run pyright
 
       - name: Test
-        run: uv run pytest
+        run: uv run pytest -n auto --dist worksteal
 
   # A docs build is platform-independent, so this job runs on ubuntu only; the
   # pytest matrix above covers both OSes for the examples harness.

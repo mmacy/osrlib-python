@@ -57,7 +57,7 @@ jobs:
         run: uv run pyright
 
       - name: Test
-        run: uv run pytest
+        run: uv run pytest -n auto --dist worksteal
 
   docs:
     needs: check-tag
