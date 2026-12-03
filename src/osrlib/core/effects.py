@@ -1433,6 +1433,7 @@ def _check_protection_ward(params: Mapping[str, Any]) -> None:
 
 def _check_darkness(params: Mapping[str, Any]) -> None:
     _flag_param(params, "blocks_infravision")
+    _light_radius_feet(params)
 
 
 def _web_escape(params: Mapping[str, Any]) -> tuple[TimeUnit, str]:

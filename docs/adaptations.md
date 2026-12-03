@@ -1049,6 +1049,7 @@ Light sources:
 Darkness:
 
 - A darkness effect on any member puts out the whole party's light while it lasts, because the printed radii cover a marching party. `blocks_infravision` turns off infravision too.
+- A darkness effect cast at a dungeon cell stays at that cell. The SRD gives *darkness* "a 15’ radius" and *continual darkness* "a 30’ radius", so the effect puts out the whole party's light while the party stands on that level within the radius of the cell, and the party is lit again when it walks out. osrlib counts the radius in whole ten-foot cells along the longer of the two axes, as it counts a light's reach: 15' reaches one cell around the anchor and 30' reaches three. Walls don't stop it. Searching, the reveal, surprise, and who sees whom in a battle all follow, because they all read the party's light. Locked by `test_darkness_at_a_cell.py`.
 - Following RAW, `Search`, `InspectTreasure`, `PickLock`, and reading need light. Searching and listening also work by the actor's infravision.
 - The party can move in darkness with `MoveParty`. When the party is unlit and not every living member has infravision, it's surprised on 1-3 instead of 1-2. This is the blind-party adaptation.
 - A cell is visible when it's explored or the party stands in it.
