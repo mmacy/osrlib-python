@@ -72,19 +72,34 @@ def _handle_move_party(session, command: MoveParty) -> tuple[list[Rejection], li
         position=target,
         facing=command.direction,
     )
-    state.mark_explored(location.dungeon_id, location.level_number, target)
     events: list[Event] = [
         *leave_events,
         PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=command.direction.value),
     ]
-    events.extend(_boundary_events(session, old_area, target))
+    events.extend(_arrive(session, position, old_area))
+    events.extend(_accrue_movement(session, 10 if explored_before else 30))
+    return [], events
+
+
+def _arrive(session, from_position, old_area) -> list[Event]:
+    """Run what a step does once the party stands on its new cell, and return the events.
+
+    The cell is marked explored, then come the area entry, doors swinging shut behind the party, the cell's effects,
+    the area's treasure and trap checks, and the area's own encounter, in that order. `MoveParty` calls this after
+    each step, and so does a flight through a door when the encounter it fled ends, so the two arrivals can't
+    differ. `from_position` is the cell the party stepped from, and `old_area` the area it stood in there. The
+    caller charges any time the step takes.
+    """
+    location = _location(session)
+    target = location.position
+    session.dungeon_state.mark_explored(location.dungeon_id, location.level_number, target)
+    events = _boundary_events(session, old_area, target)
     events.extend(_swing_shut(session))
     events.extend(_enter_hooks(session))
     events.extend(_area_treasure_check(session))
     events.extend(_room_trap_check(session))
-    events.extend(_keyed_encounter_check(session, entered_from=position))
-    events.extend(_accrue_movement(session, 10 if explored_before else 30))
-    return [], events
+    events.extend(_keyed_encounter_check(session, entered_from=from_position))
+    return events
 
 
 def _step_passable(session, direction: Direction) -> bool:

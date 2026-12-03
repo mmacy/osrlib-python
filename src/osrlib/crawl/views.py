@@ -2344,8 +2344,9 @@ class PlayerView(_Model):
     send the chosen door's `ref`. An undiscovered secret door isn't listed, because the view shows it as a wall. It's
     filled while the session is exploring, when [`CastSpell`][osrlib.crawl.commands.CastSpell] casts the spell from
     memory and [`UseItem`][osrlib.crawl.commands.UseItem] reads it from a scroll, and in an encounter, when only a
-    scroll read is legal. It's empty in a battle, whose declarations can't name a door, and in town. A `PlayerView`
-    that osrlib 2.17.0 or earlier built validates with it empty."""
+    scroll read is legal. In an encounter, the doors here that stand open are also the ones that
+    [`Evade.through`][osrlib.crawl.commands.Evade.through] can name. It's empty in a battle, whose declarations can't
+    name a door, and in town. A `PlayerView` that osrlib 2.17.0 or earlier built validates with it empty."""
     features_here: tuple[str, ...] = ()
     """The handles that the feature commands accept in `feature_id` from where the party stands, in
     the order the current level's [`features`][osrlib.crawl.views.ExploredLevelView.features] lists

@@ -1628,7 +1628,8 @@ class PursuitEvent(Event):
     or [`DropItems`][osrlib.crawl.commands.DropItems], to drop something behind the party
     as it runs.
 
-    A capture opens battle at once. An escape or a distraction ends the encounter. A
+    A capture opens battle at once. An escape, a distraction, or a door that stops every
+    pursuer ends the encounter. A
     chase that lasts [`PURSUIT_ROUND_CAP`][osrlib.crawl.encounter.PURSUIT_ROUND_CAP] rounds
     ends in an escape and tires the party out, which arrives as
     [`ExhaustionEvent`][osrlib.crawl.events.ExhaustionEvent].
@@ -1640,11 +1641,14 @@ class PursuitEvent(Event):
             "encounter.pursuit.distracted",
             "encounter.pursuit.escaped",
             "encounter.pursuit.caught",
+            "encounter.pursuit.blocked",
         }
     )
     """`encounter.pursuit.round` for a round where the chase goes on, `.distracted` when dropped
-    treasure or food stops the pursuers, `.escaped` when the party gets clear, and `.caught` when
-    the pursuers close to arm's length and battle opens."""
+    treasure or food stops the pursuers, `.escaped` when the party gets clear, `.caught` when
+    the pursuers close to arm's length and battle opens, and `.blocked` when the door the party
+    fled through with [`Evade.through`][osrlib.crawl.commands.Evade.through] stops every pursuer.
+    The `.blocked` event doesn't identify the groups the door stopped or the reason."""
 
     event_type: Literal["pursuit"] = "pursuit"
     """The event type, `pursuit`, which identifies this class in serialized form."""

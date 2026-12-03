@@ -161,7 +161,7 @@ from osrlib.core.validation import Rejection
 from osrlib.crawl import _party_location, _party_members
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
-from osrlib.crawl.dungeon import Position, TreasureBundle, _pile_goods
+from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
     EncounterEndedEvent,
     EncounterGroupJoinedEvent,
@@ -444,6 +444,15 @@ class EncounterState(_Model):
     a step between two cells of the area opened (after a [`PlaceParty`][osrlib.crawl.commands.PlaceParty]
     into the area, or on a save from osrlib 2.16.0 or earlier), and in an encounter saved by osrlib 2.16.0
     or earlier. Then a party that gets away stays where it is."""
+    fled_through: Direction | None = None
+    """The side of the party's cell with the door the party fled through, from
+    [`Evade.through`][osrlib.crawl.commands.Evade.through], or None.
+
+    While it's set, each round of the chase reads that door, and when the encounter ends because the party
+    evaded or escaped, [`end_encounter`][osrlib.crawl.encounter.end_encounter] moves the party to the cell
+    beyond the door instead of back to `entered_from`. It goes back to None when the pursuers catch the party
+    or the party turns to fight with [`EngageBattle`][osrlib.crawl.commands.EngageBattle], because the party
+    then stands where the flight began. An encounter saved before the field existed loads with it None."""
 
 
 def _monsters(session, state: EncounterState | None = None) -> list:
@@ -1173,20 +1182,23 @@ _EVADE_DROPS: tuple[str, ...] = get_args(Evade.model_fields["drop"].annotation)
 """Every value [`Evade.drop`][osrlib.crawl.commands.Evade.drop] can take, in the order the command declares them."""
 
 
-def _evade_rejections(session, drop: str) -> list[Rejection]:
+def _evade_rejections(session, drop: str, through: Direction | None = None, spike: bool = False) -> list[Rejection]:
     """Return the rejections that an `Evade` with `drop` gets from its handler now.
 
     `_handle_evade` and the player view's `EncounterView.evade_rejections` both call this, so the view and the
     command can't disagree. The check reads whether an encounter is open, whether a pursuit is running, whether any
     living member can act, whether a living member is entangled, the living members' purses and packs, and whether a
-    living member would carry too much to move once the drop is made. The player view shows each of these, so the
-    answer reveals nothing hidden from the players. The check leaves out the mode gate, because the session refuses an
-    `Evade` outside the `encounter` mode with `session.command.wrong_mode` before the handler runs. The call draws
-    nothing and changes nothing.
+    living member would carry too much to move once the drop is made. With `through`, it then reads the door on that
+    side of the party's cell, and with `spike`, whether a living member carries iron spikes. The player view shows
+    each of these, so the answer reveals nothing hidden from the players. The check leaves out the mode gate, because
+    the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode` before the handler
+    runs. The call draws nothing and changes nothing.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
         drop: An [`Evade.drop`][osrlib.crawl.commands.Evade.drop] value.
+        through: An [`Evade.through`][osrlib.crawl.commands.Evade.through] value.
+        spike: An [`Evade.spike`][osrlib.crawl.commands.Evade.spike] value.
 
     Returns:
         The rejections, or an empty list when the handler would accept the command.
@@ -1219,7 +1231,43 @@ def _evade_rejections(session, drop: str) -> list[Rejection]:
         return [
             Rejection(code="encounter.evade.cannot_move", params={"character": overloaded.id, "reason": "overloaded"})
         ]
+    if through is not None:
+        return _flight_door_rejections(session, through, spike)
     return []
+
+
+def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Rejection]:
+    """Return why the party can't flee through the door on its `through` side, or an empty list.
+
+    The door must be one the party knows of, it must stand open, and it must not be wedged, so the party can shut
+    it. With `spike`, a living member must carry iron spikes. A door the party doesn't know of gets the code a wall
+    gets, as with [`CloseDoor`][osrlib.crawl.commands.CloseDoor]. The call draws nothing and changes nothing.
+    """
+    from osrlib.crawl import _doors
+
+    known = _doors._known_door(session, through) if session.dungeon_state.location.kind == "dungeon" else None
+    if known is None:
+        return [Rejection(code="exploration.door.no_door", params={"direction": through.value})]
+    _, door = known
+    if not door.open:
+        return [Rejection(code="encounter.evade.door_shut", params={"direction": through.value})]
+    if door.wedged:
+        return [Rejection(code="exploration.door.wedged")]
+    if spike and _spike_carrier(session) is None:
+        return [Rejection(code="exploration.door.no_spike")]
+    return []
+
+
+def _spike_carrier(session):
+    """The first living member in marching order who carries iron spikes, or None."""
+    return next(
+        (
+            member
+            for member in session.party.living_members()
+            if member.inventory.carried_item("iron_spikes") is not None
+        ),
+        None,
+    )
 
 
 def _nobody_able_to_act(session) -> bool:
@@ -1264,7 +1312,7 @@ def _overloaded_after_drop(session, member, drop: str) -> bool:
 
 
 def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]]:
-    rejections = _evade_rejections(session, command.drop)
+    rejections = _evade_rejections(session, command.drop, command.through, command.spike)
     if rejections:
         return rejections, []
     state = session.encounter
@@ -1298,6 +1346,10 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
                     )
                 )
 
+    if command.through is not None:
+        events.extend(_shut_flight_door(session, command.through))
+        state.fled_through = command.through
+
     hostile = state.stance in (ReactionResult.ATTACKS.value, ReactionResult.HOSTILE.value)
     pursuers = _keeping_pace(session, state.groups) if hostile else []
     if not pursuers:
@@ -1308,8 +1360,47 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
     state.pursuit = PursuitState(
         gap_feet=min(group.distance_feet for group in pursuers), pursuer_ids=[group.id for group in pursuers]
     )
-    events.extend(_pursuit_round(session, dropped_kind=dropped_kind))
+    events.extend(_pursuit_round(session, dropped_kind=dropped_kind, at_door=command.spike))
+    if command.spike and command.through is not None and session.encounter is state and state.pursuit is not None:
+        # The party spent the round at the door and nobody caught it, so the spike goes in.
+        events.extend(_wedge_flight_door(session, command.through))
     return [], events
+
+
+def _shut_flight_door(session, direction: Direction) -> list[Event]:
+    """Shut the open door the party flees through, as a `CloseDoor` would, and return its event."""
+    from osrlib.crawl import _doors
+    from osrlib.crawl.events import DoorEvent
+
+    known = _doors._known_door(session, direction)
+    if known is None:  # unreachable: `_flight_door_rejections` found the door
+        return []
+    stored = _doors._materialize_door(session, direction)
+    stored.open = False
+    _doors._learn_not_locked(known[0], stored)
+    x, y = _party_location._position(session)
+    return [DoorEvent(code="exploration.door.closed", x=x, y=y, direction=direction.value)]
+
+
+def _wedge_flight_door(session, direction: Direction) -> list[Event]:
+    """Wedge the door the party fled through shut with a spike, as a `WedgeDoor` would, and return the events."""
+    from osrlib.crawl import _doors
+    from osrlib.crawl.events import DoorEvent, ItemConsumedEvent
+
+    carrier = _spike_carrier(session)
+    if carrier is None:  # unreachable: `_flight_door_rejections` found a carrier, and the round can't take the spikes
+        return []
+    spike = _party_members._consume_item(carrier, "iron_spikes")
+    if spike is None:  # unreachable: the carrier was found by the same lookup
+        raise ValueError(f"{carrier.name} carries no iron spikes")
+    _doors._materialize_door(session, direction).wedged = True
+    x, y = _party_location._position(session)
+    return [
+        ItemConsumedEvent(
+            character_id=carrier.id, item_id=_party_members._consumed_item_id(spike), **_item_name_fields([spike])
+        ),
+        DoorEvent(code="exploration.door.wedged", x=x, y=y, direction=direction.value),
+    ]
 
 
 def _engage_rejections(session) -> list[Rejection]:
@@ -1345,6 +1436,8 @@ def _handle_engage_battle(session, command: EngageBattle) -> tuple[list[Rejectio
         for group in state.groups:
             group.distance_feet = max(5, group.distance_feet)
         state.pursuit = None
+        # The party fights where its flight began, so it no longer leaves by the door it named.
+        state.fled_through = None
     return [], battle_module.start_battle(session, party_free_round=party_free)
 
 
@@ -1573,16 +1666,17 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
 
 
-def _run_chase_round(session, pursuers: list[EncounterGroup]) -> None:
+def _run_chase_round(session, pursuers: list[EncounterGroup], *, at_door: bool = False) -> None:
     """Move every group that hasn't fled by one round of the chase, measured from the party's new place.
 
     The party runs at `_party_run_rate`, and each pursuing group runs at its own `_group_run_rate`, so each pursuing
     group's distance grows by the party's rate and shrinks by the group's, down to 0. A group that doesn't pursue
-    stands where it is, so its distance grows by the party's rate. The call draws nothing.
+    stands where it is, so its distance grows by the party's rate. With `at_door`, the party spends the round
+    wedging the door it flees through and doesn't run, so its rate is 0 for the round. The call draws nothing.
     """
     from osrlib.crawl.battle import _group_run_rate
 
-    run = _party_run_rate(session)
+    run = 0 if at_door else _party_run_rate(session)
     pursuing = {group.id for group in pursuers}
     for group in session.encounter.groups:
         if group.fled:
@@ -1593,7 +1687,7 @@ def _run_chase_round(session, pursuers: list[EncounterGroup]) -> None:
             group.distance_feet += run
 
 
-def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
+def _pursuit_round(session, *, dropped_kind: str | None = None, at_door: bool = False) -> list[Event]:
     """Run one pursuit round: distraction, the gap update, and the outcomes that end the chase.
 
     If nobody in the party is alive after the round's clock advance, the round
@@ -1603,9 +1697,13 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
     because the party hasn't escaped anyone. If no group still pursues the
     party and keeps pace with it, as `_chase_pursuers` decides, the party escapes
     at once, with no distraction roll and no exhaustion. That covers a chase in
-    which the party now runs faster than every pursuer left in it. Otherwise
-    `_run_chase_round` moves every group, and the gap becomes the nearest
-    pursuer's distance.
+    which the party now runs faster than every pursuer left in it. When the
+    party fled through a door, `_door_check` reads it next, and a door that
+    stops every pursuer ends the chase with `encounter.pursuit.blocked`, before
+    any distraction roll. Otherwise `_run_chase_round` moves every group, and
+    the gap becomes the nearest pursuer's distance. With `at_door`, the party
+    spends the round at the door it flees through: the door isn't read, and
+    the party doesn't run.
     """
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -1626,6 +1724,16 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
         events.append(PursuitEvent(code="encounter.pursuit.escaped", round=pursuit.round, gap_feet=pursuit.gap_feet))
         events.extend(end_encounter(session, "escaped"))
         return events
+    if state.fled_through is not None and not at_door:
+        blocked, door_events = _door_check(session, state.fled_through)
+        events.extend(door_events)
+        if blocked:
+            # The door stops every pursuer, so the chase ends here, with no distraction roll and no exhaustion.
+            events.append(
+                PursuitEvent(code="encounter.pursuit.blocked", round=pursuit.round, gap_feet=pursuit.gap_feet)
+            )
+            events.extend(end_encounter(session, "escaped"))
+            return events
     if dropped_kind is not None:
         matches = any(_group_intelligent(session, group) == (dropped_kind == "treasure") for group in pursuers)
         if matches:
@@ -1636,7 +1744,7 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
                 )
                 events.extend(end_encounter(session, "escaped"))
                 return events
-    _run_chase_round(session, pursuers)
+    _run_chase_round(session, pursuers, at_door=at_door)
     pursuit.gap_feet = min(group.distance_feet for group in pursuers)
     if pursuit.gap_feet <= 5:
         events.append(PursuitEvent(code="encounter.pursuit.caught", round=pursuit.round, gap_feet=pursuit.gap_feet))
@@ -1647,6 +1755,8 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
         for group in state.groups:
             group.distance_feet = max(5, group.distance_feet)
         state.pursuit = None
+        # The battle is fought where the flight began, so the party no longer leaves by the door it named.
+        state.fled_through = None
         events.extend(battle_module.start_battle(session))
         return events
     if pursuit.round >= PURSUIT_ROUND_CAP:
@@ -1656,6 +1766,28 @@ def _pursuit_round(session, *, dropped_kind: str | None = None) -> list[Event]:
         return events
     events.append(PursuitEvent(code="encounter.pursuit.round", round=pursuit.round, gap_feet=pursuit.gap_feet))
     return events
+
+
+def _door_check(session, direction: Direction) -> tuple[bool, list[Event]]:
+    """Read the door the party fled through for one round of the chase: whether it stops every pursuer, and events.
+
+    The OSE SRD's Monsters and Doors rule says "Monsters that live in the dungeon can usually open doors (even stuck
+    doors), unless they are blocked, magically closed, or wedged shut with spikes." So a shut door that is wedged,
+    under a *wizard lock*, or held by a *hold portal* stops every pursuer. A plain or stuck shut door costs the
+    pursuers nothing: they open it, and it stays open, with a player `DoorEvent` at `exploration.door.opened`,
+    because the player view shows the door open from then on. An open door does nothing. The call draws nothing.
+    """
+    from osrlib.crawl import _doors
+    from osrlib.crawl.events import DoorEvent
+
+    door = _doors._door_state(session, direction)
+    if door.open:
+        return False, []
+    if door.wedged or door.wizard_lock_level is not None or _doors._held(session, door):
+        return True, []
+    _doors._materialize_door(session, direction).open = True
+    x, y = _party_location._position(session)
+    return False, [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 
 def _attach_exhaustion(session) -> list[Event]:
@@ -1820,6 +1952,13 @@ def end_encounter(session, outcome: str) -> list[Event]:
     [`TrapSpec.trigger`][osrlib.crawl.dungeon.TrapSpec.trigger] is `"leave"` rolls before the move, and a spring that
     moves the party, leaves no one standing, or leaves the party unable to walk cancels it.
 
+    When `outcome` is `"evaded"` or `"escaped"` and the party fled through a door, as
+    [`EncounterState.fled_through`][osrlib.crawl.encounter.EncounterState.fled_through] records, the party goes to the
+    cell beyond that door instead, keyed area or not. The leave trap rolls first, and then the party arrives as a
+    [`MoveParty`][osrlib.crawl.commands.MoveParty] step there would: the reveal, the area entry, the cell's effects,
+    the area's treasure and trap checks, and the area's own encounter, which can open at once and put the session
+    back in `encounter` mode. The move adds no time.
+
     When [`Ruleset.xp_award_timing`][osrlib.core.ruleset.Ruleset.xp_award_timing] is
     `XpAwardTiming.IMMEDIATE`, the party gets the experience for the defeated monsters here, and
     the function clears `session.defeated_monsters`. Otherwise, the records stay until the party
@@ -1852,7 +1991,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
         effects ending, the experience award when the ruleset awards it immediately, the
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and the events of the
         clock advance after it, and, for a party that got away from a keyed area, the events of its
-        move back out.
+        move back out. For a party that got away through a door, the events of its move beyond the door come last
+        instead: the leave trap's, the `PartyMovedEvent`, and the arrival's, which can include the opening of the
+        next area's encounter.
 
     Raises:
         ValueError: If no encounter is open on the session. The session is left as it was, with no
@@ -1982,7 +2123,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
     session.odometer_thirds = 0
     if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE):
         session.mode = SessionMode.EXPLORING
-    if (
+    if outcome in _GOT_AWAY and state.fled_through is not None:
+        events.extend(_leave_through_door(session, state.fled_through))
+    elif (
         outcome in _GOT_AWAY
         and state.area_ref is not None
         and state.area_ref not in session.dungeon_state.resolved_encounters
@@ -2161,6 +2304,47 @@ def _leave_keyed_area(session, state: EncounterState) -> list[Event]:
     ]
     events.extend(_boundary_events(session, old_area, target))
     events.extend(_swing_shut(session))
+    return events
+
+
+def _leave_through_door(session, direction: Direction) -> list[Event]:
+    """Move a party that got away through a door to the cell beyond it, as a step there would.
+
+    A trap of the area that springs when the party leaves rolls first, and the party stays where the trap left it
+    when the trap moved it, left no one standing, or left the party unable to walk. The party then stands on the cell
+    beyond the door, facing away from it, and its arrival runs what a `MoveParty` step into that cell runs, from
+    `_movement._arrive`: the reveal, the area entry, doors swinging shut, the cell's effects, the area's treasure and
+    trap checks, and the area's own encounter, which can open at once. The door stays as the flight left it, because
+    the party passed it before it shut. The step adds no time, because the encounter's turn covers it.
+    """
+    from osrlib.crawl import _arrival, _movement
+    from osrlib.crawl.dungeon import PartyLocation, step
+    from osrlib.crawl.events import PartyMovedEvent
+
+    location = session.dungeon_state.location
+    if location.kind != "dungeon":
+        return []
+    position = location.position
+    target = step(position, direction)
+    level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
+    if not level.in_bounds(target):
+        return []
+    leave_events, cancelled = _arrival._leave_trap_check(session, location.dungeon_id, location.level_number, target)
+    if cancelled:
+        return leave_events
+    old_area = level.area_at(position)
+    session.dungeon_state.location = PartyLocation(
+        kind="dungeon",
+        dungeon_id=location.dungeon_id,
+        level_number=location.level_number,
+        position=target,
+        facing=direction,
+    )
+    events: list[Event] = [
+        *leave_events,
+        PartyMovedEvent(code="exploration.party.moved", x=target[0], y=target[1], facing=direction.value),
+    ]
+    events.extend(_movement._arrive(session, position, old_area))
     return events
 
 

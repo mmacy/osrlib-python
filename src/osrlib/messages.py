@@ -826,6 +826,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     ),
     "encounter.pursuit.escaped": lambda event: f"Pursuit round {event.round}: the party escapes.",
     "encounter.pursuit.caught": lambda event: f"Pursuit round {event.round}: the monsters catch the party!",
+    "encounter.pursuit.blocked": lambda event: f"Pursuit round {event.round}: the door holds, and the party gets away.",
     "encounter.exhaustion.gained": lambda event: "The party is exhausted from running: -2 to attacks, damage, and AC.",
     "encounter.exhaustion.recovered": lambda event: "The party catches its breath, and the exhaustion fades.",
     "encounter.loot.dropped": lambda event: "The fallen leave behind " + _goods(event) + ".",
