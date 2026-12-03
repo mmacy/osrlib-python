@@ -156,6 +156,10 @@ Locked by `test_items.py::TestWeights`.
 
 Ammunition compiles with a weight of 0. The ammunition table has no weight column, and the SRD says "The listed weight of missile weapons already includes the weight of the ammunition and its container." Locked by `test_srd_data.py::TestEquipmentData`.
 
+### Which weapon fires which ammunition
+
+The SRD's ammunition table lists "Arrows (quiver of 20)", "Crossbow bolts (case of 30)", "Silver tipped arrow (1)", and "Sling stones", and it doesn't say which weapon fires each one. osrlib reads it from the names. Each ammunition template's `fired_by` lists the weapons that fire it: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the crossbow, and sling stones for the sling. A magic weapon fires what its mundane base weapon fires, so a bow +1 fires arrows. Locked by `test_srd_data.py::TestEquipmentData`.
+
 ### Sling stones cost 0, lot size 1
 
 Sling stones cost 0 and are bought one at a time. The table entry for their cost reads `Free`, so osrlib sets the cost to 0 and the purchase lot to 1. Locked by `test_srd_data.py::TestEquipmentData`.
@@ -2086,6 +2090,19 @@ The Sword +1, Flaming's page says "Bursts into flames, on command. When flaming:
 
 The element and the clauses' flags come from `overrides/magic_items.json`, whose reason quotes the page, and the light from `_MAGIC_ITEM_MECHANICS`. In 2.18.0 the sword had no command, dealt no fire, and had no bonus against any creature ([#556](https://github.com/mmacy/osrlib-python/issues/556)). The sword +1, light's light also stayed on the member who lit it when the sword changed hands. Locked by `test_fire_damage.py`.
 
+### Enchanted arrows and crossbow bolts: both bonuses apply, each shot uses one, and fired ammunition is gone
+
+The magic weapons table rolls "Arrows +1", "Arrows +2", "Crossbow Bolts +1", and "Crossbow Bolts +2" in stacks, such as "Arrows +2 (1d6 arrows)". The SRD says "**Bonus:** Enchanted weapons specify a bonus that is applied to both attack rolls and damage rolls made with the weapon." It doesn't say how a stack is used up, whether fired ammunition can be recovered, or how a magic bow's bonus combines with a magic arrow's. osrlib reads them this way:
+
+- A shot made with a magic bow and magic arrows is made with both weapons, so both bonuses apply. A bow +1 firing arrows +2 adds 3 to the attack roll and 3 to the damage.
+- A shot with enchanted ammunition is a magic weapon's, so it harms a creature that only magic harms, from a mundane bow too.
+- Each shot uses up one unit, whether it hits or misses. A shot that only destroys a *mirror image* uses one too, because the arrow was fired. A shot that fizzles uses none, because it isn't fired.
+- When the last unit is fired, the stack leaves the member's inventory. Fired ammunition isn't recovered.
+- The first attack roll of a shot with the stack identifies it, as "using a weapon in battle" identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it uses a unit without identifying the stack, and an unidentified stack adds nothing to that shot's damage, as an unidentified magic weapon deals the plain weapon's damage there.
+- An NPC adventurer shoots enchanted ammunition its weapon fires, one unit a shot, on the same terms. It never identifies the stack, because the players never identify an NPC's items. As with an NPC's magic weapon (see [NPC parties in play: encounter sides like any other](#npc-parties-in-play-encounter-sides-like-any-other)), only the name is masked, so the shot's attack `modifier` and its damage include the stack's bonus.
+
+A member names a stack for an attack in `BattleDeclaration.ammunition_id`, and the weapon has to be in the `fired_by` of the stack's mundane ammunition (see "Which weapon fires which ammunition"). Locked by `test_magic_ammunition.py`.
+
 ### Magic items enter play unidentified, identify on first meaningful use, and curses stick
 
 A magic item shows a generic name until it's identified. An enchanted weapon, piece of ammunition, suit of armour, or shield is named after one unit of the mundane item underneath it, "a {base} with a faint aura", like "an arrow with a faint aura" or "a suit of chainmail with a faint aura", and a suit of enchanted armour whose mundane armour isn't recorded is "a suit of armour with a faint aura". A miscellaneous item is "a curious device". The player view's `item_names`, the `item_names` of the player-visible item events, and `EquipmentDestroyedEvent` name an unidentified item the same way, so a cursed item reads as the item it passes for. An item is identified by any of these:
@@ -2278,11 +2295,12 @@ Equipment:
 Treasure:
 
 - Expert members roll Expert magic items at 5% per level for each suitable sub-table. Basic parties get none, per RAW's note that this is for Expert parties only. Rolls the member's class can't use are ignored, and better weapons and armour are equipped. The Adventuring Parties page says "Rolled items that cannot be used by the NPC should be ignored (no re-roll)", and osrlib reads that as the class's armour and weapon policies and the item's usability. An item the class can use is kept even when the member's hands are full: a fighter who wears a shield carries a rolled two-handed axe +1 or bow +1.
+- Enchanted ammunition is usable only with a weapon that fires it, so a member keeps rolled arrows or bolts, carried, when a weapon they wield fires them, and drops them otherwise. With the built-in equipment, that's an elf who rolls arrows for its long bow or bow +1. Keeping a stack takes no draw and no id, because the stack was rolled and numbered before the choice.
 - A rolled magic weapon is compared with the first wielded weapon that makes the same kind of attack, melee or missile. It beats a mundane weapon. It beats an enchanted one when its attack bonus is higher, or when the bonuses are equal and its average damage, with its damage bonus, is higher, so a sword +1 (1d8) beats a war hammer +1 (1d6). The winner is wielded in that weapon's place, and the other goes into the member's carried items. A weapon that makes both kinds, such as a dagger, is compared with the first wielded weapon that makes either kind. A wielded weapon of the other kind stays, so a halfling who rolls a sword +2 keeps the sling. The rolled weapon goes on only where a player's would, so a two-handed one stays in the pack of a member who wears a shield. An NPC knows no more than a player does, so a cursed sword whose curse isn't revealed is compared as a sword +1, the way a cursed shield or suit is compared as the +1 item every test shows (see [Magic items enter play unidentified, identify on first meaningful use, and curses stick](#magic-items-enter-play-unidentified-identify-on-first-meaningful-use-and-curses-stick)). The Swords page says the curse takes hold "Once the sword has been used in combat" and prints no test result, so osrlib reads the sword the way the Armour and Shields page reads armour. So a thief's cursed sword -1 keeps its place against a rolled dagger +1, and in a battle the NPC fights at the sword's real penalty.
 - A rolled magic staff counts as a magic weapon only when its swing takes a bonus, which is the staff of snakes and the staff of wizardry (see [Every magic staff is a staff](#every-magic-staff-is-a-staff)). So a magic-user or an elf who rolls a staff of wizardry wields it in place of the dagger or the sword, and a cleric, who wears a shield, carries a staff of snakes. Staves roll before swords, and a sword +1 rolled after a staff of wizardry replaces it, because the bonuses are equal and the sword's 1d8 averages more than the staff's 1d4. Every other staff swings as a mundane staff, and the member carries it. A staff whose powers the member's class can't use is ignored, though the class could swing it as a mundane staff, because each staff's page restricts the item itself, for example "Usable by arcane spell casters only", and the Adventuring Parties page says "Rolled items that cannot be used by the NPC should be ignored (no re-roll)".
 - The group shares one bundle of treasure types U and V, rolled on the treasure stream.
 
-Locked by `test_npc.py`, `test_npc_magic_weapon.py`, and the NPC-party golden.
+Locked by `test_npc.py`, `test_npc_magic_weapon.py`, `test_magic_ammunition.py`, and the NPC-party golden.
 
 ### NPC parties in play: encounter sides like any other
 

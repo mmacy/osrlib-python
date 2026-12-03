@@ -199,6 +199,19 @@ class TestEquipmentData:
         for ammunition in load_equipment().ammunition:
             assert ammunition.weight_coins == 0
 
+    def test_ammunition_fired_by(self):
+        # osrlib's reading of the ammunition names: the SRD doesn't say which weapon fires which.
+        catalog = load_equipment()
+        fired_by = {ammunition.id: ammunition.fired_by for ammunition in catalog.ammunition}
+        assert fired_by == {
+            "arrows": ("short_bow", "long_bow"),
+            "crossbow_bolts": ("crossbow",),
+            "silver_tipped_arrow": ("short_bow", "long_bow"),
+            "sling_stones": ("sling",),
+        }
+        weapon_ids = {weapon.id for weapon in catalog.weapons}
+        assert {weapon_id for ids in fired_by.values() for weapon_id in ids} <= weapon_ids
+
     def test_sling_stones_are_free(self):
         # Pinned: cost cell "Free" compiles to cost 0, lot size 1.
         stones = load_equipment().get("sling_stones")

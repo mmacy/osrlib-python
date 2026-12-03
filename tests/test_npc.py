@@ -100,9 +100,14 @@ class TestGeneration:
                 definition = load_classes().get(member.class_id)
                 for instance in member.inventory.all_instances():
                     if isinstance(instance, MagicItemInstance):
+                        from osrlib.core.items import _ammunition_base, _fires_ammunition
                         from osrlib.core.npc import _item_usable
 
-                        assert _item_usable(definition, instance)
+                        if _ammunition_base(instance) is not None:
+                            # Enchanted ammunition is kept for a weapon the member wields that fires it.
+                            assert any(_fires_ammunition(held, instance) for held in member.inventory.wielded)
+                        else:
+                            assert _item_usable(definition, instance)
 
     def test_basic_parties_take_no_items(self):
         for seed in range(20):

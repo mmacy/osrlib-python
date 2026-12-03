@@ -1,5 +1,5 @@
 {
-  "engine_version": "2.7.0",
+  "engine_version": "2.19.0",
   "kind": "party",
   "payload": {
     "characters": [
@@ -444,6 +444,9 @@
                 "cost_gp": 0,
                 "display_name": "sling stone",
                 "display_name_plural": "sling stones",
+                "fired_by": [
+                  "sling"
+                ],
                 "id": "sling_stones",
                 "item_type": "ammunition",
                 "lot_size": 1,

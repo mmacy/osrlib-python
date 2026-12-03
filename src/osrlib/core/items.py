@@ -780,6 +780,17 @@ class AmmunitionTemplate(_Model):
     """What the ammunition is made of, for monsters that only silver or magic can hurt. See
     [`Material`][osrlib.core.items.Material].
     """
+    fired_by: tuple[str, ...] = ()
+    """The ids of the missile weapons that fire this ammunition, like `("short_bow", "long_bow")` for arrows.
+
+    A magic weapon fires it when the mundane weapon underneath is in this list, so a bow +1, whose base is the long bow,
+    fires arrows. An enchanted stack of this ammunition can be named in a battle attack as
+    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id] only with a weapon in
+    this list. The SRD doesn't say which weapon fires which ammunition, so the compiled values are osrlib's reading of
+    the names: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the crossbow,
+    and sling stones for the sling. A shot reads the list from the built-in catalog's entry for the ammunition
+    under the enchanted stack.
+    """
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.
@@ -2572,6 +2583,36 @@ class Inventory(_Model):
             elif instance.template.id == item_id:
                 return instance
         return None
+
+
+def _ammunition_base(instance: MagicItemInstance) -> AmmunitionTemplate | None:
+    """The mundane ammunition under an enchanted stack, like arrows under arrows +1, or None for any other item.
+
+    The base comes from the built-in equipment catalog by the instance's `base_item_id`, or its template's, so a stack
+    restored from a save fires what the catalog says the base fires.
+    """
+    from osrlib.data import load_equipment
+
+    base_id = instance.base_item_id or magic_item_template(instance).base_item_id
+    if not base_id:
+        return None
+    base = load_equipment().get(base_id)
+    return base if isinstance(base, AmmunitionTemplate) else None
+
+
+def _fires_ammunition(held: ItemInstance | MagicItemInstance, stack: MagicItemInstance) -> bool:
+    """Whether a wielded weapon fires an enchanted ammunition stack: its mundane weapon is in the stack's `fired_by`."""
+    from osrlib.data import load_equipment
+
+    base = _ammunition_base(stack)
+    if base is None:
+        return False
+    if isinstance(held, MagicItemInstance):
+        weapon_id = held.base_item_id or magic_item_template(held).base_item_id
+        weapon = load_equipment().get(weapon_id) if weapon_id else None
+    else:
+        weapon = held.template
+    return isinstance(weapon, WeaponTemplate) and weapon.id in base.fired_by
 
 
 def magic_item_template(instance: MagicItemInstance) -> MagicItemTemplate:

@@ -103,6 +103,15 @@ _AMMUNITION_IDS = {
     "Sling stones": ("sling_stones", 1),
 }
 
+# The SRD doesn't say which weapon fires which ammunition. osrlib reads it from the names: arrows
+# (silver tipped ones included) for both bows, bolts for the crossbow, stones for the sling.
+_FIRED_BY = {
+    "arrows": ("short_bow", "long_bow"),
+    "crossbow_bolts": ("crossbow",),
+    "silver_tipped_arrow": ("short_bow", "long_bow"),
+    "sling_stones": ("sling",),
+}
+
 _TREASURE_IDS = {
     "Coin (any type)": "coin",
     "Gem": "gem",
@@ -226,6 +235,7 @@ def compile_equipment(srd_dir: Path) -> dict[str, object]:
                 "lot_size": lot_size,
                 "weight_coins": 0,
                 "material": "silver" if "Silver" in name else "standard",
+                "fired_by": list(_FIRED_BY[ammunition_id]),
             }
         )
 

@@ -86,7 +86,9 @@ from osrlib.core.items import (
     ItemInstance,
     MagicItemInstance,
     WeaponQuality,
+    _ammunition_base,
     _enchanted_weapon,
+    _fires_ammunition,
     _is_shield_instance,
     _wielded_qualities,
     equip,
@@ -424,8 +426,16 @@ def _take_rolled_item(member: Character, definition: ClassDefinition, instance: 
     """Give a member a magic item they rolled: drop it when the class can't use it, and otherwise keep and equip it.
 
     An item the class can't use is dropped, with no re-roll, as the SRD says (see `_item_usable`). The member
-    keeps any other item, and `_maybe_equip_upgrade` decides whether to wear it, wield it, or carry it.
+    keeps any other item, and `_maybe_equip_upgrade` decides whether to wear it, wield it, or carry it. Enchanted
+    ammunition is usable only with a weapon that fires it, so the member keeps a stack, carried, when a weapon they
+    wield fires it, and drops it otherwise. With the built-in kits, that's an elf who rolls arrows.
     """
+    if _ammunition_base(instance) is not None:
+        # Enchanted ammunition is kept only when a weapon the member wields fires it. The weapon sub-table rolls
+        # last and gives one item, so what the member wields now is what they'll fight with.
+        if any(_fires_ammunition(held, instance) for held in member.inventory.wielded):
+            member.inventory.items.append(instance)
+        return
     if not _item_usable(definition, instance):
         return
     member.inventory.items.append(instance)
@@ -483,7 +493,9 @@ def generate_npc_party(
     In an expert party, clerics, dwarves, and fighters wear plate mail instead of chainmail. Each
     expert member also has a 5% chance per level of a magic item from each kind of item they could
     use. A rolled magic weapon takes the place of the first wielded weapon that makes the same kind
-    of attack, melee or missile, when it beats that weapon, and the member carries the loser. The party's treasure
+    of attack, melee or missile, when it beats that weapon, and the member carries the loser. A member keeps rolled
+    enchanted ammunition only when a weapon they wield fires it, so an elf keeps arrows for its bow, and drops it
+    otherwise. Keeping or dropping an item takes no draw and no id. The party's treasure
     is treasure types U and V, rolled once for the whole party and added together.
 
     The first level's hit die is rolled directly, with the CON modifier added, and gives at least

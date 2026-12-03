@@ -3673,6 +3673,37 @@ class BattleDeclaration(_Model):
     [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent] reports the choice in
     `attack_name`: the weapon's name, `"improvised"` for a gear item like a torch, or
     `"unarmed"`."""
+    ammunition_id: str | None = None
+    """The instance id of an enchanted ammunition stack, like arrows +1, for an `attack` to shoot, or `None` for a
+    plain shot.
+
+    The member has to have the stack, and a weapon they wield has to fire it: a short bow or a long bow fires arrows,
+    and a crossbow fires crossbow bolts. Each ammunition entry in the player view's
+    [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] lists the weapons that fire it in `fired_by`,
+    and each enchanted weapon entry has its mundane weapon's id in `base_item_id`. With no `weapon_id`, the member
+    shoots with the first wielded weapon that fires the stack and whose long range reaches the group, or the first
+    one that fires it when none reaches.
+
+    Each shot takes the stack's bonus on top of the weapon's, so a bow +1 firing arrows +2 adds 3 to the attack roll
+    and 3 to the damage, and it counts as a magic weapon against a creature that only magic harms. Each shot uses up
+    one unit, whether it hits or misses, and a shot that only destroys a *mirror image* uses one too. A shot that
+    fizzles uses none. When the last unit is fired, the stack leaves the member's inventory. Under *haste*, each of the
+    two shots uses a unit, and a stack that runs out after the first leaves the second a plain shot. So does a stack
+    that is gone by the time the attack comes up. The first attack roll of a shot with the stack identifies it, as it
+    identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it doesn't identify the stack,
+    and an unidentified stack adds nothing to its damage.
+
+    The session refuses the declaration when:
+
+    - The action isn't `attack`, with `battle.declaration.ammunition_not_attack`.
+    - The member has no magic item with this id, with `battle.declaration.ammunition_not_carried`.
+    - The item isn't enchanted ammunition, with `battle.declaration.not_ammunition`.
+    - The attack isn't a missile shot, such as a sword's blow or a dagger within 5', with
+      `combat.attack.no_launcher`.
+    - The weapon doesn't fire the ammunition, such as a crossbow with arrows, with `combat.attack.wrong_ammunition`.
+    - The stack has no units left, with `combat.attack.ammunition_spent`.
+
+    None of these refusals depends on the stack's bonus, so they never tell one unidentified stack from another."""
     spell_id: str | None = None
     """Which spell a `cast` declaration casts, by its id in
     [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]: a
@@ -4202,6 +4233,14 @@ class ResolveBattleRound(Command):
           `combat.attack.attacker_blind`. The session judges an attack at the member's own
           distance to the group, after the member's `close` if the declaration sets one, and
           `combat.attack.out_of_reach` has that distance as its `distance_feet` param.
+        - A declaration that sets `ammunition_id`: `battle.declaration.ammunition_not_attack` on
+          any action but `attack`, after the back-stab checks. On an attack,
+          `battle.declaration.ammunition_not_carried` and `battle.declaration.not_ammunition`
+          after the weapon checks, and then, with the checks of `validate_attack`,
+          `combat.attack.no_launcher`, `combat.attack.wrong_ammunition`, and
+          `combat.attack.ammunition_spent`.
+          [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id]
+          says when each applies.
         - A declaration that sets `back_stab`: `battle.declaration.back_stab_not_attack` on
           any action but `attack`, before any other check. On an attack,
           `battle.declaration.back_stab_no_ability` and
