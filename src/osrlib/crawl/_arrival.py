@@ -220,17 +220,21 @@ def _room_trap_check(session) -> list[Event]:
 
 
 def _cannot_move_rejection(session) -> Rejection | None:
-    """Why the party can't walk now, or `None` when it can: it's overloaded, or a member can't move or direct it.
+    """Why the party can't walk now, or `None` when it can: nobody is living, it's overloaded, or a member can't move
+    or direct it.
 
     `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse with it, and a leave trap whose spring leaves
     the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
     move. A member who is paralysed, asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's
     Confusion page says its subjects "become unable to control their actions", so a party whose living members are all
     confused goes nowhere, with the `reason` param `confused`. A party with one member who isn't confused leads the
-    others along.
+    others along. A party with no living member goes nowhere, with the `reason` param `no_living_member`, which the
+    check gives before the walking rate because that rate is 0 for such a party too.
     """
     from osrlib.crawl.exploration import exploration_rate
 
+    if not session.party.living_members():
+        return Rejection(code="exploration.move.cannot_move", params={"reason": "no_living_member"})
     if exploration_rate(session) <= 0:
         return Rejection(code="exploration.move.cannot_move", params={"reason": "overloaded"})
     for member in session.party.living_members():
