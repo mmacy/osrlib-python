@@ -220,8 +220,7 @@ def _room_trap_check(session) -> list[Event]:
 
 
 def _cannot_move_rejection(session) -> Rejection | None:
-    """Why the party can't walk now, or `None` when it can: nobody is living, it's overloaded, or a member can't move
-    or direct it.
+    """Why the party can't walk now, or `None` when it can: no one is living, or it's overloaded, or a member is stuck.
 
     `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse with it, and a leave trap whose spring leaves
     the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
