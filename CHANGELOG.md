@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-02
+
 ### Added
 
 - A party can flee through an open door with `Evade.through` and wedge it shut with `Evade.spike`, and a shut door that is wedged, wizard-locked, or held stops every pursuer, so the party gets away and ends on the cell beyond the door ([#656](https://github.com/mmacy/osrlib-python/pull/656)).
@@ -1188,7 +1190,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.19.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.20.0...HEAD
+[2.20.0]: https://github.com/mmacy/osrlib-python/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/mmacy/osrlib-python/compare/v2.18.0...v2.19.0
 [2.18.0]: https://github.com/mmacy/osrlib-python/compare/v2.17.0...v2.18.0
 [2.17.0]: https://github.com/mmacy/osrlib-python/compare/v2.16.0...v2.17.0
