@@ -121,6 +121,25 @@ validate_adventure(adventure, load_monsters(), load_equipment())
 
 `validate_adventure` does not pathfind from `entrance` to verify that every room can be reached on foot. Drive a test session through your doors and corridors, as in the complete program, to verify traversal.
 
+### Find misspelled fields
+
+When you write the adventure as JSON, a field that the models don't define loads without an error and does nothing in play. A trap written with `"target": "party"` instead of `"affects": "party"` loads as a trap with the default `affects`, and a save of the loaded adventure doesn't contain the field. Call [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] on the parsed document before you validate it. It returns one [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each field that the adventure's models don't define, with the field's `path` in the document, the `model` that doesn't define it, and a `location` string to show:
+
+```{.python .no-run}
+import json
+
+from osrlib.crawl.adventure import Adventure, find_unknown_fields
+
+with open("barrow.json") as file:
+    document = json.load(file)
+for warning in find_unknown_fields(document):
+    print(f"{warning.location}: {warning.model} has no field {warning.path[-1]!r}")
+# dungeons[0].levels[0].areas[2].trap.target: TrapSpec has no field 'target'
+adventure = Adventure.model_validate(document)
+```
+
+`find_unknown_fields` reports the fields and refuses nothing. The document still loads and plays as it did, so a document written for a newer osrlib still loads in an older one, and the older osrlib reports the fields it doesn't know. The function checks the whole document, including the commands that triggers and quests run. It skips a part of the document with the wrong structure, such as a string where a model is expected, and validating the document reports that part as an error.
+
 ## The complete program
 
 The party enters the barrow, walks east to the door, opens it, and steps into the guard post, where the encounter begins:
