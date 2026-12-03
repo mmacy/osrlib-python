@@ -1526,7 +1526,7 @@ class GameSession:
             # the closing advance of the clock did, such as a poison that runs out and fells a member.
             from osrlib.crawl import encounter as encounter_module
 
-            events.extend(encounter_module._end_if_all_slain(self))
+            events.extend(encounter_module._end_if_none_left(self))
         if ranks_before is not None:
             events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)

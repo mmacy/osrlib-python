@@ -1777,7 +1777,7 @@ class EncounterEndedEvent(Event):
     outcome: str
     """How it ended:
 
-    - `"victory"`: the monsters were beaten.
+    - `"victory"`: every monster was slain or routed, in a battle or outside one.
     - `"evaded"`: the party got away before or during a fight.
     - `"escaped"`: the party got away at the end of a chase.
     - `"turned"`: undead were driven off.
@@ -2413,6 +2413,13 @@ class MonsterEscapedEvent(Event):
     move. Such a group counts as gone, so once no other group is left fighting, the battle ends.
     The session then marks each such group fled and emits this event for it right before the
     [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent].
+
+    Outside a battle, a group whose living members are all turned or afraid gets away as the
+    encounter round closes, so the command that takes the round, such as a
+    [`Wait`][osrlib.crawl.commands.Wait] or the [`UseItem`][osrlib.crawl.commands.UseItem] of a
+    wand of fear, emits this event. When no other monster is left to meet, the encounter ends in
+    the same result, and the [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent]
+    comes after this event.
 
     The session emits one of these events for a group in the same command result in which
     [`EncounterGroupView.fled`][osrlib.crawl.views.EncounterGroupView.fled] becomes true, and
