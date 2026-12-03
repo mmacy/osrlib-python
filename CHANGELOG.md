@@ -21,6 +21,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - The package now requires pydantic 2.12.2 or later, where it used to allow any pydantic 2, because with pydantic 2.12.0 on Python 3.14 `import osrlib.crawl.adventure` failed with `NameError: name 'ScoreBand' is not defined`. A CI job now installs the lowest pydantic that `pyproject.toml` allows and runs the model tests against it ([#683](https://github.com/mmacy/osrlib-python/pull/683)).
+- `MoveParty` accepts a step from a party with a petrified member, which it used to refuse with `exploration.move.cannot_move`. The party brings the statue along as it brings a dead member's body, so the statue's load and rate no longer slow it ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- `UseStairs` accepts a climb from a party with a petrified member, which it used to refuse with `exploration.move.cannot_move` ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- `TravelToTown` accepts a trip to town from a party with a petrified member, which it used to refuse with `exploration.move.cannot_move` ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- `EnterDungeon` accepts a start into a dungeon from a party with a petrified member, which it used to refuse with `exploration.move.cannot_move` ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- A room trap that the party's step springs hits the first member in marching order who isn't dead or petrified, so a statue at the head of the party doesn't take it ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- Monsters frightened or turned outside a battle now get away as the encounter round closes, with a `MonsterEscapedEvent`, where they used to stay in the encounter until a referee ended it ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- An encounter outside a battle whose monsters are all slain or gone now ends in victory, with experience for each routed monster as after a battle, where it used to end only when every monster was dead ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
 
 ## [2.20.0] - 2026-12-02
 
