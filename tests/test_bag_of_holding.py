@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from crawl_fixtures import _member
-from osrlib.core.character import party_to_document
+from osrlib.core.character import party_from_document, party_to_document
 from osrlib.core.events import Visibility
 from osrlib.core.items import (
     MAX_LOAD_COINS,
@@ -430,21 +430,45 @@ def _open_crypt() -> Adventure:
 
 
 @pytest.mark.parametrize("ruleset", [BASIC, DETAILED], ids=["basic", "detailed"])
-def test_a_new_party_with_a_filled_bag_identifies_it_at_the_first_command_and_can_move(ruleset):
-    """A new session opens in town, and EnterDungeon doesn't weigh the party, so the bag is identified before a move."""
+def test_a_new_party_with_a_filled_bag_has_it_identified_as_the_session_starts_and_can_set_out(ruleset):
+    """The first view shows the bag identified and the carrier's true rate, so EnterDungeon passes the walking test."""
     carrier = _member("Carrier", "fighter")
     carrier.inventory.items.append(MagicItemInstance(instance_id="magic-item-7777", template_id="bag_of_holding"))
     carrier.inventory.purse.gp = 3000
     session = GameSession.new(Party(members=[carrier]), _open_crypt(), seed=3, ruleset=ruleset)
-    assert member_view(session).movement_rate_feet == 0
+    assert carrier.inventory.items[-1].identified
+    assert member_view(session).movement_rate_feet > 0
+    assert session.event_log == []
     entered = session.execute(EnterDungeon(dungeon_id="crypt"))
-    assert entered.accepted
-    assert identified(entered) == ["magic-item-7777"]
+    assert entered.accepted, entered.rejections
+    assert identified(entered) == []
     for item_id in ("torch", "tinder_box"):
         assert session.execute(GrantItem(character_id=carrier.id, item_id=item_id)).accepted
     assert session.execute(LightSource(character_id=session.party.members[0].id, item_id="torch")).accepted
     moved = session.execute(MoveParty(direction=Direction.EAST))
     assert moved.accepted, moved.rejections
+
+
+def test_a_replay_of_a_new_party_with_a_filled_bag_matches_the_game():
+    def party_document():
+        carrier = _member("Carrier", "fighter")
+        carrier.inventory.items.append(MagicItemInstance(instance_id="magic-item-7777", template_id="bag_of_holding"))
+        carrier.inventory.purse.gp = 3000
+        return party_to_document([carrier])
+
+    session = GameSession.new(Party(members=party_from_document(party_document())), _open_crypt(), seed=3)
+    for command in (
+        EnterDungeon(dungeon_id="crypt"),
+        GrantItem(character_id="character-0001", item_id="torch"),
+        GrantItem(character_id="character-0001", item_id="tinder_box"),
+        LightSource(character_id="character-0001", item_id="torch"),
+        MoveParty(direction=Direction.EAST),
+    ):
+        assert session.execute(command).accepted
+    replayed = replay_game(
+        session.master_seed, party_document(), session.adventure, session.ruleset, session.command_log
+    )
+    assert save_game(replayed) == save_game(session)
 
 
 def test_removing_a_member_who_gives_their_coins_to_a_bags_carrier_identifies_the_bag():

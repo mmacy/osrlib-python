@@ -114,7 +114,6 @@ from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
 from osrlib.core.effects import EffectsLedger
 from osrlib.core.frozen import _Model
-from osrlib.core.items import _bags_to_identify
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
@@ -626,9 +625,8 @@ def load_game(document: Mapping[str, object]) -> GameSession:
     client that rebuilds what the party knows from the log takes the bag's name from the view. A
     [`replay_game`][osrlib.persistence.replay_game] of the same command log starts from the party before any
     command and identifies the bag at its first accepted command after the treasure passes 600 coins, with the
-    event, so the replay and the load agree that the bag is identified. The same rule applies to a save written
-    before a session's first accepted command whose party came in with such a bag, and that save loads with the
-    bag identified.
+    event, so the replay and the load agree that the bag is identified. A party that comes into a new session with
+    such a bag has it identified as the session is created, so a replay of that session identifies it there too.
 
     Up to 2.18.0, a lantern's light stayed on the member a lantern left, so a save from 2.18.0 or before can hold a
     lantern light on a member who carries no lantern for it. The call marks each such light as it loads. A marked
@@ -829,26 +827,13 @@ def load_game(document: Mapping[str, object]) -> GameSession:
             session.player_effect_ids = saved.player_effect_ids
         else:
             _map_live_effects_to_themselves(session)
-        _identify_packed_bags(session)
+        session._identify_packed_bags()
         _mark_lights_without_lanterns(session)
     except (ArithmeticError, KeyError, TypeError, ValueError) as error:
         if isinstance(error, ContentValidationError):
             raise
         raise ContentValidationError(f"save payload failed validation: {error}") from error
     return session
-
-
-def _identify_packed_bags(session: GameSession) -> None:
-    """Identify each member's bag of holding that a save from 2.16.0 or before had already filled, with no event.
-
-    Up to 2.16.0, an unidentified bag of holding took its carrier's treasure, so the party had already used the bag.
-    The bags identified here are the ones the session would identify after a command, by the same rule. No event
-    records it, because the command that used the bag ran in the older engine, and the view after the load shows
-    the weight that the save showed.
-    """
-    for member in session.party.members:
-        for bag in _bags_to_identify(member.inventory):
-            bag.identified = True
 
 
 def replay_game(

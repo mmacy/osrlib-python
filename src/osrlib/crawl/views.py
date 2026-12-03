@@ -153,6 +153,7 @@ from osrlib.core.spells import (
     minimum_caster_level,
 )
 from osrlib.core.validation import Rejection
+from osrlib.crawl._arrival import _cannot_move_rejection
 from osrlib.crawl._doors import _door_reading, _held, _known_doors_here, _listen_rejections, _pick_lock_rejections
 from osrlib.crawl._feature_handles import (
     _area_handle,
@@ -313,7 +314,8 @@ class EncumbranceView(_Model):
     makes the load lighter, so each bag weighs the smaller of what it holds and 600 coins. An unidentified bag holds
     nothing, so until the session identifies it, every number here is what it would be with any other unidentified
     miscellaneous item. The session identifies a bag at the end of the first command after which the treasure outside
-    the member's identified bags weighs more than 600 coins.
+    the member's identified bags weighs more than 600 coins, or as the session is created for a party that comes in
+    with that much treasure.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2340,7 +2342,9 @@ class PlayerView(_Model):
     """The dungeons the party has entered, in adventure order."""
     can_travel_to_town: bool = False
     """Whether the exploring party can use
-    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position."""
+    [`TravelToTown`][osrlib.crawl.commands.TravelToTown] from its current position. It's False away from the entrance
+    cell, and False on it while the party can't walk, when the session refuses the command with
+    `exploration.move.cannot_move`."""
     door_targets: tuple[DoorTargetView, ...] = ()
     """The doors that a spell can name from where the party stands, one for each door on a side of the party's cell
     that the party knows of, in the order north, east, south, west. Offer them for a usage whose
@@ -3148,7 +3152,7 @@ def build_player_view(session) -> PlayerView:
         mode=session.mode.value,
         explored=explored,
         dungeons=tuple(_entered_dungeons(session)),
-        can_travel_to_town=_can_travel_to_town(session),
+        can_travel_to_town=_can_travel_to_town(session) and _cannot_move_rejection(session) is None,
         features_here=features_here,
         door_targets=_door_targets(session),
         search_rejections=attempts.searches,

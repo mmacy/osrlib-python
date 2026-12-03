@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - When a ghoul's or a thoul's claw paralyses its target, the rest of that routine's attacks now go to another member in reach, as the Ghoul page says. This changes play in every such fight where another member stands in reach. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
+- [`GameSession.new`][osrlib.crawl.session.GameSession.new] identifies a party's bag of holding that already takes its carrier's treasure, with no event, so the first view shows the member's true load and movement rate. The first command's result no longer includes an [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent] for that bag ([#648](https://github.com/mmacy/osrlib-python/pull/648)).
 
 ### Fixed
 
@@ -23,6 +24,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An identified item's entry in [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] says `cursed` for a cursed item after *remove curse* frees its bearer, and the new `stuck` key says whether the curse holds the bearer now ([#660](https://github.com/mmacy/osrlib-python/pull/660)).
 - A *darkness* or *continual darkness* cast at a dungeon cell now puts out the party's light while the party stands within the spell's radius of that cell, for searching, the map's reveal, surprise, and sight in a battle ([#659](https://github.com/mmacy/osrlib-python/pull/659)).
 - A member weakened by *raise dead* can't move while carrying a heavy load: treasure judged significant under basic encumbrance, or more than 800 coins under detailed encumbrance ([#659](https://github.com/mmacy/osrlib-python/pull/659)).
+- A party that can't walk, because it's overloaded, a living member can't move, or every living member is confused, can no longer travel to town or set out from town into a dungeon, the same as it can't take a step or use the stairs (#622). The player view no longer offers the trip to town while the party can't walk ([#648](https://github.com/mmacy/osrlib-python/pull/648)).
+- An encounter now ends with the outcome `"victory"` when a wand, a spell read from a scroll, or an effect that runs out while time passes kills its last monster outside a battle (#617). The party gets the experience for each slain monster, and a keyed area is marked resolved, as after a won battle ([#648](https://github.com/mmacy/osrlib-python/pull/648)).
 
 ## [2.19.0] - 2026-11-30
 

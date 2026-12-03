@@ -259,6 +259,8 @@ def _handle_use_stairs(session, command: UseStairs) -> tuple[list[Rejection], li
 
 
 def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejection], list[Event]]:
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
     try:
         dungeon = session.adventure.dungeon(command.dungeon_id)
     except ValueError:
@@ -279,6 +281,8 @@ def _handle_enter_dungeon(session, command: EnterDungeon) -> tuple[list[Rejectio
 
 
 def _handle_travel_to_town(session, command: TravelToTown) -> tuple[list[Rejection], list[Event]]:
+    if (stuck := _cannot_move_rejection(session)) is not None:
+        return [stuck], []
     if not _can_travel_to_town(session):
         return [Rejection(code="exploration.travel.not_at_entrance")], []
     location = _location(session)
