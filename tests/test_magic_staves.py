@@ -258,7 +258,7 @@ def test_a_strike_shows_no_staff_text():
 def test_the_staff_of_striking_needs_a_group_to_strike():
     game, priest, staff = armed((PRIEST, pf.HILD), "staff_of_striking", identified=True)
     refused = pf.round_(game, pf.declare(priest, "use_item", item_id=staff.instance_id))
-    assert [rejection.code for rejection in refused.rejections] == ["battle.declaration.unknown_group"]
+    assert [rejection.code for rejection in refused.rejections] == ["battle.declaration.item_needs_group"]
     assert staff.charges_remaining == 5
 
 

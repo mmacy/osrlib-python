@@ -1,4 +1,5 @@
-"""A use of an unidentified rod, staff, or wand that the device can't make does nothing (#635).
+"""A use of an unidentified rod, staff, or wand that the device can't make does nothing (#635), and a device that
+needs a monster group says so when a declaration names none (#641).
 
 The OSE SRD's Magic Items page says "The most common way of identifying magic items is by trial and error". A use
 of an unidentified device that its own checks would refuse is accepted, costs what a use costs, and reports
@@ -131,6 +132,36 @@ def test_a_use_that_does_nothing_leaves_the_member_invisible():
 def test_an_unidentified_device_aimed_at_a_group_that_isnt_there_is_refused():
     game = in_battle()
     wren, _ = carrying(game, "Wren", "wand_of_cold")
+
+    refused = pf.refused(game, pf.declare(wren, "use_item", item_id=DEVICE, target_group_id="group-9999"))
+
+    assert refused == [("battle.declaration.unknown_group", {"character": wren})]
+
+
+def test_an_identified_staff_of_striking_aimed_at_a_member_needs_a_group():
+    """In 2.19.0 this got `battle.declaration.unknown_group`, the code for a group that left the fight (#641)."""
+    game = in_battle()
+    wren, staff = carrying(game, "Wren", "staff_of_striking", identified=True)
+    hild = pf.named(game, "Hild")
+
+    refused = pf.refused(game, pf.declare(wren, "use_item", item_id=DEVICE, targets=(hild,)))
+
+    assert refused == [("battle.declaration.item_needs_group", {"character": wren, "item": DEVICE})]
+    assert staff.charges_remaining == 5
+
+
+def test_an_identified_area_wand_with_no_group_needs_a_group():
+    game = in_battle()
+    wren, _ = carrying(game, "Wren", "wand_of_cold", identified=True)
+
+    refused = pf.refused(game, pf.declare(wren, "use_item", item_id=DEVICE))
+
+    assert refused == [("battle.declaration.item_needs_group", {"character": wren, "item": DEVICE})]
+
+
+def test_an_identified_device_aimed_at_a_group_that_isnt_there_keeps_its_code():
+    game = in_battle()
+    wren, _ = carrying(game, "Wren", "wand_of_cold", identified=True)
 
     refused = pf.refused(game, pf.declare(wren, "use_item", item_id=DEVICE, target_group_id="group-9999"))
 

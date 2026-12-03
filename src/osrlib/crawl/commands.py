@@ -4298,7 +4298,8 @@ class ResolveBattleRound(Command):
           resolves, and a turning that gets `no_target` then fails and has no effect.
         - Item declarations: `battle.declaration.item_unusable`,
           `battle.declaration.unknown_group`, `battle.declaration.no_target`,
-          `items.use.not_usable`, `items.device.inert`, `items.scroll.spent`,
+          `battle.declaration.item_needs_group`, `items.use.not_usable`, `items.device.inert`,
+          `items.scroll.spent`,
           `items.scroll.wrong_caster`, `items.scroll.no_such_spell`, `items.scroll.unknown_spell`,
           `exploration.action.requires_light`, and `combat.attack.out_of_reach`. A staff's
           strike for a charge is a melee attack, so it also gets

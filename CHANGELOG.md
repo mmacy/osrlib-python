@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A party that can't walk, because it's overloaded, a living member can't move, or every living member is confused, can no longer travel to town or set out from town into a dungeon, the same as it can't take a step or use the stairs (#622). The player view no longer offers the trip to town while the party can't walk ([#648](https://github.com/mmacy/osrlib-python/pull/648)).
 - An encounter now ends with the outcome `"victory"` when a wand, a spell read from a scroll, or an effect that runs out while time passes kills its last monster outside a battle (#617). The party gets the experience for each slain monster, and a keyed area is marked resolved, as after a won battle ([#648](https://github.com/mmacy/osrlib-python/pull/648)).
 - A use of an unidentified rod, staff, or wand that the device can't make is now accepted, costs the round or the member's action, spends no charge, and reports `items.device.unusable`, so a free refusal no longer tells the players which device it is ([#657](https://github.com/mmacy/osrlib-python/pull/657)).
+- A battle use of an identified staff of striking or area wand that names no group is refused with the new `battle.declaration.item_needs_group`, which says that the device needs a monster group as its target ([#657](https://github.com/mmacy/osrlib-python/pull/657)).
 
 ## [2.19.0] - 2026-11-30
 

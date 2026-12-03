@@ -5165,8 +5165,9 @@ def _validate_magic_item_declaration(
     `target_group_id` for a charge. A staff with other powers has the `manual_powers` param, as the staves of
     power and wizardry do, and a use of it with no `target_group_id` is one of those powers
     (`_magic_items._left_to_referee` decides). That use takes only the usability and charge checks, because the
-    referee rules on the power from the staff's `manual` text. The staff of striking has no other power, so a
-    use of it with no `target_group_id` gets `battle.declaration.unknown_group`.
+    referee rules on the power from the staff's `manual` text. A device whose use needs a monster group, the staff of
+    striking and a wand whose effect covers an area, gets `battle.declaration.item_needs_group` for a use with no
+    `target_group_id`, and `battle.declaration.unknown_group` for a group that isn't in the battle or has fled.
 
     A device the party hasn't identified is judged only by what the players know, with the checks of
     `_unidentified_device_declaration`, unless `judge_contents` asks for the device's own checks as well. A use that
@@ -5255,6 +5256,13 @@ def _validate_magic_item_declaration(
         if _magic_items._left_to_referee(template, strikes_a_group=declaration.target_group_id is not None):
             return []
         if effect_spec is not None and effect_spec.kind in ("damage_area", "condition_area", "striking"):
+            if declaration.target_group_id is None:
+                return [
+                    Rejection(
+                        code="battle.declaration.item_needs_group",
+                        params={"character": member.id, "item": instance.instance_id},
+                    )
+                ]
             group = _group_by_id(session, declaration.target_group_id)
             if group is None or group.fled:
                 return [Rejection(code="battle.declaration.unknown_group", params={"character": member.id})]
