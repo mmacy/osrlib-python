@@ -8,21 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- A battle declaration's `ammunition_id` also accepts the catalog id of plain ammunition the member carries, such as `"silver_tipped_arrow"`, so a member can choose which arrows to shoot ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A battle declaration's `ammunition_id` also accepts the catalog id of plain ammunition the member carries, such as `"silver_tipped_arrow"`, so a member can choose which arrows to shoot ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Changed
 
-- A shot from a bow, a crossbow, or a sling now fires one unit of ammunition the weapon fires and uses it up, hit or miss, and fired ammunition isn't recovered. A shot that names no ammunition fires plain ammunition only, never silver tipped or enchanted ammunition ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
-- A battle `attack` that shoots a bow, a crossbow, or a sling, names no `ammunition_id`, and comes from a member who carries no plain ammunition the weapon fires is refused with the new `battle.declaration.no_ammunition`, where 2.20.0 accepted it ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
-- A battle `attack` whose `ammunition_id` is the catalog id of an item the member carries that isn't ammunition is refused with `battle.declaration.not_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
-- An NPC adventurer with nothing to fire closes instead of shooting. The halfling's kit has 20 sling stones instead of 1, and an NPC who wields a rolled bow +1 or sling +1 gets 20 arrows or sling stones ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A shot from a bow, a crossbow, or a sling now fires one unit of ammunition the weapon fires and uses it up, hit or miss, and fired ammunition isn't recovered. A shot that names no ammunition fires plain ammunition only, never silver tipped or enchanted ammunition ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` that shoots a bow, a crossbow, or a sling, names no `ammunition_id`, and comes from a member who carries no plain ammunition the weapon fires is refused with the new `battle.declaration.no_ammunition`, where 2.20.0 accepted it ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` whose `ammunition_id` is the catalog id of an item the member carries that isn't ammunition is refused with `battle.declaration.not_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- An NPC adventurer with nothing to fire closes instead of shooting. The halfling's kit has 20 sling stones instead of 1, and an NPC who wields a rolled bow +1 or sling +1 gets 20 arrows or sling stones ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Fixed
 
 - The message for `exploration.trap.found` says "beyond the east side" instead of "beyond the east door" for a found room trap, because the side can be open and the event doesn't say whether it has a door ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
-- A shot that fires a silver tipped arrow counts as a silver weapon, so it harms a werewolf or another monster that only silver or magic harms ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A shot that fires a silver tipped arrow counts as a silver weapon, so it harms a werewolf or another monster that only silver or magic harms ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ## [2.20.0] - 2026-12-02
 
