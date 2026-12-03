@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A party can flee through an open door with `Evade.through` and wedge it shut with `Evade.spike`, and a shut door that is wedged, wizard-locked, or held stops every pursuer, so the party gets away and ends on the cell beyond the door ([#656](https://github.com/mmacy/osrlib-python/pull/656)).
+
 ### Changed
 
 - When a ghoul's or a thoul's claw paralyses its target, the rest of that routine's attacks now go to another member in reach, as the Ghoul page says. This changes play in every such fight where another member stands in reach. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
