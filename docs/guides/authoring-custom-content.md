@@ -662,7 +662,7 @@ print(cave_goblin.id, cave_goblin.hit_dice.count)
 # cave_goblin 1
 ```
 
-To ground a flier, bundle a copy of the monster whose `movement` lists only its ground rate. Do this when you want a flier to move at its ground rate in a low or narrow space, or when you want a swarm of creepers instead of flyers, because osrlib moves a monster at the fastest of its modes that works in a dungeon, and the flying mode is one of them.
+To ground a flier, bundle a copy of the monster whose `movement` lists only its ground rate. osrlib moves a monster at its fastest rate that works in a dungeon, so use the copy where a flier has no room to fly, or where you want an insect swarm of creepers instead of flyers.
 
 ### Disguise a monster as another
 
