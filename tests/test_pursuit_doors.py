@@ -152,7 +152,7 @@ def test_a_plain_shut_door_costs_the_pursuers_nothing_and_they_leave_it_open():
     meet(session, distance=60)
     result = session.execute(Evade(through=EAST))
     opened = [event for event in result.events if event.code == "exploration.door.opened"]
-    assert len(opened) == 1 and opened[0].visibility is Visibility.REFEREE
+    assert len(opened) == 1 and opened[0].visibility is Visibility.PLAYER
     assert codes(result)[-1] == "encounter.pursuit.round"
     assert session.encounter.pursuit.gap_feet == 60
     assert _door_state(session).open

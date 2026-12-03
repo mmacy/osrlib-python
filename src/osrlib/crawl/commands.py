@@ -3199,8 +3199,8 @@ class Evade(Command):
 
     During the chase, each round reads the door. The OSE SRD's Monsters and Doors rule says "Monsters that live
     in the dungeon can usually open doors (even stuck doors), unless they are blocked, magically closed, or
-    wedged shut with spikes." So a door that is shut and wedged, or shut under a *wizard lock*, stops every
-    pursuer, and the chase ends with a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] at
+    wedged shut with spikes." So a door that is shut and wedged, shut under a *wizard lock*, or held shut by a
+    *hold portal*, stops every pursuer, and the chase ends with a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] at
     `encounter.pursuit.blocked` and the outcome `"escaped"`. A plain or stuck door costs the pursuers nothing,
     and they leave it open, as the [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
     says.

@@ -1774,10 +1774,9 @@ def _door_check(session, direction: Direction) -> tuple[bool, list[Event]]:
     The OSE SRD's Monsters and Doors rule says "Monsters that live in the dungeon can usually open doors (even stuck
     doors), unless they are blocked, magically closed, or wedged shut with spikes." So a shut door that is wedged,
     under a *wizard lock*, or held by a *hold portal* stops every pursuer. A plain or stuck shut door costs the
-    pursuers nothing: they open it, and it stays open, with a referee `DoorEvent` at `exploration.door.opened`,
-    because the party, running ahead, doesn't see it open. An open door does nothing. The call draws nothing.
+    pursuers nothing: they open it, and it stays open, with a player `DoorEvent` at `exploration.door.opened`,
+    because the player view shows the door open from then on. An open door does nothing. The call draws nothing.
     """
-    from osrlib.core.events import Visibility
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
@@ -1788,9 +1787,7 @@ def _door_check(session, direction: Direction) -> tuple[bool, list[Event]]:
         return True, []
     _doors._materialize_door(session, direction).open = True
     x, y = _party_location._position(session)
-    return False, [
-        DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value, visibility=Visibility.REFEREE)
-    ]
+    return False, [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 
 def _attach_exhaustion(session) -> list[Event]:
@@ -1994,7 +1991,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
         effects ending, the experience award when the ruleset awards it immediately, the
         [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], and the events of the
         clock advance after it, and, for a party that got away from a keyed area, the events of its
-        move back out.
+        move back out. For a party that got away through a door, the events of its move beyond the door come last
+        instead: the leave trap's, the `PartyMovedEvent`, and the arrival's, which can include the opening of the
+        next area's encounter.
 
     Raises:
         ValueError: If no encounter is open on the session. The session is left as it was, with no
