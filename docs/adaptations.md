@@ -1182,8 +1182,9 @@ Time and the end of an encounter:
 - When an encounter ends, it releases `turned` effects and every other effect on its monsters, because the story moves on. A dead troll's pending revival becomes narration after the battle.
 - When an encounter opens, `start_encounter` attaches the regeneration effect to each monster whose template has the `regeneration` ability, so a troll heals and revives only while its encounter runs.
 - A keyed encounter that the party evaded opens again the next time the party enters the area, with the same monsters, as [Keyed areas keep their monsters between visits](#keyed-areas-keep-their-monsters-between-visits) describes.
+- An encounter whose last monster dies outside a battle ends at once with the outcome `"victory"`, as a won battle ends it. The death can come from a wand, a spell read from a scroll, or an effect that runs out while time passes. The party gets the experience for each slain monster, and a keyed area is marked resolved. The SRD says nothing of an encounter with no monster left to meet, so this is osrlib's reading.
 
-Locked by `test_encounter.py`, the free rounds by `test_encounter.py::TestSurpriseFreeRounds`, the distance bound by `test_encounter.py::TestEncounterDistance`, and the regeneration effect by `test_monster_regeneration.py`.
+Locked by `test_encounter.py`, the free rounds by `test_encounter.py::TestSurpriseFreeRounds`, the distance bound by `test_encounter.py::TestEncounterDistance`, the end after a last kill outside a battle by `test_last_kill_ends_encounter.py`, and the regeneration effect by `test_monster_regeneration.py`.
 
 ### Keyed areas keep their monsters between visits
 

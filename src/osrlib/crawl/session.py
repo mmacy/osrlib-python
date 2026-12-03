@@ -1422,7 +1422,9 @@ class GameSession:
         killed them. If the command's events killed or petrified a member and left no member
         standing, which means neither dead nor turned to stone, the session ends in `game_over`,
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
-        that has already ended stays in its mode.
+        that has already ended stays in its mode. If the command's events killed a monster outside a battle and left
+        no monster of the open encounter alive, the encounter ends with the outcome `"victory"`, as a won battle
+        ends it, with the experience for each slain monster and the keyed area's record.
 
         The result contains the whole chain in log order: the handler's events, then, for each
         registered listener in turn, the events of the commands that listener executed, however
@@ -1518,6 +1520,10 @@ class GameSession:
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
+        if self._slew_a_monster(events):
+            from osrlib.crawl import encounter as encounter_module
+
+            events.extend(encounter_module._end_if_all_slain(self))
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
@@ -2720,6 +2726,17 @@ class GameSession:
             )
             for event in events
         )
+
+    def _slew_a_monster(self, events: Sequence[Event]) -> bool:
+        """Whether these events killed a creature that isn't a party member while an encounter is open.
+
+        A monster or an NPC adventurer can die outside a battle, to a wand, a scroll, or an effect that runs out
+        while time passes, and the session then checks whether the encounter has anyone left to meet.
+        """
+        if self.encounter is None:
+            return False
+        member_ids = {member.id for member in self.party.members}
+        return any(isinstance(event, DeathEvent) and event.target_id not in member_ids for event in events)
 
     def _end_on_party_wipe(self) -> list[Event]:
         """End the session when the death or petrification just resolved left nobody standing.
