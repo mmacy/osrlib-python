@@ -2735,7 +2735,9 @@ class PurchaseEquipment(Command):
     equipment from [`load_equipment`][osrlib.data.load_equipment] (see the
     [equipment id index](https://mmacy.github.io/osrlib-python/reference/content-ids/equipment/)).
     An item the adventure bundles isn't for sale, even when the party has seen its id, and
-    the session refuses it as not stocked rather than as unknown.
+    the session refuses it as not stocked rather than as unknown. A purchase of an item the
+    member already carries in the pack adds to that stack, so buying torches twice, or naming
+    `"torch"` twice in one command, leaves one stack.
 
     Modes:
         `town`

@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A reduction per damage die, from *resist fire*, *resist cold*, the ring of fire resistance, or the potion of fire resistance, now takes its point off each die and leaves each die at least 1. It used to take the points off the total, so a target that rolled some 1s took less damage than the rule gives. Against damage that a save halves, the reduction comes off each die before the halving ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 - A magic-user's `EquipItem` of an unidentified staff of power, striking, or wizardry is now refused with `items.equip.weapon_not_allowed`, as every other unidentified staff is, so the refusal no longer tells the players which staff it is. Once the party identifies one of the three, a magic-user can wield it ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 - An NPC magic-user no longer wields an unidentified staff of wizardry that its kit rolls, and keeps its dagger ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A `PurchaseEquipment` of a mundane item the member already carries in the pack now adds to that stack, as a give, a take, and a grant do, instead of adding a second stack with the same fields. One purchase that names the same item twice leaves one stack too ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ## [2.20.0] - 2026-12-02
 
