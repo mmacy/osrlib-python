@@ -2,8 +2,8 @@
 
 `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse a party that can't walk with
 `exploration.move.cannot_move`: a party with an overloaded member, a party with a living member caught in a *web*,
-and a party whose living members are all confused. A refusal draws nothing, takes no time, and changes nothing, and the
-player view's `can_travel_to_town` is False while the party can't walk.
+a party whose living members are all confused, and a party with no living member. A refusal draws nothing, takes no
+time, and changes nothing, and the player view's `can_travel_to_town` is False while the party can't walk.
 """
 
 from collections.abc import Callable
@@ -11,7 +11,7 @@ from collections.abc import Callable
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
-from osrlib.core.effects import Condition, EffectDefinition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import Visibility
 from osrlib.crawl.commands import Command, EnterDungeon, MoveParty, Rest, TravelToTown, UseStairs
 from osrlib.crawl.dungeon import Direction
@@ -60,7 +60,20 @@ def _confuse_everyone(session: GameSession) -> dict[str, str]:
     return {"reason": "confused"}
 
 
-STUCK = {"entangled": _entangle, "overloaded": _overload, "confused": _confuse_everyone}
+def _kill_everyone(session: GameSession) -> dict[str, str]:
+    """Leave no living member. No load is carried, so the walking rate alone can't tell this from an overload (#658)."""
+    for member in session.party.members:
+        member.conditions = (ActiveCondition(condition=Condition.DEAD),)
+        member.current_hp = 0
+    return {"reason": "no_living_member"}
+
+
+STUCK = {
+    "entangled": _entangle,
+    "overloaded": _overload,
+    "confused": _confuse_everyone,
+    "no_living_member": _kill_everyone,
+}
 
 
 @pytest.mark.parametrize("command_name", COMMANDS)

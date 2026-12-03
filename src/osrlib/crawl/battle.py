@@ -4818,7 +4818,12 @@ def _cast_targets(
     `magic.cast.unknown_target` too (see `_party_members._spell_cell`). Party member targets retain their
     existing checks. A scroll declaration uses the same target lookup, and so do `CastSpell` and a scroll read
     with `UseItem` outside a battle (see `_party_members._named_spell_target`).
+
+    A reversed declaration of a spell with no reversed form gets `magic.cast.not_reversible`, as `validate_cast`
+    gives it, before the mode lookup, because the lookup would call the missing form's usage an unknown mode.
     """
+    if declaration.reversed and spell.reversed_form is None:
+        return [], None, [Rejection(code="magic.cast.not_reversible", params={"spell": spell.id})]
     try:
         mode = spell.mode(declaration.spell_mode, reversed=declaration.reversed)
     except ValueError:

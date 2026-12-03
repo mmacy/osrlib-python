@@ -662,6 +662,8 @@ print(cave_goblin.id, cave_goblin.hit_dice.count)
 # cave_goblin 1
 ```
 
+To ground a flier, bundle a copy of the monster whose `movement` lists only its ground rate. osrlib moves a monster at its fastest rate that works in a dungeon, so use the copy where a flier has no room to fly, or where you want an insect swarm of creepers instead of flyers.
+
 ### Disguise a monster as another
 
 A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, and the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:

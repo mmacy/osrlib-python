@@ -562,9 +562,9 @@ class MoveParty(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
-        - `exploration.move.cannot_move` - the party cannot move: it is overloaded,
-          a living member is unable to walk, or every living member is confused, with the `reason` param
-          `"confused"`.
+        - `exploration.move.cannot_move` - the party cannot move: no member is living, with the `reason` param
+          `"no_living_member"`, it is overloaded, with the `reason` param `"overloaded"`, a living member is
+          unable to walk, or every living member is confused, with the `reason` param `"confused"`.
         - `exploration.move.blocked` - a wall, a closed door, an undiscovered secret
           door, or the edge of the map is on that side, and no passage stands there, or only a hidden
           passage that the party hasn't found.
@@ -2592,9 +2592,9 @@ class UseStairs(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party can't climb, as it can't take a
-          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living
-          member can't move, such as one who is paralysed or asleep, or every living member is confused, with the
-          `reason` param `"confused"`.
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with
+          the `reason` param `"no_living_member"`, it is overloaded, a living member can't move, such as one who is
+          paralysed or asleep, or every living member is confused, with the `reason` param `"confused"`.
         - `exploration.stairs.none` - the party's cell has no transition other than a
           passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
@@ -2648,9 +2648,9 @@ class EnterDungeon(Command):
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
         - `exploration.move.cannot_move` - the party can't walk, as for a
-          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living member can't move, such as
-          one who is paralysed or caught in a *web*, or every living member is confused, with the `reason` param
-          `"confused"`.
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
+          `"no_living_member"`, it is overloaded, a living member can't move, such as one who is paralysed or caught
+          in a *web*, or every living member is confused, with the `reason` param `"confused"`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
 
@@ -2703,9 +2703,10 @@ class TravelToTown(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party can't walk, as for a
-          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living member can't move, such as
-          one who is paralysed or caught in a *web*, or every living member is confused, with the `reason` param
-          `"confused"`. [`PlayerView.can_travel_to_town`][osrlib.crawl.views.PlayerView.can_travel_to_town] is False
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
+          `"no_living_member"`, it is overloaded, a living member can't move, such as one who is paralysed or caught
+          in a *web*, or every living member is confused, with the `reason` param `"confused"`.
+          [`PlayerView.can_travel_to_town`][osrlib.crawl.views.PlayerView.can_travel_to_town] is False
           while it can't.
         - `exploration.travel.not_at_entrance` - the party is not on the entrance
           cell.
@@ -4305,8 +4306,8 @@ class ResolveBattleRound(Command):
           strike for a charge is a melee attack, so it also gets
           `battle.declaration.not_in_front_rank` when the member won't stand in the group's
           front rank once the round's moves are made. A scroll read can also get the cast
-          checks on its spell and targets (`magic.cast.unknown_mode`, `magic.cast.unknown_target`,
-          `battle.declaration.invisible_target`, `magic.cast.target_count`,
+          checks on its spell and targets (`magic.cast.not_reversible`, `magic.cast.unknown_mode`,
+          `magic.cast.unknown_target`, `battle.declaration.invisible_target`, `magic.cast.target_count`,
           `magic.cast.target_must_be_creature`, `magic.cast.out_of_range`,
           `magic.cast.caster_incapacitated`, `magic.cast.caster_restrained`,
           `magic.cast.anti_magic_shell`). A thrown item can also get the `validate_attack` checks

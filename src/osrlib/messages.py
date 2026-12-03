@@ -754,7 +754,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "exploration.trap.found": lambda event: (
         (event.character_id or "The party")
         + f" finds a trap{_trap(event)}"
-        + (f" beyond the {event.direction} door" if event.direction else "")
+        + (f" beyond the {event.direction} side" if event.direction else "")
         + "."
     ),
     "exploration.trap.removed": lambda event: (event.character_id or "The party") + f" removes the trap{_trap(event)}.",

@@ -104,8 +104,13 @@ class TestInABattle:
         memorized = pf.battle(ROSTER, light=True, distance=20, spells={"Tam": ("resist_cold",)})
         tam = pf.named(memorized, "Tam")
         declared = pf.declare(tam, "cast", spell_id="resist_cold", spell_mode="resist", reversed=True, targets=(tam,))
+        cast_before = save_game(memorized)
         cast = pf.round_(memorized, declared)
+        assert save_game(memorized) == cast_before
         assert not read.accepted
+        assert [(rejection.code, dict(rejection.params)) for rejection in cast.rejections] == [
+            ("magic.cast.not_reversible", {"spell": "resist_cold", "character": tam})
+        ]
         assert [(rejection.code, dict(rejection.params)) for rejection in read.rejections] == [
             (rejection.code, dict(rejection.params)) for rejection in cast.rejections
         ]
