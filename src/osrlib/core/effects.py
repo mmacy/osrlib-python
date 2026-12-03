@@ -1200,9 +1200,9 @@ class EffectDefinition(_Model):
     A flag is read by its meaning: `True`, `1`, and `"true"` in any letter case are true, and `False`, `0`, and
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
-    - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `bars_melee_from` is a list
-      of creature categories or one category as a string, `cannot_carry_heavy` is a flag, and `healing_rest_days` is
-      as above.
+    - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `movement_multiplier_pct` is a
+      whole number from 1 to 100, `bars_melee_from` is a list of creature categories or one category as a string,
+      `cannot_carry_heavy` is a flag, and `healing_rest_days` is as above.
     - On an effect whose `condition` is `confused`: `resave_category` is a
       [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
