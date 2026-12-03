@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A reduction per damage die, from *resist fire*, *resist cold*, the ring of fire resistance, or the potion of fire resistance, now takes its point off each die and leaves each die at least 1. It used to take the points off the total, so a target that rolled some 1s took less damage than the rule gives. Against damage that a save halves, the reduction comes off each die before the halving ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A magic-user's `EquipItem` of an unidentified staff of power, striking, or wizardry is now refused with `items.equip.weapon_not_allowed`, as every other unidentified staff is, so the refusal no longer tells the players which staff it is. Once the party identifies one of the three, a magic-user can wield it ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- An NPC magic-user no longer wields an unidentified staff of wizardry that its kit rolls, and keeps its dagger ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ## [2.20.0] - 2026-12-02
 
