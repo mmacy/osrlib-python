@@ -4306,8 +4306,8 @@ class ResolveBattleRound(Command):
           strike for a charge is a melee attack, so it also gets
           `battle.declaration.not_in_front_rank` when the member won't stand in the group's
           front rank once the round's moves are made. A scroll read can also get the cast
-          checks on its spell and targets (`magic.cast.unknown_mode`, `magic.cast.unknown_target`,
-          `battle.declaration.invisible_target`, `magic.cast.target_count`,
+          checks on its spell and targets (`magic.cast.not_reversible`, `magic.cast.unknown_mode`,
+          `magic.cast.unknown_target`, `battle.declaration.invisible_target`, `magic.cast.target_count`,
           `magic.cast.target_must_be_creature`, `magic.cast.out_of_range`,
           `magic.cast.caster_incapacitated`, `magic.cast.caster_restrained`,
           `magic.cast.anti_magic_shell`). A thrown item can also get the `validate_attack` checks
