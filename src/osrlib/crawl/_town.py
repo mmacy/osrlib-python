@@ -11,7 +11,14 @@ from osrlib.core.character import Character
 from osrlib.core.combat import _healing_blocked
 from osrlib.core.effects import EFFECTS_STREAM, Condition, has_condition
 from osrlib.core.events import Event
-from osrlib.core.items import COIN_VALUES_CP, Coins, _fewest_coins, _goods_name_fields, _item_name_fields
+from osrlib.core.items import (
+    COIN_VALUES_CP,
+    Coins,
+    _fewest_coins,
+    _goods_name_fields,
+    _item_name_fields,
+    _remove_by_identity,
+)
 from osrlib.core.spells import (
     MAGIC_STREAM,
     CastContext,
@@ -25,7 +32,7 @@ from osrlib.core.spells import (
     validate_cast,
 )
 from osrlib.core.validation import Rejection
-from osrlib.crawl._party_members import _member_able
+from osrlib.crawl._party_members import _grant_mundane, _member_able
 from osrlib.crawl._spells import _cast_context, _cast_outcomes, _has_curse_to_lift
 from osrlib.crawl.commands import ExchangeCoins, HealingService, PurchaseEquipment, PurchaseHealing, SellTreasure
 from osrlib.crawl.events import CoinsExchangedEvent, HealingPurchasedEvent, ItemAcquiredEvent, TreasureSoldEvent
@@ -59,6 +66,10 @@ def _handle_purchase_equipment(session, command: PurchaseEquipment) -> tuple[lis
     quantities: dict[str, int] = {}
     for template in templates:
         bought = purchase(member.inventory, template, 1)
+        # The purchase adds a stack of its own. Fold it into a stack of the same item that the member carries, as a
+        # give, a take, and a grant do, so a second purchase of torches leaves one stack.
+        _remove_by_identity(member.inventory.items, bought)
+        _grant_mundane(member, template, bought.quantity)
         quantities[template.id] = quantities.get(template.id, 0) + bought.quantity
     return [], [
         ItemAcquiredEvent(

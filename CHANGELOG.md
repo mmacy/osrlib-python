@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`TriggerSpec.chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] makes a trigger fire on a chance from 1 to 5 in six, rolled through a logged `RollDice` each time the trigger would otherwise fire, so an adventure can say "1 in 6 each time the party enters". A trigger without a chance draws nothing ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 - [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] rolls the span of time on the adjudication stream, for a consequence such as "1d4 turns pass" ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fires a trigger at dawn or dusk wherever the party is. Every command that passes a dawn or a dusk now includes a referee-visible [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each one ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
+- [`deal_damage`][osrlib.core.combat.deal_damage] takes a new `halved_by_save` argument. Pass the whole roll with it set when a save halves the damage, and the function halves the total after any reduction per die ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
 
 ### Changed
 
@@ -25,6 +26,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - The package now requires pydantic 2.12.2 or later, where it used to allow any pydantic 2, because with pydantic 2.12.0 on Python 3.14 `import osrlib.crawl.adventure` failed with `NameError: name 'ScoreBand' is not defined`. A CI job now installs the lowest pydantic that `pyproject.toml` allows and runs the model tests against it ([#683](https://github.com/mmacy/osrlib-python/pull/683)).
+- A reduction per damage die, from *resist fire*, *resist cold*, the ring of fire resistance, or the potion of fire resistance, now takes its points off each die and leaves each die at least 1. Against damage that a save halves, the reduction comes off each die before the halving ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
+- A magic-user's `EquipItem` of an unidentified staff of power, striking, or wizardry is now refused with `items.equip.weapon_not_allowed`, as every other unidentified staff is, so the refusal no longer tells the players which staff it is. Once the party identifies one of the three, a magic-user can wield it ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
+- An NPC magic-user no longer wields an unidentified staff of wizardry that its kit rolls, and keeps its dagger. `TakeTreasure` no longer prefers a magic-user as the carrier of an unidentified staff of power, striking, or wizardry ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
+- A `PurchaseEquipment` of a mundane item the member already carries in the pack now adds to that stack, as a give, a take, and a grant do, instead of adding a second stack with the same fields. One purchase that names the same item twice leaves one stack too ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
 
 ## [2.20.0] - 2026-12-02
 
