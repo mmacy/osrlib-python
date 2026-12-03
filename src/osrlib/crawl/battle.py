@@ -810,11 +810,14 @@ class MonsterAction(_Model):
     The session skips an action of any other kind."""
     target_id: str | None = None
     """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, `"wake"`, and an `"npc_cast"` of a
-    spell with one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    spell with one target. An area spell aimed at the party, whose targets depend on the area's size and the party's
+    ranks, needs none.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
-    `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
-    the session ignores the field."""
+    `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell that helps its
+    targets, such as *resist cold* or *bless*, an id that names an NPC of the caster's own group centres the area on
+    the group, so it covers the group's NPCs and no party member. For any other area spell, the session ignores the
+    field."""
     spell_id: str | None = None
     """The spell to cast, for `"npc_cast"`. The session skips the cast when the NPC has no memorized
     copy of the spell, in its normal form, or when the NPC's class casts no spells."""
@@ -7762,8 +7765,9 @@ class _Ready(NamedTuple):
     """The monster or NPC adventurer that acts."""
     target: Any = None
     """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the sleeper a `wake` wakes, the potion an
-    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, and for an
-    `npc_cast` of an area spell or with no `target_id`."""
+    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, for an `npc_cast`
+    with no `target_id`, and for an `npc_cast` of an area spell unless it's centred on an NPC of the caster's group
+    (see `_npc_cast_ready`)."""
     spell: Any = None
     """The spell template an `npc_cast` casts."""
     mode: Any = None
@@ -7886,7 +7890,7 @@ def _ready(
             return None
         return _Ready(actor, potion)
     if action.kind == "npc_cast":
-        return _npc_cast_ready(session, actor, action)
+        return _npc_cast_ready(session, actor, action, group)
     return None
 
 
@@ -8004,15 +8008,17 @@ def _routine_retarget(
     return turn
 
 
-def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
+def _npc_cast_ready(session, npc, action: MonsterAction, group) -> _Ready | None:
     """Return what the session needs to carry out an NPC adventurer's `npc_cast`, or None when it can't.
 
     The NPC has a memorized copy of the action's `spell_id` in its normal form, because a disrupted cast spends a
     memorized copy (see `disrupt_casting`). The `spell_mode` is a mode of that form, and the NPC's class casts
     spells. When the mode isn't an area mode, the `target_id`, if the action has one, names a creature the session
-    knows. `_resolve_npc_cast` checks whether the rules allow the cast at that creature as it stands when the cast
-    comes up (see `_npc_cast_rejections`), so a declared cast at a target that has died or turned invisible since
-    fizzles there.
+    knows. An area mode keeps its `target_id` only when the id names an NPC of the caster's `group` and the usage
+    helps its targets (see `_area_helps`), because the area is then centred on the group (see `_npc_cast_targets`).
+    Otherwise an area mode has no target. `_resolve_npc_cast` checks whether the rules allow the cast at that
+    creature as it stands when the cast comes up (see `_npc_cast_rejections`), so a declared cast at a target that
+    has died or turned invisible since fizzles there.
     """
     from osrlib.core.spells import caster_profile
 
@@ -8025,7 +8031,8 @@ def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
     mode = next((mode for mode in spell.modes if mode.key == action.spell_mode), None)
     if mode is None:
         return None
-    if action.target_id is None or (mode.targeting is not None and mode.targeting.mode is TargetingMode.AREA):
+    area = mode.targeting is not None and mode.targeting.mode is TargetingMode.AREA
+    if action.target_id is None or (area and (action.target_id not in group.monster_ids or not _area_helps(mode))):
         return _Ready(npc, None, spell, mode, profile)
     target = session.registry().get(action.target_id)
     if target is None:
@@ -8373,7 +8380,10 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     """Return the targets an NPC adventurer's cast takes and the distance its range is checked against.
 
     An area spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`), and its range is
-    checked against the nearest member's distance. A spell with one target is checked against the target member's
+    checked against the nearest member's distance. An area spell whose `target` is an NPC of the group, which
+    `_npc_cast_ready` allows only for a usage that helps its targets, covers the group's NPCs instead (see
+    `_npc_group_area`), at 0'. That's the mirror of a party member's area spell that names no group, which is centred
+    on the party. A spell with one target is checked against the target member's
     own distance to the group. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand
     together on the range track, so a cure spell, which works by touch, reaches any of them. A usage that takes one
     target per missile, such as *magic missile*'s, lists the target once for each missile the NPC's level gives, with
@@ -8387,6 +8397,8 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     placement = _placement(session)
     distance = _nearest_member_distance(session, group)
     if targeting is not None and targeting.mode is TargetingMode.AREA:
+        if target is not None and target.id in group.monster_ids:
+            return _npc_group_area(session, group, mode), 0
         covered = _area_rows(group, placement, targeting.shape, targeting.dimensions)
         return [session.member(member_id) for member_id in covered], distance
     if target is None:
@@ -8404,6 +8416,41 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     ):
         count = _missile_count(mode.effect, npc.level)
     return [target] * count, distance
+
+
+def _area_helps(mode) -> bool:
+    """Whether an `area` usage helps the creatures it covers, so an NPC adventurer can centre it on its own group.
+
+    A usage that offers a saving throw, or whose page names only enemies (`area_scope` `"enemies"`), doesn't. A usage
+    whose page names only allies (`area_scope` `"allies"`), such as *bless* or *protection from evil 10' radius*,
+    does. Of the rest, a usage that gives only bonuses, such as *resist cold*, helps, and so does one that makes its
+    targets invisible, such as *invisibility 10' radius*. Damage, a condition such as *web*'s, and *dispel magic*,
+    which ends every spell in its area, don't. The call reads the usage and takes no draw.
+    """
+    effect = mode.effect
+    if effect is None or mode.save is not None:
+        return False
+    scope = _area_scope(mode)
+    if scope != "all":
+        return scope == "allies"
+    if effect.kind == "modifiers":
+        return all(spec.value >= 0 for spec in effect.modifiers)
+    return effect.kind == "condition" and effect.condition is Condition.INVISIBLE
+
+
+def _npc_group_area(session, group, mode) -> list:
+    """The NPCs an area spell centred on their own group covers: the group's living NPCs, in the group's order.
+
+    The NPCs of a group stand together on the range track, so the area reaches every one of them. A usage with
+    `excludes_in_melee`, as *bless*'s "Allies ... who are not yet in melee", leaves out the NPCs of the group's front
+    rank while a party member stands within 5' of the group. The call reads state and takes no draw.
+    """
+    npcs = list(_living_monsters(session, group))
+    params = mode.effect.params if mode.effect is not None else {}
+    if _flag_param(params, "excludes_in_melee") and _reachable_front_rank(group, _placement(session)):
+        front = {npc.id for npc in _group_front_rank(session, group)}
+        npcs = [npc for npc in npcs if npc.id not in front]
+    return npcs
 
 
 def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejection]:
@@ -8441,8 +8488,9 @@ def _npc_target_rejection(session, npc, target) -> Rejection | None:
     - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on. The NPC can name
       itself while invisible, as a party member can.
 
-    The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
-    call reads state and takes no draw.
+    The rejection's `target` param is the target's id. It returns None for an area spell with no target. An area spell
+    centred on an NPC of the caster's group takes the same checks for that NPC. The call reads state and takes no
+    draw.
     """
     if target is None:
         return None
@@ -8488,8 +8536,7 @@ def _resolve_npc_cast(
         disrupt_casting(npc, spell.id, reversed=False)
         return [_fizzle_event(npc.id, spell.id, reversed=False, reason=rejections[0].code)]
     if target is not None:
-        # `_npc_cast_ready` sets a target only for a spell that isn't an area spell, and a spell cast at a hiding
-        # member ends the attempt.
+        # A spell cast at a hiding member ends the attempt.
         _stop_hiding(session, target.id)
     result = cast_spell(
         npc,
