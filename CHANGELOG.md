@@ -9,11 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns the path and model of each field in an adventure document that the models don't define, such as a misspelled one, so an authoring tool can warn the author before a save. Loading the document doesn't change. ([#675](https://github.com/mmacy/osrlib-python/pull/675))
-- `Evade.door_spell` and `Evade.caster_id` let a member cast *hold portal* or *wizard lock* on the door the party flees through, in the chase's first round, which the party spends at the door ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
+- `Evade.door_spell` and `Evade.caster_id` let a member cast *hold portal* or *wizard lock* on the door the party flees through, in the chase's first round, which the party spends at the door ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
 
 ### Changed
 
-- In a chase, a pursuer with at least 3 Hit Dice more than a hold's caster breaks the held door open, and every pursuer spends that round at the door. A wizard-locked door no longer stops NPC adventurers with a magic-user 3 or more levels above the lock's caster ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
+- In a chase, a pursuer with at least 3 Hit Dice more than a hold's caster breaks the held door open, and every pursuer spends that round at the door. A wizard-locked door no longer stops NPC adventurers with a magic-user 3 or more levels above the lock's caster ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
 
 ### Fixed
 
