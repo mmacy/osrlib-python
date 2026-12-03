@@ -2592,39 +2592,55 @@ def _ammunition_base(instance: MagicItemInstance) -> AmmunitionTemplate | None:
     The base comes from the built-in equipment catalog by the instance's `base_item_id`, or its template's, so a stack
     restored from a save fires what the catalog says the base fires.
     """
+    return _built_in_ammunition(_magic_base_item_id(instance))
+
+
+def _built_in_ammunition(item_id: str | None) -> AmmunitionTemplate | None:
+    """The built-in catalog's ammunition template with `item_id`, or None when the catalog has no such ammunition."""
     from osrlib.data import load_equipment
 
-    base_id = instance.base_item_id or magic_item_template(instance).base_item_id
-    if not base_id:
+    if not item_id:
         return None
-    base = load_equipment().get(base_id)
-    return base if isinstance(base, AmmunitionTemplate) else None
+    return next((template for template in load_equipment().ammunition if template.id == item_id), None)
 
 
 def _ammunition_template(stack: ItemInstance | MagicItemInstance) -> AmmunitionTemplate | None:
-    """The mundane ammunition a stack is: its own template for plain ammunition, the base for an enchanted stack.
+    """The mundane ammunition a stack is, or None for any item that isn't ammunition.
 
-    It's None for any item that isn't ammunition. A plain stack reads its own template, so ammunition that an adventure
-    bundles fires what its template's `fired_by` lists.
+    Every reader of which weapons fire a stack goes through this function: the battle's checks and shots, the combat
+    functions, an NPC's choice, and the player view. An enchanted stack's ammunition is its base in the built-in
+    catalog (see `_ammunition_base`). A plain stack of built-in ammunition also reads the built-in catalog's template
+    by its id, so a stack restored from a save written before `fired_by` existed fires what the catalog says. Plain
+    ammunition the catalog doesn't know, such as ammunition an adventure bundles, reads the template saved in the
+    stack.
     """
     if isinstance(stack, MagicItemInstance):
         return _ammunition_base(stack)
-    return stack.template if isinstance(stack.template, AmmunitionTemplate) else None
+    if not isinstance(stack.template, AmmunitionTemplate):
+        return None
+    return _built_in_ammunition(stack.template.id) or stack.template
 
 
-def _fires_ammunition(held: ItemInstance | MagicItemInstance, stack: ItemInstance | MagicItemInstance) -> bool:
-    """Whether a wielded weapon fires an ammunition stack: its mundane weapon is in the stack's `fired_by`."""
-    from osrlib.data import load_equipment
+def _mundane_weapon_id(weapon) -> str | None:
+    """The plain weapon id under a weapon: a magic weapon's mundane base id, or a mundane weapon's own id.
 
+    `weapon` is a held [`ItemInstance`][osrlib.core.items.ItemInstance] or
+    [`MagicItemInstance`][osrlib.core.items.MagicItemInstance], or a template, as a battle's attack is.
+    """
+    if isinstance(weapon, MagicItemInstance):
+        return _magic_base_item_id(weapon)
+    if isinstance(weapon, ItemInstance):
+        return weapon.template.id
+    return getattr(weapon, "id", None)
+
+
+def _fires_ammunition(weapon, stack: ItemInstance | MagicItemInstance) -> bool:
+    """Whether a weapon fires an ammunition stack: its plain weapon id is in the stack's `fired_by`.
+
+    `weapon` is what `_mundane_weapon_id` takes. The stack's `fired_by` comes from `_ammunition_template`.
+    """
     base = _ammunition_template(stack)
-    if base is None:
-        return False
-    if isinstance(held, MagicItemInstance):
-        weapon_id = held.base_item_id or magic_item_template(held).base_item_id
-        weapon = load_equipment().get(weapon_id) if weapon_id else None
-    else:
-        weapon = held.template
-    return isinstance(weapon, WeaponTemplate) and weapon.id in base.fired_by
+    return base is not None and _mundane_weapon_id(weapon) in base.fired_by
 
 
 def magic_item_template(instance: MagicItemInstance) -> MagicItemTemplate:

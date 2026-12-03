@@ -9,12 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A battle declaration's `ammunition_id` also accepts the catalog id of plain ammunition the member carries, such as `"silver_tipped_arrow"`, so a member can choose which arrows to shoot ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- [`AttackContext.ammunition`][osrlib.core.combat.AttackContext.ammunition] also accepts a plain ammunition `ItemInstance`, such as a silver tipped arrow, which 2.20.0 refused when it built the context ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Changed
 
 - A shot from a bow, a crossbow, or a sling now fires one unit of ammunition the weapon fires and uses it up, hit or miss, and fired ammunition isn't recovered. A shot that names no ammunition fires plain ammunition only, never silver tipped or enchanted ammunition ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 - A battle `attack` that shoots a bow, a crossbow, or a sling, names no `ammunition_id`, and comes from a member who carries no plain ammunition the weapon fires is refused with the new `battle.declaration.no_ammunition`, where 2.20.0 accepted it ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 - A battle `attack` whose `ammunition_id` is the catalog id of an item the member carries that isn't ammunition is refused with `battle.declaration.not_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` whose `ammunition_id` is the catalog id of carried ammunition the weapon doesn't fire, such as crossbow bolts for a bow, is refused with `combat.attack.wrong_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` that names no weapon now passes over a missile weapon with nothing to fire, so a member with a dagger and an empty bow throws the dagger ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 - An NPC adventurer with nothing to fire closes instead of shooting. The halfling's kit has 20 sling stones instead of 1, and an NPC who wields a rolled bow +1 or sling +1 gets 20 arrows or sling stones ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Fixed
@@ -23,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A shot that fires a silver tipped arrow counts as a silver weapon, so it harms a werewolf or another monster that only silver or magic harms ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A plain ammunition stack from a save or party document written before 2.20.0 now lists the weapons that fire it in `fired_by` in the player view, read from the built-in catalog, where it showed an empty list (#686) ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ## [2.20.0] - 2026-12-02
 

@@ -1393,8 +1393,8 @@ class DeclarationFizzledEvent(Event):
     the party's missile step comes and the group has nobody left to hit: no living monster the member can see is left
     in its reachable rank, the group ran out of the battle, or it now stands beyond the weapon's long range, with the
     reason `combat.attack.out_of_range`. A shot also fizzles, with the reason `battle.declaration.no_ammunition`, when
-    the member has no ammunition left that the weapon fires, because something earlier in the round used it up. A
-    slow missile weapon, such as a crossbow, gets the same checks when its shot comes up after both sides have acted.
+    the member has no unit left that the weapon fires as the shot comes up. A slow missile weapon, such as a crossbow,
+    gets the same checks when its shot comes up after both sides have acted.
 
     A staff's strike for a charge, with the staff of power, striking, or wizardry, is a melee attack with a slow
     weapon. So it doesn't resolve in the magic phase. It comes up after both sides have acted, as a slow attack

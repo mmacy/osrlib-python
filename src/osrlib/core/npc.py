@@ -92,6 +92,7 @@ from osrlib.core.items import (
     _enchanted_weapon,
     _fires_ammunition,
     _is_shield_instance,
+    _mundane_weapon_id,
     _wielded_qualities,
     equip,
     magic_item_template,
@@ -459,7 +460,7 @@ def _supply_rolled_launcher(member: Character, instance: MagicItemInstance) -> N
     """
     if not any(held is instance for held in member.inventory.wielded):
         return
-    base_id = instance.base_item_id or magic_item_template(instance).base_item_id
+    base_id = _mundane_weapon_id(instance)
     if base_id is None:
         return
     if any(

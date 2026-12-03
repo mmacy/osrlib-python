@@ -11,12 +11,14 @@ shot is a silver weapon's.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 import positions_fixtures
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core.character import party_from_document, party_to_document
 from osrlib.core.combat import AttackContext, check_immunity, damage_source_for, validate_attack
 from osrlib.core.effects import EffectDefinition
 from osrlib.core.events import AttackRolledEvent, DeclarationFizzledEvent, Visibility
@@ -37,6 +39,7 @@ from osrlib.crawl.commands import (
     SpawnMonsters,
     SpawnNpcParty,
 )
+from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_equipment, load_monsters
 from osrlib.messages import format_message
@@ -107,10 +110,19 @@ class TestTheKernel:
 # ---------------------------------------------------------------------- a battle in a session
 
 
-def _battle(wielded: tuple[str, ...], carried: tuple[tuple[str, int], ...] = (), *, distance: int = 40) -> GameSession:
-    """A goblin battle at `distance`, with the fighter wielding `wielded` and carrying `(item_id, quantity)` pairs."""
+def _battle(
+    wielded: tuple[str, ...],
+    carried: tuple[tuple[str, int], ...] = (),
+    *,
+    distance: int = 40,
+    party: Callable[[], Party] = build_party,
+) -> GameSession:
+    """A goblin battle at `distance`, with the fighter wielding `wielded` and carrying `(item_id, quantity)` pairs.
+
+    `party` builds the party each seed starts from.
+    """
     for seed in range(40):
-        session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+        session = GameSession.new(party(), build_adventure(wandering_chance=0), seed=seed)
         for item_id in wielded:
             assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
             held = session.member(FIGHTER).inventory.items[-1]
@@ -198,7 +210,7 @@ class TestTheRefusal:
         before = save_game(session)
         result = _round(session, _shoot(session, ammunition_id=ammunition_id))
         assert [rejection.code for rejection in result.rejections] == [code]
-        assert save_game(session) == before
+        assert save_game(session) == before, "the refusal changed the game"
 
     def test_a_default_attack_throws_the_dagger_past_an_empty_bow(self):
         session = _battle(("long_bow", "dagger"), distance=20)
@@ -322,7 +334,7 @@ class TestSpendingAmmunition:
             ("battle.missile.fizzled", "battle.declaration.no_ammunition", FIGHTER)
         ]
         assert fizzled[0].visibility is Visibility.PLAYER
-        assert "nothing left to shoot" in format_message(fizzled[0])
+        assert "has no ammunition left" in format_message(fizzled[0])
         assert _shots(result) == []
 
 
@@ -420,3 +432,71 @@ class TestNpcShots:
         events = positions_fixtures.play(game, BattleDeclaration(character_id=hild.id, action="hold"))
         assert not [shot for shot in self._npc_shots(events, npc) if shot.missile]
         assert group.distance_feet < before
+
+
+# ---------------------------------------------------------------------- saves from before `fired_by`
+
+
+def _without_fired_by(node):
+    """A document as osrlib 2.19.0 or earlier wrote it: no item template has `fired_by`, which arrived in 2.20.0."""
+    if isinstance(node, dict):
+        return {key: _without_fired_by(value) for key, value in node.items() if key != "fired_by"}
+    if isinstance(node, list):
+        return [_without_fired_by(value) for value in node]
+    return node
+
+
+class TestOldSaves:
+    """A plain stack's `fired_by` comes from the built-in catalog, so a stack saved before `fired_by` existed fires."""
+
+    def test_the_thief_in_the_2_16_0_manticore_save_fires_the_crossbow(self):
+        session = load_game(json.loads((Path(__file__).parent / "saves" / "manticore_battle_2.16.0.json").read_text()))
+        group_id = session.encounter.groups[0].id
+        result = session.execute(
+            ResolveBattleRound(
+                declarations=tuple(
+                    BattleDeclaration(character_id=member.id, action="attack", target_group_id=group_id)
+                    if member.id == "character-0002"
+                    else BattleDeclaration(character_id=member.id, action="hold")
+                    for member in session.party.living_members()
+                )
+            )
+        )
+        # The manticores strike before the slow crossbow comes up, so the round's acceptance is what this pins.
+        assert result.accepted, [rejection.code for rejection in result.rejections]
+
+    def test_an_archer_in_a_save_without_fired_by_shoots_and_the_view_lists_the_bow(self):
+        document = _without_fired_by(save_game(_battle(("long_bow",), (("arrows", 20),))))
+        assert "fired_by" not in json.dumps(document)
+        session = load_game(document)
+        (member,) = [entry for entry in player_view(session)["party"] if entry["id"] == FIGHTER]
+        (arrows,) = [item for item in member["inventory"]["items"] if item.get("template", {}).get("id") == "arrows"]
+        assert arrows["template"]["fired_by"] == ["short_bow", "long_bow"]
+        result = _round(session, _shoot(session))
+        assert result.accepted, [rejection.code for rejection in result.rejections]
+        assert _count(session, "arrows") == 19
+
+    def test_a_party_document_without_fired_by_starts_a_session_whose_archer_shoots(self):
+        armed = _battle(("long_bow",), (("arrows", 20),))
+        document = _without_fired_by(party_to_document(armed.party.members))
+
+        def old_party() -> Party:
+            return Party(members=party_from_document(document))
+
+        session = _battle((), party=old_party)
+        result = _round(session, _shoot(session))
+        assert result.accepted, [rejection.code for rejection in result.rejections]
+        assert _count(session, "arrows") == 19
+
+    def test_an_npc_archer_in_a_save_without_fired_by_shoots(self):
+        game, npc = TestNpcShots()._fight(arrows=5)
+        session = load_game(_without_fired_by(save_game(game)))
+        npc = session.npcs[npc.id]
+        hild = session.party.members[0]
+        for _ in range(10):
+            events = positions_fixtures.play(session, BattleDeclaration(character_id=hild.id, action="hold"))
+            if [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == npc.id]:
+                break
+        else:
+            raise AssertionError("the NPC never shot")
+        assert sum(item.quantity for item in npc.inventory.items if item.template.id == "arrows") == 4

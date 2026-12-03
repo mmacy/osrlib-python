@@ -182,8 +182,8 @@ During a round, the session also applies these rules without a command for them:
   the member stands out of reach or out of the group's front rank.
 - A declared shot, thrown weapon, or thrown flask whose group has nobody left to hit when it comes
   up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
-  `battle.missile.fizzled`. So does a shot with no ammunition left to fire, because something earlier in the round
-  used it up. The member spends no ammunition and keeps the flask.
+  `battle.missile.fizzled`. So does a shot that has no unit of ammunition left to fire when it comes up. The member
+  spends no ammunition and keeps the flask.
 - Each monster group checks morale when the OSE SRD calls for it. The calls are by side, the first
   death on the monsters' side and half of it incapacitated, and the side is every group in the
   encounter. When one holds, each group checks once for it with its own morale score.
@@ -443,6 +443,7 @@ from osrlib.core.items import (
     _goods_name_fields,
     _GoodsNameFields,
     _item_name_fields,
+    _mundane_weapon_id,
     _scroll_spells,
     magic_item_template,
 )
@@ -4383,23 +4384,10 @@ def _launcher_ids(session) -> frozenset[str]:
     return frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)
 
 
-def _weapon_base_id(weapon) -> str | None:
-    """The plain weapon id under an attack: a mundane weapon's id, or a magic weapon's mundane base id."""
-    if isinstance(weapon, MagicItemInstance):
-        return weapon.base_item_id or magic_item_template(weapon).base_item_id
-    return getattr(weapon, "id", None)
-
-
 def _needs_ammunition(session, weapon) -> bool:
     """Whether a shot with `weapon`, a template or a magic instance, fires ammunition, as `_launcher_ids` says."""
-    weapon_id = _weapon_base_id(weapon)
+    weapon_id = _mundane_weapon_id(weapon)
     return weapon_id is not None and weapon_id in _launcher_ids(session)
-
-
-def _fires_unit(weapon, stack: ItemInstance | MagicItemInstance) -> bool:
-    """Whether `weapon`, a template or a magic instance, is in the `fired_by` of the stack's ammunition."""
-    base = _ammunition_template(stack)
-    return base is not None and _weapon_base_id(weapon) in base.fired_by
 
 
 def _plain_unit(member, weapon) -> ItemInstance | None:
@@ -4413,7 +4401,7 @@ def _plain_unit(member, weapon) -> ItemInstance | None:
         if isinstance(item, MagicItemInstance):
             continue
         base = _ammunition_template(item)
-        if base is not None and base.material is Material.STANDARD and _fires_unit(weapon, item):
+        if base is not None and base.material is Material.STANDARD and _fires_ammunition(weapon, item):
             return item
     return None
 
@@ -7142,9 +7130,8 @@ def _missile_fizzle(
     - `combat.attack.out_of_range` when the group now stands beyond the long range of `attack`, the weapon or the
       flask, for example because it ran from the party earlier in the round. `validate_attack` refuses a shot past
       long range with the same code before the round.
-    - `battle.declaration.no_ammunition` when `empty` is true: the shot has no unit left to fire, because something
-      earlier in the round used up or removed the ammunition it would fire (see `_shot_unit`). The session refuses a
-      shot with nothing to fire with the same code before the round.
+    - `battle.declaration.no_ammunition` when `empty` is true: the shot has no unit left to fire when it comes up (see
+      `_shot_unit`). The session refuses a shot with nothing to fire with the same code before the round.
 
     With `item_id`, the declaration throws a flask of oil or holy water, and the event has the flask as `item_id`, so
     a client can tell the player that the member still has it. The member spends no ammunition and no flask. The
@@ -7357,8 +7344,9 @@ def _shot_unit(
     """The ammunition a party member's next shot fires, or None when it fires none.
 
     It's the stack the attack names in `ammunition_id` while `_loaded` says the shot can fire it. Otherwise, for a
-    weapon that needs ammunition, it's the member's plain ammunition (see `_plain_unit`), so a named stack given away,
-    destroyed, or used up earlier in the round leaves a plain shot, with the same draws. None for a weapon that needs
+    weapon that needs ammunition, it's the member's plain ammunition (see `_plain_unit`), so a named stack with no unit
+    left for this shot, as under *haste* once the first shot fires its last unit, leaves a plain shot, with the same
+    draws. None for a weapon that needs
     ammunition means the member has nothing left to fire. The call reads state and takes no draw.
     """
     named = _named_ammunition(declaration, member)

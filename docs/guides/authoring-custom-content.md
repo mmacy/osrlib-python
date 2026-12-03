@@ -766,7 +766,7 @@ SAINTS_SCALE = ArmourTemplate.model_validate(
     }
 )
 BLESSED_STONES = AmmunitionTemplate.model_validate(
-    {"id": "blessed_stones", "name": "Blessed sling stones", "cost_gp": 0, "lot_size": 20}
+    {"id": "blessed_stones", "name": "Blessed sling stones", "cost_gp": 0, "lot_size": 20, "fired_by": ("sling",)}
 )
 
 # A template written without display names gets its name, and the plural ending on the
@@ -829,6 +829,7 @@ Item bundling has specific scope rules:
 
 - **Town shop stock**: [`PurchaseEquipment`][osrlib.crawl.commands.PurchaseEquipment] sells only built-in equipment and rejects bundled IDs with `items.purchase.not_stocked` (distinct from `session.command.unknown_item`, so your UI can distinguish unstocked items from nonexistent IDs).
 - **Character creation**: [`create_character`][osrlib.core.character.create_character] resolves `purchases` against `load_equipment()` before any session exists, raising `ValueError` for bundled IDs. Purchase built-in starting gear at creation and grant or place bundled items during play.
+- **Ammunition**: A bundled ammunition template's `fired_by` decides which weapons fire it, so the blessed stones above list `"sling"`. Every weapon named in any ammunition's `fired_by` needs a unit of ammunition for each shot in a battle, so naming a thrown weapon, such as a dagger, makes it need ammunition too.
 - **Class weapon and armour allowlists**: Built-in classes whose [`WeaponPolicy`][osrlib.core.classes.WeaponPolicy] uses `kind="allowed"` (such as cleric and magic-user) permit only the specific built-in IDs in `weapon_ids`, rejecting bundled weapons with `items.equip.weapon_not_allowed`, whereas classes with `kind="any"` or `kind="forbidden"` (fighter, elf, thief, dwarf, halfling) can wield bundled weapons. Similarly, `ArmourPolicy(kind="leather_only")` permits only the built-in `"leather"` ID, whereas `kind="any"` accepts custom armour such as `saints_scale`. Custom classes can list your bundled weapon IDs directly in `weapon_ids`.
 
 ## Describe a treasure cache for the players

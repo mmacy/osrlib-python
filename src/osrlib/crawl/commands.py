@@ -3713,13 +3713,13 @@ class BattleDeclaration(_Model):
 
     Each shot uses up one unit, whether it hits or misses, and a shot that only destroys a *mirror image* or strikes a
     fallen creature uses one too. A shot that fizzles uses none. When the last unit is fired, the stack leaves the
-    member's inventory, and fired ammunition is never recovered. A named stack that runs out, or that is gone by the
-    time the shot comes up, leaves a shot with plain ammunition, so under *haste* the second shot can fire a plain
-    arrow after the first fires the last enchanted one. A shot with nothing left to fire when it comes up fizzles with
-    `battle.missile.fizzled` and the reason `battle.declaration.no_ammunition`, and a second shot under *haste* with
-    nothing left to fire isn't made. The first attack roll of a shot with an enchanted stack identifies it, as it
-    identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it doesn't identify the stack, and
-    an unidentified stack adds nothing to its damage.
+    member's inventory, and fired ammunition is never recovered. A named stack with no unit left for a shot leaves a
+    shot with plain ammunition, so under *haste* the second shot can fire a plain arrow after the first fires the last
+    enchanted one. A shot that has no unit left to fire when it comes up fizzles with `battle.missile.fizzled` and the
+    reason `battle.declaration.no_ammunition`, and a second shot under *haste* with nothing left to fire isn't made.
+    The first attack roll of a shot with an enchanted stack identifies it, as it identifies a magic weapon. A shot at a
+    fallen creature makes no attack roll, so it doesn't identify the stack, and an unidentified stack adds nothing to
+    its damage.
 
     The session refuses the declaration when:
 
