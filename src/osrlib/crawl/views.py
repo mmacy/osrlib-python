@@ -433,8 +433,18 @@ class MemberView(_Model):
     a `missile_ranges` key only when the rules give the weapon ranges, so on a sword the key is absent rather than
     empty. Every magic staff displays as `"a staff"` and has the staff's `qualities`. Any other item whose display
     name comes from its category, like `"a wand"`, has neither key, because its display name doesn't refer to a
-    weapon. An identified item shows its `name`, its `template_id`, and whether a curse has been revealed. Charges
-    never appear.
+    weapon. Charges never appear.
+
+    An identified item shows its `name` and its `template_id`, and two keys about a curse:
+
+    - `cursed` is `True` for a cursed item, such as a cursed shield -2, and stays `True` after *remove curse* frees
+      the bearer.
+    - `stuck` is `True` while the curse holds the bearer, so the member can't unequip, drop, sell, or give away the
+      item, and the session refuses those commands with `items.curse.stuck`. *Remove curse* sets it to `False`, and
+      so does handing the item on when its bearer leaves the party. The curse can bind the bearer again later, as
+      when a member who wears a freed cursed shield is attacked in a battle, and then `stuck` is `True` again.
+
+    An unidentified item has neither key, because the party doesn't know whether it's cursed.
 
     An identified spell scroll also has a `spells` key, the ids of the spells left on it, in the order that
     [`UseItem`][osrlib.crawl.commands.UseItem] reads them, so the first is the one that a `UseItem` with `spell_id`
@@ -2920,10 +2930,10 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
     Both fields are rulebook facts about the weapon the display string already includes,
     not facts about the enchantment, and they let you tell a melee declaration from a missile
     one. Without them an enchanted dagger is unclassifiable where a plain dagger is not. An
-    identified item shows its true name, its id, and whether a curse has been revealed, and it
-    shows the weapon facts whenever a weapon underlies it, because the item's true name is
-    already shown. The bonus, the curse, the template id, and the name stay hidden until
-    identified, and charges, sentience, and per-item state never appear at any identification
+    identified item shows its true name, its id, whether it's cursed (`cursed`), and whether the
+    curse holds its bearer now (`stuck`), and it shows the weapon facts whenever a weapon underlies
+    it, because the item's true name is already shown. The bonus, the curse, the template id, and
+    the name stay hidden until identified, and charges, sentience, and per-item state never appear at any identification
     level, because by the rules as written charges are undiscoverable.
     """
     from osrlib.core.combat import attack_facet
@@ -2938,7 +2948,8 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
             "name": template.name,
             "quantity": instance.quantity,
             "identified": True,
-            "cursed": instance.cursed_revealed,
+            "cursed": template.cursed,
+            "stuck": instance.cursed_revealed,
         }
         if _spell_scroll(template):
             payload["spells"] = list(_scroll_spells(instance))
