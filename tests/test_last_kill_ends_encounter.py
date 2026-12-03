@@ -232,3 +232,42 @@ def test_a_wand_that_clears_a_keyed_area_marks_it_resolved():
 
     _ended_in_victory(session, result, list(group.monster_ids))
     assert area_ref in session.dungeon_state.resolved_encounters
+
+
+def test_a_poison_that_fells_the_party_after_the_referee_moves_the_clock_ends_the_game():
+    """The referee's time kills the last goblin, and the encounter's close advances the clock into the poison."""
+    session = _goblins()
+    (goblin_id,) = session.encounter.groups[0].monster_ids
+    _splash(session, goblin_id)
+    _poison(session, MEMBERS)
+
+    result = session.execute(AdvanceTime(n=1, unit=TimeUnit.ROUND))
+
+    assert [event.outcome for event in result.events if isinstance(event, EncounterEndedEvent)] == ["victory"]
+    assert session.mode is SessionMode.GAME_OVER
+    assert sorted(session.death_records) == list(MEMBERS)
+
+
+def test_an_uncertain_group_killed_in_an_encounter_round_rolls_no_reaction():
+    session = quiet_session(seed=1)
+    start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.UNCERTAIN)
+    (goblin_id,) = session.encounter.groups[0].monster_ids
+    _splash(session, goblin_id)
+
+    result = session.execute(Wait())
+
+    _ended_in_victory(session, result, [goblin_id])
+    assert not any(isinstance(event, ReactionRolledEvent) for event in result.events)
+
+
+def test_a_hostile_group_killed_in_the_round_of_its_deadline_opens_no_battle():
+    session = quiet_session(seed=1)
+    start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.HOSTILE)
+    session.encounter.hostile_deadline = session.encounter.round + 1
+    (goblin_id,) = session.encounter.groups[0].monster_ids
+    _splash(session, goblin_id)
+
+    result = session.execute(Wait())
+
+    _ended_in_victory(session, result, [goblin_id])
+    assert not any(isinstance(event, BattleStartedEvent) for event in result.events)
