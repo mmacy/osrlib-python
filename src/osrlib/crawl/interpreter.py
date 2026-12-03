@@ -52,14 +52,23 @@ from osrlib.crawl.commands import (
     MarkTriggerFired,
     RecordNote,
     RevealObjective,
+    RollDice,
 )
-from osrlib.crawl.events import FlagSetEvent, ItemAcquiredEvent, LocationEnteredEvent, MonsterDefeatedEvent
+from osrlib.crawl.events import (
+    DawnDuskEvent,
+    DiceRolledEvent,
+    FlagSetEvent,
+    ItemAcquiredEvent,
+    LocationEnteredEvent,
+    MonsterDefeatedEvent,
+)
 from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
 from osrlib.crawl.quests import QuestSpec, TriggerClause
 from osrlib.crawl.session import GameSession, QuestState, _issue_authored
 from osrlib.crawl.triggers import (
     AreaEnteredPattern,
+    DawnDuskPattern,
     DungeonEnteredPattern,
     FlagSetPattern,
     ItemAcquiredPattern,
@@ -196,6 +205,11 @@ def _matches_flag_set(pattern: FlagSetPattern, event: Event) -> bool:
     return pattern.value is None or flag_values_equal(event.value, pattern.value)
 
 
+def _matches_dawn_dusk(pattern: DawnDuskPattern, event: Event) -> bool:
+    """The clock reached that moment of the day, wherever the party was."""
+    return isinstance(event, DawnDuskEvent) and event.moment == pattern.moment
+
+
 def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> bool:
     """Whether one event satisfies one authored pattern.
 
@@ -215,6 +229,8 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_item_acquired(pattern, event, session)
     if isinstance(pattern, MonsterDefeatedPattern):
         return _matches_monster_defeated(pattern, event)
+    if isinstance(pattern, DawnDuskPattern):
+        return _matches_dawn_dusk(pattern, event)
     return _matches_flag_set(pattern, event)
 
 
@@ -240,6 +256,10 @@ class Interpreter:
     - Its pattern fits the event.
     - It hasn't fired yet, or it's `repeatable`.
     - Every one of its conditions holds against the session's state at that moment.
+    - When it has a [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six], a d6 rolls equal to or under
+      it. The interpreter rolls only after every other test has passed and the depth limit below lets it act, by
+      executing [`RollDice`][osrlib.crawl.commands.RollDice] with `"1d6"` and `source="trigger:{id}"`. A higher roll
+      leaves the trigger unfired and records no note.
 
     A trigger that matches fires at once, before the next trigger is checked. So a later
     trigger's conditions are checked against what an earlier firing has already changed.
@@ -438,6 +458,9 @@ class Interpreter:
                     # trigger cut short here stays fireable later.
                     self._truncated(_Owner("trigger", trigger.id), "not fired", depth)
                     continue
+                if trigger.chance_in_six is not None and not self._chance_passes(trigger, depth):
+                    # A failed roll changes nothing else, so a once-only trigger can fire on a later match.
+                    continue
                 self._fire(trigger, depth)
             for quest in self._quests:
                 self._advance(quest, event, depth)
@@ -463,6 +486,21 @@ class Interpreter:
     def _conditions_hold(self, conditions: Sequence[ConditionSpec]) -> bool:
         """Whether every condition holds against live session state, right now."""
         return all(self._session._condition_holds(condition) for condition in conditions)
+
+    def _chance_passes(self, trigger: TriggerSpec, depth: int) -> bool:
+        """Roll the trigger's chance in six as a logged `RollDice`, one level deeper than the event, as a firing is.
+
+        The roll is a command, so a replay, which runs no listeners, draws it again from the command log. When the
+        size limit holds the roll back, there's no dice event and the trigger doesn't fire.
+        """
+        previous = self._depth
+        self._depth = depth + 1
+        try:
+            result = self._issue(RollDice(expression="1d6"), _Owner("trigger", trigger.id))
+        finally:
+            self._depth = previous
+        chance = trigger.chance_in_six or 0
+        return any(isinstance(event, DiceRolledEvent) and event.total <= chance for event in result.events)
 
     def _fire(self, trigger: TriggerSpec, depth: int) -> None:
         """Issue one firing's whole batch, one level deeper than the event that fired it."""

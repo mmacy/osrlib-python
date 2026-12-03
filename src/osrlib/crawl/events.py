@@ -114,6 +114,7 @@ __all__ = [
     "CharacterLeveledUpEvent",
     "CoinsExchangedEvent",
     "CurseRevealedEvent",
+    "DawnDuskEvent",
     "DetectionRolledEvent",
     "DiceRolledEvent",
     "DoorEvent",
@@ -3145,7 +3146,7 @@ class TimeAdvancedEvent(Event):
     visibility: Visibility = Visibility.REFEREE
     """Referee visibility: the players see what the time passing does, not the command that passed it."""
     n: int
-    """How many units were asked for."""
+    """How many units were asked for: the command's `n`, or what its `n_dice` rolled, at least 1."""
     unit: str
     """Which unit, as a lowercase [`TimeUnit`][osrlib.core.clock.TimeUnit] value: `"round"`,
     `"turn"`, or `"day"`."""
@@ -3933,6 +3934,58 @@ class JointSpellEvent(Event):
     function. It can be more than the casters. `None` on an event built without it."""
 
 
+class DawnDuskEvent(Event):
+    """The clock reached dawn or dusk.
+
+    The session emits one each time time passing reaches the adventure's
+    [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or
+    [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], wherever the party is: in town, underground, or on a
+    level open to the sky. Any command that passes time can emit it, and a span that passes several dawns and dusks
+    has one event for each, in order, among the other events of the time passing. While the party stands on a level
+    whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, each one comes right after the player
+    [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.dawn` or `exploration.light.dusk`. An
+    adventure whose day runs from hour 0 to 24 has neither dawn nor dusk, so it gets none.
+
+    A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches it, so an adventure can make something happen
+    at nightfall wherever the party is.
+
+    It has referee visibility. The players learn of dawn and dusk from the `LightEvent` when they can see the sky, and
+    from the hour the player view shows.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.time.dawn", "session.time.dusk"})
+    """`session.time.dawn` when day begins and `session.time.dusk` when night begins."""
+
+    event_type: Literal["dawn_dusk"] = "dawn_dusk"
+    """The event type, `dawn_dusk`, which identifies this class in serialized form."""
+    code: str = "session.time.dawn"
+    """The message code: `session.time.dawn` or `session.time.dusk`, as `moment` says. Left out, it follows
+    `moment`, and a code that contradicts `moment` fails validation."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event marks the clock for the adventure's triggers, and the players see what the
+    daylight does."""
+    moment: Literal["dawn", "dusk"]
+    """Which moment the clock reached: `"dawn"` or `"dusk"`."""
+    rounds_total: int = Field(ge=0)
+    """The round the moment came at, counted from the start of the session as `GameSession.clock.rounds` counts. It
+    can be earlier than the clock after the command, because the command can pass more time after it."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _code_from_moment(cls, data: Any) -> Any:
+        """Fill the code from `moment` when it's left out, so a dusk never reads as a dawn."""
+        if isinstance(data, dict) and "code" not in data and data.get("moment") == "dusk":
+            return {**data, "code": "session.time.dusk"}
+        return data
+
+    @model_validator(mode="after")
+    def _code_matches_moment(self) -> DawnDuskEvent:
+        """Refuse a code that contradicts `moment`, such as a dusk with `session.time.dawn`."""
+        if self.code != f"session.time.{self.moment}":
+            raise ValueError(f"code {self.code!r} doesn't match moment {self.moment!r}")
+        return self
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -4016,6 +4069,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     JointSpellEvent,
     SleeperWokenEvent,
     MonsterRevealedEvent,
+    DawnDuskEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

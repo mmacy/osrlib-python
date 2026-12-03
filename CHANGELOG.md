@@ -10,10 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns the path and model of each field in an adventure document that the models don't define, such as a misspelled one, so an authoring tool can warn the author before a save. Loading the document doesn't change. ([#675](https://github.com/mmacy/osrlib-python/pull/675))
 - `Evade.door_spell` and `Evade.caster_id` let a member cast *hold portal*, *wizard lock*, or a bundled spell with either door effect on the door the party flees through, in the chase's first round, which the party spends at the door ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
+- [`TriggerSpec.chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] makes a trigger fire on a chance from 1 to 5 in six, rolled through a logged `RollDice` each time the trigger would otherwise fire, so an adventure can say "1 in 6 each time the party enters". A trigger without a chance draws nothing ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
+- [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] rolls the span of time on the adjudication stream, for a consequence such as "1d4 turns pass" ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
+- [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fires a trigger at dawn or dusk wherever the party is. Every command that passes a dawn or a dusk now includes a referee-visible [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each one ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 
 ### Changed
 
 - In a chase, a pursuer with at least 3 Hit Dice more than a hold's caster breaks the held door open, and every pursuer spends that round at the door. A wizard-locked door no longer stops NPC adventurers with a magic-user 3 or more levels above the lock's caster ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
+- [`AdvanceTime.n`][osrlib.crawl.commands.AdvanceTime.n] is now optional and `None` when `n_dice` is used, and the command takes exactly one of the two. An `AdvanceTime` with both `n` and `n_dice` is now refused when it is built, where 2.20.0 accepted it and ignored the unknown `n_dice` key ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 
 ### Fixed
 

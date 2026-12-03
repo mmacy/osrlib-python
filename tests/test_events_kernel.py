@@ -24,7 +24,7 @@ from osrlib.core.events import (
     parse_event,
 )
 from osrlib.core.items import Coins
-from osrlib.crawl.events import ALL_EVENT_CLASSES, parse_any_event
+from osrlib.crawl.events import ALL_EVENT_CLASSES, DawnDuskEvent, parse_any_event
 from osrlib.errors import ContentValidationError
 from osrlib.messages import _TEMPLATES, format_message
 
@@ -172,6 +172,7 @@ def sample_event(event_class, code):
             title="Warrior",
         ),
         "TimeAdvancedEvent": dict(n=2, unit="turn", rounds_total=120),
+        "DawnDuskEvent": dict(moment="dusk", rounds_total=3600),
         "GameOverEvent": dict(reason="tpk"),
         "DiceRolledEvent": dict(expression="2d6", total=7, rolls=(3, 4)),
         "HoardGeneratedEvent": dict(
@@ -210,7 +211,11 @@ def sample_event(event_class, code):
         "GroupMoraleSetEvent": dict(group_id="group-0001", score=8),
         "JointSpellEvent": dict(caster_ids=("monster-0001", "monster-0002"), target_id="character-0001"),
     }
-    return event_class(code=code, **samples[event_class.__name__])
+    fields = samples[event_class.__name__]
+    if event_class is DawnDuskEvent:
+        # The event refuses a code that contradicts its moment, so the moment follows the code.
+        fields = {**fields, "moment": code.rsplit(".", 1)[1]}
+    return event_class(code=code, **fields)
 
 
 def all_shipped_events():

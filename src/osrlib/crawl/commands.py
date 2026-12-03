@@ -6241,6 +6241,13 @@ class AdvanceTime(Command):
     sent at round 61 ends at round 121, partway through a turn, as it started. This differs from the commands that
     cost a turn, such as [`Search`][osrlib.crawl.commands.Search], which first finish the turn in progress.
 
+    Set exactly one of `n`, for a fixed span, and `n_dice`, for a rolled one such as a module's "1d4 turns pass", or
+    constructing the command fails validation. A rolled span draws its dice from
+    [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream
+    [`RollDice`][osrlib.crawl.commands.RollDice] uses, so the rules' streams draw as they would without the roll. The
+    command log records the command with its expression, and a replay rolls the same span. A span with `n` draws
+    nothing for its length.
+
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
 
@@ -6248,27 +6255,50 @@ class AdvanceTime(Command):
         None.
 
     Events:
-        The events of the time passing: effects that expire, a
-        [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that burns out, and
+        For a rolled span, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] with the
+        expression and the dice comes first. Then the events of the time passing: effects that expire, a
+        [`LightEvent`][osrlib.crawl.events.LightEvent] for each light that burns out, a
+        [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each dawn and dusk, and
         [`ProvisionsEvent`][osrlib.crawl.events.ProvisionsEvent]s. Then a
-        [`TimeAdvancedEvent`][osrlib.crawl.events.TimeAdvancedEvent] with the clock's new
+        [`TimeAdvancedEvent`][osrlib.crawl.events.TimeAdvancedEvent] with the span and the clock's new
         total.
+
+    Examples:
+        ```python
+        from osrlib.core.clock import TimeUnit
+        from osrlib.crawl.commands import AdvanceTime
+
+        delay = AdvanceTime(n_dice="1d4", unit=TimeUnit.TURN)
+        print(delay.n, delay.n_dice, delay.unit.value)
+        # None 1d4 turn
+        ```
     """
 
     command_type: Literal["advance_time"] = "advance_time"
-    n: int = Field(ge=0)
+    n: int | None = Field(default=None, ge=0)
     """How many of `unit` to advance, up to 28 days of game time: 28 days, 4,032 turns, or
-    241,920 rounds. A larger `n` for its `unit` fails validation when the command is
-    constructed, so the session never sees it. For more time, send the command again. `0` is
-    legal, advances nothing, and still emits the `TimeAdvancedEvent`."""
+    241,920 rounds, or `None` when `n_dice` rolls the span. A larger `n` for its `unit` fails validation when the
+    command is constructed, so the session never sees it. For more time, send the command again. `0` is
+    legal, advances nothing, and still emits the `TimeAdvancedEvent`. Set exactly one of `n` and `n_dice`."""
+    n_dice: str | None = None
+    """How many of `unit` to advance as a dice expression, such as `"1d4"` for "1d4 turns pass", or `None` when `n`
+    states the span. The session rolls it when the command runs, and a roll below 1 counts as 1. A malformed
+    expression, one that can roll more than 28 days of game time in `unit`, and one that can't roll above 0, such as
+    `"1d4-10"`, fail validation when the command is constructed. The players see what the time passing does, and
+    never the expression or the roll."""
     unit: TimeUnit
-    """Which unit `n` counts: rounds, turns, or days. A B/X turn is 10 minutes, or 60 rounds,
+    """Which unit `n` or `n_dice` counts: rounds, turns, or days. A B/X turn is 10 minutes, or 60 rounds,
     and a day is 144 turns. Effects expire across the whole time whichever unit you pick, and
     the party eats provisions at each day boundary the time crosses."""
 
     @model_validator(mode="after")
     def _within_limit(self) -> AdvanceTime:
-        if self.n * _ROUNDS_PER_UNIT[self.unit] > _ADVANCE_DAYS_LIMIT * ROUNDS_PER_DAY:
+        if (self.n is None) == (self.n_dice is None):
+            raise ValueError("exactly one of n or n_dice is required")
+        limit = _ADVANCE_DAYS_LIMIT * ROUNDS_PER_DAY // _ROUNDS_PER_UNIT[self.unit]
+        if self.n_dice is not None:
+            _bounded_dice(self.n_dice, limit, f"a span of {self.unit.value}s")
+        elif self.n is not None and self.n > limit:
             raise ValueError(f"advance at most {_ADVANCE_DAYS_LIMIT} days of game time in one command")
         return self
 

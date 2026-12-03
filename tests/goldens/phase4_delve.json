@@ -6521,6 +6521,13 @@
       "visibility": "referee"
     },
     {
+      "code": "session.time.dusk",
+      "event_type": "dawn_dusk",
+      "moment": "dusk",
+      "rounds_total": 3600,
+      "visibility": "referee"
+    },
+    {
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -7672,6 +7679,7 @@
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Dusk comes, at round 3600.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Effect effect-0007 (exhausted) on character-0005 is released.",
