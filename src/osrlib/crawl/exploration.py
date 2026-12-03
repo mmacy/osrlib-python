@@ -117,6 +117,7 @@ from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, Mod
 from osrlib.core.events import Event
 from osrlib.core.tables import select_encounter_individuals
 from osrlib.core.validation import Rejection
+from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._doors import (
     _handle_close_door,
     _handle_force_door,
@@ -294,14 +295,17 @@ _DEPRIVATION_DEFINITION = EffectDefinition(
 def exploration_rate(session) -> int:
     """Return the party's exploration rate in feet per turn.
 
-    A party moves at the pace of its slowest living member, so that member's movement rate is the
-    party's. Read it to show how far the party moves in a turn, or to find out whether the party can
-    move at all. A rate of 0 means that a living member is carrying too much to move, or that no
-    member is living. In the first case the session refuses a
+    A party moves at the pace of its slowest walking member, so that member's movement rate is the
+    party's. A walking member is a living member who isn't petrified: the party brings a statue along
+    as it brings a dead member's body, so the statue's rate and load don't count. Read it to show how
+    far the party moves in a turn, or to find out whether the party can move at all. A rate of 0 means
+    that a walking member is carrying too much to move, or that no member walks. In the first case the
+    session refuses a
     [`MoveParty`][osrlib.crawl.commands.MoveParty] with `exploration.move.cannot_move` and the
     reason `overloaded`, until the member lightens the load with
     [`DropItems`][osrlib.crawl.commands.DropItems] or [`GiveItems`][osrlib.crawl.commands.GiveItems].
-    In the second case the session refuses it with the reason `no_living_member`.
+    In the second case the session refuses it with the reason `no_living_member` when no member is
+    living, and with the `character` param naming the first statue when every living member is petrified.
     A weakened member, as *raise dead* leaves its subject, "cannot carry heavy items", so their
     load limit is lower: under basic encumbrance they can't move while carrying treasure the
     referee judges significant, and under detailed encumbrance they can't move past 800 coins,
@@ -326,7 +330,7 @@ def exploration_rate(session) -> int:
         session (osrlib.crawl.session.GameSession): The running session.
 
     Returns:
-        The slowest living member's movement rate in feet per turn, or 0 when no member is living.
+        The slowest walking member's movement rate in feet per turn, or 0 when no member walks.
 
     Examples:
         ```python
@@ -364,10 +368,7 @@ def exploration_rate(session) -> int:
         # 120
         ```
     """
-    rates = []
-    for member in session.party.living_members():
-        rates.append(_member_movement_rate(session, member))
-    return min(rates, default=0)
+    return min((_member_movement_rate(session, member) for member in _walkers(session)), default=0)
 
 
 def _fatigue_threshold(session) -> int:
