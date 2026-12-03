@@ -367,6 +367,7 @@ from osrlib.core.combat import (
     Participant,
     SaveCategory,
     TargetingMode,
+    _ammunition_rejections,
     _range_band_modifier,
     alignments_differ,
     attack_facet,
@@ -434,6 +435,7 @@ from osrlib.core.items import (
     MagicItemInstance,
     WeaponQuality,
     WeaponTemplate,
+    _ammunition_base,
     _drains_remaining,
     _enchanted_weapon,
     _goods_name_fields,
@@ -3986,10 +3988,36 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     group = _group_by_id(session, declaration.target_group_id)
     if group is None or group.fled:
         return declaration
-    chosen = _default_weapon_id(session, member, placement.distance(member.id, group))
+    distance = placement.distance(member.id, group)
+    stack = _named_ammunition(declaration, member)
+    chosen = _default_launcher_id(member, stack, distance) if stack is not None else None
+    if chosen is None:
+        chosen = _default_weapon_id(session, member, distance)
     if chosen is None:
         return declaration
     return declaration.model_copy(update={"weapon_id": chosen})
+
+
+def _default_launcher_id(member, stack: MagicItemInstance, distance: int) -> str | None:
+    """The wielded weapon that fires `stack` for an `attack` that names the stack and no weapon, or None.
+
+    It's the first wielded weapon, in the order the member equipped them, that fires the stack and whose long range
+    reaches `distance`, or the first that fires it when none reaches. With none, `_with_default_weapon` chooses as it
+    does for an attack that names no ammunition, and the attack's ammunition check refuses the round. The call reads
+    state and takes no draw.
+    """
+    launchers = [held for held in member.inventory.wielded if _fires(held, stack)]
+    for held in launchers:
+        facet = _declaration_facet(held if isinstance(held, MagicItemInstance) else held.template)
+        ranges = getattr(facet, "missile_ranges", None)
+        if ranges is None or distance <= ranges.long.max_feet:
+            return _held_weapon_id(held)
+    return _held_weapon_id(launchers[0]) if launchers else None
+
+
+def _held_weapon_id(held) -> str:
+    """The id a declaration names a wielded item by: a magic item's instance id, a mundane item's catalog id."""
+    return held.instance_id if isinstance(held, MagicItemInstance) else held.template.id
 
 
 def _default_weapon_id(session, member, distance: int) -> str | None:
@@ -4252,6 +4280,53 @@ def _back_stab_rejection(session, declaration: BattleDeclaration, member) -> Rej
     return None
 
 
+def _ammunition_action_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
+    """Return `battle.declaration.ammunition_not_attack` for ammunition named on an action other than `attack`.
+
+    It returns None for any other declaration. It comes after the back-stab checks. The call reads the declaration
+    alone and takes no draw.
+    """
+    if declaration.ammunition_id is None or declaration.action == "attack":
+        return None
+    return Rejection(code="battle.declaration.ammunition_not_attack", params={"character": member.id})
+
+
+def _ammunition_item_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
+    """Why an `attack` can't name the item in its `ammunition_id`, before the kernel's checks, or None.
+
+    The id has to be a magic item the member has, or the attack gets `battle.declaration.ammunition_not_carried`, and
+    the item has to be enchanted ammunition, or it gets `battle.declaration.not_ammunition`. Both have the member's id
+    as `character` and the id as `item`. Whether the weapon fires the stack and whether any units are left are the
+    checks of [`validate_attack`][osrlib.core.combat.validate_attack]. The player view shows the item's mundane base
+    and its count whether or not it's identified, so neither refusal reveals anything. The call reads state and takes
+    no draw.
+    """
+    if declaration.ammunition_id is None:
+        return None
+    params = {"character": member.id, "item": declaration.ammunition_id}
+    stack = member.inventory.magic_item(declaration.ammunition_id)
+    if stack is None:
+        return Rejection(code="battle.declaration.ammunition_not_carried", params=params)
+    if _ammunition_base(stack) is None:
+        return Rejection(code="battle.declaration.not_ammunition", params=params)
+    return None
+
+
+def _named_ammunition(declaration: BattleDeclaration, member) -> MagicItemInstance | None:
+    """The enchanted ammunition an `attack` names in `ammunition_id`, or None when it names none the member has."""
+    if declaration.ammunition_id is None:
+        return None
+    stack = member.inventory.magic_item(declaration.ammunition_id)
+    return stack if stack is not None and _ammunition_base(stack) is not None else None
+
+
+def _fires(held, stack: MagicItemInstance) -> bool:
+    """Whether a wielded weapon fires an ammunition stack: its mundane weapon is in the stack's `fired_by`."""
+    base = _ammunition_base(stack)
+    weapon = attack_facet(held) if isinstance(held, MagicItemInstance) else held.template
+    return base is not None and isinstance(weapon, WeaponTemplate) and weapon.id in base.fired_by
+
+
 def _stabs_from_hiding(session, declaration: BattleDeclaration, member_id: str) -> bool:
     """Whether a declaration is a back-stab from hiding, as the pre-phase judges it.
 
@@ -4330,6 +4405,7 @@ def _check_declaration(
     refused = (
         _afraid_rejection(declaration, member)
         or _back_stab_rejection(session, declaration, member)
+        or _ammunition_action_rejection(declaration, member)
         or _combination_rejection(declaration)
     )
     if refused is not None:
@@ -4393,6 +4469,9 @@ def _check_attack(
             # A wielded wand, or another magic item with no base weapon, has no damage to roll. Every
             # magic staff has a base, so a player can't tell one unidentified staff from another by it.
             return [Rejection(code="battle.declaration.item_unusable", params={"item": declaration.weapon_id})], None
+    refused = _ammunition_item_rejection(declaration, member)
+    if refused is not None:
+        return [refused], None
     if declaration.move == "close" and cannot_move(member):
         return [Rejection(code="battle.declaration.cannot_move", params={"character": member.id})], None
     distance = placement.distance(member.id, group)
@@ -4411,6 +4490,7 @@ def _check_attack(
     context = AttackContext(
         distance_feet=distance if missile else MELEE_RANGE_FEET,
         fired_last_round=member.id in state.fired_last_round,
+        ammunition=_named_ammunition(declaration, member),
     )
     combat_facet = getattr(weapon, "combat", None)
     attack = combat_facet if combat_facet is not None else weapon
@@ -6872,15 +6952,27 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     body = named if named is not None and member.id not in session._struck_alive else None
     events: list[Event] = []
     blows: list[list[Event]] = []
+    shots: list[list[Event]] = []
     swings = _haste_multiplier(session, member.id, "attacks_multiplier")
+    stack = _named_ammunition(declaration, member)
     if body is not None:
         context = AttackContext(distance_feet=distance if missile else MELEE_RANGE_FEET)
         for _ in range(swings):
-            blow = _strike_fallen(session, member, body, group, weapon, context, missile=missile)
+            loaded = _loaded(member, weapon, stack, context)
+            # A shot at a body takes no attack roll, so it doesn't identify the stack, and an unidentified stack
+            # deals plain damage, as an unidentified magic weapon does (see `_strike_fallen`).
+            identified = loaded and stack is not None and stack.identified
+            shot = context.model_copy(update={"ammunition": stack}) if identified else context
+            blow = _strike_fallen(session, member, body, group, weapon, shot, missile=missile)
+            _spend_unit(stack, blow, shots, loaded=loaded)
             blows.append(blow)
             events.extend(blow)
             _note_fire(blow, group, fire_damaged)
-        events.extend(_after_party_attack(session, member, weapon, blows, missile=missile, fired=fired))
+        events.extend(
+            _after_party_attack(
+                session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots
+            )
+        )
         return events
     for _ in range(swings):
         # The named creature while it can take the blow, as a second swing under *haste* finds it, and otherwise the
@@ -6897,12 +6989,41 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
         )
+        loaded = _loaded(member, weapon, stack, context)
+        if loaded:
+            context = context.model_copy(update={"ammunition": stack})
         blow = _party_blow(session, member, target, weapon, context, missile=missile)
+        _spend_unit(stack, blow, shots, loaded=loaded)
         blows.append(blow)
         events.extend(blow)
         _note_fire(blow, group, fire_damaged)
-    events.extend(_after_party_attack(session, member, weapon, blows, missile=missile, fired=fired))
+    events.extend(
+        _after_party_attack(session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots)
+    )
     return events
+
+
+def _loaded(member, weapon, stack: MagicItemInstance | None, context: AttackContext) -> bool:
+    """Whether a member's next shot fires the enchanted stack their attack names.
+
+    It does while the member still has the stack, a unit is left, and the attack's weapon fires it at this distance,
+    which [`validate_attack`][osrlib.core.combat.validate_attack] judges. A stack given away, destroyed, or used up
+    earlier in the round leaves a plain shot, with the same draws. The call reads state and takes no draw.
+    """
+    if stack is None or member.inventory.magic_item(stack.instance_id) is not stack:
+        return False
+    combat_facet = getattr(weapon, "combat", None)
+    attack = combat_facet if combat_facet is not None else weapon
+    loaded = context.model_copy(update={"ammunition": stack})
+    return not _ammunition_rejections(member, attack, loaded)
+
+
+def _spend_unit(stack: MagicItemInstance | None, blow: list[Event], shots: list[list[Event]], *, loaded: bool) -> None:
+    """Take one unit off a stack the shot fired, hit or miss, and keep the shot's events for identification."""
+    if stack is None or not loaded:
+        return
+    stack.quantity -= 1
+    shots.append(blow)
 
 
 def _party_blow(session, member, target, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
@@ -6981,13 +7102,24 @@ def _flame_context(session, weapon, context: AttackContext) -> AttackContext:
 
 
 def _after_party_attack(
-    session, member, weapon, blows: list[list[Event]], *, missile: bool, fired: list[str] | None = None
+    session,
+    member,
+    weapon,
+    blows: list[list[Event]],
+    *,
+    missile: bool,
+    fired: list[str] | None = None,
+    ammunition: MagicItemInstance | None = None,
+    shots: Sequence[list[Event]] = (),
 ) -> list[Event]:
     """What a party member's weapon attack does once its swings are done.
 
     `blows` contains the events of each swing, as `_party_blow` returned them. The first attack roll with an
     enchanted weapon identifies it and reveals a curse, which sticks (see the adaptations register), so a weapon whose
-    every swing only destroyed a mirror image stays unidentified. A shot with a reload-quality weapon joins `fired`.
+    every swing only destroyed a mirror image stays unidentified. The enchanted ammunition the attack named is
+    identified the same way by the first attack roll of a shot that fired it, whose events are in `shots`. A stack
+    whose last unit the attack fired leaves the member's inventory, after it's identified. A shot with a
+    reload-quality weapon joins `fired`.
     The attack ends the member's invisibility, as the Invisibility page says: "If the subject attacks or casts a
     spell, the invisibility is broken".
     """
@@ -6997,6 +7129,12 @@ def _after_party_attack(
         from osrlib.crawl import _magic_items
 
         events.extend(_magic_items._identify_item_events(session, member, weapon))
+    if ammunition is not None and any(isinstance(event, AttackRolledEvent) for shot in shots for event in shot):
+        from osrlib.crawl import _magic_items
+
+        events.extend(_magic_items._identify_item_events(session, member, ammunition))
+    if ammunition is not None and ammunition.quantity < 1 and member.inventory.magic_item(ammunition.instance_id):
+        _party_members._remove_instance(member, ammunition)
     if missile and weapon is not None and fired is not None:
         facet = _declaration_facet(weapon)
         if WeaponQuality.RELOAD in getattr(facet, "qualities", ()):

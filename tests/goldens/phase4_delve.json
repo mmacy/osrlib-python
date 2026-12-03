@@ -331,6 +331,7 @@
       "declarations": [
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -346,6 +347,7 @@
         },
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -361,6 +363,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -376,6 +379,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -391,6 +395,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -412,6 +417,7 @@
       "declarations": [
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -427,6 +433,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -442,6 +449,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -457,6 +465,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -472,6 +481,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -493,6 +503,7 @@
       "declarations": [
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -508,6 +519,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -523,6 +535,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -538,6 +551,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -553,6 +567,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -595,6 +610,7 @@
       "declarations": [
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -610,6 +626,7 @@
         },
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -625,6 +642,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -640,6 +658,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -655,6 +674,7 @@
         },
         {
           "action": "cast",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -726,6 +746,7 @@
       "declarations": [
         {
           "action": "cast",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -743,6 +764,7 @@
         },
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -758,6 +780,7 @@
         },
         {
           "action": "hold",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -773,6 +796,7 @@
         },
         {
           "action": "hold",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -788,6 +812,7 @@
         },
         {
           "action": "turn_undead",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -809,6 +834,7 @@
       "declarations": [
         {
           "action": "cast",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -826,6 +852,7 @@
         },
         {
           "action": "attack",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -841,6 +868,7 @@
         },
         {
           "action": "hold",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -856,6 +884,7 @@
         },
         {
           "action": "hold",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -871,6 +900,7 @@
         },
         {
           "action": "cast",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -894,6 +924,7 @@
       "declarations": [
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -909,6 +940,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -924,6 +956,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -939,6 +972,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -954,6 +988,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -975,6 +1010,7 @@
       "declarations": [
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -990,6 +1026,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -1005,6 +1042,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -1020,6 +1058,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -1035,6 +1074,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,
@@ -1056,6 +1096,7 @@
       "declarations": [
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0005",
           "gaze_defense": null,
@@ -1071,6 +1112,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0001",
           "gaze_defense": null,
@@ -1086,6 +1128,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0002",
           "gaze_defense": null,
@@ -1101,6 +1144,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0003",
           "gaze_defense": null,
@@ -1116,6 +1160,7 @@
         },
         {
           "action": "move",
+          "ammunition_id": null,
           "back_stab": false,
           "character_id": "character-0004",
           "gaze_defense": null,

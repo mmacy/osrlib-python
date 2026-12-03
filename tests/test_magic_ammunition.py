@@ -8,8 +8,12 @@ combines with a magic arrow's. osrlib's readings, recorded in the adaptations re
 up one unit whether it hits or misses, the last unit removes the stack, and fired ammunition isn't recovered.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
+from crawl_fixtures import build_adventure, build_party
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character
@@ -23,11 +27,28 @@ from osrlib.core.combat import (
     resolve_attack,
     validate_attack,
 )
+from osrlib.core.effects import Condition, EffectDefinition, has_condition
+from osrlib.core.events import AttackRolledEvent, DamageDealtEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.monsters import MONSTER_SPAWN_STREAM, spawn_monster
-from osrlib.core.rng import RngStreams
+from osrlib.core.rng import RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
-from osrlib.data import load_classes, load_equipment, load_monsters
+from osrlib.crawl.battle import BattleCandidate, preview_battle_round
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    EngageBattle,
+    EquipItem,
+    GrantItem,
+    ResolveBattleRound,
+    RollDice,
+    SessionMode,
+    SpawnMonsters,
+)
+from osrlib.crawl.events import ItemIdentifiedEvent
+from osrlib.crawl.session import GameSession
+from osrlib.data import load_classes, load_equipment, load_magic_items, load_monsters
+from osrlib.persistence import load_game, save_game
+from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations
 
 RULES = Ruleset()
 
@@ -174,3 +195,282 @@ class TestTheKernel:
             _fighter(), _monster(), load_equipment().get("long_bow"), context=context, ruleset=RULES, stream=stream
         )
         assert stack.quantity == 3 and not stack.identified
+
+
+# ---------------------------------------------------------------------- a battle in a session
+
+
+def _battle(
+    wielded: tuple[str, ...],
+    carried: tuple[str, ...] = ("arrows_plus_1",),
+    *,
+    template_id: str = "goblin",
+    distance: int = 40,
+    seeds: tuple[int, ...] = tuple(range(40)),
+) -> GameSession:
+    """A battle against two monsters at `distance`, with the fighter wielding `wielded` and carrying `carried`.
+
+    It takes the first seed under which the monsters don't move before the party's first round.
+    """
+    for seed in seeds:
+        session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+        for item_id in wielded:
+            assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+            granted = _stacks(session)
+            held_id = granted[-1].instance_id if item_id in MAGIC_ITEM_IDS else item_id
+            assert session.execute(EquipItem(character_id=FIGHTER, item_id=held_id)).accepted
+        for item_id in carried:
+            assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+        _light_and_enter(session)
+        session.execute(SpawnMonsters(template_id=template_id, count_fixed=2, distance_feet=distance))
+        if session.mode is SessionMode.ENCOUNTER:
+            session.execute(EngageBattle())
+        if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == distance:
+            return session
+    raise AssertionError("no seed gave a battle")
+
+
+MAGIC_ITEM_IDS = frozenset(template.id for template in load_magic_items().items)
+
+
+def _stacks(session: GameSession, member_id: str = FIGHTER) -> list[MagicItemInstance]:
+    return [item for item in session.member(member_id).inventory.items if isinstance(item, MagicItemInstance)]
+
+
+def _shoot(session: GameSession, **fields) -> BattleDeclaration:
+    fields = {"action": "attack", "target_group_id": session.encounter.groups[0].id, **fields}
+    if fields["action"] != "attack":
+        fields["target_group_id"] = None
+    return BattleDeclaration(character_id=FIGHTER, **fields)
+
+
+def _round(session: GameSession, *extra: BattleDeclaration):
+    return session.execute(ResolveBattleRound(declarations=declarations(session, *extra)))
+
+
+def _shots(result) -> list[AttackRolledEvent]:
+    return [event for event in result.events if isinstance(event, AttackRolledEvent) and event.attacker_id == FIGHTER]
+
+
+class TestShootingInABattle:
+    def test_a_round_that_names_no_ammunition_plays_as_before(self):
+        # Carrying a stack changes nothing until a declaration names it.
+        with_stack, without = _battle(("long_bow",)), _battle(("long_bow",), carried=())
+        treasure = with_stack.streams.export_states()[StreamName.TREASURE]
+        results = [_round(session, _shoot(session, weapon_id="long_bow")) for session in (with_stack, without)]
+        assert results[0].events == results[1].events
+        # Only the grant drew from the treasure stream, for the stack's size.
+        states = [session.streams.export_states() for session in (with_stack, without)]
+        assert states[0].pop(StreamName.TREASURE) == treasure
+        assert states[0] == states[1]
+        assert _stacks(with_stack)[0].quantity == 19 and not _stacks(with_stack)[0].identified
+
+    def test_a_shot_takes_the_bonus_spends_a_unit_and_identifies_the_stack(self):
+        plain, enchanted = _battle(("long_bow",)), _battle(("long_bow",))
+        stack = _stacks(enchanted)[0]
+        before = stack.quantity
+        plain_shot = _shots(_round(plain, _shoot(plain, weapon_id="long_bow")))[0]
+        result = _round(enchanted, _shoot(enchanted, weapon_id="long_bow", ammunition_id=stack.instance_id))
+        shot = _shots(result)[0]
+        assert (shot.roll, shot.modifier) == (plain_shot.roll, plain_shot.modifier + 1)
+        assert stack.quantity == before - 1
+        identified = [event for event in result.events if isinstance(event, ItemIdentifiedEvent)]
+        assert [event.instance_id for event in identified] == [stack.instance_id]
+        assert stack.identified
+
+    def test_a_magic_bow_and_magic_arrows_add_their_bonuses(self):
+        session = _battle(("bow_plus_1",), carried=("arrows_plus_2",))
+        bow = session.member(FIGHTER).inventory.wielded[0]
+        arrows = _stacks(session)[0]
+        plain = _battle(("long_bow",), carried=())
+        plain_shot = _shots(_round(plain, _shoot(plain, weapon_id="long_bow")))[0]
+        shot = _shots(_round(session, _shoot(session, weapon_id=bow.instance_id, ammunition_id=arrows.instance_id)))[0]
+        assert shot.modifier == plain_shot.modifier + 3
+
+    def test_the_last_unit_removes_the_stack(self):
+        session = _battle(("long_bow",))
+        stack = _stacks(session)[0]
+        stack.quantity = 1
+        _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert _stacks(session) == []
+        assert session.battle is not None
+        refused = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert [rejection.code for rejection in refused.rejections] == ["battle.declaration.ammunition_not_carried"]
+
+    def test_each_shot_under_haste_spends_a_unit_and_a_spent_stack_leaves_a_plain_shot(self):
+        session = _battle(("long_bow",))
+        session.ledger.attach(
+            EffectDefinition(kind="haste", params={"attacks_multiplier": 2, "movement_multiplier": 2}),
+            FIGHTER,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+        )
+        stack = _stacks(session)[0]
+        stack.quantity = 1
+        shots = _shots(_round(session, _shoot(session, ammunition_id=stack.instance_id)))
+        assert len(shots) == 2
+        assert shots[0].modifier == shots[1].modifier + 1
+        assert _stacks(session) == []
+
+    def test_a_shot_at_a_fallen_creature_spends_a_unit_and_deals_plain_damage(self):
+        """An unidentified arrows +2 stack shot at a body makes no attack roll, so it stays unidentified, and the shot
+        deals what a shot with no ammunition named deals there."""
+        worlds = [_battle(("long_bow",), carried=("arrows_plus_1",)) for _ in range(2)]
+        bodies = []
+        for session in worlds:
+            _stacks(session)[0].template_id = "arrows_plus_2"
+            monster = session.combatant(session.encounter.groups[0].monster_ids[0])
+            for _ in range(10):
+                monster.current_hp = 1
+                _round(session, _shoot(session, weapon_id="long_bow", targets=[monster.id]))
+                if has_condition(monster, Condition.DEAD):
+                    break
+            assert has_condition(monster, Condition.DEAD), "precondition: the goblin fell"
+            bodies.append(monster.id)
+        named, plain = worlds
+        stack = _stacks(named)[0]
+        before = stack.quantity
+        results = [
+            _round(named, _shoot(named, ammunition_id=stack.instance_id, targets=[bodies[0]])),
+            _round(plain, _shoot(plain, targets=[bodies[1]])),
+        ]
+        dealt = [
+            [(event.target_id, event.amount) for event in result.events if isinstance(event, DamageDealtEvent)]
+            for result in results
+        ]
+        assert any(event.code == "battle.fallen.struck" for event in results[0].events), "precondition: a body shot"
+        assert dealt[0] == dealt[1] and dealt[0]
+        assert stack.quantity == before - 1 and not stack.identified
+
+    def test_a_shot_that_only_pops_a_mirror_image_spends_a_unit_and_identifies_nothing(self):
+        session = _battle(("long_bow",))
+        group = session.encounter.groups[0]
+        for monster_id in group.monster_ids:
+            effect, _ = session.ledger.attach(
+                EffectDefinition(kind="mirror_image", params={}),
+                monster_id,
+                clock=session.clock,
+                allocator=session.allocator,
+                registry=session.registry(),
+            )
+            effect.state["images"] = 3
+        stack = _stacks(session)[0]
+        before = stack.quantity
+        result = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert _shots(result) == []
+        assert stack.quantity == before - 1 and not stack.identified
+
+    def test_a_stack_names_its_launcher_when_no_weapon_is_named(self):
+        session = _battle(("long_bow",))
+        stack = _stacks(session)[0]
+        result = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert result.accepted and [shot.attack_name for shot in _shots(result)] == ["Long bow"]
+
+    @pytest.mark.parametrize(
+        ("wielded", "carried", "fields", "code"),
+        [
+            (("long_bow",), ("arrows_plus_1",), {"action": "hold"}, "battle.declaration.ammunition_not_attack"),
+            (
+                ("long_bow",),
+                ("arrows_plus_1",),
+                {"ammunition_id": "magic-item-0099"},
+                "battle.declaration.ammunition_not_carried",
+            ),
+            (("long_bow",), ("potion_of_healing",), {}, "battle.declaration.not_ammunition"),
+            (("crossbow",), ("arrows_plus_1",), {}, "combat.attack.wrong_ammunition"),
+            (("sword",), ("arrows_plus_1",), {}, "combat.attack.no_launcher"),
+            ((), ("arrows_plus_1",), {}, "combat.attack.no_launcher"),
+            (("dagger",), ("arrows_plus_1",), {}, "combat.attack.no_launcher"),
+            (("long_bow",), ("crossbow_bolts_plus_1",), {}, "combat.attack.wrong_ammunition"),
+        ],
+    )
+    def test_a_refusal_costs_nothing(self, wielded, carried, fields, code):
+        # A melee attack is judged in reach of the group, so its ammunition gets `no_launcher`.
+        session = _battle(wielded, carried, distance=5 if code == "combat.attack.no_launcher" else 40)
+        named = _stacks(session)[0].instance_id
+        declaration = _shoot(session, **{"ammunition_id": named, **fields})
+        before = save_game(session)
+        result = _round(session, declaration)
+        assert [rejection.code for rejection in result.rejections] == [code]
+        assert save_game(session) == before
+
+    def test_a_spent_stack_is_refused(self):
+        session = _battle(("long_bow",))
+        stack = _stacks(session)[0]
+        stack.quantity = 0
+        before = save_game(session)
+        result = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert [rejection.code for rejection in result.rejections] == ["combat.attack.ammunition_spent"]
+        assert save_game(session) == before
+
+    def test_the_preview_judges_a_candidate_that_names_a_stack(self):
+        session = _battle(("crossbow",), carried=("arrows_plus_1", "crossbow_bolts_plus_1"))
+        arrows, bolts = sorted(_stacks(session), key=lambda item: item.template_id)
+        group_id = session.encounter.groups[0].id
+        candidates = [
+            BattleCandidate(
+                declaration=BattleDeclaration(character_id=FIGHTER, action="attack", ammunition_id=stack.instance_id),
+                target_field="target_group_id",
+                target_ids=(group_id,),
+            )
+            for stack in (arrows, bolts)
+        ]
+        preview = preview_battle_round(session, declarations(session)[1:], candidates)
+        codes = [
+            [rejection.code for rejection in judgement.rejections.get(group_id, ())] for judgement in preview.candidates
+        ]
+        assert codes == [["combat.attack.wrong_ammunition"], []]
+
+
+class TestUnidentifiedStacks:
+    """An unidentified arrows +1 stack and an arrows +2 stack cost the same and get the same refusals."""
+
+    def _world(self, template_id: str, wielded: tuple[str, ...]) -> GameSession:
+        # Both worlds grant arrows +1, so the grant draws the same, and world B's stack is then made arrows +2.
+        session = _battle(wielded, carried=("arrows_plus_1",), template_id="ogre", distance=60)
+        _stacks(session)[0].template_id = template_id
+        return session
+
+    def test_refusals_and_previews_match(self):
+        for wielded in (("crossbow",), ("sword",)):
+            worlds = [self._world(template_id, wielded) for template_id in ("arrows_plus_1", "arrows_plus_2")]
+            seen = []
+            for session in worlds:
+                stack = _stacks(session)[0]
+                result = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+                seen.append([(rejection.code, rejection.params) for rejection in result.rejections])
+            assert seen[0] == seen[1] and seen[0]
+
+    def test_a_shot_draws_the_same_from_either_stack(self):
+        worlds = [self._world(template_id, ("long_bow",)) for template_id in ("arrows_plus_1", "arrows_plus_2")]
+        for session in worlds:
+            _round(session, _shoot(session, ammunition_id=_stacks(session)[0].instance_id))
+        assert worlds[0].streams.export_states() == worlds[1].streams.export_states()
+        assert _stacks(worlds[0])[0].quantity == _stacks(worlds[1])[0].quantity
+
+
+SAVE_2_19_0 = Path(__file__).parent / "saves" / "magic_arrows_2.19.0.json"
+"""The fighter, exploring by torchlight, wields a long bow and carries a stack of arrows +1, saved by the osrlib 2.19.0
+source. Its embedded long bow and the catalog's arrows under the stack come from before `fired_by` existed."""
+
+
+class TestASave2_19_0:
+    def test_the_stack_fires_after_the_load(self):
+        for seed_offset in range(20):
+            session = load_game(json.loads(SAVE_2_19_0.read_text(encoding="utf-8")))
+            for _ in range(seed_offset):
+                session.execute(RollDice(expression="1d6"))
+            session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40))
+            if session.mode is SessionMode.ENCOUNTER:
+                session.execute(EngageBattle())
+            if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == 40:
+                break
+        else:
+            raise AssertionError("no battle")
+        stack = _stacks(session)[0]
+        before = stack.quantity
+        result = _round(session, _shoot(session, ammunition_id=stack.instance_id))
+        assert result.accepted, result.rejections
+        assert stack.quantity == before - 1 and stack.identified
+        assert [shot.attack_name for shot in _shots(result)] == ["Long bow"]

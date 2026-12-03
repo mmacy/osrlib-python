@@ -2090,6 +2090,18 @@ The Sword +1, Flaming's page says "Bursts into flames, on command. When flaming:
 
 The element and the clauses' flags come from `overrides/magic_items.json`, whose reason quotes the page, and the light from `_MAGIC_ITEM_MECHANICS`. In 2.18.0 the sword had no command, dealt no fire, and had no bonus against any creature ([#556](https://github.com/mmacy/osrlib-python/issues/556)). The sword +1, light's light also stayed on the member who lit it when the sword changed hands. Locked by `test_fire_damage.py`.
 
+### Enchanted arrows and crossbow bolts: both bonuses apply, each shot uses one, and fired ammunition is gone
+
+The magic weapons table rolls "Arrows +1", "Arrows +2", "Crossbow Bolts +1", and "Crossbow Bolts +2" in stacks, such as "Arrows +2 (1d6 arrows)". The SRD says "**Bonus:** Enchanted weapons specify a bonus that is applied to both attack rolls and damage rolls made with the weapon." It doesn't say how a stack is used up, whether fired ammunition can be recovered, or how a magic bow's bonus combines with a magic arrow's. osrlib reads them this way:
+
+- A shot made with a magic bow and magic arrows is made with both weapons, so both bonuses apply. A bow +1 firing arrows +2 adds 3 to the attack roll and 3 to the damage.
+- A shot with enchanted ammunition is a magic weapon's, so it harms a creature that only magic harms, from a mundane bow too.
+- Each shot uses up one unit, whether it hits or misses. A shot that only destroys a *mirror image* uses one too, because the arrow was fired. A shot that fizzles uses none, because it isn't fired.
+- When the last unit is fired, the stack leaves the member's inventory. Fired ammunition isn't recovered.
+- The first attack roll of a shot with the stack identifies it, as "using a weapon in battle" identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it uses a unit without identifying the stack, and an unidentified stack adds nothing to that shot's damage, as an unidentified magic weapon deals the plain weapon's damage there.
+
+A member names a stack for an attack in `BattleDeclaration.ammunition_id`, and the weapon has to be in the `fired_by` of the stack's mundane ammunition (see "Which weapon fires which ammunition"). Locked by `test_magic_ammunition.py`.
+
 ### Magic items enter play unidentified, identify on first meaningful use, and curses stick
 
 A magic item shows a generic name until it's identified. An enchanted weapon, piece of ammunition, suit of armour, or shield is named after one unit of the mundane item underneath it, "a {base} with a faint aura", like "an arrow with a faint aura" or "a suit of chainmail with a faint aura", and a suit of enchanted armour whose mundane armour isn't recorded is "a suit of armour with a faint aura". A miscellaneous item is "a curious device". The player view's `item_names`, the `item_names` of the player-visible item events, and `EquipmentDestroyedEvent` name an unidentified item the same way, so a cursed item reads as the item it passes for. An item is identified by any of these:
