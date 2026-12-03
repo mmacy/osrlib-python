@@ -1198,7 +1198,9 @@
       "source": null
     },
     {
+      "caster_id": null,
       "command_type": "evade",
+      "door_spell": null,
       "drop": "none",
       "source": null,
       "spike": false,
@@ -1253,7 +1255,9 @@
       "source": null
     },
     {
+      "caster_id": null,
       "command_type": "evade",
+      "door_spell": null,
       "drop": "none",
       "source": null,
       "spike": false,
@@ -7044,7 +7048,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.19.0",
+    "engine_version": "2.20.0",
     "kind": "party",
     "payload": {
       "characters": [
