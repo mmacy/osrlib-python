@@ -570,6 +570,17 @@ An arcane caster chooses a spell's normal or reversed form when memorizing it, a
 
 Locked by `test_memorization.py` and `test_casting.py::TestCastingPipeline`.
 
+### A scroll's reader chooses the spell's form when reading
+
+The SRD's spell scroll entry says "Reading the script aloud conjures the effect of a specific spell", and nothing about reversing a scroll's spell. osrlib's reading is that the reader chooses the normal or reversed form when reading the scroll, from an arcane scroll or a divine one, as a divine caster chooses "when it is cast". The scroll holds the spell, not a memorized copy, so the arcane rule that the form "must be selected when the spell is memorized" has nothing to apply to.
+
+- `UseItem.reversed` and a battle's `use_item` declaration with `reversed` read the scroll's spell reversed. The targeting, the read's check at the scroll's caster level, and the cast all use the reversed form, so a reversed *remove fear* is judged at *cause fear*'s own 120'. A read that names no mode takes the first mode of the form it reads.
+- A reversed read of a spell with no reverse gets the code a memorized cast of that spell gets for the same mistake: `magic.cast.not_reversible` outside a battle.
+- A reversed read of a scroll the party hasn't identified is answered as any other read of it is: it's accepted and takes the read's round whatever spell the scroll holds, and a spell with no reverse reports `items.scroll.misread` when the read is judged.
+- The session ignores `reversed` for any item other than a spell scroll.
+
+Locked by `test_reversed_scroll_reads.py`.
+
 ### Casting consumes the first matching memorized copy, and touch attacks consume it hit or miss
 
 Casting uses up the first matching memorized copy, the one with the lowest index. A disruption removes a copy the same way ("as if it had been cast").

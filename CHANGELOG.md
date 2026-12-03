@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A party can flee through an open door with `Evade.through` and wedge it shut with `Evade.spike`, and a shut door that is wedged, wizard-locked, or held stops every pursuer, so the party gets away and ends on the cell beyond the door ([#656](https://github.com/mmacy/osrlib-python/pull/656)).
+- [`UseItem.reversed`][osrlib.crawl.commands.UseItem.reversed] reads a scroll's spell in its reversed form outside a battle, and a battle's `use_item` declaration with `reversed` now targets, checks, and casts the reversed form ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ### Changed
 

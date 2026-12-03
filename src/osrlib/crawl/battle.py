@@ -3640,6 +3640,8 @@ def _one_target_per_missile(session, candidate: BattleCandidate, member) -> bool
     isn't one, and its entries keep every rejection. The answer reads the usage alone, never a missile count, so
     the call costs the same whatever the count is. It reads state and takes no draw.
     """
+    from osrlib.crawl import _magic_items
+
     declaration = candidate.declaration
     if candidate.target_field != "targets":
         return False
@@ -3653,7 +3655,6 @@ def _one_target_per_missile(session, candidate: BattleCandidate, member) -> bool
         spell_id = spell_id or (remaining[0] if remaining else None)
         if spell_id not in remaining:
             return False
-        reversed_ = False
     elif declaration.action != "cast":
         return False
     if spell_id is None:
@@ -3661,7 +3662,7 @@ def _one_target_per_missile(session, candidate: BattleCandidate, member) -> bool
     try:
         spell = session.effective_spells.get(spell_id)
         if reads_scroll:
-            mode_key = mode_key or spell.modes[0].key
+            mode_key = mode_key or _magic_items._first_scroll_mode(spell, reversed=reversed_)
         if mode_key is None:
             return False
         mode = spell.mode(mode_key, reversed=reversed_)
@@ -5138,7 +5139,7 @@ def _validate_magic_item_declaration(
         spell = _magic_items._scroll_spell(session, spell_id)
         if spell is None:
             return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})]
-        mode = declaration.spell_mode or spell.modes[0].key
+        mode = declaration.spell_mode or _magic_items._first_scroll_mode(spell, reversed=declaration.reversed)
         targets, distance, rejections = _cast_targets(
             session, declaration.model_copy(update={"spell_id": spell_id, "spell_mode": mode}), spell, placement
         )
@@ -5152,6 +5153,7 @@ def _validate_magic_item_declaration(
             member,
             spell,
             mode,
+            reversed=declaration.reversed,
             targets=targets,
             context=CastContext(in_combat=True, distance_feet=distance),
             ledger=session.ledger,
@@ -5577,7 +5579,7 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         # casts. Neither the catalog nor the built-in classes change in a session, so nothing reaches here. A read
         # that did would spend nothing.
         return []
-    mode = declaration.spell_mode or spell.modes[0].key
+    mode = declaration.spell_mode or _magic_items._first_scroll_mode(spell, reversed=declaration.reversed)
     # The declaration is judged again, with the checks it passed at the top of the round,
     # because the phases before this one can change what those checks read (see the
     # adaptations register). The scroll is spent afterwards either way: the reader read it.
@@ -5618,6 +5620,7 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         member,
         spell,
         mode,
+        reversed=declaration.reversed,
         targets=targets,
         context=CastContext(
             in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)

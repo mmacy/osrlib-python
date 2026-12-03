@@ -2356,7 +2356,8 @@ class UseItem(Command):
     the party member who drinks a potion, a creature for a staff of healing's touch, or an
     encounter group for a device that covers an area. When the member reads a scroll with several
     spells on it, choose the spell and its targets with `spell_id`, `mode`, and `targets`. They
-    work like the same fields of [`CastSpell`][osrlib.crawl.commands.CastSpell].
+    work like the same fields of [`CastSpell`][osrlib.crawl.commands.CastSpell]. Set `reversed` to read the
+    spell's reversed form.
 
     A scroll or a staff of healing names as a target only a creature the party can act on now: a
     party member, in any state, or a creature in a group of the open encounter that hasn't fled,
@@ -2431,7 +2432,8 @@ class UseItem(Command):
           isn't a living creature in a group of the open encounter that hasn't fled, or a cell
           reference that doesn't name a cell of the level the party stands on),
           `magic.cast.invisible_target` (an invisible monster or NPC adventurer of the open
-          encounter, while an invisible member is still a target), `magic.cast.unknown_mode`,
+          encounter, while an invisible member is still a target), `magic.cast.not_reversible`,
+          `magic.cast.unknown_mode`,
           `magic.cast.target_count`, `magic.cast.target_must_be_creature`,
           `magic.cast.out_of_range`, `magic.cast.caster_incapacitated`,
           `magic.cast.caster_restrained`, and `magic.cast.anti_magic_shell`.
@@ -2504,8 +2506,15 @@ class UseItem(Command):
     takes them. Leave it `None` for anything that isn't a scroll."""
     mode: str | None = None
     """Which of the read spell's usages to cast, by that usage's
-    [`SpellMode.key`][osrlib.core.spells.SpellMode]. `None` casts the spell's first usage,
+    [`SpellMode.key`][osrlib.core.spells.SpellMode]. `None` casts the first usage of the form the read takes,
     which is right for a spell with one usage."""
+    reversed: bool = False
+    """Read the scroll's spell in its reversed form, like *cause light wounds* off a scroll of *cure light wounds*.
+    The reader chooses the form when reading, from an arcane scroll or a divine one, as a divine caster chooses when
+    casting. An identified scroll's spell with no reversed form is refused with `magic.cast.not_reversible`, the code a
+    memorized cast gets. A read of a scroll the party hasn't identified isn't refused for it: the read reports
+    `items.scroll.misread`, as any read the cast can't take does. The field applies only to a spell scroll, and
+    the session ignores it for any other item, as it does for a battle's `use_item` declaration."""
     targets: tuple[str, ...] = ()
     """The read spell's targets, named as in
     [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets]. During an encounter, a target
@@ -3458,8 +3467,9 @@ class BattleDeclaration(_Model):
       touch another member with a staff of healing, name that member as the one id in
       `targets`. The two members have to reach each other once the round's moves are made. It's
       the action of the member who carries the item, and the potion's effect lands on the
-      drinker. A scroll read uses `spell_id`, `spell_mode`, and `targets`, or `target_group_id`
-      for a group-targeted spell, on the same terms as a `cast`.
+      drinker. A scroll read uses `spell_id`, `spell_mode`, `reversed`, and `targets`, or `target_group_id`
+      for a group-targeted spell, on the same terms as a `cast`, except that the reader chooses the reversed form
+      when reading, from an arcane scroll or a divine one. The session ignores `reversed` for any other item.
     - `give_item` uses `item_id` and `targets`. The member hands one item, or one unit of a
       stack, to the member named as the one id in `targets`. It's the giver's action for the
       round, and it resolves in the party's magic phase with the round's other item uses. The
@@ -3669,7 +3679,8 @@ class BattleDeclaration(_Model):
     reversed: bool = False
     """Cast the reversed form of the spell, on the same terms as
     [`CastSpell.reversed`][osrlib.crawl.commands.CastSpell.reversed]: an arcane caster needs a
-    reversed copy memorized, and a divine caster chooses the form here."""
+    reversed copy memorized, and a divine caster chooses the form here. A `use_item` that reads a spell scroll
+    reads its spell reversed, on the terms of [`UseItem.reversed`][osrlib.crawl.commands.UseItem.reversed]."""
     targets: tuple[str, ...] = ()
     """The spell or scroll's targets: party member ids from
     [`PlayerView.party`][osrlib.crawl.views.PlayerView.party], enemy ids from
