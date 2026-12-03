@@ -4005,23 +4005,23 @@ def _resolve_damage(
             if passed and save.on_save == "negates":
                 continue
         result = roll(_damage_dice(params, caster.level), stream)
-        amount = result.total
-        if passed and save is not None and save.on_save == "half":
-            amount //= 2  # integer division, so a halved total rounds down
-        if amount < 1:
+        if result.total < 1:
             continue
-        state.events.extend(
-            deal_damage(
-                target,
-                amount,
-                source=source,
-                attacker_id=caster_id,
-                rolls=result.rolls,
-                clock=clock,
-                ruleset=ruleset,
-                stream=stream,
-            )
+        # A made save for half passes the whole roll, so a reduction per die comes off each die before the halving.
+        dealt = deal_damage(
+            target,
+            result.total,
+            source=source,
+            attacker_id=caster_id,
+            rolls=result.rolls,
+            clock=clock,
+            ruleset=ruleset,
+            stream=stream,
+            halved_by_save=passed and save is not None and save.on_save == "half",
         )
+        if not dealt:
+            continue  # the half came to 0
+        state.events.extend(dealt)
         state.affect(target)
 
 

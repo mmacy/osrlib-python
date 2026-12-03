@@ -9,12 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns the path and model of each field in an adventure document that the models don't define, such as a misspelled one, so an authoring tool can warn the author before a save. Loading the document doesn't change. ([#675](https://github.com/mmacy/osrlib-python/pull/675))
+- [`deal_damage`][osrlib.core.combat.deal_damage] takes a new `halved_by_save` argument. Pass the whole roll with it set when a save halves the damage, and the function halves the total after any reduction per die ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ### Fixed
 
 - The message for `exploration.trap.found` says "beyond the east side" instead of "beyond the east door" for a found room trap, because the side can be open and the event doesn't say whether it has a door ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
+- A reduction per damage die, from *resist fire*, *resist cold*, the ring of fire resistance, or the potion of fire resistance, now takes its point off each die and leaves each die at least 1. It used to take the points off the total, so a target that rolled some 1s took less damage than the rule gives. Against damage that a save halves, the reduction comes off each die before the halving ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ## [2.20.0] - 2026-12-02
 

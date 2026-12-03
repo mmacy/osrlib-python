@@ -799,21 +799,19 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
                 keys=("magic",), element=effect_spec.element, magical=True, kind="device", destructive=True
             )
             result = roll(str(effect_spec.damage_dice), stream)
-            amount = result.total
-            if save is not None and save.passed:
-                amount //= 2
-            if amount < 1:
+            if result.total < 1:
                 continue
             events.extend(
                 deal_damage(
                     target,
-                    amount,
+                    result.total,
                     source=source,
                     attacker_id=member.id,
                     rolls=result.rolls,
                     clock=session.clock,
                     ruleset=session.ruleset,
                     stream=stream,
+                    halved_by_save=save is not None and save.passed,
                 )
             )
         else:

@@ -2058,6 +2058,7 @@ def deal_damage(
     clock: GameClock | None = None,
     ruleset: Ruleset | None = None,
     stream: RngStream | None = None,
+    halved_by_save: bool = False,
 ) -> list[Event]:
     """Apply damage to a creature: its reductions, its hit points, and its death.
 
@@ -2075,20 +2076,22 @@ def deal_damage(
 
     It works in this order:
 
-    1. The target's reductions that divide damage apply, like the wraith's half damage
-       from silver and the mummy's half damage from everything. Each one leaves at least
-       1.
-    2. Reductions for the source's element apply, like *resist fire*. Each takes 1 point
+    1. Reductions for the source's element apply, like *resist fire*. Each takes 1 point
        off each die in `rolls` and leaves every die at least 1, so damage with no `rolls`
-       isn't reduced. Then a monster with the `flammable` ability, the wood golem, takes
-       1 extra point for each die in `rolls` when the source's element is fire.
-    3. The hit points come off, stopping at 0. When you pass a `clock`, the function records
+       isn't reduced.
+    2. When `halved_by_save` is true, the amount halves, rounding down. A half that comes
+       to 0 deals no damage, and the function returns no events.
+    3. The target's reductions that divide damage apply, like the wraith's half damage
+       from silver and the mummy's half damage from everything. Each one leaves at least
+       1. Then a monster with the `flammable` ability, the wood golem, takes 1 extra point
+       for each die in `rolls` when the source's element is fire.
+    4. The hit points come off, stopping at 0. When you pass a `clock`, the function records
        the round in a [`MonsterInstance`][osrlib.core.monsters.MonsterInstance]'s
        `last_damaged_round`. A troll's regeneration waits after that round, and a dead
        troll gets back up 2d6 rounds after it.
-    4. Damage that stops the target's regeneration adds to its `nonregen_damage`. The
+    5. Damage that stops the target's regeneration adds to its `nonregen_damage`. The
        paragraph after this list explains it.
-    5. At 0 hit points the target dies, through [`kill`][osrlib.core.effects.kill]. A
+    6. At 0 hit points the target dies, through [`kill`][osrlib.core.effects.kill]. A
        monster that regenerates after death dies for good only when its
        `nonregen_damage` reaches its maximum hit points. Then a destructive source
        destroys what the target carried, through
@@ -2114,8 +2117,8 @@ def deal_damage(
             [`MonsterInstance`][osrlib.core.monsters.MonsterInstance] both satisfy. The function
             changes it in place. Its saving throws are what its magic items save against when a
             destructive source kills it.
-        amount: The damage rolled, before reductions. Zero or more. To give back hit points, call
-            [`apply_healing`][osrlib.core.combat.apply_healing].
+        amount: The damage rolled, before reductions and before any halving for a saving throw. Zero or more. To
+            give back hit points, call [`apply_healing`][osrlib.core.combat.apply_healing].
         source: Where the damage comes from. Which reductions apply, whether the damage counts
             against regeneration, and whether a kill destroys equipment all depend on it.
         attacker_id: The attacker's entity id, for the event. `None` when there's no attacker.
@@ -2127,9 +2130,12 @@ def deal_damage(
         stream: The stream the magic items' saves draw from, which is the stream of
             whatever is resolving the damage. It's needed only when a destructive source
             kills a target that carries magic items and the ruleset has the saves on.
+        halved_by_save: True when the target made a saving throw that halves the damage, as against a *fire ball* or
+            a dragon's breath. Pass the whole `amount` and its `rolls` with it, not a halved total, so that a
+            reduction per die comes off each die before the halving. Leave it false for damage that no save halved.
 
     Returns:
-        The events in order, ready to append to your log: a
+        The events in order, ready to append to your log, or none when a halved amount comes to 0: a
         [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] and a
         [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent], then the
         events of [`kill`][osrlib.core.effects.kill] when the damage kills the target, and
@@ -2163,22 +2169,29 @@ def deal_damage(
     """
     if amount < 0:
         raise ValueError(f"damage can't be negative, got {amount}")
+    # Element-scoped per-die reduction (*resist cold*, *resist fire*, the
+    # fire-resistance ring and potion): "reduced by 1 point per damage die rolled. (Each
+    # die inflicts a minimum of 1 damage.)" A die of 1 loses nothing, so the reduction
+    # takes from each die only what it has above 1. A source that rolled no dice (fixed
+    # damage, a dragon's current-hp breath) has no dice to reduce, because the rule is per
+    # die rolled. Item bonuses join outside the spell caps. The reduction reads the dice
+    # as rolled, so it comes before the save's halving and the dividing reductions.
+    if source.element is not None and rolls:
+        per_die = modifier_total(target, "damage_reduction_per_die", element=source.element)
+        per_die += _item_modifier_total(target, "damage_reduction_per_die", element=source.element)
+        if per_die > 0:
+            taken = sum(min(per_die, max(0, die - 1)) for die in rolls)
+            amount = max(min(amount, len(rolls)), amount - taken)
+    if halved_by_save:
+        amount //= 2  # integer division, so a halved total rounds down
+        if amount < 1:
+            return []
     template = getattr(target, "template", None)
     if template is not None:
         for reduction in template.defenses.reductions:
             keys = {key.value for key in reduction.keys}
             if not keys or any(key in keys for key in source.keys) or (source.element in keys):
                 amount = max(1, amount // reduction.divisor)
-    # Element-scoped per-die reduction (*resist cold*, *resist fire*, the
-    # fire-resistance ring and potion): 1 point per damage die rolled, each die
-    # inflicting a minimum of 1. A source that rolled no dice (fixed damage, a
-    # dragon's current-hp breath) has no dice to reduce, because the rule is per
-    # die rolled. Item bonuses join outside the spell caps.
-    if source.element is not None and rolls:
-        per_die = modifier_total(target, "damage_reduction_per_die", element=source.element)
-        per_die += _item_modifier_total(target, "damage_reduction_per_die", element=source.element)
-        if per_die > 0:
-            amount = max(min(amount, len(rolls)), amount - per_die * len(rolls))
     if source.element == "fire" and rolls and _monster_ability_params(target, "flammable") is not None:
         # The wood golem's "suffers one extra point of damage per die" of fire.
         amount += len(rolls)
@@ -4362,8 +4375,6 @@ def resolve_breath(
         else:
             result = roll(str(damage_spec), stream)
             amount, rolls = result.total, result.rolls
-        if save.passed:
-            amount = amount // 2
         if amount < 1:
             continue
         events.extend(
@@ -4376,6 +4387,7 @@ def resolve_breath(
                 clock=clock,
                 ruleset=ruleset,
                 stream=stream,
+                halved_by_save=save.passed,
             )
         )
     return events

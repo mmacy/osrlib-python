@@ -352,11 +352,23 @@ The Golem page gives the wood golem "Flammable: -2 to saves against fire attacks
 
 - The golem's saving throws against fire, such as a *fire ball*'s or a wand of fire balls', take -2.
 - Each die of fire damage it takes deals 1 point more. A flat bonus isn't a die, so a burning flaming sword deals its 1d8, its +1, and 1 point for the die.
-- A save for half halves the dice's total first, and then the golem takes 1 point for each die rolled, as a reduction per die such as *resist fire* counts the dice after the halving.
+- A save for half halves the damage first, and then the golem takes 1 point for each die rolled. A reduction per die, such as *resist fire*, comes off before the halving, as the entry below says.
 - Damage with no dice, such as a dragon's breath equal to its hit points, has no die to add a point to.
 - The page also says a golem "Can only be harmed by magical attacks". A burning torch and a flask of burning oil aren't magical, so the golem takes none of their damage, and the extra point doesn't change that.
 
 Neither part draws. Locked by `test_flammable.py`.
+
+### A reduction per die comes off each die before a save's halving
+
+The Resist Fire page says fire-based damage "Is reduced by 1 point per damage die rolled. (Each die inflicts a minimum of 1 damage.)" *Resist cold*, the ring of fire resistance, and the potion of fire resistance reduce their element's damage the same way. osrlib reads it this way:
+
+- Each die loses the reduction and keeps at least 1, so a die that rolled 1 loses nothing. A flat bonus on the roll isn't a die and loses nothing.
+- When a save halves the damage, as against a *fire ball*, a breath weapon, or a wand of fire balls, the SRD doesn't say whether the reduction or the halving comes first. A halved total has no dice left to reduce, so osrlib reduces each die first, then halves the total, rounding down.
+- A half that comes to 0 deals no damage, as a halved total below 1 deals none without a reduction.
+- Damage with no dice, such as a dragon's breath equal to its hit points, has no die to reduce.
+- The reductions that divide damage, such as the mummy's half damage, apply after the reduction per die and the halving.
+
+None of it draws. Locked by `test_per_die_reduction.py`.
 
 ### Breath-weapon daily limits are per-monster data
 
