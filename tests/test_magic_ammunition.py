@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+import osrlib.core.npc as npc_module
+import positions_fixtures
 from crawl_fixtures import build_adventure, build_party
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
@@ -29,10 +31,12 @@ from osrlib.core.combat import (
 )
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import AttackRolledEvent, DamageDealtEvent
-from osrlib.core.items import MagicItemInstance
-from osrlib.core.monsters import MONSTER_SPAWN_STREAM, spawn_monster
-from osrlib.core.rng import RngStreams, StreamName
+from osrlib.core.items import ItemInstance, MagicItemInstance
+from osrlib.core.monsters import MONSTER_SPAWN_STREAM, IdAllocator, spawn_monster
+from osrlib.core.npc import NPC_PARTY_STREAM, generate_npc_party
+from osrlib.core.rng import RngStream, RngStreams, StreamName
 from osrlib.core.ruleset import Ruleset
+from osrlib.core.treasure import TREASURE_STREAM
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
@@ -43,6 +47,7 @@ from osrlib.crawl.commands import (
     RollDice,
     SessionMode,
     SpawnMonsters,
+    SpawnNpcParty,
 )
 from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.session import GameSession
@@ -474,3 +479,116 @@ class TestASave2_19_0:
         assert result.accepted, result.rejections
         assert stack.quantity == before - 1 and stack.identified
         assert [shot.attack_name for shot in _shots(result)] == ["Long bow"]
+
+
+# ---------------------------------------------------------------------- NPC adventurers
+
+
+def _expert_party(seed: int, monkeypatch: pytest.MonkeyPatch | None = None, *, drop: bool = False):
+    """An expert NPC party of four from `seed`, its final stream states, and the next id the allocator gives."""
+    if drop:
+        assert monkeypatch is not None
+        monkeypatch.setattr(npc_module, "_fires_ammunition", lambda held, stack: False)
+    npc_stream = RngStream.from_seed_material(seed, NPC_PARTY_STREAM)
+    treasure_stream = RngStream.from_seed_material(seed, TREASURE_STREAM)
+    allocator = IdAllocator()
+    party = generate_npc_party(
+        "expert", count=4, npc_stream=npc_stream, treasure_stream=treasure_stream, allocator=allocator
+    )
+    if drop:
+        monkeypatch.undo()
+    return party, (npc_stream.export_state(), treasure_stream.export_state()), allocator.allocate("magic-item")
+
+
+def _carried_ammunition(member) -> list[str]:
+    return [
+        item.template_id
+        for item in member.inventory.items
+        if isinstance(item, MagicItemInstance) and item.template_id.startswith(("arrows", "crossbow_bolts"))
+    ]
+
+
+class TestNpcGeneration:
+    ELF_ROLLS_ARROWS = 9
+    """An expert party of four in which an elf rolls magic arrows (found by a scan of seeds)."""
+
+    def test_an_elf_keeps_arrows_its_bow_fires_and_the_draws_and_ids_are_unchanged(self, monkeypatch):
+        party, streams, next_id = _expert_party(self.ELF_ROLLS_ARROWS)
+        elves = [member for member in party.members if member.class_id == "elf" and _carried_ammunition(member)]
+        assert len(elves) == 1
+        assert all(not item.identified for item in elves[0].inventory.items if isinstance(item, MagicItemInstance))
+        dropped, dropped_streams, dropped_next_id = _expert_party(self.ELF_ROLLS_ARROWS, monkeypatch, drop=True)
+        assert not any(_carried_ammunition(member) for member in dropped.members)
+        assert (streams, next_id) == (dropped_streams, dropped_next_id)
+
+    @pytest.mark.parametrize(
+        ("seed", "class_id"),
+        [(6, "elf"), (12, "fighter"), (3, "dwarf"), (49, "halfling"), (3, "thief")],
+    )
+    def test_ammunition_with_no_launcher_is_still_dropped(self, seed, class_id):
+        # An elf's long bow doesn't fire crossbow bolts, and no other kit wields a bow or a crossbow.
+        party, _, _ = _expert_party(seed)
+        assert not any(_carried_ammunition(member) for member in party.members if member.class_id == class_id)
+
+
+class TestNpcShots:
+    def _fight(self, carried: bool) -> tuple[GameSession, Character]:
+        """Hild against one NPC who wields a long bow and, when `carried`, carries arrows +1, 40' away."""
+        for seed in range(40):
+            game = positions_fixtures.session(seed, (positions_fixtures.HILD,), light=True)
+            result = game.execute(SpawnNpcParty(party_kind="basic", count_fixed=1, distance_feet=40))
+            (npc,) = game.npcs.values()
+            if not positions_fixtures._opened(game, result, surprised=False, engage=True):
+                continue
+            bow = ItemInstance(template=load_equipment().get("long_bow"))
+            npc.inventory.wielded = [bow]
+            if carried:
+                npc.inventory.items.append(
+                    MagicItemInstance(instance_id="magic-item-0900", template_id="arrows_plus_1", quantity=2)
+                )
+            return game, npc
+        raise AssertionError("no battle")
+
+    def _first_shot(self, game: GameSession, npc) -> AttackRolledEvent:
+        for _ in range(10):
+            hild = game.party.members[0]
+            events = positions_fixtures.play(game, BattleDeclaration(character_id=hild.id, action="hold"))
+            shots = [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == npc.id]
+            if shots:
+                return shots[0]
+        raise AssertionError("the NPC never shot")
+
+    def test_the_npc_fires_the_stack_and_never_identifies_it(self):
+        plain_game, plain_npc = self._fight(carried=False)
+        game, npc = self._fight(carried=True)
+        plain, shot = self._first_shot(plain_game, plain_npc), self._first_shot(game, npc)
+        assert (shot.roll, shot.modifier) == (plain.roll, plain.modifier + 1)
+        assert shot.attack_name == "Long bow"
+        (stack,) = [item for item in npc.inventory.items if isinstance(item, MagicItemInstance)]
+        assert stack.quantity == 1 and not stack.identified
+
+    def test_a_shot_that_only_pops_a_mirror_image_spends_a_unit(self):
+        game, npc = self._fight(carried=True)
+        hild = game.party.members[0]
+        effect, _ = game.ledger.attach(
+            EffectDefinition(kind="mirror_image", params={}),
+            hild.id,
+            clock=game.clock,
+            allocator=game.allocator,
+            registry=game.registry(),
+        )
+        effect.state["images"] = 4
+        (stack,) = [item for item in npc.inventory.items if isinstance(item, MagicItemInstance)]
+        for _ in range(10):
+            events = positions_fixtures.play(game, BattleDeclaration(character_id=hild.id, action="hold"))
+            if effect.state["images"] < 4:
+                break
+        assert effect.state["images"] == 3, "precondition: the NPC's one shot popped an image"
+        assert not [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == npc.id]
+        assert stack.quantity == 1 and not stack.identified
+
+    def test_the_last_unit_leaves_the_npc(self):
+        game, npc = self._fight(carried=True)
+        npc.inventory.items[-1].quantity = 1
+        self._first_shot(game, npc)
+        assert not [item for item in npc.inventory.items if isinstance(item, MagicItemInstance)]

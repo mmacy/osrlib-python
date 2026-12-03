@@ -438,6 +438,7 @@ from osrlib.core.items import (
     _ammunition_base,
     _drains_remaining,
     _enchanted_weapon,
+    _fires_ammunition,
     _goods_name_fields,
     _GoodsNameFields,
     _item_name_fields,
@@ -1303,7 +1304,9 @@ class NpcPartyPolicy:
        group, leaving out invisible members and members beyond the long range of every missile
        weapon the NPC wields. The shot's range band is that member's own distance to the NPC group.
        So the members in front screen the members behind them from arrows as well as from blades.
-       When no member of that row is within long range, the NPC closes instead.
+       When no member of that row is within long range, the NPC closes instead. An NPC that carries enchanted
+       ammunition its weapon fires, such as an elf with arrows +1, shoots it, one unit a shot, until the stack is
+       gone. It never identifies the stack, so the attack event names the plain weapon.
     5. Otherwise, the NPC closes, and attacks in melee in the same round when the group's move
        brings a member within reach. It picks its target at random from the NPC group's front rank,
        the members [`group_front_rank`][osrlib.crawl.battle.group_front_rank] lists, leaving out
@@ -4006,7 +4009,7 @@ def _default_launcher_id(member, stack: MagicItemInstance, distance: int) -> str
     does for an attack that names no ammunition, and the attack's ammunition check refuses the round. The call reads
     state and takes no draw.
     """
-    launchers = [held for held in member.inventory.wielded if _fires(held, stack)]
+    launchers = [held for held in member.inventory.wielded if _fires_ammunition(held, stack)]
     for held in launchers:
         facet = _declaration_facet(held if isinstance(held, MagicItemInstance) else held.template)
         ranges = getattr(facet, "missile_ranges", None)
@@ -4318,13 +4321,6 @@ def _named_ammunition(declaration: BattleDeclaration, member) -> MagicItemInstan
         return None
     stack = member.inventory.magic_item(declaration.ammunition_id)
     return stack if stack is not None and _ammunition_base(stack) is not None else None
-
-
-def _fires(held, stack: MagicItemInstance) -> bool:
-    """Whether a wielded weapon fires an ammunition stack: its mundane weapon is in the stack's `fired_by`."""
-    base = _ammunition_base(stack)
-    weapon = attack_facet(held) if isinstance(held, MagicItemInstance) else held.template
-    return base is not None and isinstance(weapon, WeaponTemplate) and weapon.id in base.fired_by
 
 
 def _stabs_from_hiding(session, declaration: BattleDeclaration, member_id: str) -> bool:
@@ -7133,8 +7129,7 @@ def _after_party_attack(
         from osrlib.crawl import _magic_items
 
         events.extend(_magic_items._identify_item_events(session, member, ammunition))
-    if ammunition is not None and ammunition.quantity < 1 and member.inventory.magic_item(ammunition.instance_id):
-        _party_members._remove_instance(member, ammunition)
+    _drop_spent(member, ammunition)
     if missile and weapon is not None and fired is not None:
         facet = _declaration_facet(weapon)
         if WeaponQuality.RELOAD in getattr(facet, "qualities", ()):
@@ -8478,18 +8473,22 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     distance = _member_distance(session, target.id, group) if missile else MELEE_RANGE_FEET
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None)
     events: list[Event] = []
+    context = AttackContext(
+        distance_feet=distance,
+        defender_retreating=retreating,
+        defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
+    )
+    stack = _npc_ammunition(npc, weapon, context)
+    if stack is not None:
+        context = context.model_copy(update={"ammunition": stack})
     if session.ledger.active_on(getattr(target, "id", ""), "mirror_image"):
         events.extend(
             pop_mirror_image(
                 session.ledger, target.id, registry=session.registry(), clock=session.clock, attacker_id=npc.id
             )
         )
+        _fire_unit(npc, stack)
         return events
-    context = AttackContext(
-        distance_feet=distance,
-        defender_retreating=retreating,
-        defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
-    )
     result = resolve_attack(
         npc,
         target,
@@ -8505,7 +8504,39 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     if isinstance(weapon, MagicItemInstance) and result.attack_roll.hit and not result.absorbed:
         events.extend(_on_hit_drain(session, weapon, target))
     events.extend(_identify_worn_items(session, target))
+    _fire_unit(npc, stack)
     return events
+
+
+def _npc_ammunition(npc, weapon, context: AttackContext) -> MagicItemInstance | None:
+    """The enchanted ammunition an NPC adventurer's shot fires, or None for a plain shot.
+
+    It's the first stack in the NPC's carried items that the shot's weapon fires and that has a unit left, as
+    [`validate_attack`][osrlib.core.combat.validate_attack] judges it at the shot's distance. The choice reads state
+    and takes no draw. An NPC never identifies the stack, because the players never identify an NPC's items.
+    """
+    if weapon is None:
+        return None
+    for item in npc.inventory.items:
+        if not isinstance(item, MagicItemInstance) or _ammunition_base(item) is None:
+            continue
+        if not _ammunition_rejections(npc, weapon, context.model_copy(update={"ammunition": item})):
+            return item
+    return None
+
+
+def _fire_unit(npc, stack: MagicItemInstance | None) -> None:
+    """Take the unit an NPC's shot fired off its stack, and the stack out of its inventory when that was the last."""
+    if stack is None:
+        return
+    stack.quantity -= 1
+    _drop_spent(npc, stack)
+
+
+def _drop_spent(holder, stack: MagicItemInstance | None) -> None:
+    """Take a stack whose last unit was fired out of its holder's inventory."""
+    if stack is not None and stack.quantity < 1 and holder.inventory.magic_item(stack.instance_id) is stack:
+        _party_members._remove_instance(holder, stack)
 
 
 def _masked_npc_attack_names(events, weapon) -> list[Event]:

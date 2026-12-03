@@ -2600,6 +2600,21 @@ def _ammunition_base(instance: MagicItemInstance) -> AmmunitionTemplate | None:
     return base if isinstance(base, AmmunitionTemplate) else None
 
 
+def _fires_ammunition(held: ItemInstance | MagicItemInstance, stack: MagicItemInstance) -> bool:
+    """Whether a wielded weapon fires an enchanted ammunition stack: its mundane weapon is in the stack's `fired_by`."""
+    from osrlib.data import load_equipment
+
+    base = _ammunition_base(stack)
+    if base is None:
+        return False
+    if isinstance(held, MagicItemInstance):
+        weapon_id = held.base_item_id or magic_item_template(held).base_item_id
+        weapon = load_equipment().get(weapon_id) if weapon_id else None
+    else:
+        weapon = held.template
+    return isinstance(weapon, WeaponTemplate) and weapon.id in base.fired_by
+
+
 def magic_item_template(instance: MagicItemInstance) -> MagicItemTemplate:
     """Return the template behind a magic item instance.
 

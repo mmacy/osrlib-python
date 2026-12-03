@@ -27,7 +27,7 @@ from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character
 from osrlib.core.events import AttackRolledEvent
-from osrlib.core.items import ItemInstance, MagicItemInstance
+from osrlib.core.items import ItemInstance, MagicItemInstance, _ammunition_base, _fires_ammunition
 from osrlib.core.monsters import IdAllocator
 from osrlib.core.npc import NPC_PARTY_STREAM, _grant_kit, _item_usable, _take_rolled_item, generate_npc_party
 from osrlib.core.rng import RngStream
@@ -208,7 +208,8 @@ def test_every_rolled_item_the_class_can_use_is_kept(monkeypatch):
     """Across seeds, each item a member rolls is in their inventory exactly once when the class can use it.
 
     An item the class can't use is ignored, as the SRD says, and isn't anywhere in the inventory. So no member owns
-    less than the rolls give them, whatever they wield.
+    less than the rolls give them, whatever they wield. Enchanted ammunition is usable only with a weapon that fires
+    it, so a stack is kept when a weapon the member wields fires it.
     """
     rolled: list[tuple[Character, MagicItemInstance]] = []
     current: dict[str, Character] = {}
@@ -237,7 +238,11 @@ def test_every_rolled_item_the_class_can_use_is_kept(monkeypatch):
     assert any(_name(instance) in ("axe_plus_1", "bow_plus_1") for _, instance in rolled), "precondition"
     for member, instance in rolled:
         places = sum(1 for existing in member.inventory.all_instances() if existing is instance)
-        assert places == (1 if _item_usable(member.definition, instance) else 0), (member.id, _name(instance))
+        if _ammunition_base(instance) is not None:
+            usable = any(_fires_ammunition(held, instance) for held in member.inventory.wielded)
+        else:
+            usable = _item_usable(member.definition, instance)
+        assert places == (1 if usable else 0), (member.id, _name(instance))
 
 
 # ---------------------------------------------------------------------- the battle's choice
