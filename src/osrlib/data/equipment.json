@@ -13,6 +13,10 @@
       "cost_gp": 5,
       "display_name": "arrow",
       "display_name_plural": "arrows",
+      "fired_by": [
+        "short_bow",
+        "long_bow"
+      ],
       "id": "arrows",
       "item_type": "ammunition",
       "lot_size": 20,
@@ -25,6 +29,9 @@
       "cost_gp": 10,
       "display_name": "crossbow bolt",
       "display_name_plural": "crossbow bolts",
+      "fired_by": [
+        "crossbow"
+      ],
       "id": "crossbow_bolts",
       "item_type": "ammunition",
       "lot_size": 30,
@@ -37,6 +44,10 @@
       "cost_gp": 5,
       "display_name": "silver tipped arrow",
       "display_name_plural": "silver tipped arrows",
+      "fired_by": [
+        "short_bow",
+        "long_bow"
+      ],
       "id": "silver_tipped_arrow",
       "item_type": "ammunition",
       "lot_size": 1,
@@ -49,6 +60,9 @@
       "cost_gp": 0,
       "display_name": "sling stone",
       "display_name_plural": "sling stones",
+      "fired_by": [
+        "sling"
+      ],
       "id": "sling_stones",
       "item_type": "ammunition",
       "lot_size": 1,

@@ -780,6 +780,17 @@ class AmmunitionTemplate(_Model):
     """What the ammunition is made of, for monsters that only silver or magic can hurt. See
     [`Material`][osrlib.core.items.Material].
     """
+    fired_by: tuple[str, ...] = ()
+    """The ids of the missile weapons that fire this ammunition, like `("short_bow", "long_bow")` for arrows.
+
+    A magic weapon fires it when the mundane weapon underneath is in this list, so a bow +1, whose base is the long bow,
+    fires arrows. An enchanted stack of this ammunition can be named in a battle attack as
+    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id] only with a weapon in
+    this list. The SRD doesn't say which weapon fires which ammunition, so the compiled values are osrlib's reading of
+    the names: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the crossbow,
+    and sling stones for the sling. A shot reads the list from the built-in catalog's entry for the ammunition
+    under the enchanted stack.
+    """
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
     osrlib doesn't read it during play.

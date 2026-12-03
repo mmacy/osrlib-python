@@ -156,6 +156,10 @@ Locked by `test_items.py::TestWeights`.
 
 Ammunition compiles with a weight of 0. The ammunition table has no weight column, and the SRD says "The listed weight of missile weapons already includes the weight of the ammunition and its container." Locked by `test_srd_data.py::TestEquipmentData`.
 
+### Which weapon fires which ammunition
+
+The SRD's ammunition table lists "Arrows (quiver of 20)", "Crossbow bolts (case of 30)", "Silver tipped arrow (1)", and "Sling stones", and it doesn't say which weapon fires each one. osrlib reads it from the names. Each ammunition template's `fired_by` lists the weapons that fire it: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the crossbow, and sling stones for the sling. A magic weapon fires what its mundane base weapon fires, so a bow +1 fires arrows. Locked by `test_srd_data.py::TestEquipmentData`.
+
 ### Sling stones cost 0, lot size 1
 
 Sling stones cost 0 and are bought one at a time. The table entry for their cost reads `Free`, so osrlib sets the cost to 0 and the purchase lot to 1. Locked by `test_srd_data.py::TestEquipmentData`.
