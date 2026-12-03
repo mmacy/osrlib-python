@@ -33459,7 +33459,7 @@
           "tag": "initiative"
         },
         {
-          "manual": true,
+          "manual": false,
           "name": "Flammable",
           "params": {},
           "prose": "-2 to saves against fire attacks; suffers one extra point of damage per die.",

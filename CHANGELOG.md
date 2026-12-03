@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - When a ghoul's or a thoul's claw paralyses its target, the rest of that routine's attacks now go to another member in reach, as the Ghoul page says. This changes play in every such fight where another member stands in reach. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
 
+### Fixed
+
+- The wood golem now saves at -2 against fire and takes 1 extra point of damage for each die of fire damage, as its Flammable ability says. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
+
 ## [2.19.0] - 2026-11-30
 
 ### Added

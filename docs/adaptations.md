@@ -342,6 +342,18 @@ A torch or burning oil deals fire damage, and holy water deals `holy` damage. Th
 
 In a session, a torch is fire only while it burns. The weapon table lists the torch as a 1d4 melee weapon, the torch's entry says "When lit, casts light in a 30' radius", and the yellow mould's page says "a burning torch does 1d4 damage". Lighting a torch uses up one torch from the member's stack and puts a light effect on the member, so a member's blow with a wielded torch is fire when the member also has a torch burning, and plain 1d4 damage otherwise. That holds for a blow at a living creature and at a body. A burning torch is in its bearer's hand, so a member with a torch burning can swing it when an `attack` names `"torch"`, with no unlit torch left. A torch lit from a stack the member wields stays wielded too: an `attack` that names no weapon swings it as an improvised weapon, after any true weapon, so a member who wields one torch and lights it fights with it. Its light effect records that with the `in_hand` param, which goes with the torch when it's handed over, and the player view shows it as `in_hand` on the torch's entry in `PlayerView.effects`, whose `light_source` is `"torch"`. A torch lit from the pack isn't chosen by default, so a magic-user who carries the party's torch still fights as before unless the declaration names it. When the light runs out, the player sees `exploration.light.expired`, and the member fights with what they still wield, or unarmed. An NPC adventurer never lights a torch, so a torch it wields deals plain 1d4. The attack roll and the damage dice are the same either way, and the attack's `attack_name` stays `"improvised"`. A fire blow counts against a troll's regeneration, sets off its fear of fire, harms a creature that only fire harms, such as an ochre jelly or a black pudding, and is absorbed by a creature immune to fire, such as a hellhound or a flame salamander. In 2.18.0 a blow with a torch at a living creature was never fire, a blow at a body always was, a member who lit their last torch couldn't swing it, and an NPC adventurer's torch was always fire ([#550](https://github.com/mmacy/osrlib-python/issues/550)). Locked by `test_fire_damage.py` and `test_fallen_targets.py`.
 
+### The wood golem's Flammable counts the dice of fire it takes
+
+The Golem page gives the wood golem "Flammable: -2 to saves against fire attacks; suffers one extra point of damage per die." Fire is a damage source or a saving throw whose element is `fire`, the same test a troll's regeneration and its fear of fire make. osrlib reads the rest this way:
+
+- The golem's saving throws against fire, such as a *fire ball*'s or a wand of fire balls', take -2.
+- Each die of fire damage it takes deals 1 point more. A flat bonus isn't a die, so a burning flaming sword deals its 1d8, its +1, and 1 point for the die.
+- A save for half halves the dice's total first, and then the golem takes 1 point for each die rolled, as a reduction per die such as *resist fire* counts the dice after the halving.
+- Damage with no dice, such as a dragon's breath equal to its hit points, has no die to add a point to.
+- The page also says a golem "Can only be harmed by magical attacks". A burning torch and a flask of burning oil aren't magical, so the golem takes none of their damage, and the extra point doesn't change that.
+
+Neither part draws. Locked by `test_flammable.py`.
+
 ### Breath-weapon daily limits are per-monster data
 
 A breath weapon's limit of three uses a day is data on each monster, not a general rule.

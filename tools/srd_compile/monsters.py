@@ -163,6 +163,9 @@ _ABILITY_PARAMS: dict[tuple[str, str | None, str], tuple[str, dict[str, object],
     # level lit by daylight and in the light of the cleric's *continual light*. The goblin king and his bodyguards
     # don't suffer it, and osrlib spawns neither.
     ("Orc.md", None, "Hate the sun"): ("hate_the_sun", {}, False),
+    # "Flammable: -2 to saves against fire attacks; suffers one extra point of damage per die." The saving throw and
+    # the damage step read this ability for a source whose element is fire.
+    ("Golem.md", "Wood Golem", "Flammable"): ("flammable", {}, False),
     ("Goblin.md", None, "Hate the sun"): ("hate_the_sun", {}, False),
     ("Cockatrice.md", None, "Petrification"): ("petrification", {"vector": "touch"}, False),
     ("Medusa.md", None, "Petrification"): ("petrification", {"vector": "gaze"}, False),

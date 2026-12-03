@@ -1986,7 +1986,8 @@ def deal_damage(
        1.
     2. Reductions for the source's element apply, like *resist fire*. Each takes 1 point
        off each die in `rolls` and leaves every die at least 1, so damage with no `rolls`
-       isn't reduced.
+       isn't reduced. Then a monster with the `flammable` ability, the wood golem, takes
+       1 extra point for each die in `rolls` when the source's element is fire.
     3. The hit points come off, stopping at 0. When you pass a `clock`, the function records
        the round in a [`MonsterInstance`][osrlib.core.monsters.MonsterInstance]'s
        `last_damaged_round`. A troll's regeneration waits after that round, and a dead
@@ -2084,6 +2085,9 @@ def deal_damage(
         per_die += _item_modifier_total(target, "damage_reduction_per_die", element=source.element)
         if per_die > 0:
             amount = max(min(amount, len(rolls)), amount - per_die * len(rolls))
+    if source.element == "fire" and rolls and _monster_ability_params(target, "flammable") is not None:
+        # The wood golem's "suffers one extra point of damage per die" of fire.
+        amount += len(rolls)
     events: list[Event] = []
     target_id = _entity_id(target)
     already_dead = has_condition(target, Condition.DEAD)
@@ -3321,6 +3325,8 @@ def saving_throw(
       the largest bonus and the largest penalty count.
     - Bonuses from magic items the target has equipped, like a ring of protection. They
       add on top of the spell bonuses.
+    - A -2 against a fire `element` for a monster with the `flammable` ability, the wood
+      golem.
 
     Pass any other adjustment, like a referee's ruling, in `modifier`. A monster whose
     defenses give it an automatic save against a magical effect of an element, as a red
@@ -3385,6 +3391,8 @@ def saving_throw(
     # Displacer Cloak's category-scoped +2). These are read from the equipped
     # inventory at query time and are exempt from the cumulative caps on spells.
     modifier += _item_modifier_total(target, "save_bonus", element=element, save_category=category.value)
+    if element == "fire" and _monster_ability_params(target, "flammable") is not None:
+        modifier -= 2  # the wood golem's "-2 to saves against fire attacks"
     rolled = stream.randbelow(20) + 1
     passed = rolled + modifier >= required
     event = SavingThrowRolledEvent(
