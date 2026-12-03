@@ -1079,8 +1079,10 @@ class ScriptedPolicy:
       stone is in reach. That's the OSE SRD's "After paralysing a target, ghouls will attack
       others". The monster still picks a paralysed member before a statue.
 
-    The policy picks a target once a round, so a paralysing hit doesn't move the rest of that
-    round's attacks to another target.
+    The policy picks a target once a round. When an attack of the monster's routine leaves its target one these
+    rules pass over, such as a member a ghoul's first claw paralyses, the routine's remaining attacks go to the first
+    other member in marching order whom the rules let the monster pick, with no draw for the pick. When no such member
+    is in reach, they stay on the target.
 
     The monster then picks which of its attack routines to use. It chooses with equal chance among
     the routines whose [`use`][osrlib.core.monsters.AttackRoutine.use] is `PRIMARY` or
@@ -7731,15 +7733,26 @@ def _in_front_rank(session, combatant, group) -> bool:
     return any(member.id == combatant.id for member in _group_front_rank(session, group))
 
 
-def _resolve_melee(session, attacker, target, group, *, retreating: bool, routine: int | None = None) -> list[Event]:
+def _resolve_melee(
+    session,
+    attacker,
+    target,
+    group,
+    *,
+    retreating: bool,
+    routine: int | None = None,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
+) -> list[Event]:
     """Resolve a melee attack by a monster or an NPC adventurer of `group`, the way each one fights.
 
-    An NPC adventurer attacks with its wielded weapon (see `_resolve_npc_attack`) and ignores `routine`. A monster
-    attacks with one of its attack routines (see `_resolve_monster_melee`).
+    An NPC adventurer attacks with its wielded weapon (see `_resolve_npc_attack`) and ignores `routine` and
+    `retarget`. A monster attacks with one of its attack routines (see `_resolve_monster_melee`).
     """
     if getattr(attacker, "definition", None) is not None:
         return _resolve_npc_attack(session, attacker, target, group, missile=False, retreating=retreating)
-    return _resolve_monster_melee(session, attacker, target, group, retreating=retreating, routine=routine)
+    return _resolve_monster_melee(
+        session, attacker, target, group, retreating=retreating, routine=routine, retarget=retarget
+    )
 
 
 class _Ready(NamedTuple):
@@ -7906,16 +7919,9 @@ def _named_or_default_ready(
         return None
     placement = _placement(session)
     if action.kind == "melee":
-        reach = dict.fromkeys([*_reachable_front_rank(group, placement), *(retreat_reach or {}).get(group.id, ())])
-        living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
-        reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
-        if isinstance(actor, MonsterInstance):
-            candidates = _preferred_targets(actor, reachable)
-            passed_over = {member.id for member in reachable} - {member.id for member in candidates}
-            if ready is not None and ready.target.id in passed_over:
-                ready = None  # the policy would turn from this member to another in reach
-        else:
-            candidates = _passing_over_statues(reachable)
+        reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+        if ready is not None and _passed_over(ready.target, reachable, candidates):
+            ready = None  # the policy would turn from this member to another in reach
     else:
         row = [
             member for member in _first_row_seen(session, group, placement) if not has_condition(member, Condition.DEAD)
@@ -7931,6 +7937,71 @@ def _named_or_default_ready(
         if ready is not None:
             return ready
     return None
+
+
+def _melee_candidates(session, group, actor, retreat_reach: Mapping[str, Collection[str]] | None) -> tuple[list, list]:
+    """Return the members a monster's or NPC adventurer's melee can reach, and those a built-in policy would pick.
+
+    The members in reach are the living ones it can see in the group's reach, or in `retreat_reach` for it, that no
+    ward bars it from, less a hiding member whose roll passed (see `_passing_over_hidden`). The policy narrows them
+    for a monster as `ScriptedPolicy` does (`_preferred_targets`) and for an NPC adventurer as `NpcPartyPolicy` does
+    (`_passing_over_statues`). Both lists stay in marching order. The call reads state and takes no draw.
+    """
+    reach = dict.fromkeys(
+        [*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())]
+    )
+    living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
+    reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
+    if isinstance(actor, MonsterInstance):
+        return reachable, _preferred_targets(actor, reachable)
+    return reachable, _passing_over_statues(reachable)
+
+
+def _passed_over(target, reachable: list, candidates: list) -> bool:
+    """Whether the target is in reach and the policy's narrowing of the members in reach leaves it out."""
+    return any(member.id == target.id for member in reachable) and all(member.id != target.id for member in candidates)
+
+
+def _routine_retarget(
+    session,
+    group,
+    action: MonsterAction,
+    target,
+    *,
+    moved: bool,
+    retreat_reach: Mapping[str, Collection[str]] | None,
+    retreating: Collection[str],
+) -> Callable[[Any], tuple[Any, bool] | None]:
+    """Return the check a monster's melee routine makes between its attacks, for where the next attack goes.
+
+    The check takes the routine's current target. When an attack of the routine has just left that target one the
+    built-in policy would pass over at the start of a round (see `_preferred_targets`), such as a member a ghoul has
+    paralysed or a member turned to stone, the check returns the member the routine's next attack goes to and whether
+    that member is exposed by a retreat. That member is the one `_named_or_default_ready` gives, the first other
+    member in marching order whom the policy would let the monster pick, so one rule decides where a hasted monster's
+    second routine and a routine's later attacks go. The Ghoul page says: "After paralysing a target, ghouls will
+    attack others". Otherwise the check returns None and the attacks stay where they are, as they do when no other
+    member is in reach. A target the policy already passed over when the routine began, which a policy of your own
+    can name, keeps the routine's attacks. The check reads state and takes no draw.
+    """
+    actor = session.combatant(action.monster_id)
+    reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+    passed_at_start = {target.id} if _passed_over(target, reachable, candidates) else set()
+
+    def turn(current) -> tuple[Any, bool] | None:
+        if current.id in passed_at_start:
+            return None
+        reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+        if not _passed_over(current, reachable, candidates):
+            return None
+        named = action.model_copy(update={"target_id": current.id})
+        ready = _named_or_default_ready(session, group, named, moved=moved, retreat_reach=retreat_reach)
+        if ready is None or ready.target.id == current.id:
+            return None
+        _stop_hiding(session, ready.target.id)
+        return ready.target, ready.target.id in retreating
+
+    return turn
 
 
 def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
@@ -8134,9 +8205,26 @@ def _monster_block(
                     if action.kind == "melee":
                         if actor.id not in state_fought:
                             state_fought.append(actor.id)
+                        retarget = None
+                        if isinstance(actor, MonsterInstance):
+                            retarget = _routine_retarget(
+                                session,
+                                group,
+                                action,
+                                ready.target,
+                                moved=moved,
+                                retreat_reach=retreat_reach,
+                                retreating=retreating,
+                            )
                         events.extend(
                             _resolve_melee(
-                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                                session,
+                                actor,
+                                ready.target,
+                                group,
+                                retreating=exposed,
+                                routine=action.routine,
+                                retarget=retarget,
                             )
                         )
                     elif action.kind == "shoot":
@@ -9060,20 +9148,35 @@ weapon. The referee handles any other gaze or breath.
 
 
 def _resolve_monster_melee(
-    session, monster, target, group, *, retreating: bool, routine: int | None = None
+    session,
+    monster,
+    target,
+    group,
+    *,
+    retreating: bool,
+    routine: int | None = None,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
 ) -> list[Event]:
-    """Resolve one of a monster's attack routines against one target at 5', with what each hit does beyond damage.
+    """Resolve one of a monster's attack routines at 5', with what each hit does beyond damage.
 
     `group` is the monster's group, which decides the target's rank-mates for a ring of protection (see
     `_ally_protection_bonus`). `routine` is an index into the template's `attacks`. None resolves the first
     routine, as a confused monster's attack does. An index out of range, negative included, resolves nothing, and
-    so does a `SPECIAL` routine. See `_resolve_routine` for the rest.
+    so does a `SPECIAL` routine. `retarget`, when given, can move the routine's later attacks to another member (see
+    `_routine_retarget`). See `_resolve_routine` for the rest.
     """
     chosen = _routine(monster, routine)
     if chosen is None:
         return []
     return _resolve_routine(
-        session, monster, target, group, chosen, distance_feet=MELEE_RANGE_FEET, retreating=retreating
+        session,
+        monster,
+        target,
+        group,
+        chosen,
+        distance_feet=MELEE_RANGE_FEET,
+        retreating=retreating,
+        retarget=retarget,
     )
 
 
@@ -9090,23 +9193,39 @@ def _resolve_monster_shot(session, monster, target, group, *, retreating: bool, 
 
 
 def _resolve_routine(
-    session, monster, target, group, chosen: AttackRoutine, *, distance_feet: int, retreating: bool
+    session,
+    monster,
+    target,
+    group,
+    chosen: AttackRoutine,
+    *,
+    distance_feet: int,
+    retreating: bool,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
 ) -> list[Event]:
-    """Resolve each attack of one routine against one target at `distance_feet`, with what each hit does.
+    """Resolve each attack of one routine at `distance_feet`, with what each hit does.
 
-    An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile,
-    so it takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one
-    with `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack
-    with a `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no
-    more once the supply is out. The attacks stop when the target dies.
+    The attacks go to `target`. When `retarget` is given, the routine asks it before each attack after the first, and
+    the attack and the ones after it go to the member it returns (see `_routine_retarget`). An attack in
+    `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile, so it takes
+    no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
+    `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a
+    `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no more
+    once the supply is out. The attacks stop when their target dies.
     """
     events: list[Event] = []
+    first = True
     for attack in chosen.attacks:
         if attack.name in _UNROLLED_ATTACK_NAMES:
             continue
         for _ in range(attack.count):
             if has_condition(target, Condition.DEAD):
                 return events
+            if retarget is not None and not first:
+                turned = retarget(target)
+                if turned is not None:
+                    target, retreating = turned
+            first = False
             if attack.supply is not None:
                 left = _missiles_left(monster, session.clock.days)
                 if left is None or left < 1:

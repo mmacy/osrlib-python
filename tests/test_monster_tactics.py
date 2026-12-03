@@ -10,7 +10,9 @@ poison, or be blinded for good. The SRD's combat rules say "A blind character is
 attack others", and the same of thouls. Their `paralysis` ability carries the param `attacks_others`, and the default
 policy, `ScriptedPolicy`, reads that param, not the monster's id. A monster with it picks a target that isn't
 paralysed while one is in reach, and picks a paralysed member only when no other target is left. The policy picks a
-target once a round, so the attacks left in the round's routine after a paralysing hit stay on that target.
+target once a round, and the session applies the same choice between the attacks of one routine: once a claw paralyses
+its target, the routine's remaining attacks go to the first other member in marching order whom the monster could
+pick, with no draw. When no such member is in reach, they stay on the paralysed one.
 
 **Statues.** A member turned to stone is out of the fight. This is a judgement, not SRD text, and the adaptations
 register records it. Under `ScriptedPolicy`, no monster picks a petrified member while another target is in reach. A
@@ -473,21 +475,97 @@ class TestGhoulsAttackOthers:
         assert {event.defender_id for event in after} == {brakk.id}
 
     @pytest.mark.parametrize("template_id", PARALYSERS_THAT_ATTACK_OTHERS)
-    def test_its_routine_stays_on_one_target_within_a_round(self, template_id):
-        """A guard: the policy picks a target once a round, so a paralysing hit doesn't move the rest of the routine."""
+    def test_its_routine_turns_from_the_member_it_paralyses_within_a_round(self, template_id):
+        """A claw that paralyses Hild sends the routine's remaining attacks to Brakk, in the same round."""
         game = _battle(template_id)
-        for member in game.party.members:
-            _force_saves(game, member, ALWAYS_FAIL)
+        hild, brakk = game.party.members
+        _force_saves(game, hild, ALWAYS_FAIL)
+        _force_saves(game, brakk, ALWAYS_PASS)
+        game.action_policies[_group_id(game)] = _ClawAtFirst(hild.id)
         monster_id = _monster_id(game)
 
-        multi_attack_rounds = 0
-        for _ in range(12):
-            if all(incapacitated(member) for member in game.party.members):
-                break
+        for _ in range(40):
             rolled = _rolls(_play(game), monster_id)
-            assert len({event.defender_id for event in rolled}) <= 1
-            multi_attack_rounds += len(rolled) > 1
-        assert multi_attack_rounds, "precondition: the monster made more than one attack in some round"
+            if not has_condition(hild, Condition.PARALYSED):
+                continue
+            paralysing = next(
+                index
+                for index, event in enumerate(rolled)
+                if event.defender_id == hild.id and event.code in HIT_CODES and event.attack_name == "claw"
+            )
+            if paralysing < len(rolled) - 1:
+                break
+            _release(game, hild, Condition.PARALYSED)  # the routine's last attack paralysed Hild, so try another round
+        else:
+            pytest.fail("precondition: a claw before the routine's last attack paralysed Hild within 40 rounds")
+
+        defenders = [event.defender_id for event in rolled]
+        assert defenders[: paralysing + 1] == [hild.id] * (paralysing + 1)
+        assert defenders[paralysing + 1 :] == [brakk.id] * (len(rolled) - paralysing - 1)
+
+    @pytest.mark.parametrize("template_id", PARALYSERS_THAT_ATTACK_OTHERS)
+    def test_its_routine_stays_when_no_other_member_is_in_reach(self, template_id):
+        """A guard: a lone member who is paralysed takes every attack of the routine, as the policy's rule has it."""
+        game = _battle(template_id, ("Hild",))
+        hild = game.party.members[0]
+        _force_saves(game, hild, ALWAYS_FAIL)
+        game.action_policies[_group_id(game)] = _ClawAtFirst(hild.id)
+        monster_id = _monster_id(game)
+
+        for _ in range(12):
+            rolled = _rolls(_play(game), monster_id)
+            if has_condition(hild, Condition.PARALYSED):
+                break
+        else:
+            pytest.fail("precondition: a claw paralysed Hild within 12 rounds")
+        claws = sum(attack.count for attack in game.monsters[monster_id].template.attacks[0].attacks)
+        assert [event.defender_id for event in rolled] == [hild.id] * claws
+
+    def test_a_named_target_already_paralysed_keeps_the_routine(self):
+        """A guard: a policy of your own may name a member the default policy would pass over, and the routine stays."""
+        game = _battle("ghoul")
+        hild, brakk = game.party.members
+        _paralyse(game, hild)
+        game.action_policies[_group_id(game)] = _ClawAtFirst(hild.id)
+
+        rolled = _rolls(_play(game), _monster_id(game))
+        assert [event.defender_id for event in rolled] == [hild.id] * 3
+
+    @pytest.mark.parametrize("template_id", OTHER_PARALYSERS)
+    def test_a_paralyser_without_the_clause_keeps_its_routine_on_the_member(self, template_id):
+        """A guard: the carcass crawler's eight tentacles stay on the member they paralyse."""
+        game = _battle(template_id)
+        hild, brakk = game.party.members
+        _force_saves(game, hild, ALWAYS_FAIL)
+        game.action_policies[_group_id(game)] = _ClawAtFirst(hild.id)
+        monster_id = _monster_id(game)
+
+        for _ in range(12):
+            rolled = _rolls(_play(game), monster_id)
+            assert {event.defender_id for event in rolled} <= {hild.id}
+            if has_condition(hild, Condition.PARALYSED):
+                return
+        pytest.fail("precondition: the monster paralysed Hild within 12 rounds")
+
+
+def _release(game: GameSession, member: Character, condition: Condition) -> None:
+    for effect in game.ledger.active_on(member.id):
+        if effect.definition.condition is condition:
+            game.ledger.release(effect.effect_id, game.registry())
+    assert not has_condition(member, condition)
+
+
+class _ClawAtFirst:
+    """The default policy with every melee aimed at one member and the monster's first routine."""
+
+    def __init__(self, member_id: str) -> None:
+        self.member_id = member_id
+
+    def choose(self, session, group, stream):
+        return [
+            MonsterAction(monster_id=monster_id, kind="melee", target_id=self.member_id, routine=0)
+            for monster_id in group.monster_ids
+        ]
 
 
 # ---------------------------------------------------------------------- statues
@@ -554,6 +632,36 @@ class TestStatues:
         assert len(rolled) >= 5, "precondition: the basilisk bit in several rounds"
         assert not has_condition(brakk, Condition.PETRIFIED), "precondition: Brakk is still flesh"
         assert {event.defender_id for event in rolled} == {brakk.id}
+
+    def test_a_routines_later_attack_turns_from_the_member_it_turned_to_stone(self):
+        """A cockatrice given a second beak turns it from the member its first beak petrified.
+
+        No petrifier in the catalog rolls another attack after a petrifying one in the same routine, so the test
+        gives the cockatrice's beak a count of two. The routine follows the same choice as the policy at the start
+        of a round, which passes over a statue for every monster.
+        """
+        game = _battle("cockatrice")
+        hild, brakk = game.party.members
+        _force_saves(game, hild, ALWAYS_FAIL)
+        _force_saves(game, brakk, ALWAYS_PASS)
+        cockatrice = game.monsters[_monster_id(game)]
+        routine = cockatrice.template.attacks[0]
+        beak = routine.attacks[0].model_copy(update={"count": 2})
+        cockatrice.template = cockatrice.template.model_copy(
+            update={"attacks": (routine.model_copy(update={"attacks": (beak,)}), *cockatrice.template.attacks[1:])}
+        )
+        game.action_policies[_group_id(game)] = _ClawAtFirst(hild.id)
+
+        for _ in range(40):
+            rolled = _rolls(_play(game), cockatrice.id)
+            if not has_condition(hild, Condition.PETRIFIED):
+                continue
+            if rolled[0].code in HIT_CODES:
+                break
+            _release(game, hild, Condition.PETRIFIED)  # the second beak petrified Hild, so try another round
+        else:
+            pytest.fail("precondition: a first beak petrified Hild within 40 rounds")
+        assert [event.defender_id for event in rolled] == [hild.id, brakk.id]
 
 
 # ---------------------------------------------------------------------- NPC adventurers
