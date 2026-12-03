@@ -543,7 +543,7 @@ examples = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2" }]
+requires-dist = [{ name = "pydantic", specifier = ">=2.12.2" }]
 
 [package.metadata.requires-dev]
 dev = [

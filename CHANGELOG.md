@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The message for `exploration.trap.found` says "beyond the east side" instead of "beyond the east door" for a found room trap, because the side can be open and the event doesn't say whether it has a door ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
 - A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
+- The package now requires pydantic 2.12.2 or later, where it used to allow any pydantic 2, because with pydantic 2.12.0 on Python 3.14 `import osrlib.crawl.adventure` failed with `NameError: name 'ScoreBand' is not defined`. A CI job now installs the lowest pydantic that `pyproject.toml` allows and runs the model tests against it ([#683](https://github.com/mmacy/osrlib-python/pull/683)).
 
 ## [2.20.0] - 2026-12-02
 

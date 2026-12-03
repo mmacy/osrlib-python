@@ -104,6 +104,42 @@ jobs:
       - name: Test
         run: uv run pytest -n auto --dist worksteal
 
+  # Installs the lowest pydantic that pyproject.toml allows, so the floor can't drift below
+  # what osrlib imports with. The job is scoped like the test job and reads its verdict,
+  # because it runs the same code and reads no prose of its own. uv sync --locked installs
+  # the dev tools from uv.lock, uv pip install then swaps pydantic and pydantic-core for the
+  # lowest versions that the floor in pyproject.toml allows, and --no-sync stops uv run from
+  # restoring the locked versions. uv.lock stays as committed. ubuntu alone: the floor does
+  # not depend on the platform.
+  lowest-direct:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run_test != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Install the lowest allowed pydantic
+        run: >
+          uv pip install --resolution lowest-direct
+          --reinstall-package pydantic --reinstall-package pydantic-core -e .
+
+      - name: Import the package
+        run: >
+          uv run --no-sync python -c
+          "import pydantic, osrlib, osrlib.crawl.adventure, osrlib.crawl.session; print(pydantic.VERSION)"
+
+      - name: Test the models
+        run: >
+          uv run --no-sync pytest -n auto --dist worksteal
+          tests/test_documents.py tests/test_adventure_party.py tests/test_adventure_items.py
+          tests/test_save_types.py tests/test_session.py
+
   # A docs build is platform-independent, so this job runs on ubuntu only; the
   # pytest matrix above covers both OSes for the examples harness.
   docs:
