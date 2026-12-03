@@ -3128,6 +3128,13 @@ class Evade(Command):
           `treasure` can clear an overload, because it scatters every coin first.
         - `encounter.evade.nothing_to_drop` - no living member has coins (for
           `treasure`) or rations (for `food`) to scatter.
+        - `exploration.door.no_door` - `through` names a side of the party's cell with no door the party
+          knows of.
+        - `encounter.evade.door_shut` - the door that `through` names is shut. The party can't open a door
+          while it flees, so it can run only through a door that stands open.
+        - `exploration.door.wedged` - the door that `through` names is wedged open, so the party can't shut it
+          behind it.
+        - `exploration.door.no_spike` - `spike` is set and no living member carries iron spikes.
 
         [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections] in the
         player view gives the rejections an `Evade` with each `drop` would get now, from the same
@@ -3166,6 +3173,12 @@ class Evade(Command):
         it stepped into the area from, which takes no time and runs no trap or encounter checks.
         A party that came into the area by a stair, a passage, or a slide has no such cell and
         stays where it is. The monsters it ran from are there the next time it walks in.
+
+        With `through`, a [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.closed` comes
+        before the `EvasionEvent`, and the party ends on the cell beyond that door instead, as `through`
+        describes. With `spike`, an [`ItemConsumedEvent`][osrlib.crawl.events.ItemConsumedEvent] for the
+        spike and a `DoorEvent` at `exploration.door.wedged` follow the first round of the chase. A
+        `PursuitEvent` at `encounter.pursuit.blocked` ends a chase that the door stops.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -3179,6 +3192,40 @@ class Evade(Command):
     the party gets away at once, but it has an effect only during a pursuit. When nobody has anything
     of that kind to drop, the session refuses the command with
     `encounter.evade.nothing_to_drop`, and the party doesn't run."""
+    through: Direction | None = None
+    """The side of the party's cell with the door the party runs out through, or `None`, the default, for a
+    flight that names no door. The door must be one the party knows of, and it must stand open, as the door
+    the party came in by usually does. The party runs through it and shuts it behind it.
+
+    During the chase, each round reads the door. The OSE SRD's Monsters and Doors rule says "Monsters that live
+    in the dungeon can usually open doors (even stuck doors), unless they are blocked, magically closed, or
+    wedged shut with spikes." So a door that is shut and wedged, or shut under a *wizard lock*, stops every
+    pursuer, and the chase ends with a [`PursuitEvent`][osrlib.crawl.events.PursuitEvent] at
+    `encounter.pursuit.blocked` and the outcome `"escaped"`. A plain or stuck door costs the pursuers nothing,
+    and they leave it open, as the [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/)
+    says.
+
+    When the party gets away, it ends on the cell beyond the door, facing away from it, and its arrival there
+    runs what a [`MoveParty`][osrlib.crawl.commands.MoveParty] step into that cell runs: the reveal, the area
+    entry, the cell's effects, the area's treasure and trap checks, and the area's own encounter, which can
+    open in the same result. The step costs no time of its own, because the encounter's turn covers it. When
+    the pursuers catch the party, it stays where it is."""
+    spike: bool = False
+    """Whether to wedge the door that `through` names shut with an iron spike. The OSE SRD's Adventuring Gear
+    page says iron spikes "May be used for wedging doors open or shut". The spike comes from the first living
+    member in marching order who carries iron spikes, as with [`WedgeDoor`][osrlib.crawl.commands.WedgeDoor].
+
+    Wedging takes the party the first round of the chase, so it doesn't run in that round, and each pursuer
+    closes by its whole running rate. A pursuer that reaches the party in that round catches it, and the spike
+    isn't used. Otherwise the spike goes in at the end of the round, and the next round's check finds the door
+    wedged shut. When no chase goes on past that first round, because the party got away at once or in that
+    round, no spike is used. Setting it without `through` fails validation when the command is built."""
+
+    @model_validator(mode="after")
+    def _spike_needs_a_door(self) -> Evade:
+        if self.spike and self.through is None:
+            raise ValueError("spike needs through, the door to wedge")
+        return self
 
 
 class EngageBattle(Command):
