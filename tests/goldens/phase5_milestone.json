@@ -1313,6 +1313,7 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "player_effect_id": null,
       "target_dead": true,
       "target_id": "monster-0001",
       "target_petrified": false,
@@ -2230,6 +2231,7 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "player_effect_id": null,
       "target_dead": true,
       "target_id": "npc-0001",
       "target_petrified": false,
@@ -2550,6 +2552,7 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "player_effect_id": null,
       "target_dead": true,
       "target_id": "npc-0002",
       "target_petrified": false,
@@ -3448,6 +3451,7 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "player_effect_id": null,
       "target_dead": true,
       "target_id": "npc-0003",
       "target_petrified": false,
@@ -3624,6 +3628,7 @@
       "condition": "dead",
       "effect_id": null,
       "event_type": "condition_gained",
+      "player_effect_id": null,
       "target_dead": true,
       "target_id": "npc-0004",
       "target_petrified": false,
@@ -4636,7 +4641,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.18.0",
+    "engine_version": "2.19.0",
     "kind": "party",
     "payload": {
       "characters": [

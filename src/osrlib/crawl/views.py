@@ -433,8 +433,18 @@ class MemberView(_Model):
     a `missile_ranges` key only when the rules give the weapon ranges, so on a sword the key is absent rather than
     empty. Every magic staff displays as `"a staff"` and has the staff's `qualities`. Any other item whose display
     name comes from its category, like `"a wand"`, has neither key, because its display name doesn't refer to a
-    weapon. An identified item shows its `name`, its `template_id`, and whether a curse has been revealed. Charges
-    never appear.
+    weapon. Charges never appear.
+
+    An identified item shows its `name` and its `template_id`, and two keys about a curse:
+
+    - `cursed` is `True` for a cursed item, such as a cursed shield -2, and stays `True` after *remove curse* frees
+      the bearer.
+    - `stuck` is `True` while the curse holds the bearer, so the member can't unequip, drop, sell, or give away the
+      item, and the session refuses those commands with `items.curse.stuck`. *Remove curse* sets it to `False`, and
+      so does handing the item on when its bearer leaves the party. The curse can bind the bearer again later, as
+      when a member who wears a freed cursed shield is attacked in a battle, and then `stuck` is `True` again.
+
+    An unidentified item has neither key, because the party doesn't know whether it's cursed.
 
     An identified spell scroll also has a `spells` key, the ids of the spells left on it, in the order that
     [`UseItem`][osrlib.crawl.commands.UseItem] reads them, so the first is the one that a `UseItem` with `spell_id`
@@ -2725,7 +2735,7 @@ class ExplorationCounters(_Model):
 
 
 class RefereeView(_Model):
-    """The referee state in a save, except seeds, random streams, and the player-handle key.
+    """The referee state in a save, except seeds, random streams, the player-handle key, and the player effect ids.
 
     Get one from [`GameSession.view`][osrlib.crawl.session.GameSession.view] with
     `Visibility.REFEREE`, or from [`build_referee_view`][osrlib.crawl.views.build_referee_view]. Use
@@ -2737,12 +2747,14 @@ class RefereeView(_Model):
     `view.monsters[0].current_hp` and `view.flags["key"]` with the types this reference documents, and
     each field's docstring links the model to read next. The fields are the groups
     [`session_state`][osrlib.persistence.session_state] writes, minus the master seed, the RNG stream
-    positions, and the player-handle key, so `view.model_dump(mode="json")` is that save payload
+    positions, the player-handle key, and the player effect ids, so `view.model_dump(mode="json")` is that save payload
     without those keys, plus two fields the save doesn't contain, which the session works out when it
     builds the view: [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
     [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections].
     The seed and stream positions let a player predict every roll to come. The key lets someone reproduce and
-    control the session's opaque feature handles, so the view gives you the handles themselves instead.
+    control the session's opaque feature handles, so the view gives you the handles themselves instead. Each
+    referee event that names an effect has both its effect id and its player id, so the view leaves out
+    [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids].
 
     The view is a snapshot of the moment it was built. The session's mutable state is copied into it,
     so later play leaves the view as it was, and editing what you find on a view changes nothing on
@@ -2918,10 +2930,10 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
     Both fields are rulebook facts about the weapon the display string already includes,
     not facts about the enchantment, and they let you tell a melee declaration from a missile
     one. Without them an enchanted dagger is unclassifiable where a plain dagger is not. An
-    identified item shows its true name, its id, and whether a curse has been revealed, and it
-    shows the weapon facts whenever a weapon underlies it, because the item's true name is
-    already shown. The bonus, the curse, the template id, and the name stay hidden until
-    identified, and charges, sentience, and per-item state never appear at any identification
+    identified item shows its true name, its id, whether it's cursed (`cursed`), and whether the
+    curse holds its bearer now (`stuck`), and it shows the weapon facts whenever a weapon underlies
+    it, because the item's true name is already shown. The bonus, the curse, the template id, and
+    the name stay hidden until identified, and charges, sentience, and per-item state never appear at any identification
     level, because by the rules as written charges are undiscoverable.
     """
     from osrlib.core.combat import attack_facet
@@ -2936,7 +2948,8 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
             "name": template.name,
             "quantity": instance.quantity,
             "identified": True,
-            "cursed": instance.cursed_revealed,
+            "cursed": template.cursed,
+            "stuck": instance.cursed_revealed,
         }
         if _spell_scroll(template):
             payload["spells"] = list(_scroll_spells(instance))

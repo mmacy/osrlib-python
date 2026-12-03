@@ -28,7 +28,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import RefereeView, build_referee_view
 from osrlib.persistence import session_state
 
-WITHHELD = ("master_seed", "rng_streams", "player_handle_key")
+WITHHELD = ("master_seed", "rng_streams", "player_handle_key", "player_effect_ids")
 """The save keys a referee view never contains."""
 
 DERIVED = ("feature_handles", "clear_member_condition_rejections")

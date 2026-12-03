@@ -617,6 +617,20 @@ def _allow(reason: str, *fields: str) -> None:
 
 
 _allow(
+    "an effect id, which the copy replaces with the player id that counts only the effects the players were shown",
+    "ConditionGainedEvent.effect_id",
+    "ConditionRemovedEvent.effect_id",
+    "MagicDispelledEvent.released_effect_ids",
+    "MagicDispelledEvent.surviving_effect_ids",
+)
+_allow(
+    "a player effect id, which the copy moves into the effect id field and empties here",
+    "ConditionGainedEvent.player_effect_id",
+    "ConditionRemovedEvent.player_effect_id",
+    "MagicDispelledEvent.released_player_effect_ids",
+    "MagicDispelledEvent.surviving_player_effect_ids",
+)
+_allow(
     "a session-minted id or a party member's id, never authored",
     "InitiativeRolledEvent.entries.key",
     "InitiativeRolledEvent.order",
@@ -629,9 +643,7 @@ _allow(
     "DamageAbsorbedEvent.attacker_id",
     "SavingThrowRolledEvent.target_id",
     "ConditionGainedEvent.target_id",
-    "ConditionGainedEvent.effect_id",
     "ConditionRemovedEvent.target_id",
-    "ConditionRemovedEvent.effect_id",
     "HealingAppliedEvent.target_id",
     "DeathEvent.target_id",
     "EquipmentDestroyedEvent.target_id",
@@ -654,8 +666,6 @@ _allow(
     "UndeadTurnedEvent.caster_id",
     "UndeadTurnedEvent.affected_ids",
     "MagicDispelledEvent.caster_id",
-    "MagicDispelledEvent.released_effect_ids",
-    "MagicDispelledEvent.surviving_effect_ids",
     "PartyReorderedEvent.order",
     "DoorEvent.character_id",
     "ListenedEvent.character_id",

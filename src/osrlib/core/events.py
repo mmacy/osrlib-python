@@ -660,7 +660,17 @@ class ConditionGainedEvent(Event):
 
     effect_id: str | None = None
     """The id of the effect that gave the condition and takes it away when it ends, or `None` for a condition
-    that doesn't come from an effect. In the core rules, that's `dead`."""
+    that doesn't come from an effect. In the core rules, that's `dead`. In the players' copy from
+    [`player_copy`][osrlib.crawl.events.player_copy], it's the event's `player_effect_id` when the event has one."""
+
+    player_effect_id: str | None = None
+    """The id the players know the effect by, like `player-effect-0001`, or `None` for an event that names no effect
+    or that no session has given a player id.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] sets it on a player-visibility event, from
+    [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids]. The players' copy from
+    [`player_copy`][osrlib.crawl.events.player_copy] has this id in `effect_id` and `None` here, so read `effect_id`
+    in either copy to tie together the events about one effect."""
 
     target_dead: bool = False
     """Whether the creature is dead once it has the condition, so a client doesn't word a body as acting. It's
@@ -705,7 +715,12 @@ class ConditionRemovedEvent(Event):
     """The condition, as a [`Condition`][osrlib.core.effects.Condition] value."""
 
     effect_id: str | None = None
-    """The id of the effect that gave the condition, or `None` for a condition that didn't come from an effect."""
+    """The id of the effect that gave the condition, or `None` for a condition that didn't come from an effect. In
+    the players' copy, it's the event's `player_effect_id` when the event has one."""
+
+    player_effect_id: str | None = None
+    """The id the players know the effect by, or `None`, as
+    [`ConditionGainedEvent.player_effect_id`][osrlib.core.events.ConditionGainedEvent.player_effect_id] describes."""
 
     target_dead: bool = False
     """Whether the creature is dead when it loses the condition, so a client doesn't word a body as acting.
@@ -1716,10 +1731,26 @@ class MagicDispelledEvent(Event):
     """The entity id of the caster of *dispel magic*."""
 
     released_effect_ids: tuple[str, ...] = ()
-    """The ids of the effects the spell ended."""
+    """The ids of the effects the spell ended. In the players' copy from
+    [`player_copy`][osrlib.crawl.events.player_copy], they're the `released_player_effect_ids` when the event has
+    them."""
 
     surviving_effect_ids: tuple[str, ...] = ()
-    """The ids of the dispellable effects that survived their roll."""
+    """The ids of the dispellable effects that survived their roll. In the players' copy, they're the
+    `surviving_player_effect_ids` when the event has them."""
+
+    released_player_effect_ids: tuple[str, ...] = ()
+    """The ids the players know the ended effects by, in the order of `released_effect_ids`, or empty when no session
+    has given them player ids.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] gives each effect in the event a player id, from
+    [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids], because the players see
+    the spell end it or fail to. The players' copy from [`player_copy`][osrlib.crawl.events.player_copy] has these
+    ids in `released_effect_ids` and this field empty."""
+
+    surviving_player_effect_ids: tuple[str, ...] = ()
+    """The ids the players know the surviving effects by, in the order of `surviving_effect_ids`, as
+    `released_player_effect_ids` describes."""
 
 
 KERNEL_EVENT_CLASSES: tuple[type[Event], ...] = (

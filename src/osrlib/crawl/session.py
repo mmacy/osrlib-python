@@ -146,6 +146,7 @@ from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantia
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
+from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
     Adventure,
@@ -867,6 +868,18 @@ class GameSession:
         self.ledger = EffectsLedger()
         """The active effects: spells running, conditions, a torch burning down. Advancing the clock
         advances the ledger, which reports each effect that ticks or expires as an event."""
+        self.player_effect_ids: dict[str, str] = {}
+        """The id the players know each effect by, keyed by the effect's `effect_id`.
+
+        The session gives an effect a player id like `player-effect-0001` the first time a player-visibility event
+        names the effect, and puts it in the event's `player_effect_id`, or in the player id fields of a
+        [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent].
+        [`player_copy`][osrlib.crawl.events.player_copy] sends the players the player id in place of the effect id.
+        The player ids count only the effects the players have been shown, so an effect they never see doesn't change
+        the ids they read. The session drops an entry once its effect has ended and no creature has a condition from
+        it. Saves include the map. When a save has none, [`load_game`][osrlib.persistence.load_game] maps each effect
+        that is running or that a creature has a condition from to its own id, because the players may already have
+        seen that id. The referee view doesn't include the map, because each referee event has both ids."""
         self.clock = GameClock()
         """The game clock. `clock.rounds` is how much time has passed since the session began, in
         rounds. Each turn the party spends exploring a dungeon counts toward its next required rest
@@ -1496,6 +1509,7 @@ class GameSession:
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
         events = battle_module._withhold_unseen(self, events, unseen_before)
+        events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
         # The two lists do different things. `accumulated` is what the listeners are dispatched
         # over: this command's events plus what earlier listeners authored. A
@@ -1523,6 +1537,7 @@ class GameSession:
                     "handle receives in place and return it."
                 )
             self.listener_state[listener.key] = state
+            emitted = _stamp_player_effect_ids(self, emitted)
             # Every event logged by the commands this listener executed while it ran,
             # their events and any deeper listener reactions, each already in the log
             # exactly once and in log order, then the events it authored itself.
@@ -1532,6 +1547,8 @@ class GameSession:
             envelope.extend(emitted)
             accumulated.extend(emitted)
             self.event_log.extend(emitted)
+        # After the listeners, so an event a listener authors about an effect this command ended keeps its player id.
+        _forget_ended_effects(self)
         return CommandResult(accepted=True, events=tuple(envelope))
 
     def _between_rounds(self, events: Sequence[Event], ranks_before: dict) -> list[Event]:

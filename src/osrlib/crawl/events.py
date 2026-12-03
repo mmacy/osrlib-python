@@ -87,8 +87,11 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_v
 
 from osrlib.core.events import (
     KERNEL_EVENT_CLASSES,
+    ConditionGainedEvent,
+    ConditionRemovedEvent,
     Event,
     LevelDrainedEvent,
+    MagicDispelledEvent,
     UndeadTurnedEvent,
     Visibility,
     _classes_by_type,
@@ -4110,6 +4113,20 @@ Each field here contains an authored id, or a value that identifies one, that th
 checks the event catalog for leaks reads this table, so a new field of a player event is either listed here or on that
 test's allowlist."""
 
+_PLAYER_EFFECT_IDS: dict[type[Event], dict[str, str]] = {
+    ConditionGainedEvent: {"effect_id": "player_effect_id"},
+    ConditionRemovedEvent: {"effect_id": "player_effect_id"},
+    MagicDispelledEvent: {
+        "released_effect_ids": "released_player_effect_ids",
+        "surviving_effect_ids": "surviving_player_effect_ids",
+    },
+}
+"""The effect id fields that `player_copy` fills from the event's player id fields, by event class (#612).
+
+Each entry maps a field the players read to the field that holds the players' ids for it. The copy moves the player
+ids into the field the players read and empties the player id field. An event that no session gave player ids keeps
+its effect ids."""
+
 _RECORD_FIELDS = ("event_type", "code", "visibility")
 """The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
 
@@ -4119,6 +4136,19 @@ def _withheld_fields(cls: type) -> dict[str, object] | None:
         if base in _WITHHELD_FROM_PLAYERS:
             return _WITHHELD_FROM_PLAYERS[base]
     return None
+
+
+def _player_effect_ids(event: Event) -> dict[str, object]:
+    """The fields of the players' copy that take the event's player effect ids, or an empty dict when it has none."""
+    for base in type(event).__mro__:
+        if base in _PLAYER_EFFECT_IDS:
+            fields = _PLAYER_EFFECT_IDS[base]
+            sources = {target: getattr(event, source) for target, source in fields.items()}
+            if all(value is None or value == () for value in sources.values()):
+                return {}
+            empty = {source: () if isinstance(sources[target], tuple) else None for target, source in fields.items()}
+            return {**sources, **empty}
+    return {}
 
 
 def _blank(data: dict, path: str, value: object) -> None:
@@ -4164,13 +4194,26 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     - [`LevelDrainedEvent.spawn_consequence`][osrlib.core.events.LevelDrainedEvent.spawn_consequence] is `None`,
       because the undead creature's rules text can name what it is.
 
+    An effect's `effect_id` counts every effect of the session, the ones the players never saw included, so the copy
+    gives the players the id the session gave the effect for them instead:
+
+    - In a [`ConditionGainedEvent`][osrlib.core.events.ConditionGainedEvent] or a
+      [`ConditionRemovedEvent`][osrlib.core.events.ConditionRemovedEvent] that has a `player_effect_id`, `effect_id`
+      is that id, such as `player-effect-0001`, and `player_effect_id` is `None`.
+    - In a [`MagicDispelledEvent`][osrlib.core.events.MagicDispelledEvent] that has player ids,
+      `released_effect_ids` and `surviving_effect_ids` are the `released_player_effect_ids` and
+      `surviving_player_effect_ids`, and those two are empty.
+
+    An event without player ids, such as one from a log that an earlier osrlib wrote, keeps its effect ids. Read
+    `effect_id` in the copy to tie together the events about one effect.
+
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
-    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event of a
-    class with no withheld fields comes back as it is, the same object, since events never change. An event of a
-    class above comes back as a new object, even when its fields are blank already. A player event of a
-    class your own program defined, because its fields are your program's, unless the class subclasses one of the
-    classes above, whose fields the copy blanks as it does theirs.
+    [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event that
+    has neither withheld fields nor player effect ids comes back as it is, the same object, since events never change.
+    An event of a class with withheld fields comes back as a new object, even when its fields are blank already. A
+    player event of a class your own program defined comes back as it is too, because its fields are your program's,
+    unless the class subclasses one of the classes above, whose fields the copy changes as it does theirs.
 
     For an event, the function returns `None` exactly when its `visibility` is
     [`Visibility.REFEREE`][osrlib.core.events.Visibility], so the players get one copy for each player event, in the
@@ -4216,11 +4259,13 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
         if event.visibility is not Visibility.PLAYER:
             return None
         withheld = _withheld_fields(type(event))
-        if withheld is None:
+        player_ids = _player_effect_ids(event)
+        if withheld is None and not player_ids:
             return event
         data = event.model_dump()
-        for path, value in withheld.items():
+        for path, value in (withheld or {}).items():
             _blank(data, path, value)
+        data.update(player_ids)
         return type(event).model_validate(data)
     if isinstance(event, Mapping):
         if event.get("visibility") != Visibility.PLAYER.value:

@@ -45,7 +45,9 @@ def test_an_entangled_member_who_dies_has_the_end_of_the_hold_stated_for_a_body(
     (removed,) = condition_events(ended)
     assert (removed.condition, removed.target_dead, removed.target_petrified) == ("entangled", True, False)
     assert removed.visibility is Visibility.PLAYER
-    assert player_copy(removed) == removed
+    assert player_copy(removed) == removed.model_copy(
+        update={"effect_id": removed.player_effect_id, "player_effect_id": None}
+    ), "the copy gives the players' id for the effect and changes nothing else"
     assert format_message(removed) == f"{WREN}'s body is no longer entangled."
     member = next(view for view in game.view(Visibility.PLAYER).party if view.id == WREN)
     assert "dead" in member.conditions, "the view shows the death the event states"

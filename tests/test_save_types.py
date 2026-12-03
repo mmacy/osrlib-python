@@ -292,7 +292,15 @@ def test_an_older_save_still_migrates_and_loads():
 
 def test_a_save_without_the_blocks_newer_than_schema_version_1_still_loads():
     document = copy.deepcopy(_base("small"))
-    for block in ("fired_triggers", "journal", "quests", "treasure_snapshot_cp", "player_handle_key", "event_log"):
+    for block in (
+        "fired_triggers",
+        "journal",
+        "quests",
+        "treasure_snapshot_cp",
+        "player_handle_key",
+        "player_effect_ids",
+        "event_log",
+    ):
         document["payload"].pop(block, None)
     game = load_game(document)
     game.view(Visibility.PLAYER)

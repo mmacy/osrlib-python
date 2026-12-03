@@ -711,7 +711,8 @@ def _digest(game: GameSession) -> str:
     `group_distance_feet`, and `group_member_ids`, every `PartyLineMovedEvent`, and every `PartyRanksChangedEvent`
     (#439). It leaves out `AttackRolledEvent.missile` when it's false (#492). It leaves out the group events' labels and
     living counts (#562), and the condition events' `target_dead` and `target_petrified` (#541), and
-    `ItemAcquiredEvent.item_quantities` and `GameOverEvent.cause` (#252).
+    `ItemAcquiredEvent.item_quantities` and `GameOverEvent.cause` (#252), and the player effect ids of the condition
+    and dispel events (#612).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -761,6 +762,11 @@ def _digest(game: GameSession) -> str:
         if event["event_type"] in ("condition_gained", "condition_removed"):
             del event["target_dead"]
             del event["target_petrified"]
+            # The players' id for the effect restates the effect id under a second counter and takes no draw (#612).
+            del event["player_effect_id"]
+        if event["event_type"] == "magic_dispelled":
+            del event["released_player_effect_ids"]
+            del event["surviving_player_effect_ids"]
     record = {"events": events, "streams": _streams(game)}
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 
