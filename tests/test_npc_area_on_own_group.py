@@ -11,10 +11,12 @@ names a party member. `NpcPartyPolicy` never picks such a spell, so default play
 import pytest
 
 import positions_fixtures as pf
-from osrlib.core.events import DamageDealtEvent
+from osrlib.core.events import DamageDealtEvent, SpellDisruptedEvent
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.crawl.battle import MonsterAction, _group_front_rank
-from osrlib.crawl.commands import EngageBattle, SessionMode, SpawnNpcParty
+from osrlib.crawl.commands import EngageBattle, SessionMode, SetGroupMorale, SpawnNpcParty
+from osrlib.crawl.events import SpellDeclaredEvent
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_spells
 
@@ -41,10 +43,22 @@ def _memorize(npc, *spell_ids: str) -> None:
     )
 
 
-def _caster_battle(kind: str, class_ids: tuple[str, ...], level: int, *spell_ids: str, distance: int = 20):
-    """A battle at `distance` against an NPC party of `kind` with a caster of `class_ids` and `level` or more."""
-    for seed in pf.SEEDS:
-        game = pf.session(seed, roster=(pf.HILD, pf.OSRIC))
+def _caster_battle(
+    kind: str,
+    class_ids: tuple[str, ...],
+    level: int,
+    *spell_ids: str,
+    distance: int = 20,
+    seeds: range = pf.SEEDS,
+    **session_args,
+):
+    """A battle at `distance` against an NPC party of `kind` with a caster of `class_ids` and `level` or more.
+
+    `session_args` go to `positions_fixtures.session`, with Hild and Osric as the roster unless they name another.
+    """
+    session_args.setdefault("roster", (pf.HILD, pf.OSRIC))
+    for seed in seeds:
+        game = pf.session(seed, **session_args)
         game.execute(SpawnNpcParty(party_kind=kind, distance_feet=distance))
         if game.mode is SessionMode.ENCOUNTER:
             game.execute(EngageBattle())
@@ -62,7 +76,7 @@ def _caster_battle(kind: str, class_ids: tuple[str, ...], level: int, *spell_ids
         game.action_policies[pf.group_id(game)] = Fixed(
             *(MonsterAction(monster_id=npc.id, kind="hold") for npc in others)
         )
-        return game, caster
+        return game, caster, seed
     raise AssertionError(f"precondition: no seed fielded a level {level} caster in a {kind} party")
 
 
@@ -87,7 +101,7 @@ def _living_npcs(game: GameSession) -> set[str]:
 class TestAHelpfulAreaOnTheGroup:
     def test_resist_cold_named_at_the_caster_covers_the_group(self):
         """The issue's case: the ward lands on the NPCs and on no party member."""
-        game, cleric = _caster_battle("basic", ("cleric",), 2, "resist_cold")
+        game, cleric, _ = _caster_battle("basic", ("cleric",), 2, "resist_cold")
 
         _cast(game, cleric, "resist_cold", "resist", cleric.id)
 
@@ -96,7 +110,7 @@ class TestAHelpfulAreaOnTheGroup:
         assert npcs == _living_npcs(game)
 
     def test_named_at_another_npc_of_the_group(self):
-        game, cleric = _caster_battle("basic", ("cleric",), 2, "resist_cold")
+        game, cleric, _ = _caster_battle("basic", ("cleric",), 2, "resist_cold")
         other = next(npc_id for npc_id in game.encounter.groups[0].monster_ids if npc_id != cleric.id)
 
         _cast(game, cleric, "resist_cold", "resist", other)
@@ -105,7 +119,7 @@ class TestAHelpfulAreaOnTheGroup:
         assert members == set() and npcs == _living_npcs(game)
 
     def test_bless_covers_the_group_when_it_is_not_in_melee(self):
-        game, cleric = _caster_battle("expert", ("cleric",), 4, "bless")
+        game, cleric, _ = _caster_battle("expert", ("cleric",), 4, "bless")
 
         _cast(game, cleric, "bless", "battle", cleric.id)
 
@@ -114,7 +128,7 @@ class TestAHelpfulAreaOnTheGroup:
 
     def test_bless_leaves_out_the_npcs_in_melee(self):
         """*Bless* names "Allies ... who are not yet in melee", so with the party 5' away the front rank is left out."""
-        game, cleric = _caster_battle("expert", ("cleric",), 4, "bless", distance=5)
+        game, cleric, _ = _caster_battle("expert", ("cleric",), 4, "bless", distance=5)
         front = {npc.id for npc in _group_front_rank(game, game.encounter.groups[0])}
         assert front and front != _living_npcs(game), "precondition: some NPCs stand behind the front rank"
 
@@ -124,7 +138,7 @@ class TestAHelpfulAreaOnTheGroup:
         assert members == set() and npcs == _living_npcs(game) - front
 
     def test_a_ward_covers_the_group(self):
-        game, cleric = _caster_battle("expert", ("cleric",), 6, "protection_from_evil_10_radius_c")
+        game, cleric, _ = _caster_battle("expert", ("cleric",), 6, "protection_from_evil_10_radius_c")
 
         _cast(game, cleric, "protection_from_evil_10_radius_c", "ward", cleric.id)
 
@@ -135,7 +149,7 @@ class TestAHelpfulAreaOnTheGroup:
 class TestEverythingElseCoversTheParty:
     @pytest.mark.parametrize("named", ["none", "member"])
     def test_resist_cold_that_names_no_npc_covers_the_party(self, named):
-        game, cleric = _caster_battle("basic", ("cleric",), 2, "resist_cold")
+        game, cleric, _ = _caster_battle("basic", ("cleric",), 2, "resist_cold")
         target = None if named == "none" else game.party.members[0].id
 
         _cast(game, cleric, "resist_cold", "resist", target)
@@ -146,10 +160,97 @@ class TestEverythingElseCoversTheParty:
 
     def test_a_harmful_area_named_at_the_caster_covers_the_party(self):
         """A *fire ball* deals damage, so naming the caster doesn't turn it on the group."""
-        game, mage = _caster_battle("expert", ("magic_user", "elf"), 5, "fire_ball")
+        game, mage, _ = _caster_battle("expert", ("magic_user", "elf"), 5, "fire_ball")
 
         events = _cast(game, mage, "fire_ball", "damage", mage.id)
 
         burned = {event.target_id for event in events if isinstance(event, DamageDealtEvent)}
         assert burned & {member.id for member in game.party.members}
         assert not burned & set(game.encounter.groups[0].monster_ids)
+
+
+class TestFriendlyFireMirrorsTheParty:
+    """An area whose page names every creature also covers the members in melee with the group, as on the party side."""
+
+    def test_resist_cold_covers_the_members_in_melee_under_friendly_fire(self):
+        game, cleric, _ = _caster_battle("basic", ("cleric",), 2, "resist_cold", distance=5)
+        assert game.ruleset.aoe_friendly_fire, "precondition: the default ruleset has friendly fire on"
+
+        _cast(game, cleric, "resist_cold", "resist", cleric.id)
+
+        members, npcs = _covered(game, "resist_cold")
+        assert members == {member.id for member in game.party.members}, "both fighters stand 5' from the group"
+        assert npcs == _living_npcs(game)
+
+    def test_without_friendly_fire_it_covers_only_the_npcs(self):
+        ruleset = Ruleset(aoe_friendly_fire=False)
+        game, cleric, _ = _caster_battle("basic", ("cleric",), 2, "resist_cold", distance=5, ruleset=ruleset)
+
+        _cast(game, cleric, "resist_cold", "resist", cleric.id)
+
+        members, npcs = _covered(game, "resist_cold")
+        assert members == set() and npcs == _living_npcs(game)
+
+    def test_a_usage_that_names_allies_covers_only_the_npcs(self):
+        game, cleric, _ = _caster_battle("expert", ("cleric",), 6, "protection_from_evil_10_radius_c", distance=5)
+
+        _cast(game, cleric, "protection_from_evil_10_radius_c", "ward", cleric.id)
+
+        members, npcs = _covered(game, "protection_from_evil_10_radius_c")
+        assert members == set() and npcs == _living_npcs(game)
+
+
+class TestACentreThatDies:
+    def test_the_cast_fizzles_and_spends_the_copy(self):
+        """Wren's *magic missile* kills the NPC at the centre before the cleric's *resist cold* comes up."""
+        seeds = pf.SEEDS
+        while True:
+            game, cleric, seed = _caster_battle(
+                "basic",
+                ("cleric",),
+                2,
+                "resist_cold",
+                seeds=seeds,
+                roster=(pf.HILD, pf.OSRIC, pf.WREN),
+                spells={pf.WREN[0]: ("magic_missile",)},
+            )
+            centre = next(npc_id for npc_id in game.encounter.groups[0].monster_ids if npc_id != cleric.id)
+            game.combatant(centre).current_hp = 1
+            # Morale 12 never breaks, so the group stays to cast after the centre dies.
+            assert game.execute(SetGroupMorale(group_id=pf.group_id(game), score=12)).accepted
+            missile = pf.declare(
+                pf.named(game, pf.WREN[0]), "cast", spell_id="magic_missile", spell_mode="missiles", targets=(centre,)
+            )
+            game.action_policies[pf.group_id(game)].actions.append(
+                MonsterAction(
+                    monster_id=cleric.id,
+                    kind="npc_cast",
+                    target_id=centre,
+                    spell_id="resist_cold",
+                    spell_mode="resist",
+                )
+            )
+            events = pf.play(game, missile)
+            codes = [event.code for event in events]
+            died = next(
+                (
+                    index
+                    for index, event in enumerate(events)
+                    if event.code == "combat.death.died" and getattr(event, "target_id", None) == centre
+                ),
+                None,
+            )
+            declared = [event for event in events if isinstance(event, SpellDeclaredEvent)]
+            if died is not None and any(event.caster_id == cleric.id for event in declared):
+                break
+            assert seed + 1 < pf.SEEDS.stop, "precondition: in some seed the missile killed the centre first"
+            seeds = range(seed + 1, pf.SEEDS.stop)
+
+        fizzles = [
+            (event.code, event.reason)
+            for event in events
+            if isinstance(event, SpellDisruptedEvent) and event.caster_id == cleric.id
+        ]
+        assert fizzles == [("magic.cast.fizzled", "magic.cast.unknown_target")], codes
+        assert not any(cleric.memorized_spells), "the fizzled cast spends the copy"
+        assert _covered(game, "resist_cold") == (set(), set())

@@ -816,7 +816,8 @@ class MonsterAction(_Model):
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
     `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell that helps its
     targets, such as *resist cold* or *bless*, an id that names an NPC of the caster's own group centres the area on
-    the group, so it covers the group's NPCs and no party member. For any other area spell, the session ignores the
+    the group, so it covers the group's NPCs, and under the ruleset's `aoe_friendly_fire` the party members in melee
+    with the group when the spell's page names every creature. For any other area spell, the session ignores the
     field."""
     spell_id: str | None = None
     """The spell to cast, for `"npc_cast"`. The session skips the cast when the NPC has no memorized
@@ -7981,12 +7982,16 @@ def _routine_retarget(
     The check takes the routine's current target. When an attack of the routine has just left that target one the
     built-in policy would pass over at the start of a round (see `_preferred_targets`), such as a member a ghoul has
     paralysed or a member turned to stone, the check returns the member the routine's next attack goes to and whether
-    that member is exposed by a retreat. That member is the one `_named_or_default_ready` gives, the first other
-    member in marching order whom the policy would let the monster pick, so one rule decides where a hasted monster's
-    second routine and a routine's later attacks go. The Ghoul page says: "After paralysing a target, ghouls will
-    attack others". Otherwise the check returns None and the attacks stay where they are, as they do when no other
-    member is in reach. A target the policy already passed over when the routine began, which a policy of your own
-    can name, keeps the routine's attacks. The check reads state and takes no draw.
+    that member is exposed by a retreat. That member is the one `_named_or_default_ready` gives: the first other
+    member in marching order whom the policy would let the monster pick. The Ghoul page says: "After paralysing a
+    target, ghouls will attack others". Otherwise the check returns None and the attacks stay where they are, as they
+    do when no other member is in reach.
+
+    The check turns the attacks only from a target that an attack of this routine has just left passed over. A
+    target the policy would already pass over when the routine began, which a policy of your own can name, keeps the
+    routine's attacks. A hasted monster's second routine is a separate choice: `_named_or_default_ready` makes it at
+    the routine's start, and it turns from a named target that the policy would pass over at that moment, however
+    the target got that way. The check reads state and takes no draw.
     """
     actor = session.combatant(action.monster_id)
     reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
@@ -8381,15 +8386,15 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
 
     An area spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`), and its range is
     checked against the nearest member's distance. An area spell whose `target` is an NPC of the group, which
-    `_npc_cast_ready` allows only for a usage that helps its targets, covers the group's NPCs instead (see
-    `_npc_group_area`), at 0'. That's the mirror of a party member's area spell that names no group, which is centred
-    on the party. A spell with one target is checked against the target member's
-    own distance to the group. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand
-    together on the range track, so a cure spell, which works by touch, reaches any of them. A usage that takes one
-    target per missile, such as *magic missile*'s, lists the target once for each missile the NPC's level gives, with
-    `_missile_count`, the count `validate_cast` asks for. The OSE SRD's Magic Missile page says "Multiple missiles
-    may be directed at a single target", and the NPC aims them all at the member its policy picked. The call reads
-    state and takes no draw.
+    `_npc_cast_ready` allows only for a usage that helps its targets, covers the group's NPCs instead, and under
+    `aoe_friendly_fire` the members in melee with the group (see `_npc_group_area`), at 0'. That's the mirror of a
+    party member's area spell that names no group, which is centred on the party. A spell with one target is checked
+    against the target member's own distance to the group. A spell on one of the group's NPCs is checked at 0',
+    because the NPCs of a group stand together on the range track, so a cure spell, which works by touch, reaches
+    any of them. A usage that takes one target per missile, such as *magic missile*'s, lists the target once for
+    each missile the NPC's level gives, with `_missile_count`, the count `validate_cast` asks for. The OSE SRD's
+    Magic Missile page says "Multiple missiles may be directed at a single target", and the NPC aims them all at the
+    member its policy picked. The call reads state and takes no draw.
     """
     from osrlib.core.spells import _missile_count
 
@@ -8439,18 +8444,34 @@ def _area_helps(mode) -> bool:
 
 
 def _npc_group_area(session, group, mode) -> list:
-    """The NPCs an area spell centred on their own group covers: the group's living NPCs, in the group's order.
+    """The creatures an area spell centred on an NPC adventurer's own group covers: its NPCs, then members in melee.
 
-    The NPCs of a group stand together on the range track, so the area reaches every one of them. A usage with
+    The NPCs of a group stand together on the range track, so the area reaches every living one of them. A usage with
     `excludes_in_melee`, as *bless*'s "Allies ... who are not yet in melee", leaves out the NPCs of the group's front
-    rank while a party member stands within 5' of the group. The call reads state and takes no draw.
+    rank while a party member stands within 5' of the group.
+
+    It's the mirror of an area a party member centres on the party (see `_party_area`). When the usage's
+    `area_scope` is `"all"` and the ruleset's `aoe_friendly_fire` is on, the area also covers the party's front rank
+    toward the group when those members stand within 5' of it (see `_reachable_front_rank`) and 5' is within the
+    area's reach, half its extent. A usage whose page names allies covers only the NPCs. The call reads state and
+    takes no draw.
+
+    Returns:
+        The covered NPCs in the group's order, then the covered members in marching order.
     """
+    placement = _placement(session)
     npcs = list(_living_monsters(session, group))
     params = mode.effect.params if mode.effect is not None else {}
-    if _flag_param(params, "excludes_in_melee") and _reachable_front_rank(group, _placement(session)):
+    in_melee = _reachable_front_rank(group, placement)
+    if _flag_param(params, "excludes_in_melee") and in_melee:
         front = {npc.id for npc in _group_front_rank(session, group)}
         npcs = [npc for npc in npcs if npc.id not in front]
-    return npcs
+    targeting = mode.targeting
+    if _area_scope(mode) != "all" or not session.ruleset.aoe_friendly_fire or targeting is None:
+        return npcs
+    if _area_extent_feet(targeting.shape, targeting.dimensions) // 2 < MELEE_RANGE_FEET:
+        return npcs
+    return [*npcs, *(session.member(member_id) for member_id in in_melee)]
 
 
 def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejection]:
