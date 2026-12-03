@@ -2,9 +2,20 @@
 
 from typing import Any
 
+from osrlib.core._params import _flag_param
 from osrlib.core.combat import incapacitated
 from osrlib.core.effects import Condition, _movement_pct_param, has_condition
-from osrlib.core.items import ItemInstance, ItemTemplate, MagicItemInstance, ValuableInstance, _remove_by_identity
+from osrlib.core.items import (
+    ItemInstance,
+    ItemTemplate,
+    MagicItemInstance,
+    ValuableInstance,
+    _max_load_coins,
+    _movement_bands,
+    _remove_by_identity,
+    tracked_weight_coins,
+)
+from osrlib.core.ruleset import EncumbranceMode
 from osrlib.core.validation import Rejection
 
 
@@ -133,11 +144,72 @@ def _member_movement_rate(session, member) -> int:
     """How far a party member moves in one exploration turn, in feet: their rate for their load, slowed.
 
     It's [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] under the session's ruleset,
-    slowed as `_slowed_rate` says, before any *haste*. The party's exploration and running rates, a member's
-    encounter rate in a battle, an NPC adventurer group's running rate, and the player view's
-    `MemberView.movement_rate_feet` all read this, so they agree.
+    slowed as `_slowed_rate` says, before any *haste*. A member who can't carry heavy items and carries a heavy load
+    (see `_over_heavy_limit`) can't move, so the rate is 0, as it is past the maximum load. The party's exploration
+    and running rates, a member's encounter rate in a battle, an NPC adventurer group's running rate, the check of an
+    `Evade`, and the player view's `MemberView.movement_rate_feet` all read this, so they agree.
     """
+    if _over_heavy_limit(session, member):
+        return 0
     return _slowed_rate(session, member, member.movement_rate(session.ruleset))
+
+
+def _cannot_carry_heavy(session, member) -> bool:
+    """Whether the member is barred from carrying heavy items, as the subject of *raise dead* is.
+
+    The OSE SRD's Raise Dead page says its subject "cannot carry heavy items" until two full weeks of bed rest. It's
+    the `weakened` condition, whatever set it, or an effect with the `cannot_carry_heavy` param, as *raise dead*'s
+    weakness has, so the condition limits the load as it halves the rate (see `_movement_pct`). The call reads the
+    member and the ledger and takes no draw.
+    """
+    return has_condition(member, Condition.WEAKENED) or any(
+        _flag_param(effect.definition.params, "cannot_carry_heavy") for effect in session.ledger.active_on(member.id)
+    )
+
+
+def _heavy_limit_coins(session, member) -> int | None:
+    """The most weight a member who can't carry heavy items carries and still moves under detailed encumbrance.
+
+    osrlib reads "heavy" as a load in the detailed table's heaviest band, "Up to 1,600 coins", so the limit is the top
+    of the band before it, 800 coins, raised as every band is by worn gauntlets of ogre power. None for a member who
+    can carry heavy items, and under the other options, which have no weight bands.
+    """
+    mode = session.ruleset.encumbrance
+    if mode is not EncumbranceMode.DETAILED or not _cannot_carry_heavy(session, member):
+        return None
+    return _movement_bands(member.inventory, mode)[-2][0]
+
+
+def _load_limit_coins(session, member) -> int | None:
+    """The most weight the member can carry and still move, in coins, or None with encumbrance off.
+
+    It's the maximum load, lowered for a member who can't carry heavy items under detailed encumbrance (see
+    `_heavy_limit_coins`). The player view's `EncumbranceView.max_load_coins` and the haul spreader read it.
+    """
+    mode = session.ruleset.encumbrance
+    if mode is EncumbranceMode.NONE:
+        return None
+    limit = _max_load_coins(member.inventory, mode)
+    heavy = _heavy_limit_coins(session, member)
+    return limit if heavy is None else min(limit, heavy)
+
+
+def _over_heavy_limit(session, member) -> bool:
+    """Whether a member who can't carry heavy items carries a heavy load, so can't move.
+
+    The OSE SRD's encumbrance rules measure what a character carries as a load, and "Characters carrying more than
+    this cannot move" is their mechanism, so osrlib reads "cannot carry heavy items" as a lower limit on the load.
+    Under basic encumbrance, a member the referee judges to be "carrying a significant amount of treasure" (the
+    `carrying_treasure` flag) is over it. Under detailed encumbrance, a load past `_heavy_limit_coins` is. With
+    encumbrance off, nothing is. The call reads state and takes no draw.
+    """
+    mode = session.ruleset.encumbrance
+    if mode is EncumbranceMode.NONE or not _cannot_carry_heavy(session, member):
+        return False
+    if mode is EncumbranceMode.BASIC:
+        return member.carrying_treasure
+    limit = _heavy_limit_coins(session, member)
+    return limit is not None and tracked_weight_coins(member.inventory, mode) > limit
 
 
 def _living_member(session, character_id: str) -> Any:

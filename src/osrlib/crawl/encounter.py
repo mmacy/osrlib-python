@@ -1294,10 +1294,15 @@ def _overloaded_after_drop(session, member, drop: str) -> bool:
     """Whether `member` would carry too much to move once an `Evade` with `drop` has scattered its bait.
 
     `_handle_evade` makes the drop before it compares the two sides' rates, so a member whose coins put them over the
-    maximum load can run once `"treasure"` has emptied the purse. The check works on a copy of the member's inventory
-    and changes nothing.
+    maximum load can run once `"treasure"` has emptied the purse. A member who can't carry heavy items is overloaded
+    past their lower limit too (see `_party_members._over_heavy_limit`), as they are for the party's walk. The check
+    works on a copy of the member's inventory and changes nothing.
     """
-    if member.movement_rate(session.ruleset) > 0:
+
+    def overloaded(carrier) -> bool:
+        return carrier.movement_rate(session.ruleset) == 0 or _party_members._over_heavy_limit(session, carrier)
+
+    if not overloaded(member):
         return False
     if drop == "none":
         return True
@@ -1308,7 +1313,7 @@ def _overloaded_after_drop(session, member, drop: str) -> bool:
     elif drop == "food":
         if _party_members._consume_item(after, "rations_standard") is None:
             _party_members._consume_item(after, "rations_iron")
-    return after.movement_rate(session.ruleset) == 0
+    return overloaded(after)
 
 
 def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]]:

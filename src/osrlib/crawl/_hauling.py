@@ -17,7 +17,6 @@ from osrlib.core.items import (
     ItemInstance,
     MagicItemInstance,
     _goods_name_fields,
-    _max_load_coins,
     _remove_by_identity,
     _tracked_weight,
     _treasure_room_coins,
@@ -31,7 +30,7 @@ from osrlib.crawl._arrival import _spring_check
 from osrlib.crawl._feature_handles import _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _cell_ref
-from osrlib.crawl._party_members import _member_able
+from osrlib.crawl._party_members import _load_limit_coins, _member_able
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.commands import TakeTreasure
 from osrlib.crawl.dungeon import DroppedItem, DropPile, _known_trap_state, _learn_trap, _pile_goods, _trap_found
@@ -222,17 +221,18 @@ def _carry_load(member, ruleset) -> int:
     return _tracked_weight(member.inventory, _SPREAD_MODES[ruleset.encumbrance], unidentified_bags=True)
 
 
-def _within_max_load(member, ruleset) -> bool:
+def _within_max_load(session, member) -> bool:
     """Return whether the member is still inside their maximum load.
 
     The maximum load is 1,600 coins, raised under detailed encumbrance by worn gauntlets
-    of ogre power. Always true under the `none` encumbrance mode, which tracks no weight
-    and imposes no cap.
+    of ogre power, and lowered under detailed encumbrance for a member who can't carry heavy
+    items (see `_party_members._load_limit_coins`). Always true under the `none` encumbrance
+    mode, which tracks no weight and imposes no cap.
     """
-    if ruleset.encumbrance is EncumbranceMode.NONE:
+    limit = _load_limit_coins(session, member)
+    if limit is None:
         return True
-    mode = ruleset.encumbrance
-    return _tracked_weight(member.inventory, mode, unidentified_bags=True) <= _max_load_coins(member.inventory, mode)
+    return _tracked_weight(member.inventory, session.ruleset.encumbrance, unidentified_bags=True) <= limit
 
 
 def _can_use(member, instance) -> bool:
@@ -258,7 +258,7 @@ def _can_use(member, instance) -> bool:
     return True
 
 
-def _hand_item(carriers, ruleset, instance, put, take_back):
+def _hand_item(session, carriers, instance, put, take_back):
     """Hand one item to a carrier who can use it, preferring the least loaded.
 
     The two best-effort rules in order: a carrier whose class may use the item wins
@@ -270,8 +270,8 @@ def _hand_item(carriers, ruleset, instance, put, take_back):
     encumbrance rules in one place.
 
     Args:
+        session (osrlib.crawl.session.GameSession): The running session, whose ruleset's encumbrance mode governs.
         carriers: The candidate carriers, in marching order.
-        ruleset: The ruleset whose encumbrance mode governs.
         instance: The item being handed out, for the usability preference.
         put: Callable placing the item on a member.
         take_back: Callable undoing `put` on a member.
@@ -280,6 +280,7 @@ def _hand_item(carriers, ruleset, instance, put, take_back):
         The index of the carrier who took it, or `None` when every carrier is
         already at maximum load.
     """
+    ruleset = session.ruleset
     order = sorted(
         range(len(carriers)),
         key=lambda index: (not _can_use(carriers[index], instance), _carry_load(carriers[index], ruleset), index),
@@ -287,13 +288,13 @@ def _hand_item(carriers, ruleset, instance, put, take_back):
     for index in order:
         member = carriers[index]
         put(member)
-        if _within_max_load(member, ruleset):
+        if _within_max_load(session, member):
             return index
         take_back(member)
     return None
 
 
-def _hand_valuable(carriers, ruleset, valuable):
+def _hand_valuable(session, carriers, valuable):
     """Hand one gem or piece of jewellery to the carrier with the least treasure by worth.
 
     Gems and jewellery divide by *value*, not by count: three 50 gp gems against one
@@ -302,8 +303,8 @@ def _hand_valuable(carriers, ruleset, valuable):
     balancing it costs the party nothing in mobility. Ties break on marching order.
 
     Args:
+        session (osrlib.crawl.session.GameSession): The running session, whose ruleset's encumbrance mode governs.
         carriers: The candidate carriers, in marching order.
-        ruleset: The ruleset whose encumbrance mode governs.
         valuable: The [`ValuableInstance`][osrlib.core.items.ValuableInstance] to place.
 
     Returns:
@@ -318,7 +319,7 @@ def _hand_valuable(carriers, ruleset, valuable):
     for index in order:
         member = carriers[index]
         member.inventory.valuables.append(valuable)
-        if _within_max_load(member, ruleset):
+        if _within_max_load(session, member):
             return index
         _remove_by_identity(member.inventory.valuables, valuable)
     return None
@@ -361,7 +362,7 @@ def _even_shares(headrooms: list[int], total: int) -> list[int]:
     return shares
 
 
-def _spread_coins(carriers, ruleset, coins: Coins) -> tuple[list[dict[str, int]], Coins]:
+def _spread_coins(session, carriers, coins: Coins) -> tuple[list[dict[str, int]], Coins]:
     """Deal a haul's coins evenly across the carriers, richest denomination first.
 
     Each denomination splits separately, so every carrier's share is equal in worth
@@ -369,8 +370,8 @@ def _spread_coins(carriers, ruleset, coins: Coins) -> tuple[list[dict[str, int]]
     short of capacity: the platinum goes in the packs and the copper stays behind.
 
     Args:
+        session (osrlib.crawl.session.GameSession): The running session, whose ruleset's encumbrance mode governs.
         carriers: The carriers, in marching order.
-        ruleset: The ruleset whose encumbrance mode governs.
         coins: The pot to deal.
 
     Returns:
@@ -384,7 +385,13 @@ def _spread_coins(carriers, ruleset, coins: Coins) -> tuple[list[dict[str, int]]
         if not total:
             continue
         headrooms = [
-            _treasure_room_coins(member.inventory, ruleset.encumbrance, total, unidentified_bags=True)
+            _treasure_room_coins(
+                member.inventory,
+                session.ruleset.encumbrance,
+                total,
+                unidentified_bags=True,
+                limit=_load_limit_coins(session, member),
+            )
             for member in carriers
         ]
         shares = _even_shares(headrooms, total)
@@ -419,7 +426,6 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
         in marching order, the remainder nobody could carry, the coin value taken in
         copper pieces, and the valuables taken (the XP award's exact inputs).
     """
-    ruleset = session.ruleset
     equipment = session.effective_equipment
     taken_ids: list[list[str]] = [[] for _ in carriers]
     taken_goods: list[list] = [[] for _ in carriers]
@@ -428,8 +434,8 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
 
     for magic_item in haul.magic_items:
         holder = _hand_item(
+            session,
             carriers,
-            ruleset,
             magic_item,
             lambda member, item=magic_item: member.inventory.items.append(item),
             lambda member, item=magic_item: _remove_by_identity(member.inventory.items, item),
@@ -442,8 +448,8 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
     for dropped in haul.items:
         instance = ItemInstance(template=equipment.get(dropped.item_id), quantity=dropped.quantity)
         holder = _hand_item(
+            session,
             carriers,
-            ruleset,
             instance,
             lambda member, item=instance: member.inventory.items.append(item),
             lambda member, item=instance: _remove_by_identity(member.inventory.items, item),
@@ -456,14 +462,14 @@ def _distribute_haul(session, carriers, haul: DropPile) -> tuple[list[Event], Dr
     # Richest piece first: the greedy split of a set of values is at its evenest when
     # the big lumps are placed while there is still room to balance them.
     for valuable in sorted(haul.valuables, key=lambda piece: -piece.value_gp):
-        holder = _hand_valuable(carriers, ruleset, valuable)
+        holder = _hand_valuable(session, carriers, valuable)
         if holder is None:
             leftovers.valuables.append(valuable)
             continue
         taken_ids[holder].append(valuable.instance_id)
         taken_goods[holder].append(valuable)
         taken_valuables.append(valuable)
-    takes, leftovers.coins = _spread_coins(carriers, ruleset, haul.coins)
+    takes, leftovers.coins = _spread_coins(session, carriers, haul.coins)
 
     events: list[Event] = []
     taken_cp = 0

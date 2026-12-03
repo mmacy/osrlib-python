@@ -1201,7 +1201,8 @@ class EffectDefinition(_Model):
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
     - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `bars_melee_from` is a list
-      of creature categories or one category as a string, and `healing_rest_days` is as above.
+      of creature categories or one category as a string, `cannot_carry_heavy` is a flag, and `healing_rest_days` is
+      as above.
     - On an effect whose `condition` is `confused`: `resave_category` is a
       [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
@@ -1209,7 +1210,7 @@ class EffectDefinition(_Model):
     - `light` and `continual_light`: `light_radius_feet`, or `radius_feet` when that's absent, is a whole number.
       On a light whose `source` is `"sword"`, `instance_id`, when present, is a string. On a light whose `source` is
       `"torch"`, `in_hand`, when present, is `True` or `False`.
-    - `darkness` and `continual_darkness`: `blocks_infravision` is a flag.
+    - `darkness` and `continual_darkness`: `blocks_infravision` is a flag, and `radius_feet` is a whole number.
     - `infravision`: `range_feet` is a whole number.
     - `protection_ward`: `affected_1_3`, `affected_4_5`, and `affected_6_plus` are whole numbers, `all_affected` is
       a flag, and `bars_template_ids` and `bars_categories` are lists or one name as a string.
@@ -1369,12 +1370,14 @@ def _movement_pct_param(params: Mapping[str, Any]) -> int | None:
 def _check_any_effect_params(params: Mapping[str, Any]) -> None:
     """Check the params that the crawl reads from an effect of any kind.
 
-    They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, and the melee bar.
+    They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, the melee bar, and the
+    `cannot_carry_heavy` flag.
     """
     _optional_whole_number_param(params, "attacks_multiplier")
     _optional_whole_number_param(params, "movement_multiplier")
     _movement_pct_param(params)
     _melee_bar_categories(params)
+    _flag_param(params, "cannot_carry_heavy")
 
 
 def _confusion_resave_category(params: Mapping[str, Any]) -> Any:
@@ -1433,6 +1436,7 @@ def _check_protection_ward(params: Mapping[str, Any]) -> None:
 
 def _check_darkness(params: Mapping[str, Any]) -> None:
     _flag_param(params, "blocks_infravision")
+    _light_radius_feet(params)
 
 
 def _web_escape(params: Mapping[str, Any]) -> tuple[TimeUnit, str]:

@@ -422,7 +422,7 @@ def _read_spell_scroll(session, member, instance: MagicItemInstance, command) ->
     spell = _scroll_spell(session, spell_id)
     if spell is None:
         return [Rejection(code="items.scroll.unknown_spell", params={"item": instance.instance_id})], []
-    mode = command.mode or spell.modes[0].key
+    mode = command.mode or _first_scroll_mode(spell, reversed=command.reversed)
     targets: list[Creature | str] = []
     target_refs = command.targets or ((command.target_id,) if command.target_id else ())
     for target_ref in target_refs:
@@ -438,13 +438,14 @@ def _read_spell_scroll(session, member, instance: MagicItemInstance, command) ->
         member,
         spell,
         mode,
+        reversed=command.reversed,
         targets=targets,
         context=context,
         ledger=session.ledger,
     )
     if cast_rejections:
         return cast_rejections, []
-    door_rejections = _door_spell_rejections(session, spell.mode(mode), targets)
+    door_rejections = _door_spell_rejections(session, spell.mode(mode, reversed=command.reversed), targets)
     if door_rejections:
         return door_rejections, []
     # Ask for the stream only now, because the first `get` adds it to the session's saved RNG state, and a
@@ -478,6 +479,7 @@ def _read_spell_scroll(session, member, instance: MagicItemInstance, command) ->
         member,
         spell,
         mode,
+        reversed=command.reversed,
         targets=targets,
         context=context,
         ledger=session.ledger,
@@ -490,6 +492,16 @@ def _read_spell_scroll(session, member, instance: MagicItemInstance, command) ->
     )
     events.extend(_cast_events(session, spell, result, targets, caster_level=minimum_caster_level(spell)))
     return [], events
+
+
+def _first_scroll_mode(spell, *, reversed: bool) -> str:
+    """The usage a scroll read takes when it names none: the first usage of the form the read asks for.
+
+    A reversed read of a spell with no reverse takes the normal form's first usage, so the cast's check refuses it
+    with `magic.cast.not_reversible`, the code a memorized cast gets.
+    """
+    form = spell.reversed_form if reversed and spell.reversed_form is not None else spell
+    return form.modes[0].key
 
 
 def _scroll_reader_can_use(member, instance: MagicItemInstance) -> bool:

@@ -130,7 +130,6 @@ from osrlib.core.items import (
     MagicItemInstance,
     ValuableInstance,
     _masked_names,
-    _max_load_coins,
     _movement_bands,
     _player_item_names,
     _room_left_coins,
@@ -141,7 +140,7 @@ from osrlib.core.items import (
     tracked_weight_coins,
 )
 from osrlib.core.monsters import IdAllocator, MonsterInstance, _regular_plural
-from osrlib.core.ruleset import EncumbranceMode, Ruleset
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import (
     ManualTarget,
     RangeSpec,
@@ -170,7 +169,7 @@ from osrlib.crawl._items import _take_rejections
 from osrlib.crawl._light import _burn_rounds, _lantern_free, _light_carry_rejection, _light_reveal, _party_open_flame
 from osrlib.crawl._movement import _most_columns, _party_columns_rejections
 from osrlib.crawl._party_location import _can_travel_to_town, _level
-from osrlib.crawl._party_members import _member_movement_rate, _member_unable, _slowed_rate
+from osrlib.crawl._party_members import _load_limit_coins, _member_movement_rate, _member_unable, _slowed_rate
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
@@ -329,11 +328,13 @@ class EncumbranceView(_Model):
     max_load_coins: int | None = None
     """The most weight the member can carry and still move, in coins. A member whose `carried_coins` is more than
     this has a movement rate of 0. It's 1,600 coins, raised under detailed encumbrance by worn gauntlets of ogre
-    power, and `None` under `none`, where no load limit applies."""
+    power, and `None` under `none`, where no load limit applies. Under detailed encumbrance a member who is weakened,
+    as *raise dead* leaves its subject, "cannot carry heavy items", and their limit is the top of the band before the
+    heaviest, 800 coins without gauntlets."""
     movement_bands: tuple[EncumbranceBandView, ...] = ()
     """The detailed encumbrance bands, lightest first. The member moves at the rate of the first band whose
-    `up_to_coins` is at least `carried_coins`. The last band ends at `max_load_coins`. It's empty under `basic` and
-    `none`, which have no weight bands."""
+    `up_to_coins` is at least `carried_coins`. The last band ends at `max_load_coins`, so a weakened member's list
+    leaves out the heaviest band. It's empty under `basic` and `none`, which have no weight bands."""
     carrying_treasure: bool = False
     """The referee's judgment of whether the member is carrying a significant amount of treasure, from
     [`Character.carrying_treasure`][osrlib.core.character.Character.carrying_treasure]. Under `basic`, it moves the
@@ -585,7 +586,10 @@ class MemberView(_Model):
     [`Character.movement_rate`][osrlib.core.character.Character.movement_rate] returns under the
     session's ruleset, halved while the weakness that *raise dead* leaves lasts, and halved again
     from two days without food or water under `deprivation_penalties`. *Haste* doesn't double it.
-    The party moves at the rate of its slowest living member."""
+    The party moves at the rate of its slowest living member. It's 0 for a member who can't move: one past
+    the maximum load, or a weakened member carrying a heavy load, which is a load past
+    `EncumbranceView.max_load_coins` under detailed encumbrance and treasure judged significant
+    (`EncumbranceView.carrying_treasure`) under basic encumbrance."""
     encumbrance: EncumbranceView | None = None
     """What the member carries and where their movement rate changes, under the session's encumbrance option. See
     [`EncumbranceView`][osrlib.crawl.views.EncumbranceView]. The session always fills it. It's `None` only on a
@@ -4133,20 +4137,25 @@ def _member_view(session, member) -> MemberView:
 
 
 def _encumbrance_view(session, member) -> EncumbranceView:
-    """The member's load and limits, from the kernel functions that set their movement rate."""
+    """The member's load and limits, from the functions that set their movement rate.
+
+    A member who can't carry heavy items has the lower limit of `_party_members._load_limit_coins` under detailed
+    encumbrance, so `max_load_coins` and `treasure_room_coins` give it, and the bands stop at it.
+    """
     mode = session.ruleset.encumbrance
     inventory = member.inventory
-    tracked = mode is not EncumbranceMode.NONE
+    limit = _load_limit_coins(session, member)
     return EncumbranceView(
         mode=mode.value,
         carried_coins=tracked_weight_coins(inventory, mode),
-        max_load_coins=_max_load_coins(inventory, mode) if tracked else None,
+        max_load_coins=limit,
         movement_bands=tuple(
             EncumbranceBandView(up_to_coins=up_to, movement_rate_feet=_slowed_rate(session, member, rate))
             for up_to, rate in _movement_bands(inventory, mode)
+            if limit is None or up_to <= limit
         ),
         carrying_treasure=member.carrying_treasure,
-        treasure_room_coins=_room_left_coins(inventory, mode),
+        treasure_room_coins=_room_left_coins(inventory, mode, limit=limit),
     )
 
 

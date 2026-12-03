@@ -116,7 +116,14 @@ from osrlib.core.character import ADVANCEMENT_STREAM, Character
 from osrlib.core.classes import XpAwardResult, apply_xp, level_title
 from osrlib.core.clock import ROUNDS_PER_DAY, ROUNDS_PER_TURN, GameClock, TimeUnit
 from osrlib.core.combat import incapacitated
-from osrlib.core.effects import _NONMAGICAL_FEAR_PARAM, EFFECTS_STREAM, ActiveEffect, Condition, EffectsLedger
+from osrlib.core.effects import (
+    _NONMAGICAL_FEAR_PARAM,
+    EFFECTS_STREAM,
+    ActiveEffect,
+    Condition,
+    EffectsLedger,
+    _light_radius_feet,
+)
 from osrlib.core.events import (
     ConditionGainedEvent,
     DamageDealtEvent,
@@ -146,6 +153,8 @@ from osrlib.core.treasure import TREASURE_STREAM, _generate_valuable, _instantia
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _doors, _hidden, _party_location, _party_members, _search, _treasure
 from osrlib.crawl._authored_scrolls import _authored_scroll_state
+from osrlib.crawl._feature_handles import _parse_cell_location
+from osrlib.crawl._light import _CELL_FEET
 from osrlib.crawl._player_effect_ids import _forget_ended_effects, _stamp_player_effect_ids
 from osrlib.crawl._treasure import _treasure_tier
 from osrlib.crawl.adventure import (
@@ -336,7 +345,8 @@ DARKNESS_EFFECT_KINDS = frozenset({"darkness", "continual_darkness"})
 """The effect kinds that put out the party's light while they last.
 
 A darkness effect on any living member puts out all the party's light, because the spell's printed
-radius covers a whole marching party. An effect whose params set `blocks_infravision`, like
+radius covers a whole marching party. A darkness effect on a dungeon cell puts it out while the party
+stands within the effect's radius of that cell. An effect whose params set `blocks_infravision`, like
 *continual darkness*, stops infravision as well.
 """
 
@@ -2231,7 +2241,10 @@ class GameSession:
         [`LIGHT_EFFECT_KINDS`][osrlib.crawl.session.LIGHT_EFFECT_KINDS]. An effect whose kind is in
         [`DARKNESS_EFFECT_KINDS`][osrlib.crawl.session.DARKNESS_EFFECT_KINDS], on any living member,
         puts that light out while it lasts, because the spell's printed radius covers a whole
-        marching party. Some darkness stops infravision as well.
+        marching party. A darkness effect cast at a dungeon cell stays at that cell, and it puts the
+        light out while the party stands within its radius: its `radius_feet` in whole ten-foot cells,
+        counted along the longer of the two axes, so *darkness*'s 15' covers the cell and the eight
+        around it. Walking out of the radius lights the party again. Some darkness stops infravision as well.
 
         On a level whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"daylight"`, the party is lit
         without a light of its own, unless a darkness effect puts the light out as it would a torch.
@@ -2275,12 +2288,7 @@ class GameSession:
             ```
         """
         living_ids = [member.id for member in self.party.living_members()]
-        darkness = [
-            effect
-            for member_id in living_ids
-            for effect in self.ledger.effects
-            if effect.target_ref == member_id and effect.definition.kind in DARKNESS_EFFECT_KINDS
-        ]
+        darkness = self._darkness_on_party()
         if darkness:
             blocks = any(_flag_param(effect.definition.params, "blocks_infravision") for effect in darkness)
             return False, not blocks
@@ -2311,10 +2319,7 @@ class GameSession:
                 effect has put the party's light out.
         """
         living_ids = {member.id for member in self.party.living_members()}
-        if any(
-            effect.target_ref in living_ids and effect.definition.kind in DARKNESS_EFFECT_KINDS
-            for effect in self.ledger.effects
-        ):
+        if self._darkness_on_party():
             return False
         return any(
             effect.target_ref in living_ids
@@ -2322,6 +2327,38 @@ class GameSession:
             and effect.definition.params.get("brightness") == "daylight"
             for effect in self.ledger.effects
         )
+
+    def _darkness_on_party(self) -> list[ActiveEffect]:
+        """The darkness effects that put out the party's light right now, in ledger order.
+
+        One on a living member counts wherever the party is. One anchored to a dungeon cell counts while the party
+        stands on that cell's level within the effect's radius of it. The radius is the effect's `radius_feet` in
+        whole ten-foot cells, measured as the light reveal measures a light's reach (the larger of the two axis
+        distances), so *darkness*'s 15' radius covers the cell and the eight around it.
+        """
+        living_ids = {member.id for member in self.party.living_members()}
+        location = self.dungeon_state.location
+        here = (
+            (location.dungeon_id, location.level_number, tuple(location.position))
+            if location.kind == "dungeon" and location.position is not None
+            else None
+        )
+        darkness: list[ActiveEffect] = []
+        for effect in self.ledger.effects:
+            if effect.definition.kind not in DARKNESS_EFFECT_KINDS:
+                continue
+            if effect.target_ref in living_ids:
+                darkness.append(effect)
+                continue
+            if here is None:
+                continue
+            anchor = _parse_cell_location(self, effect.target_ref)
+            if anchor is None or anchor[:2] != here[:2]:
+                continue
+            reach = _light_radius_feet(effect.definition.params) // _CELL_FEET
+            if max(abs(anchor[2][0] - here[2][0]), abs(anchor[2][1] - here[2][1])) <= reach:
+                darkness.append(effect)
+        return darkness
 
     def member_has_infravision(self, member: Character) -> bool:
         """Return whether one member can see in the dark.
