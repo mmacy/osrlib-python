@@ -1200,7 +1200,9 @@
     {
       "command_type": "evade",
       "drop": "none",
-      "source": null
+      "source": null,
+      "spike": false,
+      "through": null
     },
     {
       "character_id": "character-0001",
@@ -1253,7 +1255,9 @@
     {
       "command_type": "evade",
       "drop": "none",
-      "source": null
+      "source": null,
+      "spike": false,
+      "through": null
     },
     {
       "command_type": "wait",
