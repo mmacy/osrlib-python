@@ -53,6 +53,7 @@ from osrlib.crawl.events import ItemIdentifiedEvent
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_equipment, load_magic_items, load_monsters
 from osrlib.persistence import load_game, save_game
+from pair_worlds import player_view
 from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations
 
 RULES = Ruleset()
@@ -592,3 +593,42 @@ class TestNpcShots:
         npc.inventory.items[-1].quantity = 1
         self._first_shot(game, npc)
         assert not [item for item in npc.inventory.items if isinstance(item, MagicItemInstance)]
+
+
+# ---------------------------------------------------------------------- the player view
+
+
+def _inventory_entry(session: GameSession, instance_id: str) -> dict:
+    (member,) = [m for m in player_view(session)["party"] if m["id"] == FIGHTER]
+    inventory = member["inventory"]
+    entries = [*inventory["items"], *inventory["wielded"]]
+    return next(entry for entry in entries if entry.get("instance_id") == instance_id)
+
+
+class TestThePlayerView:
+    def test_a_stack_shows_its_base_and_launchers_and_an_enchanted_bow_its_base(self):
+        session = _battle(("bow_plus_1",), carried=("arrows_plus_1", "crossbow_bolts_plus_1"))
+        arrows, bolts = _stacks(session)
+        bow = next(item for item in session.party.members[0].inventory.wielded if isinstance(item, MagicItemInstance))
+        assert {key: _inventory_entry(session, arrows.instance_id)[key] for key in ("base_item_id", "fired_by")} == {
+            "base_item_id": "arrows",
+            "fired_by": ["short_bow", "long_bow"],
+        }
+        assert _inventory_entry(session, bolts.instance_id)["fired_by"] == ["crossbow"]
+        assert _inventory_entry(session, bow.instance_id)["base_item_id"] == "long_bow"
+
+    def test_the_keys_show_the_same_for_a_plus_1_and_a_plus_2_stack(self):
+        entries = []
+        for template_id in ("arrows_plus_1", "arrows_plus_2"):
+            session = _battle(("long_bow",))
+            stack = _stacks(session)[0]
+            stack.template_id = template_id
+            entries.append(_inventory_entry(session, stack.instance_id))
+        assert entries[0] == entries[1]
+        assert "template_id" not in entries[0]
+
+    def test_a_wand_has_neither_key(self):
+        session = _battle(("long_bow",), carried=("wand_of_magic_detection",))
+        (wand,) = [item for item in session.party.members[0].inventory.items if isinstance(item, MagicItemInstance)]
+        entry = _inventory_entry(session, wand.instance_id)
+        assert "base_item_id" not in entry and "fired_by" not in entry

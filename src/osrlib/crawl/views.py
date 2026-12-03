@@ -129,6 +129,7 @@ from osrlib.core.items import (
     MagicItemCategory,
     MagicItemInstance,
     ValuableInstance,
+    _ammunition_base,
     _masked_names,
     _movement_bands,
     _player_item_names,
@@ -434,9 +435,12 @@ class MemberView(_Model):
     display name refers to a weapon, the entry also has the `qualities` of that plain weapon, as an identified one
     does, so you can tell a melee attack from a missile attack without revealing the weapon's bonus or curse. It has
     a `missile_ranges` key only when the rules give the weapon ranges, so on a sword the key is absent rather than
-    empty. Every magic staff displays as `"a staff"` and has the staff's `qualities`. Any other item whose display
-    name comes from its category, like `"a wand"`, has neither key, because its display name doesn't refer to a
-    weapon. Charges never appear.
+    empty. It also has `base_item_id`, the plain weapon's id, like `"long_bow"`. Every magic staff displays as
+    `"a staff"` and has the staff's `qualities`. Any other item whose display name comes from its category, like
+    `"a wand"`, has none of these keys, because its display name doesn't refer to a weapon. Enchanted arrows and
+    bolts have `base_item_id`, `"arrows"` or `"crossbow_bolts"`, and `fired_by`, the ids of the plain weapons that
+    fire them. Offer a stack on the attack menu of a member who wields one of those weapons, and send its
+    `instance_id` as a battle declaration's `ammunition_id`. Charges never appear.
 
     An identified item shows its `name` and its `template_id`, and two keys about a curse:
 
@@ -2936,7 +2940,11 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
     neither field, because the display isn't the name of a weapon and the fields would single
     the item out among the items that show the same string.
 
-    Both fields are rulebook facts about the weapon the display string already includes,
+    The same entries show the mundane weapon's id as `base_item_id`, so a client can match an unidentified bow to
+    the ammunition it fires. Enchanted ammunition shows its mundane ammunition's id as `base_item_id` and the
+    weapons that fire it as `fired_by`.
+
+    These fields are rulebook facts about the weapon the display string already includes,
     not facts about the enchantment, and they let you tell a melee declaration from a missile
     one. Without them an enchanted dagger is unclassifiable where a plain dagger is not. An
     identified item shows its true name, its id, whether it's cursed (`cursed`), and whether the
@@ -2977,9 +2985,14 @@ def _masked_magic_item(instance: MagicItemInstance) -> dict:
             "identified": False,
         }
     if facet is not None:
+        payload["base_item_id"] = instance.base_item_id or template.base_item_id
         payload["qualities"] = [quality.value for quality in facet.qualities]
         if facet.missile_ranges is not None:
             payload["missile_ranges"] = facet.missile_ranges.model_dump(mode="json")
+    ammunition = _ammunition_base(instance)
+    if ammunition is not None:
+        payload["base_item_id"] = ammunition.id
+        payload["fired_by"] = list(ammunition.fired_by)
     return payload
 
 
