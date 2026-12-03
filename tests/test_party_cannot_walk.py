@@ -111,3 +111,28 @@ def test_a_confused_party_rests_until_it_can_travel(command_name):
     result = session.execute(command)
     assert result.accepted, result.rejections
     assert session.mode is (SessionMode.TOWN if command_name == "town" else SessionMode.EXPLORING)
+
+
+@pytest.mark.parametrize("command_name", ["town", "dungeon"])
+def test_a_weakened_member_over_the_heavy_limit_stops_the_trip(command_name):
+    """Under detailed encumbrance, a member weakened by *raise dead* can't move past 800 coins (#608)."""
+    from osrlib.core.ruleset import EncumbranceMode
+    from osrlib.crawl.commands import PlaceParty
+    from osrlib.crawl.dungeon import PartyLocation
+    from test_weakened_heavy_load import give_wren, party
+
+    session = party(EncumbranceMode.DETAILED)
+    if command_name == "town":
+        command: Command = TravelToTown()
+    else:
+        assert session.execute(PlaceParty(location=PartyLocation(kind="town"))).accepted
+        command = EnterDungeon(dungeon_id="crypt")
+    give_wren(session, 900)
+    before = save_game(session)
+
+    result = session.execute(command)
+
+    assert [(rejection.code, dict(rejection.params)) for rejection in result.rejections] == [
+        ("exploration.move.cannot_move", {"reason": "overloaded"})
+    ]
+    assert save_game(session) == before
