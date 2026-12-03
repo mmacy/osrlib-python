@@ -120,6 +120,26 @@ def wyrm_adventure() -> Adventure:
     return adventure_of(level)
 
 
+def threshold_adventure() -> Adventure:
+    """A corridor cell at (0, 0) and, across an open side on its east, a hall with a room trap that springs on entry."""
+    hall = AreaSpec(
+        id=WYRM,
+        name="Hall",
+        cells=((1, 0),),
+        trap=TrapSpec(kind="room", trigger="enter", effect=TrapEffect(manual="A blade drops.")),
+    )
+    level = LevelSpec(
+        number=1,
+        width=2,
+        height=1,
+        entrance=(0, 0),
+        areas=(hall,),
+        edges={edge_key((0, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN)},
+        wandering=WanderingSpec(chance_in_six=0),
+    )
+    return adventure_of(level)
+
+
 def vault_adventure(area_id: str = "vault") -> Adventure:
     """A one-cell vault with a room trap, a trapped strongbox, and a construction trick."""
     needle = TrapSpec(kind="treasure", trigger="open", effect=TrapEffect(manual="A needle pricks the hand."))
@@ -175,6 +195,19 @@ def areas(session: GameSession) -> dict[str, str]:
 # The audit's rows, reproduced through play.
 
 
+def test_a_room_trap_found_across_an_open_side_is_worded_as_a_side_not_a_door():
+    for seed in SEEDS:
+        session = lit_session(threshold_adventure(), seed)
+        found = search_until(session, "room_traps")
+        if found is None:
+            continue
+        (trap,), _ = found
+        assert trap.direction == "east"
+        assert format_message(player_copy(trap)) == f"{trap.character_id} finds a trap beyond the east side."
+        return
+    raise AssertionError("no seed let the party find the trap")
+
+
 def test_a_room_trap_found_through_a_door_names_the_room_only_by_its_handle():
     for seed in SEEDS:
         session = lit_session(wyrm_adventure(), seed)
@@ -189,7 +222,7 @@ def test_a_room_trap_found_through_a_door_names_the_room_only_by_its_handle():
         assert completed.finds == (SearchFind(kind="room_trap", direction="east", area_handle=trap.area_handle),)
         for event in (trap, completed):
             assert WYRM not in player_text(event)
-        assert format_message(player_copy(trap)) == f"{trap.character_id} finds a trap beyond the east door."
+        assert format_message(player_copy(trap)) == f"{trap.character_id} finds a trap beyond the east side."
         assert format_message(player_copy(completed)) == (
             f"{completed.character_id} searches (room_traps) and finds: room_trap:east."
         )
