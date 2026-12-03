@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - In a chase, a pursuer with at least 3 Hit Dice more than a hold's caster breaks the held door open, and every pursuer spends that round at the door. A wizard-locked door no longer stops NPC adventurers with a magic-user 3 or more levels above the lock's caster ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
+- [`AdvanceTime.n`][osrlib.crawl.commands.AdvanceTime.n] is now optional and `None` when `n_dice` is used, and the command takes exactly one of the two. An `AdvanceTime` with both `n` and `n_dice` is now refused when it is built, where 2.20.0 accepted it and ignored the unknown `n_dice` key ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 
 ### Fixed
 

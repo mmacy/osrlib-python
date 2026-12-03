@@ -3960,7 +3960,7 @@ class DawnDuskEvent(Event):
     """The event type, `dawn_dusk`, which identifies this class in serialized form."""
     code: str = "session.time.dawn"
     """The message code: `session.time.dawn` or `session.time.dusk`, as `moment` says. Left out, it follows
-    `moment`."""
+    `moment`, and a code that contradicts `moment` fails validation."""
     visibility: Visibility = Visibility.REFEREE
     """Referee visibility: the event marks the clock for the adventure's triggers, and the players see what the
     daylight does."""
@@ -3977,6 +3977,13 @@ class DawnDuskEvent(Event):
         if isinstance(data, dict) and "code" not in data and data.get("moment") == "dusk":
             return {**data, "code": "session.time.dusk"}
         return data
+
+    @model_validator(mode="after")
+    def _code_matches_moment(self) -> DawnDuskEvent:
+        """Refuse a code that contradicts `moment`, such as a dusk with `session.time.dawn`."""
+        if self.code != f"session.time.{self.moment}":
+            raise ValueError(f"code {self.code!r} doesn't match moment {self.moment!r}")
+        return self
 
 
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (

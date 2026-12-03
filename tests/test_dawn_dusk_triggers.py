@@ -63,6 +63,14 @@ class TestThePattern:
         with pytest.raises(ValidationError):
             DawnDuskPattern.model_validate({"pattern_type": "dawn_dusk", "moment": moment})
 
+    def test_the_events_code_follows_its_moment_and_a_contradicting_code_is_refused(self):
+        assert DawnDuskEvent(moment="dusk", rounds_total=0).code == "session.time.dusk"
+        assert DawnDuskEvent(moment="dawn", rounds_total=0).code == "session.time.dawn"
+        with pytest.raises(ValidationError, match="doesn't match moment"):
+            DawnDuskEvent(moment="dusk", code="session.time.dawn", rounds_total=0)
+        with pytest.raises(ValidationError, match="doesn't match moment"):
+            DawnDuskEvent.model_validate({"moment": "dawn", "code": "session.time.dusk", "rounds_total": 0})
+
     def test_it_round_trips_in_an_adventure_document(self):
         adventure = _adventure(_at("dawn"))
         assert Adventure.model_validate_json(adventure.model_dump_json()) == adventure
