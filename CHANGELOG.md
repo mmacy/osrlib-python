@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The wood golem now saves at -2 against fire and takes 1 extra point of damage for each die of fire damage, as its Flammable ability says. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
 - An NPC adventurer's area spell that helps its targets, such as *resist cold* or *bless*, now covers the NPC's own group when the action names an NPC of that group, instead of landing on the party. ([#653](https://github.com/mmacy/osrlib-python/pull/653))
+- The effect ids in the players' copies of condition and *dispel magic* events count only the effects the players have been shown, so they no longer tell the players how many hidden effects exist. [`player_copy`][osrlib.crawl.events.player_copy] sends the new player ids, such as `player-effect-0001`, from the new `player_effect_id` fields and [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids] ([#660](https://github.com/mmacy/osrlib-python/pull/660)).
 
 ## [2.19.0] - 2026-11-30
 

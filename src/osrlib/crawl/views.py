@@ -2725,7 +2725,7 @@ class ExplorationCounters(_Model):
 
 
 class RefereeView(_Model):
-    """The referee state in a save, except seeds, random streams, and the player-handle key.
+    """The referee state in a save, except seeds, random streams, the player-handle key, and the player effect ids.
 
     Get one from [`GameSession.view`][osrlib.crawl.session.GameSession.view] with
     `Visibility.REFEREE`, or from [`build_referee_view`][osrlib.crawl.views.build_referee_view]. Use
@@ -2737,12 +2737,14 @@ class RefereeView(_Model):
     `view.monsters[0].current_hp` and `view.flags["key"]` with the types this reference documents, and
     each field's docstring links the model to read next. The fields are the groups
     [`session_state`][osrlib.persistence.session_state] writes, minus the master seed, the RNG stream
-    positions, and the player-handle key, so `view.model_dump(mode="json")` is that save payload
+    positions, the player-handle key, and the player effect ids, so `view.model_dump(mode="json")` is that save payload
     without those keys, plus two fields the save doesn't contain, which the session works out when it
     builds the view: [`feature_handles`][osrlib.crawl.views.RefereeView.feature_handles] and
     [`clear_member_condition_rejections`][osrlib.crawl.views.RefereeView.clear_member_condition_rejections].
     The seed and stream positions let a player predict every roll to come. The key lets someone reproduce and
-    control the session's opaque feature handles, so the view gives you the handles themselves instead.
+    control the session's opaque feature handles, so the view gives you the handles themselves instead. Each
+    referee event that names an effect has both its effect id and its player id, so the view leaves out
+    [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids].
 
     The view is a snapshot of the moment it was built. The session's mutable state is copied into it,
     so later play leaves the view as it was, and editing what you find on a view changes nothing on

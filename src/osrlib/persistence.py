@@ -120,6 +120,7 @@ from osrlib.core.rng import RngStreams, RngStreamState
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl._feature_handles import _dungeon_state_reference_problems
 from osrlib.crawl._light import _mark_lights_without_lanterns
+from osrlib.crawl._player_effect_ids import _map_live_effects_to_themselves
 from osrlib.crawl.adventure import Adventure, _disguise_problem, _validate_canonical_references
 from osrlib.crawl.battle import BattleState
 from osrlib.crawl.commands import Command, SessionMode, parse_command
@@ -347,6 +348,7 @@ def session_state(session: GameSession, *, include_event_log: bool = True) -> di
         "clock_rounds": session.clock.rounds,
         "allocator": session.allocator.model_dump(mode="json"),
         "ledger": session.ledger.model_dump(mode="json"),
+        "player_effect_ids": dict(session.player_effect_ids),
         "dungeon_state": session.dungeon_state.model_dump(mode="json"),
         "monsters": [instance.model_dump(mode="json") for instance in session.monsters.values()],
         "npcs": [npc.model_dump(mode="json") for npc in session.npcs.values()],
@@ -534,6 +536,9 @@ class _SavePayload(_Model):
     """The id allocator."""
     ledger: EffectsLedger
     """The active effects."""
+    player_effect_ids: dict[str, str] = {}
+    """The id the players know each effect by, keyed by effect id. A save written before player ids existed lacks it,
+    and the load then maps each live effect to its own id."""
     dungeon_state: DungeonState
     """The explored dungeon and the party's location."""
     monsters: list[MonsterInstance]
@@ -820,6 +825,10 @@ def load_game(document: Mapping[str, object]) -> GameSession:
                 raise ContentValidationError(f"save event log has an entry that isn't a mapping: {entry!r}")
             event = parse_any_event(entry)
             session.event_log.append(event if event is not None else dict(entry))
+        if "player_effect_ids" in saved.model_fields_set:
+            session.player_effect_ids = saved.player_effect_ids
+        else:
+            _map_live_effects_to_themselves(session)
         _identify_packed_bags(session)
         _mark_lights_without_lanterns(session)
     except (ArithmeticError, KeyError, TypeError, ValueError) as error:
