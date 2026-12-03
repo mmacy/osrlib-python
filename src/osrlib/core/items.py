@@ -784,12 +784,13 @@ class AmmunitionTemplate(_Model):
     """The ids of the missile weapons that fire this ammunition, like `("short_bow", "long_bow")` for arrows.
 
     A magic weapon fires it when the mundane weapon underneath is in this list, so a bow +1, whose base is the long bow,
-    fires arrows. An enchanted stack of this ammunition can be named in a battle attack as
-    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id] only with a weapon in
-    this list. The SRD doesn't say which weapon fires which ammunition, so the compiled values are osrlib's reading of
-    the names: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the crossbow,
-    and sling stones for the sling. A shot reads the list from the built-in catalog's entry for the ammunition
-    under the enchanted stack.
+    fires arrows. In a battle, a weapon in this list, or in the list of any ammunition the adventure bundles, needs a
+    unit of ammunition for every shot, and a shot uses one up. A stack of this ammunition can be named in a battle
+    attack as [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id] only with a
+    weapon in this list. The SRD doesn't say which weapon fires which ammunition, so the compiled values are osrlib's
+    reading of the names: arrows and silver tipped arrows for the short bow and the long bow, crossbow bolts for the
+    crossbow, and sling stones for the sling. A shot reads the list from the built-in catalog's entry for the ammunition
+    under an enchanted stack, and from a plain stack's own template.
     """
     overrides_applied: tuple[str, ...] = ()
     """Which fields were corrected when this row was compiled from the SRD text, as dotted paths. Empty when none were.
@@ -2600,11 +2601,22 @@ def _ammunition_base(instance: MagicItemInstance) -> AmmunitionTemplate | None:
     return base if isinstance(base, AmmunitionTemplate) else None
 
 
-def _fires_ammunition(held: ItemInstance | MagicItemInstance, stack: MagicItemInstance) -> bool:
-    """Whether a wielded weapon fires an enchanted ammunition stack: its mundane weapon is in the stack's `fired_by`."""
+def _ammunition_template(stack: ItemInstance | MagicItemInstance) -> AmmunitionTemplate | None:
+    """The mundane ammunition a stack is: its own template for plain ammunition, the base for an enchanted stack.
+
+    It's None for any item that isn't ammunition. A plain stack reads its own template, so ammunition that an adventure
+    bundles fires what its template's `fired_by` lists.
+    """
+    if isinstance(stack, MagicItemInstance):
+        return _ammunition_base(stack)
+    return stack.template if isinstance(stack.template, AmmunitionTemplate) else None
+
+
+def _fires_ammunition(held: ItemInstance | MagicItemInstance, stack: ItemInstance | MagicItemInstance) -> bool:
+    """Whether a wielded weapon fires an ammunition stack: its mundane weapon is in the stack's `fired_by`."""
     from osrlib.data import load_equipment
 
-    base = _ammunition_base(stack)
+    base = _ammunition_template(stack)
     if base is None:
         return False
     if isinstance(held, MagicItemInstance):

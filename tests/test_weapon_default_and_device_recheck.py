@@ -107,8 +107,18 @@ def _light_and_enter(session: GameSession) -> None:
     pytest.fail("the torch never lit")
 
 
+PLAIN_AMMUNITION = {"short_bow": "arrows", "long_bow": "arrows", "crossbow": "crossbow_bolts", "sling": "sling_stones"}
+"""The plain ammunition each launcher fires, which the battles below grant 20 of beside a wielded launcher."""
+
+
+def _grant_ammunition(session: GameSession, wielded: tuple[str, ...]) -> None:
+    """Give the fighter 20 plain units for each launcher in `wielded`, so a shot has something to fire."""
+    for ammunition_id in dict.fromkeys(PLAIN_AMMUNITION[item_id] for item_id in wielded if item_id in PLAIN_AMMUNITION):
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id=ammunition_id, quantity=20)).accepted
+
+
 def armed_battle_or_none(
-    wielded: tuple[str, ...], *, distance: int, seed: int, carried: tuple[str, ...] = ()
+    wielded: tuple[str, ...], *, distance: int, seed: int, carried: tuple[str, ...] = (), ammunition: bool = True
 ) -> GameSession | None:
     """The battle `armed_battle` builds, or None when the seed gives the goblins a free round that moves them."""
     session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
@@ -117,6 +127,8 @@ def armed_battle_or_none(
         assert session.execute(EquipItem(character_id=FIGHTER, item_id=item_id)).accepted
     for item_id in carried:
         assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+    if ammunition:
+        _grant_ammunition(session, wielded)
     _light_and_enter(session)
     session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=distance))
     if session.mode is SessionMode.ENCOUNTER:
@@ -127,12 +139,17 @@ def armed_battle_or_none(
 
 
 def armed_battle(
-    wielded: tuple[str, ...], *, distance: int, seed: int = WEAPON_SEED, carried: tuple[str, ...] = ()
+    wielded: tuple[str, ...],
+    *,
+    distance: int,
+    seed: int = WEAPON_SEED,
+    carried: tuple[str, ...] = (),
+    ammunition: bool = True,
 ) -> GameSession:
     """A goblin battle built from commands alone, so `replay_game` can rebuild it from the command log.
 
-    The fighter equips `wielded` in that order and carries `carried` unequipped. Two goblins appear at
-    `distance` and the battle is engaged.
+    The fighter equips `wielded` in that order and carries `carried` unequipped, and, with `ammunition`, 20 plain
+    units for each launcher in `wielded`. Two goblins appear at `distance` and the battle is engaged.
     """
     session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
     for item_id in wielded:
@@ -141,6 +158,8 @@ def armed_battle(
         assert equipped.accepted, [rejection.code for rejection in equipped.rejections]
     for item_id in carried:
         assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+    if ammunition:
+        _grant_ammunition(session, wielded)
     _light_and_enter(session)
     session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=distance))
     if session.mode is SessionMode.ENCOUNTER:

@@ -85,8 +85,10 @@ from osrlib.core.items import (
     GeneratedTreasure,
     ItemInstance,
     MagicItemInstance,
+    Material,
     WeaponQuality,
     _ammunition_base,
+    _ammunition_template,
     _enchanted_weapon,
     _fires_ammunition,
     _is_shield_instance,
@@ -143,6 +145,10 @@ _KITS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "magic_user": (("dagger",), ("dagger",)),
     "thief": (("sword", "leather", "thieves_tools"), ("sword", "leather")),
 }
+
+# How many units a kit grants of an item whose lot isn't a fair supply. The SRD prices sling stones as "Free" with no
+# lot, so their compiled lot is one stone. A kit grants 20, osrlib's number, as many as a quiver of arrows holds.
+_KIT_QUANTITIES = {"sling_stones": 20}
 
 # In an expert party, clerics, dwarves, and fighters wear plate mail instead of chainmail.
 _EXPERT_PLATE_CLASSES = ("cleric", "dwarf", "fighter")
@@ -248,8 +254,8 @@ def _grant_kit(member: Character, definition: ClassDefinition, kind: str) -> Non
         equipped = tuple("plate_mail" if item_id == "chainmail" else item_id for item_id in equipped)
     for item_id in (*granted, *_SUPPLIES):
         template = equipment.get(item_id)
-        lot_size = getattr(template, "lot_size", 1)
-        member.inventory.items.append(ItemInstance(template=template, quantity=lot_size))
+        quantity = _KIT_QUANTITIES.get(item_id, getattr(template, "lot_size", 1))
+        member.inventory.items.append(ItemInstance(template=template, quantity=quantity))
     for item_id in equipped:
         instance = next(
             candidate
@@ -440,6 +446,31 @@ def _take_rolled_item(member: Character, definition: ClassDefinition, instance: 
         return
     member.inventory.items.append(instance)
     _maybe_equip_upgrade(member, definition, instance)
+    _supply_rolled_launcher(member, instance)
+
+
+def _supply_rolled_launcher(member: Character, instance: MagicItemInstance) -> None:
+    """Give a member one kit lot of ammunition for a rolled launcher they wield and have nothing to fire from.
+
+    A rolled bow +1 or sling +1 that the member wields needs ammunition to shoot. When the member carries no
+    ammunition the launcher fires, they get the first plain ammunition in the built-in catalog that it fires, as many
+    units as a kit grants: 20 arrows for a bow, or 20 sling stones for a sling. A launcher the member only carries gets
+    nothing. The grant takes no draw and no id.
+    """
+    if not any(held is instance for held in member.inventory.wielded):
+        return
+    base_id = instance.base_item_id or magic_item_template(instance).base_item_id
+    if base_id is None:
+        return
+    if any(
+        _fires_ammunition(instance, item) for item in member.inventory.items if _ammunition_template(item) is not None
+    ):
+        return
+    for template in load_equipment().ammunition:
+        if base_id in template.fired_by and template.material is Material.STANDARD:
+            quantity = _KIT_QUANTITIES.get(template.id, template.lot_size)
+            member.inventory.items.append(ItemInstance(template=template, quantity=quantity))
+            return
 
 
 def _roll_expert_items(
@@ -495,7 +526,8 @@ def generate_npc_party(
     use. A rolled magic weapon takes the place of the first wielded weapon that makes the same kind
     of attack, melee or missile, when it beats that weapon, and the member carries the loser. A member keeps rolled
     enchanted ammunition only when a weapon they wield fires it, so an elf keeps arrows for its bow, and drops it
-    otherwise. Keeping or dropping an item takes no draw and no id. The party's treasure
+    otherwise. A member who wields a rolled bow +1 or sling +1 and carries nothing it fires gets 20 arrows or 20 sling
+    stones. Keeping, dropping, or supplying an item takes no draw and no id. The party's treasure
     is treasure types U and V, rolled once for the whole party and added together.
 
     The first level's hit die is rolled directly, with the CON modifier added, and gives at least

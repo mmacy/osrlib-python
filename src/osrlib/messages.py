@@ -652,7 +652,9 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         + f" {_fizzled_group(event)}, and makes no attack."
     ),
     "battle.missile.fizzled": lambda event: (
-        f"{event.actor_id} "
+        f"{event.actor_id} has nothing left to shoot at {_fizzled_group(event)}, and makes no attack."
+        if event.reason == "battle.declaration.no_ammunition"
+        else f"{event.actor_id} "
         + {
             "battle.declaration.unknown_group": "finds no group left to hit",
             "combat.attack.out_of_range": "can't reach",

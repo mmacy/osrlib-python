@@ -16,7 +16,7 @@
           "items": [
             {
               "instance_type": "item",
-              "quantity": 1,
+              "quantity": 20,
               "template": {
                 "cost_gp": 0,
                 "display_name": "sling stone",
@@ -1243,7 +1243,7 @@
           "items": [
             {
               "instance_type": "item",
-              "quantity": 1,
+              "quantity": 20,
               "template": {
                 "cost_gp": 0,
                 "display_name": "sling stone",
@@ -1492,7 +1492,7 @@
           "items": [
             {
               "instance_type": "item",
-              "quantity": 1,
+              "quantity": 20,
               "template": {
                 "cost_gp": 0,
                 "display_name": "sling stone",

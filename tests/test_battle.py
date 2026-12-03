@@ -46,7 +46,7 @@ def battle_session(
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     session.execute(GrantItem(character_id="character-0001", item_id="sword"))
     session.execute(GrantItem(character_id="character-0002", item_id="crossbow"))
-    session.execute(GrantItem(character_id="character-0002", item_id="crossbow_bolts"))
+    session.execute(GrantItem(character_id="character-0002", item_id="crossbow_bolts", quantity=30))
     session.execute(EquipItem(character_id="character-0001", item_id="sword"))
     session.execute(EquipItem(character_id="character-0002", item_id="crossbow"))
     if order is not None:

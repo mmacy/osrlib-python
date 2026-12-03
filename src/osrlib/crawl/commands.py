@@ -3672,6 +3672,10 @@ class BattleDeclaration(_Model):
       [`PlayerView.effects`][osrlib.crawl.views.PlayerView.effects] has `light_source` `"torch"`,
       and its [`in_hand`][osrlib.crawl.views.MemberEffectView.in_hand] is true when a default
       attack swings it.
+    - For a missile attack, a weapon that fires ammunition, such as a bow, counts only while the
+      member carries plain ammunition it fires, so a member with a dagger and a bow with no arrows
+      throws the dagger. When no missile weapon has ammunition, they all count, and the session
+      refuses the round with `battle.declaration.no_ammunition`.
     - For a missile attack, it takes the first weapon whose long range reaches the group. When
       none reaches, it takes the first missile weapon, and the session refuses the round with
       `combat.attack.out_of_range` before any of it resolves.
@@ -3686,36 +3690,53 @@ class BattleDeclaration(_Model):
     `attack_name`: the weapon's name, `"improvised"` for a gear item like a torch, or
     `"unarmed"`."""
     ammunition_id: str | None = None
-    """The instance id of an enchanted ammunition stack, like arrows +1, for an `attack` to shoot, or `None` for a
-    plain shot.
+    """The ammunition an `attack` shoots: an enchanted stack's instance id, like `"magic-item-0003"` for arrows +1, or
+    the catalog id of plain ammunition the member carries, like `"silver_tipped_arrow"`. `None` shoots plain
+    ammunition.
 
-    The member has to have the stack, and a weapon they wield has to fire it: a short bow or a long bow fires arrows,
-    and a crossbow fires crossbow bolts. Each ammunition entry in the player view's
+    A shot from a bow, a crossbow, or a sling, or from a magic weapon whose mundane weapon is one of them, fires one
+    unit of ammunition and uses it up. A weapon fires the ammunition whose `fired_by` lists it: a short bow or a long
+    bow fires arrows and silver tipped arrows, a crossbow fires crossbow bolts, and a sling fires sling stones. Thrown
+    weapons, such as a dagger or a javelin, fire nothing. Each ammunition entry in the player view's
     [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] lists the weapons that fire it in `fired_by`,
-    and each enchanted weapon entry has its mundane weapon's id in `base_item_id`. With no `weapon_id`, the member
-    shoots with the first wielded weapon that fires the stack and whose long range reaches the group, or the first
-    one that fires it when none reaches.
+    and each enchanted weapon entry has its mundane weapon's id in `base_item_id`.
 
-    Each shot takes the stack's bonus on top of the weapon's, so a bow +1 firing arrows +2 adds 3 to the attack roll
-    and 3 to the damage, and it counts as a magic weapon against a creature that only magic harms. Each shot uses up
-    one unit, whether it hits or misses, and a shot that only destroys a *mirror image* uses one too. A shot that
-    fizzles uses none. When the last unit is fired, the stack leaves the member's inventory. Under *haste*, each of the
-    two shots uses a unit, and a stack that runs out after the first leaves the second a plain shot. So does a stack
-    that is gone by the time the attack comes up. The first attack roll of a shot with the stack identifies it, as it
-    identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it doesn't identify the stack,
-    and an unidentified stack adds nothing to its damage.
+    With `None`, the shot fires the first stack in the member's carried items of plain ammunition, with the
+    `standard` material, that the weapon fires. It never fires silver tipped arrows or an enchanted stack, so the
+    member spends those only by naming them here. A catalog id fires from the first stack with that id. With no
+    `weapon_id`, the member shoots with the first wielded weapon that fires the named ammunition and whose long range
+    reaches the group, or the first one that fires it when none reaches.
+
+    A silver tipped arrow's shot counts as a silver weapon, so it harms a werewolf. An enchanted stack's shot takes the
+    stack's bonus on top of the weapon's, so a bow +1 firing arrows +2 adds 3 to the attack roll and 3 to the damage,
+    and it counts as a magic weapon against a creature that only magic harms.
+
+    Each shot uses up one unit, whether it hits or misses, and a shot that only destroys a *mirror image* or strikes a
+    fallen creature uses one too. A shot that fizzles uses none. When the last unit is fired, the stack leaves the
+    member's inventory, and fired ammunition is never recovered. A named stack that runs out, or that is gone by the
+    time the shot comes up, leaves a shot with plain ammunition, so under *haste* the second shot can fire a plain
+    arrow after the first fires the last enchanted one. A shot with nothing left to fire when it comes up fizzles with
+    `battle.missile.fizzled` and the reason `battle.declaration.no_ammunition`, and a second shot under *haste* with
+    nothing left to fire isn't made. The first attack roll of a shot with an enchanted stack identifies it, as it
+    identifies a magic weapon. A shot at a fallen creature makes no attack roll, so it doesn't identify the stack, and
+    an unidentified stack adds nothing to its damage.
 
     The session refuses the declaration when:
 
     - The action isn't `attack`, with `battle.declaration.ammunition_not_attack`.
-    - The member has no magic item with this id, with `battle.declaration.ammunition_not_carried`.
-    - The item isn't enchanted ammunition, with `battle.declaration.not_ammunition`.
+    - The member doesn't carry the ammunition: no magic item they have has this instance id, and no mundane item they
+      carry has this catalog id, with `battle.declaration.ammunition_not_carried`.
+    - The item isn't ammunition, with `battle.declaration.not_ammunition`.
     - The attack isn't a missile shot, such as a sword's blow or a dagger within 5', with
       `combat.attack.no_launcher`.
     - The weapon doesn't fire the ammunition, such as a crossbow with arrows, with `combat.attack.wrong_ammunition`.
     - The stack has no units left, with `combat.attack.ammunition_spent`.
+    - The field is `None`, the shot is from a weapon that fires ammunition, and the member carries no plain ammunition
+      that the weapon fires, with `battle.declaration.no_ammunition`. A member who carries only silver tipped or
+      enchanted ammunition gets it too, until the declaration names a stack.
 
-    None of these refusals depends on the stack's bonus, so they never tell one unidentified stack from another."""
+    None of these refusals depends on an enchanted stack's bonus, so they never tell one unidentified stack from
+    another."""
     spell_id: str | None = None
     """Which spell a `cast` declaration casts, by its id in
     [`GameSession.effective_spells`][osrlib.crawl.session.GameSession.effective_spells]: a

@@ -438,9 +438,11 @@ class MemberView(_Model):
     empty. It also has `base_item_id`, the plain weapon's id, like `"long_bow"`. Every magic staff displays as
     `"a staff"` and has the staff's `qualities`. Any other item whose display name comes from its category, like
     `"a wand"`, has none of these keys, because its display name doesn't refer to a weapon. Enchanted arrows and
-    bolts have `base_item_id`, `"arrows"` or `"crossbow_bolts"`, and `fired_by`, the ids of the plain weapons that
-    fire them. Offer a stack on the attack menu of a member who wields one of those weapons, and send its
-    `instance_id` as a battle declaration's `ammunition_id`. Charges never appear.
+    bolts have `base_item_id`, `"arrows"` or `"crossbow_bolts"`, `fired_by`, the ids of the plain weapons that
+    fire them, and `quantity`, the units left, whether or not they're identified. Plain ammunition's template has
+    the same `fired_by`, and its `material`. Offer a stack on the attack menu of a member who wields one of those
+    weapons, and send an enchanted stack's `instance_id`, or a plain stack's catalog id, as a battle declaration's
+    `ammunition_id`. A shot that names no stack fires plain ammunition. Charges never appear.
 
     An identified item shows its `name` and its `template_id`, and two keys about a curse:
 
@@ -1535,7 +1537,9 @@ class EncounterView(_Model):
     fast, who is still reloading a crossbow, who can hide, who is hiding, and who can back-stab.
     Each group's [`front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] says who can attack
     that group in melee this round. Each of these matches a rejection that would refuse the whole
-    round, so if you read them, you offer only the declarations the session accepts. To check a
+    round, so if you read them, you offer only the declarations the session accepts. A shot from a
+    weapon that fires ammunition, such as a bow, also needs a unit the weapon fires: offer it only
+    when a stack in the member's `inventory` has the weapon's id in its `fired_by`. To check a
     choice against the choices already made for the round, call
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round].
     """

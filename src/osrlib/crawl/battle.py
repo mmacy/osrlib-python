@@ -182,8 +182,8 @@ During a round, the session also applies these rules without a command for them:
   the member stands out of reach or out of the group's front rank.
 - A declared shot, thrown weapon, or thrown flask whose group has nobody left to hit when it comes
   up, or now stands beyond the weapon's long range, fizzles with a `DeclarationFizzledEvent` at
-  `battle.missile.fizzled`. The member spends no
-  ammunition and keeps the flask.
+  `battle.missile.fizzled`. So does a shot with no ammunition left to fire, because something earlier in the round
+  used it up. The member spends no ammunition and keeps the flask.
 - Each monster group checks morale when the OSE SRD calls for it. The calls are by side, the first
   death on the monsters' side and half of it incapacitated, and the side is every group in the
   encounter. When one holds, each group checks once for it with its own morale score.
@@ -433,9 +433,10 @@ from osrlib.core.items import (
     ItemInstance,
     MagicItemCategory,
     MagicItemInstance,
+    Material,
     WeaponQuality,
     WeaponTemplate,
-    _ammunition_base,
+    _ammunition_template,
     _drains_remaining,
     _enchanted_weapon,
     _fires_ammunition,
@@ -1304,9 +1305,11 @@ class NpcPartyPolicy:
        group, leaving out invisible members and members beyond the long range of every missile
        weapon the NPC wields. The shot's range band is that member's own distance to the NPC group.
        So the members in front screen the members behind them from arrows as well as from blades.
-       When no member of that row is within long range, the NPC closes instead. An NPC that carries enchanted
-       ammunition its weapon fires, such as an elf with arrows +1, shoots it, one unit a shot, until the stack is
-       gone. It never identifies the stack, so the attack event names the plain weapon.
+       When no member of that row is within long range, the NPC closes instead. A weapon that fires ammunition, such
+       as a bow, counts only while the NPC carries ammunition it fires, so an NPC with nothing to fire closes too.
+       Each shot uses up one unit. An NPC fires enchanted ammunition first, such as an elf's arrows +1, then plain
+       ammunition, then any other ammunition the weapon fires, such as silver tipped arrows. It never identifies an
+       enchanted stack, so the attack event names the plain weapon.
     5. Otherwise, the NPC closes, and attacks in melee in the same round when the group's move
        brings a member within reach. It picks its target at random from the NPC group's front rank,
        the members [`group_front_rank`][osrlib.crawl.battle.group_front_rank] lists, leaving out
@@ -1480,7 +1483,9 @@ class NpcPartyPolicy:
                 in_range = [
                     member
                     for member in first_row
-                    if _npc_wielded(npc, missile=True, distance_feet=_member_distance(session, member.id, group))
+                    if _npc_wielded(
+                        npc, missile=True, distance_feet=_member_distance(session, member.id, group), session=session
+                    )
                     is not None
                 ]
                 if in_range:
@@ -1666,7 +1671,7 @@ def _npc_healing_potion(npc):
     return None
 
 
-def _npc_wielded(npc, *, missile: bool, distance_feet: int | None = None):
+def _npc_wielded(npc, *, missile: bool, distance_feet: int | None = None, session=None):
     """The wielded weapon an NPC uses for a missile or a melee attack, either a template or a magic instance.
 
     Of the wielded weapons that make the attack, the first enchanted one comes first, then the first of the rest. A
@@ -1677,6 +1682,11 @@ def _npc_wielded(npc, *, missile: bool, distance_feet: int | None = None):
     `validate_attack` refuses a party member's shot past it with `combat.attack.out_of_range`. The distance is the
     target member's own distance to the NPC's group, which also sets the range band when the attack resolves (see
     `_resolve_npc_attack`). Without it, the choice doesn't depend on distance.
+
+    For a missile attack, a weapon that needs ammunition, such as a bow, counts only while the NPC carries a unit it
+    fires (see `_npc_ammunition`). So an NPC with nothing to fire doesn't shoot, and `NpcPartyPolicy` closes instead.
+    The weapons that need ammunition are those `_launcher_ids` lists for `session`, or for the built-in catalog
+    without one.
     """
     first = None
     for instance in npc.inventory.wielded:
@@ -1691,6 +1701,11 @@ def _npc_wielded(npc, *, missile: bool, distance_feet: int | None = None):
             if (
                 distance_feet is not None
                 and _range_band_modifier(attack, AttackContext(distance_feet=distance_feet)) is None
+            ):
+                continue
+            if (
+                _needs_ammunition(session, attack)
+                and _npc_ammunition(npc, attack, AttackContext(distance_feet=distance_feet)) is None
             ):
                 continue
         elif WeaponQuality.MELEE not in qualities and WeaponQuality.MISSILE in qualities:
@@ -4001,8 +4016,8 @@ def _with_default_weapon(session, declaration: BattleDeclaration, member, placem
     return declaration.model_copy(update={"weapon_id": chosen})
 
 
-def _default_launcher_id(member, stack: MagicItemInstance, distance: int) -> str | None:
-    """The wielded weapon that fires `stack` for an `attack` that names the stack and no weapon, or None.
+def _default_launcher_id(member, stack: ItemInstance | MagicItemInstance, distance: int) -> str | None:
+    """The wielded weapon that fires `stack`, plain or enchanted, for an `attack` that names it and no weapon, or None.
 
     It's the first wielded weapon, in the order the member equipped them, that fires the stack and whose long range
     reaches `distance`, or the first that fires it when none reaches. With none, `_with_default_weapon` chooses as it
@@ -4027,7 +4042,10 @@ def _default_weapon_id(session, member, distance: int) -> str | None:
     """The wielded weapon a member attacks with at `distance` when no weapon is named, or None for unarmed.
 
     Within 5' it's the first wielded weapon with the `melee` quality. Farther away it's the first wielded weapon with
-    the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. A true
+    the `missile` quality whose long range reaches `distance`, or the first missile weapon when none reaches. Farther
+    away, a weapon that needs ammunition, such as a bow, counts only while the member carries plain ammunition it
+    fires, so a member with a dagger and a bow with no arrows throws the dagger. When no missile weapon is armed, the
+    choice is made among them all, and the shot's ammunition check refuses the round. A true
     weapon comes before an improvised one, a mundane gear item whose stats come from its `combat` facet, such as a
     torch. A burning torch that the member lit from a stack they wielded, whose light has the `in_hand` param, is an
     improvised weapon after the wielded ones, so a member who lit their last wielded torch still swings it. A torch
@@ -4058,6 +4076,16 @@ def _default_weapon_id(session, member, distance: int) -> str | None:
     if not suitable:
         return None
     if missile:
+        # A weapon that needs ammunition counts only while the member has plain ammunition for it. With none armed,
+        # the choice falls back to every missile weapon, and the shot's ammunition check refuses the round.
+        armed = [
+            (weapon_id, facet)
+            for weapon_id, facet in suitable
+            if (held := _find_wielded(session, member, weapon_id)) is None
+            or not _needs_ammunition(session, held)
+            or _plain_unit(member, held) is not None
+        ]
+        suitable = armed or suitable
         for weapon_id, facet in suitable:
             ranges = getattr(facet, "missile_ranges", None)
             if ranges is None or distance <= ranges.long.max_feet:
@@ -4297,30 +4325,113 @@ def _ammunition_action_rejection(declaration: BattleDeclaration, member) -> Reje
 def _ammunition_item_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
     """Why an `attack` can't name the item in its `ammunition_id`, before the kernel's checks, or None.
 
-    The id has to be a magic item the member has, or the attack gets `battle.declaration.ammunition_not_carried`, and
-    the item has to be enchanted ammunition, or it gets `battle.declaration.not_ammunition`. Both have the member's id
-    as `character` and the id as `item`. Whether the weapon fires the stack and whether any units are left are the
-    checks of [`validate_attack`][osrlib.core.combat.validate_attack]. The player view shows the item's mundane base
-    and its count whether or not it's identified, so neither refusal reveals anything. The call reads state and takes
-    no draw.
+    The id is an enchanted stack's instance id or a mundane item's catalog id. It has to name an item the member has,
+    or the attack gets `battle.declaration.ammunition_not_carried`, and the item has to be ammunition, or it gets
+    `battle.declaration.not_ammunition`. Both have the member's id as `character` and the id as `item`. Whether the
+    weapon fires the stack and whether any units are left are the checks of
+    [`validate_attack`][osrlib.core.combat.validate_attack]. The player view shows an item's mundane base and its count
+    whether or not it's identified, so neither refusal reveals anything. The call reads state and takes no draw.
     """
     if declaration.ammunition_id is None:
         return None
     params = {"character": member.id, "item": declaration.ammunition_id}
     stack = member.inventory.magic_item(declaration.ammunition_id)
     if stack is None:
-        return Rejection(code="battle.declaration.ammunition_not_carried", params=params)
-    if _ammunition_base(stack) is None:
+        carried = [
+            instance
+            for instance in member.inventory.all_instances()
+            if isinstance(instance, ItemInstance) and instance.template.id == declaration.ammunition_id
+        ]
+        if not carried:
+            return Rejection(code="battle.declaration.ammunition_not_carried", params=params)
+        stack = carried[0]
+    if _ammunition_template(stack) is None:
         return Rejection(code="battle.declaration.not_ammunition", params=params)
     return None
 
 
-def _named_ammunition(declaration: BattleDeclaration, member) -> MagicItemInstance | None:
-    """The enchanted ammunition an `attack` names in `ammunition_id`, or None when it names none the member has."""
+def _named_ammunition(declaration: BattleDeclaration, member) -> ItemInstance | MagicItemInstance | None:
+    """The ammunition an `attack` names in `ammunition_id`, or None when it names none the member has.
+
+    An enchanted stack is found by its instance id. Plain ammunition is found by its catalog id, as the first stack
+    with that id in the member's carried items.
+    """
     if declaration.ammunition_id is None:
         return None
     stack = member.inventory.magic_item(declaration.ammunition_id)
-    return stack if stack is not None and _ammunition_base(stack) is not None else None
+    if stack is not None:
+        return stack if _ammunition_template(stack) is not None else None
+    for item in member.inventory.items:
+        if (
+            isinstance(item, ItemInstance)
+            and item.template.id == declaration.ammunition_id
+            and _ammunition_template(item) is not None
+        ):
+            return item
+    return None
+
+
+def _launcher_ids(session) -> frozenset[str]:
+    """The ids of the weapons that need ammunition: every weapon in the `fired_by` of an ammunition template.
+
+    The templates are the built-in catalog's and the adventure's, as
+    [`GameSession.effective_equipment`][osrlib.crawl.session.GameSession.effective_equipment] lists them, or the
+    built-in catalog's alone when `session` is None. A thrown weapon, such as a dagger or a javelin, is in no
+    `fired_by`, so it needs none.
+    """
+    catalog = load_equipment() if session is None else session.effective_equipment
+    return frozenset(weapon_id for template in catalog.ammunition for weapon_id in template.fired_by)
+
+
+def _weapon_base_id(weapon) -> str | None:
+    """The plain weapon id under an attack: a mundane weapon's id, or a magic weapon's mundane base id."""
+    if isinstance(weapon, MagicItemInstance):
+        return weapon.base_item_id or magic_item_template(weapon).base_item_id
+    return getattr(weapon, "id", None)
+
+
+def _needs_ammunition(session, weapon) -> bool:
+    """Whether a shot with `weapon`, a template or a magic instance, fires ammunition, as `_launcher_ids` says."""
+    weapon_id = _weapon_base_id(weapon)
+    return weapon_id is not None and weapon_id in _launcher_ids(session)
+
+
+def _fires_unit(weapon, stack: ItemInstance | MagicItemInstance) -> bool:
+    """Whether `weapon`, a template or a magic instance, is in the `fired_by` of the stack's ammunition."""
+    base = _ammunition_template(stack)
+    return base is not None and _weapon_base_id(weapon) in base.fired_by
+
+
+def _plain_unit(member, weapon) -> ItemInstance | None:
+    """The plain ammunition a shot that names none fires, or None when the member has none for `weapon`.
+
+    It's the first stack in the member's carried items of mundane ammunition with the `standard` material that the
+    weapon fires. It's never a silver or other non-standard stack, and never an enchanted one, so a player spends
+    those only by naming them in `ammunition_id`. The call reads state and takes no draw.
+    """
+    for item in member.inventory.items:
+        if isinstance(item, MagicItemInstance):
+            continue
+        base = _ammunition_template(item)
+        if base is not None and base.material is Material.STANDARD and _fires_unit(weapon, item):
+            return item
+    return None
+
+
+def _no_ammunition_rejection(session, declaration: BattleDeclaration, member, weapon) -> Rejection | None:
+    """Return `battle.declaration.no_ammunition` for a shot with nothing to fire, or None.
+
+    A shot from a weapon that needs ammunition (see `_needs_ammunition`) that names no `ammunition_id` fires plain
+    ammunition (see `_plain_unit`). When the member carries none that the weapon fires, the shot is refused, with the
+    member's id as `character` and the weapon's catalog id or instance id as `weapon`. A shot that names ammunition
+    gets the kernel's checks instead. The call reads state and takes no draw.
+    """
+    if declaration.ammunition_id is not None or not _needs_ammunition(session, weapon):
+        return None
+    if _plain_unit(member, weapon) is not None:
+        return None
+    weapon_id = weapon.instance_id if isinstance(weapon, MagicItemInstance) else weapon.id
+    return Rejection(code="battle.declaration.no_ammunition", params={"character": member.id, "weapon": weapon_id})
 
 
 def _stabs_from_hiding(session, declaration: BattleDeclaration, member_id: str) -> bool:
@@ -4437,10 +4548,10 @@ def _check_attack(
     """Run an `attack`'s own checks against `placement`, and say whether it's a missile attack.
 
     The checks come in this order: the group, a monster in its reachable rank, the weapon, whether a member who
-    closes can move, then the decision between a missile and a melee attack, then the checks of that kind. The
-    decision is `_is_missile_declaration` for the weapon at the member's distance to the group in `placement`.
-    The second item is that decision, or None when an earlier check refuses the attack. The call reads state and
-    takes no draw.
+    closes can move, then the decision between a missile and a melee attack, then the checks of that kind, which for
+    a shot end with whether the member has anything to fire (see `_no_ammunition_rejection`). The decision is
+    `_is_missile_declaration` for the weapon at the member's distance to the group in `placement`. The second item
+    is that decision, or None when an earlier check refuses the attack. The call reads state and takes no draw.
     """
     state = session.battle
     group = _group_by_id(session, declaration.target_group_id)
@@ -4490,7 +4601,12 @@ def _check_attack(
     )
     combat_facet = getattr(weapon, "combat", None)
     attack = combat_facet if combat_facet is not None else weapon
-    return validate_attack(member, defender, attack, context, ruleset=session.ruleset), missile
+    rejections = validate_attack(member, defender, attack, context, ruleset=session.ruleset)
+    if missile:
+        empty = _no_ammunition_rejection(session, declaration, member, weapon)
+        if empty is not None:
+            rejections.append(empty)
+    return rejections, missile
 
 
 def _named_target(session, declaration: BattleDeclaration, member, group) -> tuple[Any, Rejection | None]:
@@ -6393,6 +6509,10 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
                     attack=_find_wielded(session, member, declaration.weapon_id),
                     named=named,
                     creature=creature,
+                    empty=not strike
+                    and _out_of_ammunition(
+                        session, member, declaration, _find_wielded(session, member, declaration.weapon_id), group
+                    ),
                 )
                 if missile
                 else _melee_fizzle(
@@ -6964,7 +7084,15 @@ def _party_attacks(
         named = staff is None and bool(declaration.targets)
         creature = _declared_target(session, declaration) if named else None
         fizzled = (
-            _missile_fizzle(session, member.id, group, attack=weapon, named=named, creature=creature)
+            _missile_fizzle(
+                session,
+                member.id,
+                group,
+                attack=weapon,
+                named=named,
+                creature=creature,
+                empty=staff is None and _out_of_ammunition(session, member, declaration, weapon, group),
+            )
             if is_missile
             else _melee_fizzle(
                 session,
@@ -6992,7 +7120,15 @@ def _party_attacks(
 
 
 def _missile_fizzle(
-    session, member_id: str, group, *, attack=None, item_id: str | None = None, named: bool = False, creature=None
+    session,
+    member_id: str,
+    group,
+    *,
+    attack=None,
+    item_id: str | None = None,
+    named: bool = False,
+    creature=None,
+    empty: bool = False,
 ) -> DeclarationFizzledEvent | None:
     """Return the fizzle of a declared shot or throw that can't reach anyone in its group now, or None.
 
@@ -7006,6 +7142,9 @@ def _missile_fizzle(
     - `combat.attack.out_of_range` when the group now stands beyond the long range of `attack`, the weapon or the
       flask, for example because it ran from the party earlier in the round. `validate_attack` refuses a shot past
       long range with the same code before the round.
+    - `battle.declaration.no_ammunition` when `empty` is true: the shot has no unit left to fire, because something
+      earlier in the round used up or removed the ammunition it would fire (see `_shot_unit`). The session refuses a
+      shot with nothing to fire with the same code before the round.
 
     With `item_id`, the declaration throws a flask of oil or holy water, and the event has the flask as `item_id`, so
     a client can tell the player that the member still has it. The member spends no ammunition and no flask. The
@@ -7027,6 +7166,8 @@ def _missile_fizzle(
         is None
     ):
         reason = "combat.attack.out_of_range"
+    elif empty:
+        reason = "battle.declaration.no_ammunition"
     else:
         return None
     return DeclarationFizzledEvent(
@@ -7132,17 +7273,23 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     blows: list[list[Event]] = []
     shots: list[list[Event]] = []
     swings = _haste_multiplier(session, member.id, "attacks_multiplier")
-    stack = _named_ammunition(declaration, member)
+    named_stack = _named_ammunition(declaration, member)
+    # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
+    stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
+    needs = missile and _needs_ammunition(session, weapon)
     if body is not None:
         context = AttackContext(distance_feet=distance if missile else MELEE_RANGE_FEET)
         for _ in range(swings):
-            loaded = _loaded(member, weapon, stack, context)
+            unit = _shot_unit(session, member, declaration, weapon, context)
+            if needs and unit is None:
+                # A second shot under *haste* with nothing left to fire isn't made.
+                break
             # A shot at a body takes no attack roll, so it doesn't identify the stack, and an unidentified stack
             # deals plain damage, as an unidentified magic weapon does (see `_strike_fallen`).
-            identified = loaded and stack is not None and stack.identified
-            shot = context.model_copy(update={"ammunition": stack}) if identified else context
+            shown = unit is not None and (not isinstance(unit, MagicItemInstance) or unit.identified)
+            shot = context.model_copy(update={"ammunition": unit}) if shown else context
             blow = _strike_fallen(session, member, body, group, weapon, shot, missile=missile)
-            _spend_unit(stack, blow, shots, loaded=loaded)
+            _spend_unit(member, unit, stack, blow, shots)
             blows.append(blow)
             events.extend(blow)
             _note_fire(blow, group, fire_damaged)
@@ -7167,11 +7314,14 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             behind_target=declaration.back_stab,
             target_unaware=declaration.back_stab,
         )
-        loaded = _loaded(member, weapon, stack, context)
-        if loaded:
-            context = context.model_copy(update={"ammunition": stack})
+        unit = _shot_unit(session, member, declaration, weapon, context)
+        if needs and unit is None:
+            # A second shot under *haste* with nothing left to fire isn't made, as a second swing with no target.
+            break
+        if unit is not None:
+            context = context.model_copy(update={"ammunition": unit})
         blow = _party_blow(session, member, target, weapon, context, missile=missile)
-        _spend_unit(stack, blow, shots, loaded=loaded)
+        _spend_unit(member, unit, stack, blow, shots)
         blows.append(blow)
         events.extend(blow)
         _note_fire(blow, group, fire_damaged)
@@ -7181,14 +7331,19 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     return events
 
 
-def _loaded(member, weapon, stack: MagicItemInstance | None, context: AttackContext) -> bool:
-    """Whether a member's next shot fires the enchanted stack their attack names.
+def _loaded(member, weapon, stack: ItemInstance | MagicItemInstance | None, context: AttackContext) -> bool:
+    """Whether a member's next shot can fire `stack`.
 
-    It does while the member still has the stack, a unit is left, and the attack's weapon fires it at this distance,
-    which [`validate_attack`][osrlib.core.combat.validate_attack] judges. A stack given away, destroyed, or used up
-    earlier in the round leaves a plain shot, with the same draws. The call reads state and takes no draw.
+    It can while the member still carries the stack, a unit is left, and the attack's weapon fires it at this
+    distance, which [`validate_attack`][osrlib.core.combat.validate_attack] judges. The call reads state and takes no
+    draw.
     """
-    if stack is None or member.inventory.magic_item(stack.instance_id) is not stack:
+    if stack is None:
+        return False
+    if isinstance(stack, MagicItemInstance):
+        if member.inventory.magic_item(stack.instance_id) is not stack:
+            return False
+    elif not any(item is stack for item in member.inventory.items):
         return False
     combat_facet = getattr(weapon, "combat", None)
     attack = combat_facet if combat_facet is not None else weapon
@@ -7196,12 +7351,61 @@ def _loaded(member, weapon, stack: MagicItemInstance | None, context: AttackCont
     return not _ammunition_rejections(member, attack, loaded)
 
 
-def _spend_unit(stack: MagicItemInstance | None, blow: list[Event], shots: list[list[Event]], *, loaded: bool) -> None:
-    """Take one unit off a stack the shot fired, hit or miss, and keep the shot's events for identification."""
-    if stack is None or not loaded:
+def _shot_unit(
+    session, member, declaration: BattleDeclaration, weapon, context: AttackContext
+) -> ItemInstance | MagicItemInstance | None:
+    """The ammunition a party member's next shot fires, or None when it fires none.
+
+    It's the stack the attack names in `ammunition_id` while `_loaded` says the shot can fire it. Otherwise, for a
+    weapon that needs ammunition, it's the member's plain ammunition (see `_plain_unit`), so a named stack given away,
+    destroyed, or used up earlier in the round leaves a plain shot, with the same draws. None for a weapon that needs
+    ammunition means the member has nothing left to fire. The call reads state and takes no draw.
+    """
+    named = _named_ammunition(declaration, member)
+    if named is not None and _loaded(member, weapon, named, context):
+        return named
+    if weapon is None or not _needs_ammunition(session, weapon):
+        return None
+    plain = _plain_unit(member, weapon)
+    return plain if plain is not None and _loaded(member, weapon, plain, context) else None
+
+
+def _out_of_ammunition(session, member, declaration: BattleDeclaration, weapon, group) -> bool:
+    """Whether a shot that comes up has nothing to fire, so it fizzles with `battle.declaration.no_ammunition`.
+
+    It's a shot from a weapon that needs ammunition when `_shot_unit` finds no unit at the member's distance to the
+    group. The call reads state and takes no draw.
+    """
+    if group is None or weapon is None or not _needs_ammunition(session, weapon):
+        return False
+    context = AttackContext(distance_feet=_member_distance(session, member.id, group))
+    return _shot_unit(session, member, declaration, weapon, context) is None
+
+
+def _spend_unit(
+    member,
+    unit: ItemInstance | MagicItemInstance | None,
+    stack: MagicItemInstance | None,
+    blow: list[Event],
+    shots: list[list[Event]],
+) -> None:
+    """Take one unit off the stack a shot fired, hit or miss.
+
+    A plain stack whose last unit was fired leaves the member's inventory at once. An enchanted stack keeps its last
+    unit's place until `_after_party_attack` identifies it and drops it. The shot's events are kept for that
+    identification when the unit came from `stack`, the enchanted stack the attack names.
+    """
+    if unit is None:
         return
-    stack.quantity -= 1
-    shots.append(blow)
+    if isinstance(unit, MagicItemInstance):
+        unit.quantity -= 1
+        if unit is stack:
+            shots.append(blow)
+        return
+    if unit.quantity > 1:
+        unit.quantity -= 1
+    else:
+        _party_members._remove_instance(member, unit)
 
 
 def _party_blow(session, member, target, weapon, context: AttackContext, *, missile: bool) -> list[Event]:
@@ -8211,7 +8415,12 @@ def _ready(
         target = _visible_member(session, action.target_id)
         if target is None or _cannot_attack(session, actor):
             return None
-        if _npc_wielded(actor, missile=True, distance_feet=_member_distance(session, target.id, group)) is None:
+        if (
+            _npc_wielded(
+                actor, missile=True, distance_feet=_member_distance(session, target.id, group), session=session
+            )
+            is None
+        ):
             return None
         return _Ready(actor, target)
     if action.kind == "npc_drink":
@@ -8659,7 +8868,7 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     A melee attack resolves at 5'.
     """
     distance = _member_distance(session, target.id, group) if missile else MELEE_RANGE_FEET
-    weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None)
+    weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None, session=session)
     events: list[Event] = []
     context = AttackContext(
         distance_feet=distance,
@@ -8696,29 +8905,47 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     return events
 
 
-def _npc_ammunition(npc, weapon, context: AttackContext) -> MagicItemInstance | None:
-    """The enchanted ammunition an NPC adventurer's shot fires, or None for a plain shot.
+def _npc_ammunition(npc, weapon, context: AttackContext) -> ItemInstance | MagicItemInstance | None:
+    """The ammunition an NPC adventurer's shot fires, or None when it has none for the weapon.
 
-    It's the first stack in the NPC's carried items that the shot's weapon fires and that has a unit left, as
-    [`validate_attack`][osrlib.core.combat.validate_attack] judges it at the shot's distance. The choice reads state
-    and takes no draw. An NPC never identifies the stack, because the players never identify an NPC's items.
+    It's the first enchanted stack in the NPC's carried items that the shot's weapon fires and that has a unit left,
+    as [`validate_attack`][osrlib.core.combat.validate_attack] judges it at the shot's distance. With none, it's the
+    first plain stack the weapon fires, and then the first other mundane stack the weapon fires, such as silver tipped
+    arrows, because an NPC has no player to name a stack. The choice reads state and takes no draw. An NPC never
+    identifies an enchanted stack, because the players never identify an NPC's items.
     """
     if weapon is None:
         return None
+    enchanted: list[ItemInstance | MagicItemInstance] = []
+    plain: list[ItemInstance | MagicItemInstance] = []
+    other: list[ItemInstance | MagicItemInstance] = []
     for item in npc.inventory.items:
-        if not isinstance(item, MagicItemInstance) or _ammunition_base(item) is None:
+        base = _ammunition_template(item)
+        if base is None:
             continue
+        if isinstance(item, MagicItemInstance):
+            enchanted.append(item)
+        elif base.material is Material.STANDARD:
+            plain.append(item)
+        else:
+            other.append(item)
+    for item in (*enchanted, *plain, *other):
         if not _ammunition_rejections(npc, weapon, context.model_copy(update={"ammunition": item})):
             return item
     return None
 
 
-def _fire_unit(npc, stack: MagicItemInstance | None) -> None:
+def _fire_unit(npc, stack: ItemInstance | MagicItemInstance | None) -> None:
     """Take the unit an NPC's shot fired off its stack, and the stack out of its inventory when that was the last."""
     if stack is None:
         return
-    stack.quantity -= 1
-    _drop_spent(npc, stack)
+    if isinstance(stack, MagicItemInstance):
+        stack.quantity -= 1
+        _drop_spent(npc, stack)
+    elif stack.quantity > 1:
+        stack.quantity -= 1
+    else:
+        _party_members._remove_instance(npc, stack)
 
 
 def _drop_spent(holder, stack: MagicItemInstance | None) -> None:

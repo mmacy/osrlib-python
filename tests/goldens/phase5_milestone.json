@@ -2705,7 +2705,6 @@
         "arrows",
         "arrows",
         "arrows",
-        "arrows",
         "chainmail",
         "sword",
         "long_bow"
@@ -2807,7 +2806,6 @@
         "arrows",
         "arrows",
         "arrows",
-        "arrows",
         "chainmail",
         "sword",
         "long_bow"
@@ -2833,7 +2831,7 @@
         "waterskin": "waterskins"
       },
       "item_quantities": {
-        "arrows": 20,
+        "arrows": 19,
         "chainmail": 1,
         "dagger": 1,
         "long_bow": 1,
@@ -3781,7 +3779,6 @@
         "arrows",
         "arrows",
         "arrows",
-        "arrows",
         "sword",
         "long_bow"
       ],
@@ -4677,7 +4674,7 @@
   "master_seed": 39,
   "mode": "victory",
   "party_document": {
-    "engine_version": "2.19.0",
+    "engine_version": "2.20.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -5178,9 +5175,9 @@
     "The battle is won.",
     "npc-0001 (npc:magic_user) is slain.",
     "npc-0002 (npc:elf) is slain.",
-    "The fallen leave behind 3 gems, 14 standard rations, 2 waterskins, 12 torches, a dagger, 20 arrows, a suit of chainmail, a sword, a long bow, 72 pp, and 27 cp in coin.",
+    "The fallen leave behind 3 gems, 14 standard rations, 2 waterskins, 12 torches, a dagger, 19 arrows, a suit of chainmail, a sword, a long bow, 72 pp, and 27 cp in coin.",
     "The encounter ends (victory).",
-    "character-0001 acquires 14 standard rations, 2 waterskins, 12 torches, a dagger, 20 arrows, a suit of chainmail, a sword, a long bow, 18 pp, and 7 cp in coin.",
+    "character-0001 acquires 14 standard rations, 2 waterskins, 12 torches, a dagger, 19 arrows, a suit of chainmail, a sword, a long bow, 18 pp, and 7 cp in coin.",
     "character-0002 acquires 18 pp and 7 cp in coin.",
     "character-0003 acquires a gem, 18 pp, and 7 cp in coin.",
     "character-0004 acquires 2 gems, 18 pp, and 6 cp in coin.",
@@ -5237,7 +5234,7 @@
     "The battle is won.",
     "npc-0003 (npc:dwarf) is slain.",
     "npc-0004 (npc:elf) is slain.",
-    "The fallen leave behind a shield, 14 standard rations, 2 waterskins, 12 torches, 2 suits of chainmail, a battle axe, 20 arrows, a sword, and a long bow.",
+    "The fallen leave behind a shield, 14 standard rations, 2 waterskins, 12 torches, 2 suits of chainmail, a battle axe, 19 arrows, a sword, and a long bow.",
     "The encounter ends (victory).",
     "The party moves to (1, 0), facing west.",
     "The party moves to (0, 0), facing west.",
