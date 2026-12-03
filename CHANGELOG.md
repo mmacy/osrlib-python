@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The message for `exploration.trap.found` says "beyond the east side" instead of "beyond the east door" for a found room trap, because the side can be open and the event doesn't say whether it has a door (#634).
+- A party with no living member is refused a step, the stairs, a trip to town, and a start into a dungeon with `exploration.move.cannot_move` and the new reason `no_living_member`, where it used to get `overloaded` (#658).
+- A battle `cast` declaration or scroll read with `reversed` set on a spell that has no reversed form is refused with `magic.cast.not_reversible`, as `CastSpell` does, instead of `magic.cast.unknown_mode` (#647).
+
 ## [2.20.0] - 2026-12-02
 
 ### Added
