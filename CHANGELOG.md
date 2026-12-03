@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A party can flee through an open door with `Evade.through` and wedge it shut with `Evade.spike`, and a shut door that is wedged, wizard-locked, or held stops every pursuer, so the party gets away and ends on the cell beyond the door ([#656](https://github.com/mmacy/osrlib-python/pull/656)).
 - [`UseItem.reversed`][osrlib.crawl.commands.UseItem.reversed] reads a scroll's spell in its reversed form outside a battle, and a battle's `use_item` declaration with `reversed` now targets, checks, and casts the reversed form ([#659](https://github.com/mmacy/osrlib-python/pull/659)).
+- A party member can shoot enchanted arrows and crossbow bolts by naming the stack in a battle declaration's `ammunition_id`, and an NPC adventurer keeps and shoots a stack its bow fires. The player view shows which weapons fire each stack ([#662](https://github.com/mmacy/osrlib-python/pull/662)).
 
 ### Changed
 
