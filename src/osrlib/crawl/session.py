@@ -1128,6 +1128,7 @@ class GameSession:
                 member.id = None
             raise
         session.allocator = allocator
+        session._identify_packed_bags()
         return session
 
     @property
@@ -2583,6 +2584,21 @@ class GameSession:
 
         return _settle_lantern_lights(self)
 
+    def _identify_packed_bags(self) -> None:
+        """Identify each member's bag of holding that already takes its carrier's treasure, with no event.
+
+        A session never holds such a bag unidentified, so the first view shows the true load and movement rate.
+        [`GameSession.new`][osrlib.crawl.session.GameSession.new] calls this for a party that comes in with one, and
+        [`load_game`][osrlib.persistence.load_game] calls it for a save from 2.16.0 or before, whose engine put
+        treasure in an unidentified bag. The rule is the one `_identify_filled_bags` applies after every command. No
+        event records it, because no command used the bag, and it makes no draws.
+        """
+        from osrlib.core.items import _bags_to_identify
+
+        for member in self.party.members:
+            for bag in _bags_to_identify(member.inventory):
+                bag.identified = True
+
     def _identify_filled_bags(self) -> list[Event]:
         """Identify each member's bag of holding that the command just made take treasure, and return the events.
 
@@ -2595,9 +2611,9 @@ class GameSession:
         trigger or quest reward grants treasure gets it in its result too, from the nested command. The events
         close the handler's events, before the session records deaths. A refused command changes nothing, so it
         never gets here. A party that comes into a new session with an unidentified bag that already holds that
-        much treasure has the bag identified at the end of the first accepted command, and
-        [`load_game`][osrlib.persistence.load_game] identifies such a bag in an older save as it loads. It makes no
-        draws, and a party with no unidentified bag of holding gets no events from it.
+        much treasure has the bag identified as the session is created, with no event, and
+        [`load_game`][osrlib.persistence.load_game] identifies such a bag in an older save as it loads, also with no
+        event. It makes no draws, and a party with no unidentified bag of holding gets no events from it.
         """
         from osrlib.core.items import _bags_to_identify
         from osrlib.crawl import _magic_items

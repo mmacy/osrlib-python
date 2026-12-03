@@ -314,7 +314,8 @@ class EncumbranceView(_Model):
     makes the load lighter, so each bag weighs the smaller of what it holds and 600 coins. An unidentified bag holds
     nothing, so until the session identifies it, every number here is what it would be with any other unidentified
     miscellaneous item. The session identifies a bag at the end of the first command after which the treasure outside
-    the member's identified bags weighs more than 600 coins.
+    the member's identified bags weighs more than 600 coins, or as the session is created for a party that comes in
+    with that much treasure.
     """
 
     model_config = ConfigDict(frozen=True)
