@@ -2585,6 +2585,21 @@ class Inventory(_Model):
         return None
 
 
+def _ammunition_base(instance: MagicItemInstance) -> AmmunitionTemplate | None:
+    """The mundane ammunition under an enchanted stack, like arrows under arrows +1, or None for any other item.
+
+    The base comes from the built-in equipment catalog by the instance's `base_item_id`, or its template's, so a stack
+    restored from a save fires what the catalog says the base fires.
+    """
+    from osrlib.data import load_equipment
+
+    base_id = instance.base_item_id or magic_item_template(instance).base_item_id
+    if not base_id:
+        return None
+    base = load_equipment().get(base_id)
+    return base if isinstance(base, AmmunitionTemplate) else None
+
+
 def magic_item_template(instance: MagicItemInstance) -> MagicItemTemplate:
     """Return the template behind a magic item instance.
 

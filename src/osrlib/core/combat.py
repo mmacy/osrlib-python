@@ -132,7 +132,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, field_validator
 
 from osrlib.core._descriptions import _StrEnum
 from osrlib.core._params import _optional_whole_number_param, _whole_number_param
@@ -177,6 +177,7 @@ from osrlib.core.items import (
     MissileRanges,
     WeaponQuality,
     WeaponTemplate,
+    _ammunition_base,
     _item_name_fields,
     _masked_names,
     _shield_ac_parts,
@@ -470,6 +471,32 @@ class AttackContext(_Model):
     It matters only for a monster attack that lists more than one fixed amount, like an
     insect swarm's 2 or 4.
     """
+
+    ammunition: MagicItemInstance | None = None
+    """The enchanted ammunition a missile weapon fires, like a stack of arrows +1, or `None` for a plain shot.
+
+    The shot takes the stack's attack bonus and damage bonus on top of the weapon's own, so a bow +1 firing arrows +2
+    adds 3 to the attack roll and 3 to the damage. It also counts as a magic weapon, so it harms a monster that only
+    magic can harm, even from a mundane bow. The weapon's dice, qualities, and ranges are unchanged.
+
+    The stack has to be ammunition that the attack's weapon fires: a missile use of a weapon in the
+    [`fired_by`][osrlib.core.items.AmmunitionTemplate.fired_by] of the stack's mundane ammunition, with at least one
+    unit left. [`validate_attack`][osrlib.core.combat.validate_attack] says why it isn't, and
+    [`attack_roll`][osrlib.core.combat.attack_roll], [`damage_roll`][osrlib.core.combat.damage_roll], and
+    [`resolve_attack`][osrlib.core.combat.resolve_attack] raise `ValueError` for it before they draw. The context
+    can't be built with a magic item that isn't ammunition.
+
+    The combat functions don't use the stack up or identify it. A
+    [`GameSession`][osrlib.crawl.session.GameSession] does both for a battle attack that names a stack in
+    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id].
+    """
+
+    @field_validator("ammunition")
+    @classmethod
+    def _ammunition_is_ammunition(cls, value: MagicItemInstance | None) -> MagicItemInstance | None:
+        if value is not None and _ammunition_base(value) is None:
+            raise ValueError(f"{value.instance_id} ({value.template_id}) isn't enchanted ammunition")
+        return value
 
     monster_missile: bool = False
     """Whether the monster's attack is a small missile, like a hobgoblin's arrow.
@@ -1220,6 +1247,8 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
       so a burning flaming sword deals fire. Without `lit` it deals no element.
     - A weapon, but not an unarmed strike, has `magic` while its wielder is under the
       *striking* spell.
+    - A shot with the enchanted ammunition in the context's `ammunition` has `magic`, from
+      a mundane bow too.
     - A monster attack has no keys, and its `kind` is `monster`.
     - The function marks a missile weapon used at a distance, and thrown oil or holy water,
       as a small missile. It marks a monster attack only when the context's
@@ -1301,6 +1330,10 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
         if has_modifier(attacker, "counts_as_magical"):
             keys.append("magic")
             magical = True
+    if context.ammunition is not None and "magic" not in keys:
+        # A shot with enchanted ammunition is a magic weapon's, even from a mundane bow.
+        keys.append("magic")
+        magical = True
     return DamageSource(keys=tuple(keys), element=element, kind=kind, magical=magical, missile=missile)
 
 
@@ -1316,6 +1349,49 @@ def _is_bladed(attack: Attack) -> bool:
         and WeaponQuality.MELEE in attack.qualities
         and WeaponQuality.BLUNT not in attack.qualities
     )
+
+
+def _launcher_id(attack: Attack) -> str:
+    """The id a rejection names an attack's weapon by: a magic item's instance id, an item's catalog id, or a name."""
+    if isinstance(attack, MagicItemInstance):
+        return attack.instance_id
+    if isinstance(attack, WeaponTemplate | GearTemplate):
+        return attack.id
+    if isinstance(attack, MonsterAttack):
+        return attack.name
+    return "unarmed" if attack is None else "improvised"
+
+
+def _ammunition_rejections(attacker: Creature, attack: Attack, context: AttackContext) -> list[Rejection]:
+    """Why the attack can't fire the context's ammunition, or an empty list when it can or there is none."""
+    ammunition = context.ammunition
+    if ammunition is None:
+        return []
+    base = _ammunition_base(ammunition)
+    params: dict[str, int | str | tuple[int | str, ...]] = {
+        "attacker": _entity_id(attacker),
+        "item": ammunition.instance_id,
+    }
+    rejections: list[Rejection] = []
+    if isinstance(attack, MonsterAttack) or not _is_missile_use(attack, context):
+        rejections.append(Rejection(code="combat.attack.no_launcher", params=params))
+    else:
+        weapon = _magic_base(attack) if isinstance(attack, MagicItemInstance) else attack
+        weapon_id = getattr(weapon, "id", None)
+        if base is None or weapon_id not in base.fired_by:
+            rejections.append(
+                Rejection(code="combat.attack.wrong_ammunition", params={**params, "weapon": _launcher_id(attack)})
+            )
+    if ammunition.quantity < 1:
+        rejections.append(Rejection(code="combat.attack.ammunition_spent", params=params))
+    return rejections
+
+
+def _check_ammunition(attacker: Creature, attack: Attack, context: AttackContext) -> None:
+    """Raise `ValueError` when the attack can't fire the context's ammunition, before any draw."""
+    refused = _ammunition_rejections(attacker, attack, context)
+    if refused:
+        raise ValueError(f"the attack can't fire {refused[0].params['item']}: {refused[0].code}")
 
 
 def validate_attack(
@@ -1339,6 +1415,13 @@ def validate_attack(
       weapon, like a crossbow, fired in the previous round too.
     - `combat.attack.out_of_reach`: a melee attack at a distance beyond
       [`MELEE_REACH_FEET`][osrlib.core.combat.MELEE_REACH_FEET].
+    - `combat.attack.no_launcher`: the context names
+      [`ammunition`][osrlib.core.combat.AttackContext.ammunition], and the attack isn't a missile shot: it's unarmed,
+      a melee weapon, a melee-and-missile weapon such as a dagger within 5', or a monster's attack. The `item` param
+      is the stack's instance id.
+    - `combat.attack.wrong_ammunition`: the attack is a missile shot, but its weapon doesn't fire the ammunition,
+      such as a crossbow with arrows. The `weapon` param is the weapon's instance id or catalog id.
+    - `combat.attack.ammunition_spent`: the ammunition stack has no units left.
 
     An attacker who is incapacitated or blind gets that one rejection, and the other checks
     don't run. [The rejection code reference][rejection-codes] lists every code and its
@@ -1352,8 +1435,8 @@ def validate_attack(
         defender: The defending `Creature`, a `Character` or a `MonsterInstance`. The function
             doesn't read it.
         attack: The [`Attack`][osrlib.core.combat.Attack], or `None` for unarmed.
-        context: The attack's context. The function reads only `distance_feet` and
-            `fired_last_round`.
+        context: The attack's context. The function reads only `distance_feet`,
+            `fired_last_round`, and `ammunition`.
         ruleset: The ruleset in play. The function reads only `weapon_reload`.
 
     Returns:
@@ -1416,6 +1499,7 @@ def validate_attack(
                 params={"attacker": _entity_id(attacker), "distance_feet": context.distance_feet},
             )
         )
+    rejections.extend(_ammunition_rejections(attacker, attack, context))
     return rejections
 
 
@@ -1474,6 +1558,8 @@ def attack_roll(
     - +2 against a retreating defender.
     - A magic weapon's attack bonus, or its bonus against the kind of monster it's made
       against.
+    - The attack bonus of the enchanted ammunition in the context's `ammunition`, added to
+      the weapon's.
     - Spell bonuses on the attacker, like *bless*, and penalties from wards on the
       defender, like *protection from evil*.
     - The context's `situational_modifier`.
@@ -1518,7 +1604,9 @@ def attack_roll(
 
     Raises:
         ValueError: If the defender has no `armour_class` attribute, which means it isn't
-            a combatant. The function makes no random roll first.
+            a combatant, or if the attack can't fire the context's `ammunition`, for a reason
+            [`validate_attack`][osrlib.core.combat.validate_attack] gives. The function makes
+            no random roll first.
 
     Examples:
         ```python
@@ -1548,6 +1636,7 @@ def attack_roll(
         assert rolled.natural is None  # no natural 1 or 20 overrode the arithmetic
         ```
     """
+    _check_ammunition(attacker, attack, context)
     attacker_id, defender_id = _entity_id(attacker), _entity_id(defender)
     name = _attack_name(attack)
     missile = _is_missile_use(attack, context) or (isinstance(attack, MonsterAttack) and context.monster_missile)
@@ -1583,6 +1672,8 @@ def attack_roll(
         modifier += 2
     # An enchanted arm's bonus (versus-clauses swapping in their alternate).
     modifier += _magic_weapon_bonus(attack, defender, damage=False, lit=context.lit)
+    # Enchanted ammunition's bonus adds to the weapon's: the shot is made with both.
+    modifier += _magic_weapon_bonus(context.ammunition, defender, damage=False)
     # Spell stat modifiers: the attacker's bonuses (*bless* and *blight*) and
     # the defender's ward penalty on attackers of another alignment (*protection
     # from evil*), each under the cumulative rule. Then the defender's
@@ -1795,7 +1886,8 @@ def damage_roll(
     2. The attacker's STR modifier, on a melee attack that isn't a monster attack.
     3. A magic weapon's damage bonus. Some magic weapons have a separate bonus against
        certain monsters. When `defender` is one of those monsters, the function adds that
-       bonus instead of the weapon's usual damage bonus.
+       bonus instead of the weapon's usual damage bonus. The damage bonus of the enchanted
+       ammunition in the context's `ammunition` adds to the weapon's.
     4. Spell bonuses, like *bless*. On a weapon attack, *striking* adds an extra die.
     5. The multipliers. Each one multiplies the total so far:
         - ×2 for a weapon with the brace quality, like a spear, set against a charge. The
@@ -1866,6 +1958,7 @@ def damage_roll(
         ```
     """
     _check_damage_stats(attack, context)
+    _check_ammunition(attacker, attack, context)
     rolls: tuple[int, ...] = ()
     girdle = _item_effect_params(attacker, "giant_strength")
     if isinstance(attack, MonsterAttack):
@@ -1899,6 +1992,7 @@ def damage_roll(
         amount += melee_modifier_for(attacker)
     # An enchanted arm's damage bonus (the versus alternate against a match).
     amount += _magic_weapon_bonus(attack, defender, damage=True, lit=context.lit)
+    amount += _magic_weapon_bonus(context.ammunition, defender, damage=True)
     # Spell stat modifiers join the sum before the doublings: *bless*'s flat bonus
     # on any attack, *striking*'s extra die on weapon attacks only, never on an
     # unarmed strike or a monster's natural attack.
@@ -2398,8 +2492,10 @@ def resolve_attack(
     Raises:
         ValueError: If the attack can't deal damage: an attack with no combat stats, like a
             lantern or a wand, or a context whose `fixed_damage_option` isn't an index into the
-            monster attack's `fixed_damage_options`. The function raises before the attack
-            roll, so the stream doesn't advance and the defender doesn't change.
+            monster attack's `fixed_damage_options`. Also if the attack can't fire the context's
+            `ammunition`, for a reason [`validate_attack`][osrlib.core.combat.validate_attack]
+            gives. The function raises before the attack roll, so the stream doesn't advance and
+            the defender doesn't change.
 
     Examples:
         A 1st-level fighter swings a sword at a goblin. Every draw comes from a
@@ -2437,6 +2533,7 @@ def resolve_attack(
         ```
     """
     _check_damage_stats(attack, context)
+    _check_ammunition(attacker, attack, context)
     rolled = attack_roll(attacker, defender, attack, context=context, ruleset=ruleset, stream=stream)
     events = list(rolled.events)
     if not rolled.hit:
