@@ -1273,7 +1273,7 @@ osrlib doesn't model the space a flier needs, or the flight limits that two mons
 - The Pixie page says "Limited flight: Small wings only allow 3 turns of flight. Must rest 1 turn after flying." osrlib doesn't count a pixie's turns of flight, so a pixie flies for a whole battle or chase.
 - The Insect Swarm page says "A swarm may be composed of creepers (e.g. spiders, ants, centipedes) or flyers (e.g. bees, hornets). Some swarms are capable of both types of movement (e.g. beetles, locusts)." The built-in templates don't say which kind a swarm is, so `insect_swarm_2`, `insect_swarm_3`, and `insect_swarm_4` move at their ground rate, 30' (10'), as they did in osrlib 2.17.0. A swarm of flyers therefore moves slower than its page allows. A swarm template that an adventure bundles follows the general rule, so its flying mode counts.
 
-[Issue #600](https://github.com/mmacy/osrlib-python/issues/600) asks the maintainer whether to model any of these.
+osrlib doesn't model any of these. An author who wants a grounded flier or a swarm of creepers bundles a copy of the monster without the flying rate, as [Bundling custom monsters with an adventure](guides/authoring-custom-content.md#bundling-custom-monsters-with-an-adventure) describes.
 
 Locked by `test_pursuit_rates.py`, whose test of the descriptors fails when the compiled data gains a descriptor that this table doesn't read.
 
