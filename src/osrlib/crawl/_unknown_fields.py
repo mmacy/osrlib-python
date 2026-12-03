@@ -5,6 +5,7 @@ discriminated unions, the optional and nested containers, and the mappings whose
 schema alongside the raw document, so a field added to any model later is covered without a change here.
 """
 
+import json
 import re
 from collections.abc import Callable, Iterator, Mapping
 from enum import Enum
@@ -34,8 +35,9 @@ def _is_array(value: object) -> TypeGuard[list[Any] | tuple[Any, ...]]:
 def _location(path: tuple[Segment, ...]) -> str:
     """Return a path as one string, such as `dungeons[0].levels[1].areas[2].trap.target`.
 
-    An index is in brackets. A key that is an identifier follows a dot, and any other key is in brackets as a JSON
-    string, such as `edges["1,0:west"]`. So an index and a key never read the same.
+    An index is in brackets. A key made of ASCII letters, digits, and underscores, not starting with a digit, follows a
+    dot. Any other key is in brackets, encoded as a JSON string, such as `edges["1,0:west"]`, so it holds no raw
+    newline or control character. So an index and a key never read the same.
     """
     parts: list[str] = []
     for segment in path:
@@ -44,7 +46,7 @@ def _location(path: tuple[Segment, ...]) -> str:
         elif _IDENTIFIER.fullmatch(segment):
             parts.append(f".{segment}" if parts else segment)
         else:
-            parts.append('["' + segment.replace("\\", "\\\\").replace('"', '\\"') + '"]')
+            parts.append(f"[{json.dumps(segment, ensure_ascii=False)}]")
     return "".join(parts)
 
 
@@ -54,7 +56,8 @@ def _known_keys(schema: Mapping[str, Any]) -> set[str]:
     by_name = config.get("validate_by_name", False) or config.get("populate_by_name", False)
     by_alias = config.get("validate_by_alias", True)
     known: set[str] = set()
-    fields = _fields_schema(schema).get("fields", {})
+    fields_schema = _fields_schema(schema) or {}
+    fields = fields_schema.get("fields", {})
     for name, field in fields.items():
         alias = field.get("validation_alias")
         if alias is None or by_name:
@@ -67,22 +70,25 @@ def _known_keys(schema: Mapping[str, Any]) -> set[str]:
         paths = alias if alias and isinstance(alias[0], list) else [alias]
         known.update(path[0] for path in paths if path and isinstance(path[0], str))
     # A dump contains each computed field. Validation ignores it, and it's no misspelling.
-    for computed in _fields_schema(schema).get("computed_fields") or ():
+    for computed in fields_schema.get("computed_fields") or ():
         known.add(computed.get("alias") or computed["property_name"])
     return known
 
 
-def _fields_schema(schema: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return the `model-fields` schema inside a `model` schema, through any validator functions around it."""
+def _fields_schema(schema: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """Return the `model-fields` schema inside a `model` schema, through any validator functions around it.
+
+    Returns `None` when the walk doesn't recognize what lies between the two, which a later pydantic could add.
+    """
     inner = schema.get("schema", {})
     while inner.get("type") in _WRAPPERS and "schema" in inner:
         inner = inner["schema"]
-    return inner if inner.get("type") == "model-fields" else {}
+    return inner if inner.get("type") == "model-fields" else None
 
 
 def _field_for_key(schema: Mapping[str, Any], key: str) -> Mapping[str, Any] | None:
     """Return the schema of the field that an input key of a model fills, by name or by alias."""
-    for name, field in _fields_schema(schema).get("fields", {}).items():
+    for name, field in (_fields_schema(schema) or {}).get("fields", {}).items():
         alias = field.get("validation_alias")
         if name == key or alias == key:
             return field["schema"]
@@ -222,10 +228,14 @@ def _unknown_fields(model: type[BaseModel], document: object) -> list[Found]:
 def _model_children(schema: Mapping[str, Any], value: Mapping[Any, Any], path: tuple[Segment, ...]) -> list[_Entry]:
     """Return an entry for each key of a raw object that a model validates, in document order.
 
-    A known key's entry is the field's schema, to walk. An unknown key's entry is the model's name, to report.
+    A known key's entry is the field's schema, to walk. An unknown key's entry is the model's name, to report. A
+    model whose fields the walk can't find gets no entries, because the walk can't tell which of its keys are known.
     """
+    fields_schema = _fields_schema(schema)
+    if fields_schema is None:
+        return []
     cls = schema["cls"]
-    extra = schema.get("config", {}).get("extra_fields_behavior") or _fields_schema(schema).get("extra_behavior")
+    extra = schema.get("config", {}).get("extra_fields_behavior") or fields_schema.get("extra_behavior")
     known = _known_keys(schema)
     children: list[_Entry] = []
     for key, item in value.items():

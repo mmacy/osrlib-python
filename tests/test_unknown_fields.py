@@ -9,6 +9,7 @@ import copy
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
@@ -282,3 +283,59 @@ def test_aliases_computed_fields_and_open_models() -> None:
     assert _unknown_fields(_Open, {"anything": 1, "inner": {"Name": "a", "bogus": 1}}) == [
         (("inner", "bogus"), "_Aliased")
     ]
+
+
+class _Cat(BaseModel):
+    kind: str
+    lives: int
+
+
+class _Dog(BaseModel):
+    kind: str
+    tricks: int
+
+
+class _Pet(BaseModel):
+    pet: _Cat | _Dog | None = None
+
+
+def test_an_untagged_union_of_models_takes_the_member_the_value_fits() -> None:
+    assert _unknown_fields(_Pet, {"pet": {"kind": "dog", "tricks": 3}}) == []
+    assert _unknown_fields(_Pet, {"pet": {"kind": "dog", "tricks": 3, "bark": 1}}) == [(("pet", "bark"), "_Dog")]
+    # A value that fits neither member is skipped, and validation reports it.
+    assert _unknown_fields(_Pet, {"pet": {"kind": "fish", "fins": 2}}) == []
+
+
+class _Inner(BaseModel):
+    a: int = 0
+
+
+class _Outer(BaseModel):
+    inner: _Inner = _Inner()
+    b: int = 0
+
+
+def test_a_model_schema_the_walk_does_not_recognize_reports_nothing() -> None:
+    schema = copy.deepcopy(_Outer.__pydantic_core_schema__)
+    stack: list[object] = [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if node.get("type") == "model":
+                node["schema"] = {"type": "future-wrapper", "schema": node["schema"]}
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    edited = SimpleNamespace(__pydantic_core_schema__=schema)
+
+    assert _unknown_fields(edited, {"b": 1, "inner": {"a": 1}}) == []  # type: ignore[arg-type]
+    assert _unknown_fields(edited, {"b": 1, "zz": 1, "inner": {"a": 1, "zz": 1}}) == []  # type: ignore[arg-type]
+
+
+def test_a_bracketed_key_is_a_json_string() -> None:
+    newline = UnknownField(path=("town", "travel_turns", "a\nb", "x"), model="Thing")
+    letter = UnknownField(path=("town", "café"), model="TownSpec")
+
+    assert newline.location == 'town.travel_turns["a\\nb"].x'
+    assert "\n" not in newline.location
+    assert letter.location == 'town["café"]'

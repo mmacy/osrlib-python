@@ -1584,8 +1584,10 @@ class UnknownField(_Model):
     def location(self) -> str:
         """The path as one string to show the author, such as `dungeons[0].levels[0].areas[2].trap.target`.
 
-        An index is in brackets. A key that is a Python identifier follows a dot, or starts the string, and any other
-        key is a quoted string in brackets, such as `edges["1,0:west"]`, so an index and a key never read the same.
+        An index is in brackets. A key made of ASCII letters, digits, and underscores, not starting with a digit,
+        follows a dot, or starts the string. Any other key is in brackets, encoded as a JSON string with non-ASCII
+        letters kept, such as `edges["1,0:west"]`. So an index and a key never read the same, and the string holds no
+        raw newline or control character.
         """
         return _location(self.path)
 
