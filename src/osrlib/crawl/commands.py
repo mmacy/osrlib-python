@@ -563,8 +563,10 @@ class MoveParty(Command):
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party cannot move: no member is living, with the `reason` param
-          `"no_living_member"`, it is overloaded, with the `reason` param `"overloaded"`, a living member is
-          unable to walk, or every living member is confused, with the `reason` param `"confused"`.
+          `"no_living_member"`, it is overloaded, with the `reason` param `"overloaded"`, a living member who isn't
+          petrified is unable to walk, every living member is petrified, or every living member who isn't petrified
+          is confused, with the `reason` param `"confused"`. A petrified member doesn't stop the party, which brings
+          the statue along as it brings a dead member's body.
         - `exploration.move.blocked` - a wall, a closed door, an undiscovered secret
           door, or the edge of the map is on that side, and no passage stands there, or only a hidden
           passage that the party hasn't found.
@@ -1367,7 +1369,8 @@ class TakeTreasure(Command):
     of an authored cache or a cache the engine generated, or the literal `"pile"` for goods
     dropped on the party's cell.
 
-    By default the goods spread across the living members:
+    By default the goods spread across the members who stand, which leaves out a dead member and a
+    petrified one, because the party carries a statue as it carries a body:
 
     - Each item goes to a member whose class can use it, so the fighter takes the plate mail
       and the magic-user takes the arcane scroll.
@@ -1388,7 +1391,7 @@ class TakeTreasure(Command):
     Under the immediate XP timing, the treasure's XP divides evenly among the living
     members, however the goods end up split, as the OSE SRD's rule for treasure XP says.
 
-    The named recipient, or the first living member in marching order when nobody is named,
+    The named recipient, or the first member in marching order who stands when nobody is named,
     reaches into the cache. A cache whose trap hasn't been removed gets its chance to spring
     on that member first.
 
@@ -1397,7 +1400,8 @@ class TakeTreasure(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
-        - `session.command.no_living_members` - nobody is left alive to carry anything.
+        - `session.command.no_living_members` - nobody is left alive to carry anything, or every
+          living member is petrified.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
         - `session.command.member_incapacitated` - the recipient can't act.
         - `session.command.member_confused` - the recipient is confused and can't be told to act.
@@ -2593,8 +2597,9 @@ class UseStairs(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party can't climb, as it can't take a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with
-          the `reason` param `"no_living_member"`, it is overloaded, a living member can't move, such as one who is
-          paralysed or asleep, or every living member is confused, with the `reason` param `"confused"`.
+          the `reason` param `"no_living_member"`, it is overloaded, a living member who isn't petrified can't
+          move, such as one who is paralysed or asleep, every living member is petrified, or every living member who
+          isn't petrified is confused, with the `reason` param `"confused"`.
         - `exploration.stairs.none` - the party's cell has no transition other than a
           passage, or only a hidden one that the party hasn't found.
         - `exploration.transition.gate_refused` - the transition has an
@@ -2649,8 +2654,9 @@ class EnterDungeon(Command):
         - `session.command.wrong_mode` - the party is not in town.
         - `exploration.move.cannot_move` - the party can't walk, as for a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
-          `"no_living_member"`, it is overloaded, a living member can't move, such as one who is paralysed or caught
-          in a *web*, or every living member is confused, with the `reason` param `"confused"`.
+          `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
+          as one who is paralysed or caught in a *web*, every living member is petrified, or every living member who
+          isn't petrified is confused, with the `reason` param `"confused"`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
 
@@ -2704,8 +2710,9 @@ class TravelToTown(Command):
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
         - `exploration.move.cannot_move` - the party can't walk, as for a
           [`MoveParty`][osrlib.crawl.commands.MoveParty] step: no member is living, with the `reason` param
-          `"no_living_member"`, it is overloaded, a living member can't move, such as one who is paralysed or caught
-          in a *web*, or every living member is confused, with the `reason` param `"confused"`.
+          `"no_living_member"`, it is overloaded, a living member who isn't petrified can't move, such
+          as one who is paralysed or caught in a *web*, every living member is petrified, or every living member who
+          isn't petrified is confused, with the `reason` param `"confused"`.
           [`PlayerView.can_travel_to_town`][osrlib.crawl.views.PlayerView.can_travel_to_town] is False
           while it can't.
         - `exploration.travel.not_at_entrance` - the party is not on the entrance

@@ -171,6 +171,7 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     LootDroppedEvent,
     MonsterDefeatedEvent,
+    MonsterEscapedEvent,
     ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
@@ -272,7 +273,8 @@ class EncounterGroup(_Model):
     the fight, or when its morale score is 2 and it ran as it entered the battle. It also becomes true
     when a battle ends with the group's living members all turned or afraid and the group past
     `FLEE_EXIT_FEET` without a move of its own, so the group ends the encounter routed, as a group
-    that ran out does. The session refuses
+    that ran out does. Outside a battle, a group whose living members are all turned or afraid
+    is marked fled as the encounter round closes. The session refuses
     every battle declaration aimed at the group, whether an attack, a move to close, an item, or a
     spell, with `battle.declaration.unknown_group`.
 
@@ -282,7 +284,8 @@ class EncounterGroup(_Model):
     [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent]. For a group of morale 2, it comes
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
-    [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]."""
+    [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]. For a group that gets away outside a
+    battle, it comes at the close of the encounter round."""
     morale_ruling: int | None = Field(default=None, ge=2, le=12)
     """The morale score a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] set for the group, from
     2 to 12, or `None`, the default, when no ruling holds. While it's set, the group checks morale at this score
@@ -1040,25 +1043,60 @@ def _all_slain(session) -> bool:
     )
 
 
-def _end_if_all_slain(session) -> list[Event]:
-    """End the open encounter with the outcome `"victory"` when every monster in it is dead, outside a battle.
+def _none_left(session) -> bool:
+    """Whether nobody in the open encounter is left to meet: each group has got away or has no living member."""
+    from osrlib.crawl.battle import _living_monsters
+
+    return all(group.fled or not _living_monsters(session, group) for group in session.encounter.groups)
+
+
+def _end_if_none_left(session) -> list[Event]:
+    """End the open encounter with the outcome `"victory"` when its monsters are all slain or gone, outside a battle.
 
     Play outside a battle can kill the last monster without a blow: a wand or a scroll the party uses, an effect that
-    runs out while time passes, or sunlight that destroys a vampire at the end of a round. Nobody is left to meet, so
-    the encounter ends there, and the party gets the experience for each slain monster as it does after a battle.
-    The session calls this after every command whose events killed a monster, a command's round calls it before the
-    round runs when the command killed the last monster, and the end of a round calls it after any monster dies in
-    the round, so a handler that goes on after the round finds the encounter closed. The function
-    does nothing when no encounter is open, when a monster still lives, or in a battle, whose end check counts the
-    deaths. It also does nothing when nobody in the party is alive, because the session's check for a lost party ends
-    that game instead.
+    runs out while time passes, or sunlight that destroys a vampire at the end of a round. Play can also drive the last
+    monsters off, when a wand of fear frightens them and they run (see `_run_off`). Nobody is left to meet, so the
+    encounter ends there through [`end_encounter`][osrlib.crawl.encounter.end_encounter], and the party gets the
+    experience for each slain or routed monster as it does after a battle. The session calls this after every command
+    whose events killed a monster, a command's round calls it before the round runs when nobody is left, and the end
+    of a round calls it after any monster dies in the round, so a handler that goes on after the round finds the
+    encounter closed. The function does nothing when no encounter is open, when a monster that hasn't got away still
+    lives, or in a battle, whose end check counts the deaths and the groups that got away. It also does nothing when
+    nobody in the party is alive, because the session's check for a lost party ends that game instead.
     """
     state = session.encounter
     if state is None or session.battle is not None or not session.party.living_members():
         return []
-    if not _all_slain(session):
+    if not _none_left(session):
         return []
     return end_encounter(session, "victory")
+
+
+def _run_off(session) -> list[Event]:
+    """Send each group that runs from the party out of the encounter, outside a battle, and return the events.
+
+    A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs`
+    in the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the
+    wand at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past
+    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. Outside a battle, the encounter round closes with the group
+    gone: its members who can't move stay behind as a group of their own, as they do in a battle, and the runners are
+    marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no living member
+    able to move stays where it is until one of them can. A group that has got away counts as routed when the
+    encounter ends (see the adaptations register). The call draws nothing.
+    """
+    from osrlib.crawl import battle as battle_module
+
+    events: list[Event] = []
+    for group in list(session.encounter.groups):
+        living = battle_module._living_monsters(session, group)
+        if group.fled or not living or not battle_module._group_runs(session, group):
+            continue
+        if all(cannot_move(monster) for monster in living):
+            continue
+        events.extend(battle_module._leave_helpless_behind(session, group))
+        group.fled = True
+        events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
+    return events
 
 
 def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
@@ -1069,7 +1107,10 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     isn't rolled again, and no battle opens. A battle with a dead party would
     end in defeat on its first check, and the party didn't die in a battle.
     A round in which sunlight destroys the last monster ends the encounter in
-    victory, and the round ends there too.
+    victory, and the round ends there too. Unless the monsters are surprised, each
+    group that runs from the party gets away as the round closes (see `_run_off`),
+    and when that leaves nobody to meet, the encounter ends in victory before the
+    monsters' stance acts.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -1089,6 +1130,11 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
         return events
+    # A group that runs gets away as the round closes, and an encounter with nobody left ends before the monsters'
+    # stance can act.
+    events.extend(_run_off(session))
+    if _none_left(session):
+        return [*events, *end_encounter(session, "victory")]
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
     if state.stance == ReactionResult.ATTACKS.value:
@@ -1117,9 +1163,9 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
-    is left to spend, and the call returns no events. When the command killed the last monster, the encounter ends
-    with the outcome `"victory"` in place of the round. Before the round, the call splits off the members that the
-    command frightened, as `_split_off_shaken` does in a battle.
+    is left to spend, and the call returns no events. When the command killed the last monster that hadn't got away,
+    the encounter ends with the outcome `"victory"` in place of the round. Before the round, the call splits off the
+    members that the command frightened, as `_split_off_shaken` does in a battle.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session, in `encounter` mode.
@@ -1128,10 +1174,10 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     """
     if session.encounter is None:
         return []
-    if _all_slain(session):
-        # The command killed the last monster: nobody is left to react, chase, or attack, so the encounter ends in
-        # victory before the round runs.
-        return _end_if_all_slain(session)
+    if _none_left(session):
+        # The command killed the last monster that hadn't got away: nobody is left to react, chase, or attack, so the
+        # encounter ends in victory before the round runs.
+        return _end_if_none_left(session)
     from osrlib.crawl.battle import _split_off_shaken
 
     # A wand of fear or a scroll of *cause fear* used outside a battle can frighten some of a group, and the
@@ -1590,7 +1636,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
 
 
 def _party_run_rate(session) -> int:
-    """Running: full movement rate in feet per round (rules as written), slowest living member.
+    """Running: full movement rate in feet per round (rules as written), of the slowest member who stands.
 
     The members who can act carry the ones who are paralysed, petrified, or asleep at the party's rate (see the
     adaptations register). A party with no living member able to act, or with a living member caught in a *web*, is
@@ -2036,7 +2082,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
     """Close the open encounter: record defeats, drop loot, release effects, and advance the clock.
 
     You seldom call this yourself. The session calls it when the party wins a battle, evades,
-    escapes a chase, or turns every monster. When the party talks its way past or walks away, send
+    escapes a chase, or turns every monster, and outside a battle when the last monster that hasn't
+    got away dies or runs off. When the party talks its way past or walks away, send
     [`EndEncounter`][osrlib.crawl.commands.EndEncounter] instead. That command calls this function,
     and the session records the command in the command log, so
     [`replay_game`][osrlib.persistence.replay_game] reproduces the close. The session doesn't

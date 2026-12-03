@@ -26,7 +26,7 @@ from osrlib.core.items import (
 )
 from osrlib.core.ruleset import EncumbranceMode
 from osrlib.core.validation import Rejection
-from osrlib.crawl._arrival import _spring_check
+from osrlib.crawl._arrival import _spring_check, _walkers
 from osrlib.crawl._feature_handles import _resolve_current_feature
 from osrlib.crawl._odometer import _spend_turn
 from osrlib.crawl._party_location import _cell_ref
@@ -38,10 +38,10 @@ from osrlib.crawl.events import ItemAcquiredEvent, ItemsLeftBehindEvent, TrapEve
 
 
 def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejection], list[Event]]:
-    living = session.party.living_members()
-    if not living:
+    # A statue carries nothing, as a dead member's body carries nothing, so the haul goes to the members who stand.
+    carriers = _walkers(session)
+    if not carriers:
         return [Rejection(code="session.command.no_living_members")], []
-    carriers = living
     if command.recipient_id is not None:
         recipient, rejections = _member_able(session, command.recipient_id)
         if rejections:
@@ -108,7 +108,7 @@ def _handle_take_treasure(session, command: TakeTreasure) -> tuple[list[Rejectio
     # The spring check may have felled somebody. Whoever is still standing takes the
     # haul, and when the named recipient went down, the rest of the party takes it
     # instead.
-    carriers = [member for member in carriers if not incapacitated(member)] or session.party.living_members()
+    carriers = [member for member in carriers if not incapacitated(member)] or _walkers(session)
     if not carriers:
         # The trap took the whole party: looting needs a living looter. Nothing is
         # instantiated, the cache stays sealed with its contents for whoever comes
