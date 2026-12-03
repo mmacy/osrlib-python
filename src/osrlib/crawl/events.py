@@ -441,7 +441,9 @@ class DoorEvent(Event):
 
     The door spells have their own codes: `.knocked` for a door a *knock* opened, `.held` for a *hold portal* cast on
     it, `.wizard_locked` for a *wizard lock* cast on it, `.wizard_lock_passed` for a member who passed a wizard lock
-    while opening the door, and `.hold_broken` for a member who forced a held door open. A referee's `SetDoorState`
+    while opening the door, and `.hold_broken` for a member who forced a held door open, or, at referee visibility, a
+    pursuer who broke the hold on the door the party fled through with
+    [`Evade.through`][osrlib.crawl.commands.Evade.through]. A referee's `SetDoorState`
     emits `.held` and `.wizard_locked` when it places a hold or a wizard lock, and `.hold_ended` and
     `.wizard_lock_lifted` when it removes one. A hold that runs out, or that a *dispel magic* ends, reports
     `.hold_ended`, and a wizard lock that a *dispel magic* ends reports `.wizard_lock_dispelled`. Each is a player
@@ -450,7 +452,8 @@ class DoorEvent(Event):
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility, except on an event from the referee's `SetDoorState`, which is referee."""
+    """Player visibility, except on an event from the referee's `SetDoorState` and on a pursuer's `.hold_broken`,
+    which are referee."""
     x: int
     """The column of the cell the door is named from. For a door command it's the party's cell,
     for `SetDoorState` it's the cell given in the command, and for a door swinging shut it's the cell
@@ -462,8 +465,9 @@ class DoorEvent(Event):
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
     """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
-    who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. `None`
-    for the other codes, where the party acts as one or nobody acts."""
+    who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. On a
+    referee `.hold_broken` from a chase, it's the id of the monster or NPC adventurer who broke the hold. `None` for
+    the other codes, where the party acts as one or nobody acts."""
     dungeon_id: str | None = None
     """The id of the dungeon the door is in, on an event that can happen where the party isn't: a `.hold_ended` for a
     hold that ran out. `None` on every other event, whose door is on the party's level, and on an event from a save

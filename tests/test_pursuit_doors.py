@@ -1,4 +1,4 @@
-"""A party that flees through a door shuts it, and each chase round reads it (issue #569).
+"""A party that flees through a door shuts it, and each chase round reads it (issues #569 and #649).
 
 The OSE SRD's Monsters and Doors rule: "Monsters that live in the dungeon can usually open doors (even stuck doors),
 unless they are blocked, magically closed, or wedged shut with spikes." The contract these tests pin:
@@ -11,6 +11,11 @@ unless they are blocked, magically closed, or wedged shut with spikes." The cont
 - A party that gets away ends on the cell beyond the door, and its arrival there is a step's arrival: the reveal, the
   area entry, the area's trap, and the area's own encounter.
 - An `Evade` without `through` plays as before.
+- `Evade.door_spell` casts *hold portal* or *wizard lock* on the door at the end of the chase's first round, which
+  the party spends at the door. The *hold portal* duration is the only new draw.
+- A pursuer with at least 3 Hit Dice more than the hold's caster breaks the hold: every pursuer spends the round at the
+  door, and only a referee event says so. NPC adventurers with a magic-user 3 or more levels above a wizard lock's
+  caster pass the lock.
 
 The corridor runs west to east along y0. Cells (0, 0) to (3, 0) are a corridor, a door on (3, 0)'s east side leads
 into the lair, (4, 0) and (5, 0), and an open edge leads on to (6, 0). The stock party runs at 120' a round, as orcs
@@ -21,7 +26,11 @@ import pytest
 from pydantic import ValidationError
 
 from crawl_fixtures import build_party
-from osrlib.core.events import Visibility
+from osrlib.core.dice import roll
+from osrlib.core.effects import EFFECTS_STREAM
+from osrlib.core.events import SpellCastEvent, Visibility
+from osrlib.core.rng import RngStream
+from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.adventure import Adventure, TownSpec
@@ -33,6 +42,8 @@ from osrlib.crawl.commands import (
     LightSource,
     MoveParty,
     OpenDoor,
+    PrepareSpells,
+    Rest,
     SessionMode,
     SetDoorState,
     Wait,
@@ -59,6 +70,9 @@ EAST = Direction.EAST
 WEST = Direction.WEST
 DOOR = {"dungeon_id": "hall", "level_number": 1, "x": 3, "y": 0, "direction": EAST}
 """The door on (3, 0)'s east side, for `SetDoorState`."""
+CASTER = "character-0004"
+"""Elara, the stock party's magic-user."""
+DOOR_SPELLS = ("hold_portal", "wizard_lock")
 
 
 def build_hall(*, lair: KeyedEncounter | None = None, lair_trap: TrapSpec | None = None, stuck: bool = False):
@@ -74,9 +88,21 @@ def build_hall(*, lair: KeyedEncounter | None = None, lair_trap: TrapSpec | None
     return Adventure(name="Doors", town=TownSpec(name="Startingdale", travel_turns={"hall": 1}), dungeons=(hall,))
 
 
-def at_the_door(seed: int = 7, *, spikes: bool = True, **hall_fields) -> GameSession:
-    """Walk to (3, 0) with a torch lit and spikes carried, and open the east door without stepping through."""
-    session = GameSession.new(build_party(), build_hall(**hall_fields), seed=seed)
+def at_the_door(
+    seed: int = 7, *, spikes: bool = True, caster_level: int | None = None, prepared=DOOR_SPELLS, **hall_fields
+) -> GameSession:
+    """Walk to (3, 0) with a torch lit and spikes carried, and open the east door without stepping through.
+
+    With `caster_level`, Elara, `character-0004`, is a magic-user of that level who has `prepared` memorized.
+    """
+    party = build_party()
+    if caster_level is not None:
+        party.members[3] = party.members[3].model_copy(update={"level": caster_level, "spell_book": DOOR_SPELLS})
+    session = GameSession.new(party, build_hall(**hall_fields), seed=seed)
+    if caster_level is not None and prepared:
+        assert session.execute(Rest(kind="night")).accepted
+        selections = tuple(MemorizedSpell(spell_id=spell_id) for spell_id in prepared)
+        assert session.execute(PrepareSpells(character_id=CASTER, selections=selections)).accepted
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     if spikes:
@@ -280,3 +306,231 @@ def test_an_encounter_saved_without_the_door_loads_with_none():
     restored = load_game(saved)
     assert restored.encounter.fled_through is None
     assert codes(restored.execute(Wait())) == codes(session.execute(Wait()))
+
+
+# Door spells cast as the party flees (issue #649). The OSE SRD's Hold Portal page: "Creatures with at least 3 Hit
+# Dice more than the caster can open the held portal with one round of effort." Its Wizard Lock page: "Magic-using
+# characters 3 or more levels higher than the caster of wizard lock may pass."
+
+
+def memorized(session: GameSession, spell_id: str) -> int:
+    return sum(1 for copy in session.member(CASTER).memorized_spells if copy.spell_id == spell_id)
+
+
+def player_events(result):
+    return [event for event in result.events if event.visibility is Visibility.PLAYER]
+
+
+@pytest.mark.parametrize(("spell_id", "code"), [("hold_portal", "held"), ("wizard_lock", "wizard_locked")])
+def test_a_door_spell_cast_as_the_party_flees_stops_every_pursuer(spell_id, code):
+    session = at_the_door(caster_level=3)
+    meet(session)
+    first = session.execute(Evade(through=EAST, door_spell=spell_id, caster_id=CASTER))
+    assert first.accepted, first.rejections
+    order = codes(first)
+    assert order[:2] == ["exploration.door.closed", "encounter.evasion.pursuit"]
+    assert order.index("encounter.pursuit.round") < order.index(f"exploration.door.{code}")
+    cast = next(event for event in first.events if isinstance(event, SpellCastEvent))
+    assert (cast.caster_id, cast.spell_id) == (CASTER, spell_id)
+    assert session.encounter.pursuit.gap_feet == 30, "the party stood at the door while the orcs ran 120'"
+    assert memorized(session, spell_id) == 0
+    second = session.execute(Wait())
+    assert "encounter.pursuit.blocked" in codes(second)
+    assert session.encounter is None
+    assert session.dungeon_state.location.position == (4, 0)
+
+
+def test_a_spike_and_a_spell_both_go_in_at_the_end_of_the_round():
+    session = at_the_door(caster_level=3)
+    meet(session)
+    result = session.execute(Evade(through=EAST, spike=True, door_spell="hold_portal", caster_id=CASTER))
+    assert codes(result)[-4:-2] == ["exploration.item.consumed", "exploration.door.wedged"]
+    assert codes(result)[-1] == "exploration.door.held"
+    assert _door_state(session).wedged and _door_state(session).held_until_round is not None
+
+
+def test_a_pursuer_that_reaches_the_door_in_the_casting_round_catches_the_party_and_nothing_is_cast():
+    def evade(command):
+        session = at_the_door(caster_level=3)
+        meet(session, distance=100)
+        return session, session.execute(command)
+
+    cast_session, result = evade(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+    spike_session, _ = evade(Evade(through=EAST, spike=True))
+    assert "encounter.pursuit.caught" in codes(result)
+    assert not any(isinstance(event, SpellCastEvent) for event in result.events)
+    assert memorized(cast_session, "hold_portal") == 1
+    assert _door_state(cast_session).held_until_round is None
+    assert cast_session.streams.export_states() == spike_session.streams.export_states()
+
+
+def test_the_hold_portal_duration_is_the_only_new_draw():
+    def evade(**spell):
+        session = at_the_door(caster_level=3)
+        meet(session)
+        result = session.execute(Evade(through=EAST, spike=True, **spell))
+        assert result.accepted, result.rejections
+        # A stream comes into being, at its seed's start, the first time a roll asks for it, so the comparison
+        # makes every stream it reads.
+        for name in ("magic", EFFECTS_STREAM):
+            session.streams.get(name)
+        return session
+
+    plain = evade().streams.export_states()
+    locked = evade(door_spell="wizard_lock", caster_id=CASTER).streams.export_states()
+    held = evade(door_spell="hold_portal", caster_id=CASTER).streams.export_states()
+    assert locked == plain, "a wizard lock draws nothing"
+    expected = RngStream.restore(plain[EFFECTS_STREAM])
+    roll("2d6", expected)
+    assert held[EFFECTS_STREAM] == expected.export_state()
+    assert {key: state for key, state in held.items() if key != EFFECTS_STREAM} == {
+        key: state for key, state in plain.items() if key != EFFECTS_STREAM
+    }
+
+
+@pytest.mark.parametrize(("hit_dice", "breaks"), [(6, True), (5, False)])
+def test_a_pursuer_three_hit_dice_above_the_caster_breaks_the_hold(hit_dice, breaks):
+    session = at_the_door(caster_level=3)
+    meet(session, f"hellhound_{hit_dice}", count=1)
+    session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+    result = session.execute(Wait())
+    if not breaks:
+        assert "encounter.pursuit.blocked" in codes(result)
+        return
+    assert session.encounter is not None and session.encounter.pursuit is not None
+    assert session.encounter.pursuit.gap_feet == 150, "the hellhound spent the round at the door"
+    assert session.encounter.groups[0].distance_feet == 150
+    broken = next(event for event in result.events if event.code == "exploration.door.hold_broken")
+    assert broken.visibility is Visibility.REFEREE
+    assert broken.character_id == session.encounter.groups[0].monster_ids[0]
+    state = _door_state(session)
+    assert state.open and state.held_until_round is None and not state.known_held
+    seen = player_events(result)
+    assert [event.code for event in seen if event.event_type in ("door", "pursuit")] == ["encounter.pursuit.round"]
+    for event in seen:
+        assert not {"group_id", "group_ids", "hit_dice", "monster_id"} & set(event.model_dump())
+    after = session.execute(Wait())
+    assert "exploration.door.opened" not in codes(after), "the door stands open, so the next round reads nothing"
+
+
+def test_a_referee_hold_breaks_by_its_own_caster_level():
+    session = at_the_door()
+    assert session.execute(SetDoorState(**DOOR, held_turns=3, hold_caster_level=1)).accepted
+    session.execute(SetDoorState(**DOOR, open=True))
+    meet(session, "hellhound_4", count=1, distance=60)
+    result = session.execute(Evade(through=EAST))
+    assert "exploration.door.hold_broken" in codes(result)
+    assert session.encounter.pursuit.gap_feet == 180
+
+
+def test_a_chase_behind_a_held_door_saved_and_loaded_plays_on_the_same():
+    def play(reload: bool):
+        session = at_the_door(caster_level=3)
+        meet(session, "hellhound_6", count=1)
+        session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+        if reload:
+            session = load_game(save_game(session))
+        return codes(session.execute(Wait())), save_game(session)["payload"]["dungeon_state"]
+
+    straight = play(False)
+    assert "exploration.door.hold_broken" in straight[0]
+    assert straight == play(True)
+
+
+def _npc_chase(lock_offset: int) -> tuple[GameSession, object]:
+    """A hostile NPC party in a chase behind a wizard-locked door, the lock `lock_offset` levels below its best
+    magic-user. The party wears plate mail, so the NPCs keep pace with it."""
+    from osrlib.core.spells import caster_profile
+    from osrlib.crawl.commands import EquipItem, SpawnNpcParty
+
+    for seed in range(40):
+        session = at_the_door(seed)
+        assert session.execute(GrantItem(character_id="character-0001", item_id="plate_mail")).accepted
+        assert session.execute(EquipItem(character_id="character-0001", item_id="plate_mail")).accepted
+        session.execute(SpawnNpcParty(party_kind="expert", count_fixed=4, distance_feet=150))
+        if session.mode is not SessionMode.ENCOUNTER or session.encounter.stance != "hostile":
+            continue
+        npcs = [session.combatant(i) for i in session.encounter.groups[0].monster_ids]
+        levels = [npc.level for npc in npcs if (p := caster_profile(npc.definition)) and p.kind == "arcane"]
+        if not levels or max(levels) - lock_offset < 1:
+            continue
+        assert session.execute(SetDoorState(**DOOR, wizard_lock_level=max(levels) - lock_offset)).accepted
+        assert session.execute(SetDoorState(**DOOR, open=True)).accepted
+        return session, session.execute(Evade(through=EAST))
+    raise AssertionError("no seed gave a hostile NPC party with a magic-user")
+
+
+def test_npc_adventurers_with_a_magic_user_three_levels_above_the_lock_pass_it():
+    session, result = _npc_chase(3)
+    assert result.accepted, result.rejections
+    assert "encounter.evasion.pursuit" in codes(result), codes(result)
+    assert "encounter.pursuit.blocked" not in codes(result)
+    opened = next(event for event in result.events if event.code == "exploration.door.opened")
+    assert opened.visibility is Visibility.PLAYER
+    assert _door_state(session).open and _door_state(session).wizard_lock_level is not None
+
+
+def test_npc_adventurers_whose_magic_user_is_two_levels_above_the_lock_are_stopped():
+    _, result = _npc_chase(2)
+    assert "encounter.pursuit.blocked" in codes(result), codes(result)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"door_spell": "hold_portal", "caster_id": CASTER},
+        {"through": EAST, "door_spell": "hold_portal"},
+        {"through": EAST, "caster_id": CASTER},
+        {"caster_id": CASTER},
+        {"through": EAST, "door_spell": "knock", "caster_id": CASTER},
+        {"through": EAST, "door_spell": "sleep", "caster_id": CASTER},
+    ],
+)
+def test_a_door_spell_field_without_its_partners_fails_validation(fields):
+    with pytest.raises(ValidationError):
+        Evade(**fields)
+
+
+@pytest.mark.parametrize(
+    ("caster_level", "prepared", "command", "code"),
+    [
+        (
+            3,
+            DOOR_SPELLS,
+            Evade(through=EAST, door_spell="hold_portal", caster_id="character-0099"),
+            "session.command.unknown_member",
+        ),
+        (
+            3,
+            ("hold_portal",),
+            Evade(through=EAST, door_spell="wizard_lock", caster_id=CASTER),
+            "magic.cast.not_memorized",
+        ),
+        (
+            None,
+            (),
+            Evade(through=EAST, door_spell="hold_portal", caster_id="character-0001"),
+            "magic.cast.not_memorized",
+        ),
+        (3, DOOR_SPELLS, Evade(through=WEST, door_spell="hold_portal", caster_id=CASTER), "exploration.door.no_door"),
+    ],
+)
+def test_a_refused_door_spell_changes_nothing(caster_level, prepared, command, code):
+    session = at_the_door(caster_level=caster_level, prepared=prepared)
+    meet(session)
+    before = save_game(session)
+    result = session.execute(command)
+    assert [rejection.code for rejection in result.rejections] == [code]
+    assert save_game(session) == before
+
+
+def test_an_asleep_caster_is_refused():
+    from osrlib.core.effects import Condition, grant_condition
+
+    session = at_the_door(caster_level=3)
+    meet(session)
+    grant_condition(session.member(CASTER), Condition.ASLEEP, None)
+    before = save_game(session)
+    result = session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+    assert [rejection.code for rejection in result.rejections] == ["session.command.member_incapacitated"]
+    assert save_game(session) == before
