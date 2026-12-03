@@ -5168,6 +5168,10 @@ def _validate_magic_item_declaration(
     referee rules on the power from the staff's `manual` text. The staff of striking has no other power, so a
     use of it with no `target_group_id` gets `battle.declaration.unknown_group`.
 
+    A device the party hasn't identified is judged only by what the players know, with the checks of
+    `_unidentified_device_declaration`, unless `judge_contents` asks for the device's own checks as well. A use that
+    passes the first and fails the second is accepted and does nothing (see `_masked_device_use`).
+
     The staff of striking is "Used as a magical melee weapon", so the strike takes a melee attack's checks of
     `_melee_rejection` against `placement`, after the fled-group check and before the target check. The
     pre-phase passes the projection of the round's declared moves, so a member who
@@ -5236,6 +5240,10 @@ def _validate_magic_item_declaration(
             ledger=session.ledger,
         )
     if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
+        if not instance.identified and not judge_contents:
+            # A device the party hasn't identified is judged only by what the players know. Its own checks decide
+            # whether the use does anything (see `_masked_device_use`).
+            return _unidentified_device_declaration(session, declaration, member)
         from osrlib.core.items import usable_by_class
 
         definition = member.definition
@@ -5294,6 +5302,52 @@ def _unidentified_scroll_rejections(session, declaration: BattleDeclaration, mem
             continue
         named.append(target_ref)
     return _magic_items._unidentified_read_rejections(session, member, named, in_battle=True)
+
+
+def _unidentified_device_declaration(session, declaration: BattleDeclaration, member) -> list[Rejection]:
+    """Judge a `use_item` declaration of a device the party hasn't identified, by the facts the players have.
+
+    A group the declaration names has to be in the battle and not fled, or the declaration gets
+    `battle.declaration.unknown_group`. Then each id in `targets` takes the checks of
+    `_magic_items._unidentified_device_rejections`: `items.use.unknown_target` and `items.use.invisible_target`.
+    Nothing that depends on what the device is is checked, so every rod, staff, or wand gets the same answer. The call
+    reads state and takes no draw.
+    """
+    from osrlib.crawl import _magic_items
+
+    if declaration.target_group_id is not None:
+        group = _group_by_id(session, declaration.target_group_id)
+        if group is None or group.fled:
+            return [Rejection(code="battle.declaration.unknown_group", params={"character": member.id})]
+    return _magic_items._unidentified_device_rejections(session, member, declaration.targets, in_battle=True)
+
+
+def _masked_device_use(session, declaration: BattleDeclaration, member, placement: _Placement | None = None) -> bool:
+    """Whether an accepted `use_item` declaration uses a device the party hasn't identified in a way it can't be used.
+
+    That's a rod, staff, or wand that isn't identified, whose own checks of `_validate_magic_item_declaration`, at
+    `placement` or where the members stand now, refuse the use: the member's class can't use it, it has no charges
+    left, or it can't act on what the declaration names. The pre-phase accepted it on what the players know, and
+    it does nothing when it comes up (see `_resolve_magic_item_use` and `_held_staff_outcome`). The round records the
+    members whose use is such a use when it's accepted, in `session._masked_device_uses`. The call reads state and
+    takes no draw.
+    """
+    if declaration.action != "use_item" or declaration.item_id is None:
+        return False
+    instance = member.inventory.magic_item(declaration.item_id)
+    if instance is None or instance.identified:
+        return False
+    if magic_item_template(instance).category not in (
+        MagicItemCategory.ROD,
+        MagicItemCategory.STAFF,
+        MagicItemCategory.WAND,
+    ):
+        return False
+    return bool(
+        _validate_magic_item_declaration(
+            session, declaration, member, instance, placement=placement, judge_contents=True
+        )
+    )
 
 
 def _strike_target_rejections(session, declaration: BattleDeclaration, member, group) -> list[Rejection]:
@@ -5552,7 +5606,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     `items.scroll.fizzled`, and the scroll stays as it was. Otherwise a spell scroll is read in `_resolve_scroll_cast`,
     and any other scroll in `_magic_items._read_scroll_without_spells`.
 
-    A device use spends a charge and emits `items.device.activated`. A use the session leaves to the referee
+    A use of a device the party hasn't identified that the device's own checks refused when the round was accepted,
+    or refuse now, does nothing, with `items.device.unusable` (see `_masked_device_use`). It spends no charge and
+    identifies nothing. Any other device use spends a charge and emits `items.device.activated`. A use the session
+    leaves to the referee
     (see `_magic_items._left_to_referee`) has the device's `manual` text on that event and resolves nothing else.
     That's a device with no effect the session resolves, and a staff of power or wizardry used with no group. A
     staff's charged strike never comes here, because it's a blow with a slow weapon (see `_resolve_strike`).
@@ -5597,6 +5654,10 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
             return _magic_items._read_scroll_without_spells(session, member, instance, template)
         return _resolve_scroll_cast(session, member, instance, template, declaration)
     if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
+        if member.id in session._masked_device_uses or _masked_device_use(session, declaration, member):
+            # The device's own checks refused the use when the round was accepted or refuse it now, and the party
+            # hasn't identified it, so the use does nothing (see `_masked_device_use`).
+            return _magic_items._nothing_happens(session, member, instance, "items.device.unusable")
         effect_spec = template.effect
         referee = _magic_items._left_to_referee(template, strikes_a_group=declaration.target_group_id is not None)
         events.extend(_magic_items._identify_item_events(session, member, instance))
@@ -5715,20 +5776,108 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     return events
 
 
-def _strike_staff(member, declaration: BattleDeclaration) -> MagicItemInstance | None:
+def _strike_staff(session, member, declaration: BattleDeclaration) -> MagicItemInstance | None:
     """Return the staff a declaration strikes its group with for a charge, or None when it isn't such a strike.
 
     A strike is a `use_item` declaration of a staff whose effect is of kind `striking`, the staff of power,
     striking, or wizardry, with a group in `target_group_id`. A use of the staff of power or wizardry with no group
     is one of the staff's other powers, and resolves in the magic phase (see `_magic_items._left_to_referee`).
+
+    A staff the party hasn't identified aimed at a group takes a strike's place in the round, whatever its kind, while
+    its member is in `session._held_staff_uses`: it counts as slow when the round rolls initiative, and it comes up
+    with the slow blows at the end of the round (see `_held_staff_outcome`). The players can't tell whether such a
+    staff strikes, so the order of play and the point where its outcome comes are the same for every kind. A staff of
+    a kind that doesn't strike leaves the set when its use works in the magic phase (see `_party_magic`).
     """
     if declaration.action != "use_item" or declaration.target_group_id is None:
         return None
     instance = member.inventory.magic_item(declaration.item_id or "")
     if instance is None:
         return None
-    effect = magic_item_template(instance).effect
+    template = magic_item_template(instance)
+    if not instance.identified and template.category is MagicItemCategory.STAFF:
+        return instance if member.id in session._held_staff_uses else None
+    effect = template.effect
     return instance if effect is not None and effect.kind == "striking" else None
+
+
+def _held_staff_uses(session, by_member) -> set[str]:
+    """The members whose declaration aims a staff the party hasn't identified at a group (see `_strike_staff`)."""
+    held = set()
+    for member, declaration in by_member.values():
+        if declaration.action != "use_item" or declaration.target_group_id is None:
+            continue
+        instance = member.inventory.magic_item(declaration.item_id or "")
+        if (
+            instance is not None
+            and not instance.identified
+            and magic_item_template(instance).category is MagicItemCategory.STAFF
+        ):
+            held.add(member.id)
+    return held
+
+
+def _held_staff_works_now(session, member, declaration: BattleDeclaration, instance) -> bool:
+    """Whether a held staff of a kind that doesn't strike works in the magic phase, where its kind resolves.
+
+    It works when the round didn't find its use one the staff can't make (see `_masked_device_use`), and both the
+    checks of what the players know and the staff's own checks pass now. A staff of a kind that strikes, the staff of
+    power, striking, or wizardry, never resolves there. The call reads state and takes no draw.
+    """
+    effect = magic_item_template(instance).effect
+    if effect is not None and effect.kind == "striking":
+        return False
+    if member.id in session._masked_device_uses:
+        return False
+    return not _validate_declaration(session, declaration, member) and not _masked_device_use(
+        session, declaration, member
+    )
+
+
+def _held_staff_outcome(session, member, declaration: BattleDeclaration, engaged, fired, fire_damaged) -> list[Event]:
+    """Resolve a held staff's use when it comes up with the slow blows at the end of the round.
+
+    The staff is one the party hasn't identified, aimed at a group (see `_strike_staff`). Its outcome is reported here
+    for every kind, so the point in the round and the event depend only on what the players can see, until a use
+    that works shows them what the staff is:
+
+    - A group that has run out of the battle gets a `DeclarationFizzledEvent` at `magic.device.fizzled` with the
+      reason `battle.declaration.unknown_group`, the reason a wand aimed at such a group fizzles with.
+    - A staff of a kind that strikes, whose use the round didn't find one the staff can't make, strikes when the
+      melee checks pass where the member stands now (see `_melee_fizzle` and `_resolve_strike`).
+    - Any other use does nothing, with `items.device.unusable`: a staff of another kind, whose use didn't work in the
+      magic phase, and a strike that the round's checks or the melee checks refuse.
+
+    Each of these ends the member's attempt to hide. Only a strike spends a charge or identifies the staff. The call
+    draws only for a strike.
+    """
+    from osrlib.crawl import _magic_items
+
+    instance = member.inventory.magic_item(declaration.item_id or "")
+    if instance is None:
+        return []
+    group = _group_by_id(session, declaration.target_group_id)
+    if group is None or group.fled:
+        _stop_hiding(session, member.id)
+        return [
+            DeclarationFizzledEvent(
+                code="magic.device.fizzled",
+                actor_id=member.id,
+                item_id=instance.instance_id,
+                reason="battle.declaration.unknown_group",
+                **_fizzled_item_names(session, member.id, instance.instance_id),
+            )
+        ]
+    effect = magic_item_template(instance).effect
+    if (
+        effect is not None
+        and effect.kind == "striking"
+        and member.id not in session._masked_device_uses
+        and _melee_fizzle(session, member.id, group, engaged, device_id=instance.instance_id) is None
+    ):
+        return _attack_comes_up(session, member, declaration, (), fired, fire_damaged)
+    _stop_hiding(session, member.id)
+    return _magic_items._nothing_happens(session, member, instance, "items.device.unusable")
 
 
 def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Event]:
@@ -5999,6 +6148,14 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         and (named := _declared_target(session, declaration)) is not None
         and not has_condition(named, Condition.DEAD)
     )
+    # The uses of unidentified devices that do nothing, judged where the declared moves put the members.
+    session._masked_device_uses = frozenset(
+        member.id
+        for member, declaration in by_member.values()
+        if _masked_device_use(session, declaration, member, judgement.projected)
+    )
+    # The unidentified staves aimed at a group, which take a strike's place in the round (see `_strike_staff`).
+    session._held_staff_uses = _held_staff_uses(session, by_member)
     # The back-stabs accepted from hiding, read before anything in the round ends an attempt.
     from_hiding = frozenset(
         member.id for member, declaration in by_member.values() if _stabs_from_hiding(session, declaration, member.id)
@@ -6040,11 +6197,12 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
     # Initiative: side blocks, party versus the monster side.
     participants = []
     for member, declaration in by_member.values():
-        # A staff's charged strike is a blow with the staff, so the staff's qualities decide whether it's slow.
+        # A staff's charged strike is a blow with the staff, so the staff's qualities decide whether it's slow. So do
+        # those of an unidentified staff aimed at a group, whether or not it strikes (see `_strike_staff`).
         weapon = (
             _find_wielded(session, member, declaration.weapon_id)
             if declaration.action == "attack"
-            else _strike_staff(member, declaration)
+            else _strike_staff(session, member, declaration)
         )
         facet = _declaration_facet(weapon)
         slow = facet is not None and WeaponQuality.SLOW in getattr(facet, "qualities", ())
@@ -6200,6 +6358,12 @@ def _handle_resolve_battle_round(session, command: ResolveBattleRound) -> tuple[
         events.extend(_late_confusion_saves(session, [member for member, _, _ in slow_attacks]))
         for member, declaration, missile in slow_attacks:
             if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
+                continue
+            if member.id in session._held_staff_uses:
+                events.extend(
+                    _held_staff_outcome(session, member, declaration, engaged, fired_this_round, fire_damaged_groups)
+                )
+                events.extend(_ranks_check(session))
                 continue
             # A slow melee attack faces the melee step's check again, where the member stands now. So does a
             # staff's charged strike, the one `use_item` declaration that comes here, and a slow shot faces the
@@ -6457,7 +6621,7 @@ def _engaged_at_acceptance(session, by_member, placement: _Placement) -> frozens
     """
     engaged = []
     for member, declaration in by_member.values():
-        if declaration.action != "attack" and _strike_staff(member, declaration) is None:
+        if declaration.action != "attack" and _strike_staff(session, member, declaration) is None:
             continue
         group = _group_by_id(session, declaration.target_group_id)
         if group is not None and placement.distance(member.id, group) <= MELEE_RANGE_FEET:
@@ -6745,11 +6909,16 @@ def _party_attacks(
         if len(events) > checked:
             events.extend(_ranks_check(session))
             checked = len(events)
-        staff = _strike_staff(member, declaration)
+        staff = _strike_staff(session, member, declaration)
         if declaration.action != "attack" and staff is None and not (declaration.action == "use_item" and missile):
             continue
         # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
         if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
+            continue
+        if staff is not None and not staff.identified:
+            # A held staff comes up with the slow blows, where its outcome is decided (see `_held_staff_outcome`).
+            if not missile:
+                slow_attacks.append((member, declaration, False))
             continue
         if declaration.action == "use_item" and staff is None:
             if member.inventory.magic_item(declaration.item_id or "") is not None:
@@ -7603,7 +7772,13 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
         if declaration.action == "use_item":
             if member.inventory.magic_item(declaration.item_id or "") is None:
                 continue  # thrown splash gear resolved in the missile phase
-            if _strike_staff(member, declaration) is not None:
+            held = member.id in session._held_staff_uses
+            if held and _held_staff_works_now(
+                session, member, declaration, member.inventory.magic_item(declaration.item_id)
+            ):
+                # A held staff of a kind that doesn't strike resolves here when its use works (see `_strike_staff`).
+                session._held_staff_uses.discard(member.id)
+            elif _strike_staff(session, member, declaration) is not None:
                 continue  # a staff's charged strike is a blow with a slow weapon (see `_resolve_strike`)
             _stop_hiding(session, member.id)
             instance = member.inventory.magic_item(declaration.item_id)

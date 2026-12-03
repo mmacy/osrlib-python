@@ -2648,10 +2648,10 @@ class ItemUsedEvent(Event):
     Using an item for the first time identifies it, so an
     [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent], and a
     [`CurseRevealedEvent`][osrlib.crawl.events.CurseRevealedEvent] for a cursed item,
-    come just before this one. Using a device that has no charges left emits no event:
-    the session refuses the command with `items.device.inert`, and the party loses
-    nothing. Charges never appear on any event, because only the referee knows how many
-    uses an item has left.
+    come just before this one. Using an identified device that has no charges left emits no
+    event: the session refuses the command with `items.device.inert`, and the party loses
+    nothing. A use of an unidentified one reports `items.device.unusable`. Charges never
+    appear on any event, because only the referee knows how many uses an item has left.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset(
@@ -2664,6 +2664,7 @@ class ItemUsedEvent(Event):
             "items.item.no_effect",
             "items.scroll.misread",
             "items.scroll.unusable",
+            "items.device.unusable",
         }
     )
     """`items.potion.drunk` for a potion taken on its own, `items.potion.mixed` when it meets
@@ -2671,7 +2672,7 @@ class ItemUsedEvent(Event):
     `items.scroll.read` for a scroll, `items.scroll.cursed` for a cursed scroll, which curses its
     reader, and `items.device.activated` for a rod, staff, or wand.
 
-    Three codes report a command of an item the party hasn't identified that puts nothing to work. The command
+    Four codes report a command of an item the party hasn't identified that puts nothing to work. The command
     was accepted because the player view doesn't show what the item does, it cost the round or the member's action,
     and nothing was cast, conjured, or spent:
 
@@ -2680,7 +2681,10 @@ class ItemUsedEvent(Event):
       identified between the declaration and the magic phase.
     - `items.scroll.unusable`: a spell scroll whose list the reader's class can't use. The scroll stays unidentified.
     - `items.scroll.misread`: a scroll the reader read without putting it to work, a spell scroll whose cast can't
-      take the read or a protection scroll read by a silenced member. The read identifies the scroll."""
+      take the read or a protection scroll read by a silenced member. The read identifies the scroll.
+    - `items.device.unusable`: a rod, staff, or wand used in a way the device can't be used: by a class that can't
+      use it, with no charges left, outside a battle for a staff whose only power is its strike, or at something it
+      can't act on. No charge is spent, and the device stays unidentified."""
 
     event_type: Literal["item_used"] = "item_used"
     """The event type, `item_used`, which identifies this class in serialized form."""

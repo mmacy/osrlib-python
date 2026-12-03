@@ -29,6 +29,8 @@ def staff_battle(monkeypatch):
     hold_monsters(game)
     tam = named(game, TAM[0])
     (staff,) = game.member(tam).inventory.wielded
+    # The refusals below are an identified staff's. An unidentified one does nothing instead (#635).
+    staff.identified = True
     return game, tam, staff, list(game.encounter.groups[0].monster_ids)
 
 

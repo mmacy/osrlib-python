@@ -849,6 +849,12 @@ class GameSession:
         self._monster_turns: Any = None
         # The members whose battle declaration this round names a living creature (see `battle._named_fizzle_reason`).
         self._struck_alive: frozenset[str] = frozenset()
+        # The members whose use of an unidentified device in this battle round does nothing (see
+        # `battle._masked_device_use`). A save doesn't include it.
+        self._masked_device_uses: frozenset[str] = frozenset()
+        # The members whose unidentified staff, aimed at a group, takes a strike's place in this battle round and hasn't
+        # come up yet (see `battle._strike_staff`). A save doesn't include it.
+        self._held_staff_uses: set[str] = set()
         # The traps that have rolled their spring die in the command being run, which `_arrival._spring_check` reads so
         # a trap rolls at most once in a command. `execute` empties it. A save doesn't include it.
         self._rolled_traps: set[str] = set()

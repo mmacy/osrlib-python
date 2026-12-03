@@ -760,6 +760,8 @@ class TestADeviceTheReCheckPassesResolvesAsItDid:
 
     def test_a_staff_declared_out_of_reach_is_refused_and_costs_nothing(self):
         session, group, staff = staff_battle(0)
+        # An identified staff's refusal. An unidentified one is accepted and does nothing (#635).
+        staff.identified = True
         group.fleeing = False
         group.distance_feet = 40
         streams = stream_states(session)
@@ -770,5 +772,4 @@ class TestADeviceTheReCheckPassesResolvesAsItDid:
         assert [rejection.code for rejection in result.rejections] == ["combat.attack.out_of_reach"]
         assert result.events == ()
         assert staff.charges_remaining == 5
-        assert staff.identified is False
         assert stream_states(session) == streams

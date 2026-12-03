@@ -232,6 +232,7 @@ def test_a_use_outside_a_battle_spends_a_charge_and_shows_the_staffs_text(staff_
 
 def test_the_staff_of_striking_has_no_use_outside_a_battle():
     game, priest, (staff_instance,) = carrying((PRIEST, pf.HILD), "staff_of_striking")
+    game.member(priest).inventory.magic_item(staff_instance).identified = True
     refused = game.execute(UseItem(character_id=priest, item_id=staff_instance))
     assert [rejection.code for rejection in refused.rejections] == ["items.use.battle_only"]
     assert game.member(priest).inventory.magic_item(staff_instance).charges_remaining == 5

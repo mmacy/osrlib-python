@@ -490,6 +490,8 @@ class TestTheStaffOfStrikingIsAMeleeWeapon:
     @pytest.mark.parametrize("member_id", [CLERIC, MAGIC_USER])
     def test_a_member_behind_the_front_rank_is_refused(self, member_id):
         session, group, staff = staff_battle(0)
+        # An identified staff's refusal. An unidentified one is accepted and does nothing (#635).
+        staff.identified = True
         if member_id != CLERIC:
             session.member(CLERIC).inventory.items.remove(staff)
             session.member(member_id).inventory.items.append(staff)
@@ -507,7 +509,6 @@ class TestTheStaffOfStrikingIsAMeleeWeapon:
         ]
         assert result.events == ()
         assert staff.charges_remaining == 5
-        assert staff.identified is False
         assert stream_states(session) == streams
         assert session.battle.round == 0
 
@@ -517,6 +518,8 @@ class TestTheStaffOfStrikingIsAMeleeWeapon:
         checked = []
         for seed in SCAN_SEEDS:
             session, group, staff = staff_battle(seed)
+            # An identified staff's fizzle. An unidentified one does nothing instead (#635).
+            staff.identified = True
             playing.append(session)
             assert CLERIC not in front_rank(session), "precondition: the cleric starts in the back rank"
             withdraw = BattleDeclaration(
@@ -538,7 +541,6 @@ class TestTheStaffOfStrikingIsAMeleeWeapon:
             assert not activations(result.events, staff.instance_id)
             assert not strikes_by(result.events, CLERIC)
             assert staff.charges_remaining == 5
-            assert staff.identified is False
             checked.append(seed)
         assert checked, "every seed killed a member, so no round kept the cleric behind"
 

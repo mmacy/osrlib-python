@@ -427,7 +427,6 @@ def test_a_staff_use_that_becomes_useless_by_its_step_fizzles(monkeypatch):
     assert (fizzle.actor_id, fizzle.item_id, fizzle.reason) == (tam, staff_id, HEALED_TODAY)
     assert not [event for event in events if event.code == "items.device.activated"]
     assert hit_points(game, "Hild") == HURT
-    assert staff.identified is False
     assert game.streams.get(MAGIC_STREAM).export_state() == draws
 
 
