@@ -363,9 +363,9 @@ def test_an_identified_magic_weapon_keeps_its_name():
 
 STAVES = [
     # The Rods, Staves, Wands page: "magic-users ... are able to use the staff of power, staff of striking, and staff
-    # of wizardry in melee". The staff of wizardry swings at +1, so it replaces the dagger.
-    pytest.param("magic_user", "staff_of_wizardry", ["staff_of_wizardry"], ["dagger"], id="mu_wizardry"),
-    # The staff of power swings as a mundane staff, with no bonus, so the magic-user keeps the dagger.
+    # of wizardry in melee". A rolled staff is unidentified, and an NPC knows no more than a player does, so the
+    # magic-user can't wield it and keeps the dagger, whichever staff it is.
+    pytest.param("magic_user", "staff_of_wizardry", ["dagger"], ["staff_of_wizardry"], id="mu_wizardry"),
     pytest.param("magic_user", "staff_of_power", ["dagger"], ["staff_of_power"], id="mu_power"),
     # An elf may wield any weapon, and the staff of wizardry replaces the sword. The long bow stays.
     pytest.param("elf", "staff_of_wizardry", ["staff_of_wizardry", "long_bow"], ["sword"], id="elf_wizardry"),
@@ -388,7 +388,7 @@ def test_an_npc_wields_a_rolled_staff_whose_swing_takes_a_bonus(class_id, templa
 
 
 def test_an_npc_swings_the_staff_of_wizardry_at_plus_1():
-    member = _adventurer("magic_user")
+    member = _adventurer("elf")
     _rolls(member, "staff_of_wizardry", "staff")
 
     attack = _npc_wielded(member, missile=False)

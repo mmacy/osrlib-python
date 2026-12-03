@@ -102,6 +102,7 @@ from osrlib.crawl.triggers import (
     FIRST_LIVING_SELECTOR,
     PARTY_SELECTOR,
     AreaEnteredPattern,
+    DawnDuskPattern,
     DungeonEnteredPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
@@ -405,7 +406,9 @@ class Adventure(_Model):
     """The hour night begins, a whole number from 1 to 24, 18 by default. The OSE SRD gives no hours for day and night,
     so the default is osrlib's. Night runs from this hour to `dawn_hour` of the next day, and 24 leaves no night before
     midnight. It has to be later than `dawn_hour`, or the document fails validation. The players see whether it's day in
-    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number."""
+    [`PlayerView.daytime`][osrlib.crawl.views.PlayerView.daytime], not this number. With `dawn_hour` 0 and this hour
+    24, the day has neither dawn nor dusk, so a trigger or quest clause with a
+    [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fails validation."""
 
     @model_validator(mode="after")
     def _dungeon_ids_unique(self) -> Adventure:
@@ -418,6 +421,29 @@ class Adventure(_Model):
     def _day_before_night(self) -> Adventure:
         if self.dawn_hour >= self.dusk_hour:
             raise ValueError(f"dawn_hour {self.dawn_hour} must be earlier than dusk_hour {self.dusk_hour}")
+        return self
+
+    @model_validator(mode="after")
+    def _dawn_and_dusk_come(self) -> Adventure:
+        """A day from hour 0 to 24 has no dawn or dusk, so a clause that waits for one could never match."""
+        if self.dawn_hour % 24 != self.dusk_hour % 24:
+            return self
+        clauses = [(f"trigger {trigger.id!r}", trigger.when) for trigger in self.triggers]
+        for quest in self.quests:
+            if quest.activation is not None:
+                clauses.append((f"quest {quest.id!r} activation", quest.activation.pattern))
+            for objective in quest.objectives:
+                clauses.append((f"quest {quest.id!r} objective {objective.id!r}", objective.when.pattern))
+                if objective.reveal_when is not None:
+                    clauses.append(
+                        (f"quest {quest.id!r} objective {objective.id!r} reveal", objective.reveal_when.pattern)
+                    )
+        for owner, pattern in clauses:
+            if isinstance(pattern, DawnDuskPattern):
+                raise ValueError(
+                    f"{owner} waits for {pattern.moment}, and a day from dawn_hour {self.dawn_hour} to dusk_hour "
+                    f"{self.dusk_hour} has neither dawn nor dusk"
+                )
         return self
 
     def dungeon(self, dungeon_id: str) -> DungeonSpec:

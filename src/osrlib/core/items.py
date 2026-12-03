@@ -1237,11 +1237,11 @@ class MagicItemTemplate(_Model):
     """
     params: Annotated[Mapping[str, int | str | bool | tuple[int | str, ...]], FrozenMap] = FrozenMap()
     """Per-item scalars, keyed by name, for behaviors that read them. On a staff, `melee_class_ids` lists the classes
-    that may wield it whatever their weapon policy says: the magic-user, on the staves of power, striking, and wizardry.
-    `manual_powers` is true on a staff that strikes and has other powers, which the session leaves to the referee in
-    `manual`: the staves of power and wizardry. A use of such a staff that strikes no group is one of those powers.
-    `read_aloud` is true on a scroll that works by being read aloud, the spell scrolls and the protection scrolls, and
-    a silenced member can't put one to work.
+    that may wield it whatever their weapon policy says, once the staff is identified: the magic-user, on the staves of
+    power, striking, and wizardry. `manual_powers` is true on a staff that strikes and has other powers, which the
+    session leaves to the referee in `manual`: the staves of power and wizardry. A use of such a staff that strikes no
+    group is one of those powers. `read_aloud` is true on a scroll that works by being read aloud, the spell scrolls
+    and the protection scrolls, and a silenced member can't put one to work.
     """
     manual: tuple[str, ...] = ()
     """The item's page text, for the parts you adjudicate yourself. Show these lines to the referee."""
@@ -3758,10 +3758,12 @@ def _validate_equip_magic(
 
     Enchanted arms and magic staves resolve through the base item's armour and weapon policies exactly like
     their mundane counterparts, so a magic staff takes the rules of the mundane staff. The one exception is a
-    class that a staff's `melee_class_ids` param lists, which wields that staff whatever its weapon policy
-    says, though the staff is still two-handed. Rings cap at two (`items.ring.hands_full`, the slot cap
-    standing in for the rule that more than two rings make none of them work). Rods, wands, and miscellaneous
-    items are checked against the item's `usable_by`. Potions, scrolls, and ammunition are not equippable.
+    class that an identified staff's `melee_class_ids` param lists, which wields that staff whatever its weapon
+    policy says, though the staff is still two-handed. An unidentified staff takes the mundane staff's rules for
+    every class, so the answer can't tell one unidentified staff from another. Rings cap at two
+    (`items.ring.hands_full`, the slot cap standing in for the rule that more than two rings make none of them work).
+    Rods, wands, and miscellaneous items are checked against the item's `usable_by`. Potions, scrolls, and ammunition
+    are not equippable.
     """
     from osrlib.data import load_equipment
 
@@ -3779,7 +3781,11 @@ def _validate_equip_magic(
         base = load_equipment().get(base_id)
         if isinstance(base, AmmunitionTemplate):
             return [Rejection(code="items.equip.not_equippable", params={"item": instance.instance_id})]
-        if isinstance(base, WeaponTemplate) and definition.id in _tuple_param(template.params, "melee_class_ids"):
+        if (
+            isinstance(base, WeaponTemplate)
+            and instance.identified
+            and definition.id in _tuple_param(template.params, "melee_class_ids")
+        ):
             return _two_handed_rejections(base, inventory)
         return validate_equip(definition, ItemInstance(template=base), inventory)
     if not usable_by_class(template, definition):
@@ -3888,12 +3894,14 @@ def validate_equip(
       [`usable_by_class`][osrlib.core.items.usable_by_class]. Potions and scrolls aren't
       equipment.
     - A magic staff is a mundane staff underneath, so a class that may wield a staff wields
-      every magic staff, whoever may use its powers. A class that a staff's `melee_class_ids`
-      param lists wields that staff whatever its weapon policy says. In the built-in catalog
-      that's the magic-user, who may use only daggers otherwise, and the staves of power,
-      striking, and wizardry, because the OSE SRD says a magic-user can "use the *staff of
-      power*, *staff of striking*, and *staff of wizardry* in melee". A staff is two-handed
-      either way.
+      every magic staff, whoever may use its powers. A class that an identified staff's
+      `melee_class_ids` param lists wields that staff whatever its weapon policy says. In the
+      built-in catalog that's the magic-user, who may use only daggers otherwise, and the staves
+      of power, striking, and wizardry, because the OSE SRD says a magic-user can "use the
+      *staff of power*, *staff of striking*, and *staff of wizardry* in melee". Until the staff
+      is identified, every class gets the mundane staff's answer for it, so a magic-user's equip
+      of any unidentified staff is refused with `items.equip.weapon_not_allowed` and the refusal
+      doesn't tell the staves apart. A staff is two-handed either way.
 
     Args:
         definition: The character's class definition, from

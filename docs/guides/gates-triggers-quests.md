@@ -90,10 +90,48 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]: matches when a member acquires an item matching `item_id` from a cache, `GrantItem`, or another party member.
 - [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]: matches when a monster of `template_id` is slain or routed. A monster that fled the battle, and an undead monster that a cleric turned, counts as routed. Set `outcome="slain"` to match only a kill, or `outcome="routed"` to match only a monster that fled or was turned. Because the engine emits defeat events when combat ends, this pattern fires at the end of the battle rather than mid-round.
 - [`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]: matches a write of `key` by [`SetFlag`][osrlib.crawl.commands.SetFlag] or [`IncrementFlag`][osrlib.crawl.commands.IncrementFlag] (and `value`, or any value when `value=None`).
+- [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]: matches dawn or dusk (`moment="dawn"` or `moment="dusk"`), wherever the party is. See [Dawn and dusk](#dawn-and-dusk).
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
 Add optional `conditions` using the same condition classes as [gates](#gating-a-door-or-a-stair) (`HasItemCondition`, `FlagEqualsCondition`, `EffectActiveCondition`, `FlagAtLeastCondition`, `TimeOfDayCondition`, each with an optional `negate`) to require live state checks at the moment `when` matches. Trigger conditions cannot set `consumes=True`. There is no "or" condition. To fire on either of two things, write one trigger for each.
+
+### Firing on a chance
+
+Set `chance_in_six` on a trigger, from 1 to 5, for a module's "1 in 6 chance each time the party enters that the creature is here". Each time the trigger would otherwise fire, the interpreter rolls a d6, and the trigger fires on a roll equal to or under the chance. Leave it unset for a trigger that fires every time. A document with a chance outside 1 to 5 fails validation when it loads.
+
+```{.python .no-run}
+lurker = TriggerSpec(
+    id="lurker-home",
+    when=AreaEnteredPattern(dungeon_id="barrow", level_number=1, area_id="den"),
+    repeatable=True,
+    chance_in_six=1,
+    consequences=(SpawnMonsters(template_id="ghoul", count_fixed=1, distance_feet=20),),
+)
+```
+
+The roll comes last. The interpreter rolls only when the pattern matches, the trigger hasn't fired or is `repeatable`, every condition holds, and the depth limit lets it act, so a match that fails any of those draws nothing. A roll above the chance leaves the trigger unfired and records no note, so a trigger that fires once can still fire on a later match. Add `repeatable=True` when the chance applies to every visit, as above, and leave it off for something that happens once, on the first visit whose roll succeeds.
+
+The interpreter rolls by executing [`RollDice`][osrlib.crawl.commands.RollDice] with `"1d6"` and `source="trigger:{id}"`, before `MarkTriggerFired`. The roll draws from [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], and the command log records it, so a replay draws the same. The referee sees the roll in a `DiceRolledEvent`, followed by the trigger's `TriggerFiredEvent` when it succeeds. The players never see the chance or the roll, only what the consequences show. A trigger without a chance draws nothing, so an adventure that sets no chance plays draw for draw as it did before the field existed.
+
+### Dawn and dusk
+
+A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches the moment the clock reaches the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], in town, underground, or on a level open to the sky. Use it for a gate that shuts at nightfall, by setting a flag the gate reads, or for a creature that leaves its lair at dusk:
+
+```{.python .no-run}
+nightfall = TriggerSpec(
+    id="gates-shut",
+    when=DawnDuskPattern(moment="dusk"),
+    repeatable=True,
+    consequences=(SetFlag(key="town.gates", value="shut"),),
+)
+```
+
+The session emits a referee-visible [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] at each dawn and dusk, and the pattern matches that event. The players learn of the change from a player [`LightEvent`][osrlib.crawl.events.LightEvent] only while the party stands on a level whose `light` is `"open_sky"`, and from the hour in the player view. A party underground learns nothing from the trigger beyond what its consequences show, so give the trigger a `journal` line only when the party would notice the change.
+
+The interpreter reads a command's events after the command is done, so a dawn or dusk trigger fires after everything else the command did, such as the whole of a day's rest. A command that passes several dawns and dusks, such as a long rest, a trip to town, or an `AdvanceTime`, has one event for each in the order they came. A repeatable trigger fires once for each, and a trigger that fires once fires on the first. The conditions are checked against the state at the end of the command, so a `TimeOfDayCondition` reads the hour the command ended at, not the hour of the dawn or dusk. A dawn or dusk trigger can have a `chance_in_six`, and the interpreter rolls it for each matching event.
+
+A dawn trigger whose consequence advances the clock past another dawn matches its own consequence's event, one level deeper each time, and stops at the depth limit that [When a consequence fails](#when-a-consequence-fails) describes. With dawn at hour 0 and dusk at hour 24, the day has neither, and a trigger or quest clause with a `DawnDuskPattern` fails validation when the document loads.
 
 ### Counting with a flag
 
@@ -129,7 +167,7 @@ When a trigger fires, `Interpreter` executes referee commands stamped with `sour
 
 `consequences` accepts any [`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]: `GrantItem` (for mundane equipment or unidentified magic items), `GrantCoins`, `GrantValuable` (for a gem or a piece of jewellery), `DamageMember`, `HealMember`, `RemoveItem`, `RemoveCoins`, `AwardXP`, `SetFlag`, `IncrementFlag`, `SpawnMonsters` (which adds reinforcements when an encounter is already open), `SpawnNpcParty`, `SetDoorState`, `SetTrapState`, `SetHiddenState` (which reveals a hidden cache or transition, such as stairs that appear when the party turns a statue), `PlaceParty`, `AdvanceTime`, `EndEncounter`, and `ResolveArea`.
 
-A consequence can roll dice where a module's key does. Give `GrantCoins` a `coins_dice` such as `"1d6x100"` and a `denomination` in place of `coins` for "the idol pays 1d6 x 100 gold pieces", and give `DamageMember` or `HealMember` an `amount_dice` such as `"1d6"` in place of `amount` for "the roof falls on the party" or "the spring heals 1d6". `SpawnMonsters` already rolls its `count_dice`. The session rolls the dice when it runs the command, on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so the rules' streams draw as they would without the roll. The command log records the command with its expression, and a replay runs it at the same place in that stream, so it rolls the same. A roll below 1 counts as 1, and a document whose expression can't roll above 0, such as `"1d4-4"`, fails validation when it loads, because its dice would never change the result. With `character_id="@party"`, the interpreter issues one command for each living member in marching order, and each rolls its own dice, so each member takes their own 1d6. The referee sees the dice in a `DiceRolledEvent`, and the players see the coins, the damage, or the healing.
+A consequence can roll dice where a module's key does. Give `GrantCoins` a `coins_dice` such as `"1d6x100"` and a `denomination` in place of `coins` for "the idol pays 1d6 x 100 gold pieces", give `DamageMember` or `HealMember` an `amount_dice` such as `"1d6"` in place of `amount` for "the roof falls on the party" or "the spring heals 1d6", and give `AdvanceTime` an `n_dice` such as `"1d4"` in place of `n` for "1d4 turns pass". `SpawnMonsters` already rolls its `count_dice`. The session rolls the dice when it runs the command, on [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], the stream `RollDice` uses, so the rules' streams draw as they would without the roll. The command log records the command with its expression, and a replay runs it at the same place in that stream, so it rolls the same. A roll below 1 counts as 1, and a document whose expression can't roll above 0, such as `"1d4-4"`, fails validation when it loads, because its dice would never change the result. With `character_id="@party"`, the interpreter issues one command for each living member in marching order, and each rolls its own dice, so each member takes their own 1d6. The referee sees the dice in a `DiceRolledEvent`, and the players see the coins, the damage, the healing, or what the time passing does.
 
 `GrantValuable` gives a member a gem or a piece of jewellery of a stated `kind`, with the `name` and `phrase` the players read, a `value_gp`, and a `weight_coins`, for "the hermit gives the party a pearl worth 100 gp". Leave `value_gp` unset to roll the value on the treasure tables, as treasure generation does, and leave `weight_coins` unset for the weight of a rolled piece of that kind. The piece arrives in the member's valuables as treasure does, and the players see its name and its value there.
 
