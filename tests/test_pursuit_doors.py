@@ -75,7 +75,9 @@ CASTER = "character-0004"
 DOOR_SPELLS = ("hold_portal", "wizard_lock")
 
 
-def build_hall(*, lair: KeyedEncounter | None = None, lair_trap: TrapSpec | None = None, stuck: bool = False):
+def build_hall(
+    *, lair: KeyedEncounter | None = None, lair_trap: TrapSpec | None = None, stuck: bool = False, spells=()
+):
     edges: dict[str, Edge] = {}
     for x in (0, 1, 2, 4, 5):
         edges[edge_key((x, 0), EAST)] = Edge(kind=EdgeKind.OPEN)
@@ -85,19 +87,31 @@ def build_hall(*, lair: KeyedEncounter | None = None, lair_trap: TrapSpec | None
         areas = (AreaSpec(id="lair", name="Lair", cells=((4, 0), (5, 0)), encounter=lair, trap=lair_trap),)
     level = LevelSpec(number=1, width=7, height=1, entrance=(0, 0), edges=edges, areas=areas)
     hall = DungeonSpec(id="hall", name="Hall", levels=(level,))
-    return Adventure(name="Doors", town=TownSpec(name="Startingdale", travel_turns={"hall": 1}), dungeons=(hall,))
+    return Adventure(
+        name="Doors",
+        town=TownSpec(name="Startingdale", travel_turns={"hall": 1}),
+        dungeons=(hall,),
+        spells=tuple(spells),
+    )
 
 
 def at_the_door(
-    seed: int = 7, *, spikes: bool = True, caster_level: int | None = None, prepared=DOOR_SPELLS, **hall_fields
+    seed: int = 7,
+    *,
+    spikes: bool = True,
+    caster_level: int | None = None,
+    prepared=DOOR_SPELLS,
+    book=DOOR_SPELLS,
+    **hall_fields,
 ) -> GameSession:
     """Walk to (3, 0) with a torch lit and spikes carried, and open the east door without stepping through.
 
-    With `caster_level`, Elara, `character-0004`, is a magic-user of that level who has `prepared` memorized.
+    With `caster_level`, Elara, `character-0004`, is a magic-user of that level with `book` in her spell book, who has
+    `prepared` memorized.
     """
     party = build_party()
     if caster_level is not None:
-        party.members[3] = party.members[3].model_copy(update={"level": caster_level, "spell_book": DOOR_SPELLS})
+        party.members[3] = party.members[3].model_copy(update={"level": caster_level, "spell_book": book})
     session = GameSession.new(party, build_hall(**hall_fields), seed=seed)
     if caster_level is not None and prepared:
         assert session.execute(Rest(kind="night")).accepted
@@ -406,7 +420,12 @@ def test_a_pursuer_three_hit_dice_above_the_caster_breaks_the_hold(hit_dice, bre
     state = _door_state(session)
     assert state.open and state.held_until_round is None and not state.known_held
     seen = player_events(result)
-    assert [event.code for event in seen if event.event_type in ("door", "pursuit")] == ["encounter.pursuit.round"]
+    assert [
+        (event.code, getattr(event, "character_id", None)) for event in seen if event.event_type in ("door", "pursuit")
+    ] == [
+        ("exploration.door.opened", None),
+        ("encounter.pursuit.round", None),
+    ]
     for event in seen:
         assert not {"group_id", "group_ids", "hit_dice", "monster_id"} & set(event.model_dump())
     after = session.execute(Wait())
@@ -482,8 +501,6 @@ def test_npc_adventurers_whose_magic_user_is_two_levels_above_the_lock_are_stopp
         {"through": EAST, "door_spell": "hold_portal"},
         {"through": EAST, "caster_id": CASTER},
         {"caster_id": CASTER},
-        {"through": EAST, "door_spell": "knock", "caster_id": CASTER},
-        {"through": EAST, "door_spell": "sleep", "caster_id": CASTER},
     ],
 )
 def test_a_door_spell_field_without_its_partners_fails_validation(fields):
@@ -513,6 +530,14 @@ def test_a_door_spell_field_without_its_partners_fails_validation(fields):
             "magic.cast.not_memorized",
         ),
         (3, DOOR_SPELLS, Evade(through=WEST, door_spell="hold_portal", caster_id=CASTER), "exploration.door.no_door"),
+        (
+            3,
+            DOOR_SPELLS,
+            Evade(through=EAST, door_spell="no_such_spell", caster_id=CASTER),
+            "magic.cast.unknown_spell",
+        ),
+        (3, DOOR_SPELLS, Evade(through=EAST, door_spell="knock", caster_id=CASTER), "encounter.evade.not_a_door_spell"),
+        (3, DOOR_SPELLS, Evade(through=EAST, door_spell="sleep", caster_id=CASTER), "encounter.evade.not_a_door_spell"),
     ],
 )
 def test_a_refused_door_spell_changes_nothing(caster_level, prepared, command, code):
@@ -534,3 +559,59 @@ def test_an_asleep_caster_is_refused():
     result = session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
     assert [rejection.code for rejection in result.rejections] == ["session.command.member_incapacitated"]
     assert save_game(session) == before
+
+
+def test_a_sleeping_caster_whose_class_casts_nothing_gets_what_cast_spell_gives():
+    from osrlib.core.effects import Condition, grant_condition
+
+    session = at_the_door(caster_level=3)
+    meet(session)
+    grant_condition(session.member("character-0001"), Condition.ASLEEP, None)
+    before = save_game(session)
+    result = session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id="character-0001"))
+    assert [rejection.code for rejection in result.rejections] == ["magic.cast.not_memorized"]
+    assert save_game(session) == before
+
+
+def _bundled(spell_id: str, mode_key: str):
+    from osrlib.core.spells import SpellTemplate
+    from osrlib.data import load_spells
+
+    document = load_spells().get(spell_id).model_dump(mode="json")
+    document["id"] = "bundled_" + spell_id
+    document["modes"][0]["key"] = mode_key
+    return SpellTemplate.model_validate(document)
+
+
+@pytest.mark.parametrize(("spell_id", "code"), [("hold_portal", "held"), ("wizard_lock", "wizard_locked")])
+def test_a_spell_an_adventure_bundles_with_a_door_effect_can_be_cast_as_the_party_flees(spell_id, code):
+    spell = _bundled(spell_id, "seal")
+    session = at_the_door(caster_level=3, book=(spell.id,), prepared=(spell.id,), spells=(spell,))
+    meet(session)
+    result = session.execute(Evade(through=EAST, door_spell=spell.id, caster_id=CASTER))
+    assert result.accepted, result.rejections
+    cast = next(event for event in result.events if isinstance(event, SpellCastEvent))
+    assert (cast.spell_id, cast.mode) == (spell.id, "seal")
+    assert codes(result)[-1] == f"exploration.door.{code}"
+    assert "encounter.pursuit.blocked" in codes(session.execute(Wait()))
+
+
+def test_a_caster_who_dies_in_the_casting_round_casts_nothing():
+    from osrlib.core.clock import TimeUnit
+    from osrlib.core.effects import EffectDefinition
+
+    session = at_the_door(caster_level=3)
+    meet(session)
+    session.ledger.attach(
+        EffectDefinition(kind="spider_poison", duration_unit=TimeUnit.ROUND, duration_amount=1, expiry="death"),
+        CASTER,
+        clock=session.clock,
+        allocator=session.allocator,
+    )
+    result = session.execute(Evade(through=EAST, door_spell="hold_portal", caster_id=CASTER))
+    assert result.accepted, result.rejections
+    assert session.member(CASTER) not in session.party.living_members()
+    assert not any(isinstance(event, SpellCastEvent) for event in result.events)
+    assert _door_state(session).held_until_round is None
+    assert memorized(session, "hold_portal") == 1
+    assert session.encounter is not None and session.encounter.pursuit is not None

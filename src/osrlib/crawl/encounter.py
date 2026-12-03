@@ -149,7 +149,7 @@ from typing import Any, get_args
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
-from osrlib.core.combat import cannot_move, incapacitated, roll_reaction
+from osrlib.core.combat import cannot_move, effective_hd, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
@@ -1835,7 +1835,9 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
     - `"broken"`: a pursuing group breaks the door's hold. The OSE SRD's *Hold Portal* page says "Creatures with at
       least 3 Hit Dice more than the caster can open the held portal with one round of effort", so every pursuer
       spends the round at the door, because they all stand behind it. The hold ends, the door opens, and a referee
-      `DoorEvent` at `exploration.door.hold_broken` names the creature that broke it (see `_hold_breaker`).
+      `DoorEvent` at `exploration.door.hold_broken` names the creature that broke it (see `_hold_breaker`). A player
+      `DoorEvent` at `exploration.door.opened` follows it, with no `character_id`, because the player view shows the
+      door open and no longer held from then on.
     - `"open"`: the door doesn't slow the pursuers. A plain or stuck shut door, or one whose *wizard lock* a pursuing
       group passes (see `_wizard_lock_passing_npc`), costs them nothing: they open it, and it stays open, with a
       player `DoorEvent` at `exploration.door.opened`, because the player view shows the door open from then on. An
@@ -1872,7 +1874,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
             character_id=breaker.id,
             visibility=Visibility.REFEREE,
         )
-        return "broken", [broken]
+        return "broken", [broken, DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
     _doors._materialize_door(session, direction).open = True
     return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
@@ -1890,13 +1892,13 @@ def _hold_breaker(session, pursuers: list[EncounterGroup], caster_level: int):
     """The first pursuer who can break a *hold portal* of a caster of `caster_level`, or None.
 
     The OSE SRD's *Hold Portal* page says "Creatures with at least 3 Hit Dice more than the caster can open the held
-    portal with one round of effort." A monster counts its `hit_dice_count`, the Hit Dice it has left, and an NPC
-    adventurer counts its level, so the creature must be a living pursuer able to move whose count is at least
+    portal with one round of effort." The count is [`effective_hd`][osrlib.core.combat.effective_hd]: a monster
+    counts the Hit Dice it has left without the hit point bonus, so a 4+1 HD monster counts as 4, and an NPC
+    adventurer counts its level. The creature must be a living pursuer able to move whose count is at least
     `caster_level` plus 3. The call reads only.
     """
     for combatant in _able_pursuers(session, pursuers):
-        hit_dice = combatant.hit_dice_count if isinstance(combatant, MonsterInstance) else combatant.level
-        if hit_dice >= caster_level + 3:
+        if effective_hd(combatant) >= caster_level + 3:
             return combatant
     return None
 

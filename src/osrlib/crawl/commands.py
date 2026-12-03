@@ -3166,13 +3166,16 @@ class Evade(Command):
         - `exploration.door.wedged` - the door that `through` names is wedged open, so the party can't shut it
           behind it.
         - `exploration.door.no_spike` - `spike` is set and no living member carries iron spikes.
-        - With `door_spell`, the refusals a [`CastSpell`][osrlib.crawl.commands.CastSpell] of that spell at the
-          door gets from its caster and its spell, after the door's own: `session.command.unknown_member`,
-          `session.command.member_incapacitated`, `session.command.member_confused`, or
-          `session.command.member_afraid` for a `caster_id` who can't act, `magic.cast.silenced_area` for a party
-          in a *silence*, and the refusals of
-          [`validate_cast`][osrlib.core.spells.validate_cast], such as `magic.cast.not_memorized` for a caster
-          without a memorized copy.
+        - With `door_spell`, after the door's own refusals, the refusals a
+          [`CastSpell`][osrlib.crawl.commands.CastSpell] of that spell at the door gets from its caster and its
+          spell, in its order: `session.command.unknown_member`, `session.command.member_incapacitated`,
+          `session.command.member_confused`, or `session.command.member_afraid` for a `caster_id` who can't act
+          (a member whose class casts nothing skips these and gets `magic.cast.not_memorized`),
+          `magic.cast.unknown_spell` for a spell id the session doesn't know, `magic.cast.silenced_area` for a party
+          in a *silence*, and the refusals of [`validate_cast`][osrlib.core.spells.validate_cast], such as
+          `magic.cast.not_memorized` for a caster without a memorized copy.
+        - `encounter.evade.not_a_door_spell` - `door_spell` names a spell with no mode that holds or
+          wizard-locks a door. It comes after the silence check and before `validate_cast`.
 
         [`EncounterView.evade_rejections`][osrlib.crawl.views.EncounterView.evade_rejections] in the
         player view gives the rejections an `Evade` with each `drop` would get now, from the same
@@ -3219,8 +3222,9 @@ class Evade(Command):
         `door_spell`, the cast's [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] and a `DoorEvent` at
         `exploration.door.held` or `exploration.door.wizard_locked` follow it, after the spike's events. A
         `PursuitEvent` at `encounter.pursuit.blocked` ends a chase that the door stops. A round in which a
-        pursuer breaks the hold reports a referee `DoorEvent` at `exploration.door.hold_broken` and the round's
-        `PursuitEvent`, with no player event that names the pursuer.
+        pursuer breaks the hold reports a referee `DoorEvent` at `exploration.door.hold_broken`, a player
+        `DoorEvent` at `exploration.door.opened`, and the round's `PursuitEvent`. No player event names the
+        pursuer.
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER})
@@ -3264,9 +3268,11 @@ class Evade(Command):
     isn't used. Otherwise the spike goes in at the end of the round, and the next round's check finds the door
     wedged shut. When no chase goes on past that first round, because the party got away at once or in that
     round, no spike is used. Setting it without `through` fails validation when the command is built."""
-    door_spell: Literal["hold_portal", "wizard_lock"] | None = None
-    """The spell that `caster_id` casts on the door that `through` names as the party flees: `"hold_portal"`,
-    `"wizard_lock"`, or `None`, the default, for no spell. The OSE SRD's *Hold Portal* page says the spell
+    door_spell: str | None = None
+    """The id of the spell that `caster_id` casts on the door that `through` names as the party flees, such as
+    `"hold_portal"` or `"wizard_lock"`, or `None`, the default, for no spell. The spell must have a mode with the
+    door effect of *hold portal* or *wizard lock*, so a spell an adventure bundles with one of those effects works
+    too, and the session casts that mode. The OSE SRD's *Hold Portal* page says the spell
     "Magically prevents a portal (e.g. door, gate, etc.) from being opened", and its *Wizard Lock* page says the
     spell "magically locks a door". The party shuts the door first, because the spells act on a shut door.
 
