@@ -1198,7 +1198,9 @@
       "source": null
     },
     {
+      "caster_id": null,
       "command_type": "evade",
+      "door_spell": null,
       "drop": "none",
       "source": null,
       "spike": false,
@@ -1253,7 +1255,9 @@
       "source": null
     },
     {
+      "caster_id": null,
       "command_type": "evade",
+      "door_spell": null,
       "drop": "none",
       "source": null,
       "spike": false,
@@ -6517,6 +6521,13 @@
       "visibility": "referee"
     },
     {
+      "code": "session.time.dusk",
+      "event_type": "dawn_dusk",
+      "moment": "dusk",
+      "rounds_total": 3600,
+      "visibility": "referee"
+    },
+    {
       "chance": 0,
       "code": "exploration.wandering.checked",
       "encounter": false,
@@ -7044,7 +7055,7 @@
   },
   "master_seed": 20260757,
   "party_document": {
-    "engine_version": "2.19.0",
+    "engine_version": "2.20.0",
     "kind": "party",
     "payload": {
       "characters": [
@@ -7668,6 +7679,7 @@
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
+    "Dusk comes, at round 3600.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Wandering check: skipped vs 0-in-6. Nothing comes.",
     "Effect effect-0007 (exhausted) on character-0005 is released.",

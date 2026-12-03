@@ -10,7 +10,7 @@ license = "MIT AND LicenseRef-OGL-1.0a"
 license-files = ["LICENSE", "LICENSE-OGL.md"]
 authors = [{ name = "Marsh Macy" }]
 requires-python = ">=3.14"
-dependencies = ["pydantic>=2"]
+dependencies = ["pydantic>=2.12.2"]
 keywords = [
     # No "old-school-essentials" here: PyPI keywords are a search surface, and the
     # name is Product Identity under the SRD's own designation. Attribution belongs
