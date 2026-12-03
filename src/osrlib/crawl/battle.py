@@ -810,11 +810,15 @@ class MonsterAction(_Model):
     The session skips an action of any other kind."""
     target_id: str | None = None
     """The id of the target, for `"melee"`, `"shoot"`, `"curse"`, `"npc_shoot"`, `"wake"`, and an `"npc_cast"` of a
-    spell with one target. None for an area spell, whose targets depend on the area's size and the party's ranks.
+    spell with one target. An area spell aimed at the party, whose targets depend on the area's size and the party's
+    ranks, needs none.
 
     The session skips a `"melee"`, a `"shoot"`, or an `"npc_shoot"` whose target isn't a living party member, and an
-    `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell,
-    the session ignores the field."""
+    `"npc_cast"` of a spell with one target whose target isn't a living creature. For an area spell that helps its
+    targets, such as *resist cold* or *bless*, an id that names an NPC of the caster's own group centres the area on
+    the group, so it covers the group's NPCs, and under the ruleset's `aoe_friendly_fire` the party members in melee
+    with the group when the spell's page names every creature. For any other area spell, the session ignores the
+    field."""
     spell_id: str | None = None
     """The spell to cast, for `"npc_cast"`. The session skips the cast when the NPC has no memorized
     copy of the spell, in its normal form, or when the NPC's class casts no spells."""
@@ -1079,8 +1083,10 @@ class ScriptedPolicy:
       stone is in reach. That's the OSE SRD's "After paralysing a target, ghouls will attack
       others". The monster still picks a paralysed member before a statue.
 
-    The policy picks a target once a round, so a paralysing hit doesn't move the rest of that
-    round's attacks to another target.
+    The policy picks a target once a round. When an attack of the monster's routine leaves its target one these
+    rules pass over, such as a member a ghoul's first claw paralyses, the routine's remaining attacks go to the first
+    other member in marching order whom the rules let the monster pick, with no draw for the pick. When no such member
+    is in reach, they stay on the target.
 
     The monster then picks which of its attack routines to use. It chooses with equal chance among
     the routines whose [`use`][osrlib.core.monsters.AttackRoutine.use] is `PRIMARY` or
@@ -7731,15 +7737,26 @@ def _in_front_rank(session, combatant, group) -> bool:
     return any(member.id == combatant.id for member in _group_front_rank(session, group))
 
 
-def _resolve_melee(session, attacker, target, group, *, retreating: bool, routine: int | None = None) -> list[Event]:
+def _resolve_melee(
+    session,
+    attacker,
+    target,
+    group,
+    *,
+    retreating: bool,
+    routine: int | None = None,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
+) -> list[Event]:
     """Resolve a melee attack by a monster or an NPC adventurer of `group`, the way each one fights.
 
-    An NPC adventurer attacks with its wielded weapon (see `_resolve_npc_attack`) and ignores `routine`. A monster
-    attacks with one of its attack routines (see `_resolve_monster_melee`).
+    An NPC adventurer attacks with its wielded weapon (see `_resolve_npc_attack`) and ignores `routine` and
+    `retarget`. A monster attacks with one of its attack routines (see `_resolve_monster_melee`).
     """
     if getattr(attacker, "definition", None) is not None:
         return _resolve_npc_attack(session, attacker, target, group, missile=False, retreating=retreating)
-    return _resolve_monster_melee(session, attacker, target, group, retreating=retreating, routine=routine)
+    return _resolve_monster_melee(
+        session, attacker, target, group, retreating=retreating, routine=routine, retarget=retarget
+    )
 
 
 class _Ready(NamedTuple):
@@ -7749,8 +7766,9 @@ class _Ready(NamedTuple):
     """The monster or NPC adventurer that acts."""
     target: Any = None
     """The member a `melee`, a `shoot`, or an `npc_shoot` attacks, the sleeper a `wake` wakes, the potion an
-    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, and for an
-    `npc_cast` of an area spell or with no `target_id`."""
+    `npc_drink` drinks, or the creature in an `npc_cast`'s `target_id`. None for the other kinds, for an `npc_cast`
+    with no `target_id`, and for an `npc_cast` of an area spell unless it's centred on an NPC of the caster's group
+    (see `_npc_cast_ready`)."""
     spell: Any = None
     """The spell template an `npc_cast` casts."""
     mode: Any = None
@@ -7873,7 +7891,7 @@ def _ready(
             return None
         return _Ready(actor, potion)
     if action.kind == "npc_cast":
-        return _npc_cast_ready(session, actor, action)
+        return _npc_cast_ready(session, actor, action, group)
     return None
 
 
@@ -7906,16 +7924,9 @@ def _named_or_default_ready(
         return None
     placement = _placement(session)
     if action.kind == "melee":
-        reach = dict.fromkeys([*_reachable_front_rank(group, placement), *(retreat_reach or {}).get(group.id, ())])
-        living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
-        reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
-        if isinstance(actor, MonsterInstance):
-            candidates = _preferred_targets(actor, reachable)
-            passed_over = {member.id for member in reachable} - {member.id for member in candidates}
-            if ready is not None and ready.target.id in passed_over:
-                ready = None  # the policy would turn from this member to another in reach
-        else:
-            candidates = _passing_over_statues(reachable)
+        reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+        if ready is not None and _passed_over(ready.target, reachable, candidates):
+            ready = None  # the policy would turn from this member to another in reach
     else:
         row = [
             member for member in _first_row_seen(session, group, placement) if not has_condition(member, Condition.DEAD)
@@ -7933,15 +7944,86 @@ def _named_or_default_ready(
     return None
 
 
-def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
+def _melee_candidates(session, group, actor, retreat_reach: Mapping[str, Collection[str]] | None) -> tuple[list, list]:
+    """Return the members a monster's or NPC adventurer's melee can reach, and those a built-in policy would pick.
+
+    The members in reach are the living ones it can see in the group's reach, or in `retreat_reach` for it, that no
+    ward bars it from, less a hiding member whose roll passed (see `_passing_over_hidden`). The policy narrows them
+    for a monster as `ScriptedPolicy` does (`_preferred_targets`) and for an NPC adventurer as `NpcPartyPolicy` does
+    (`_passing_over_statues`). Both lists stay in marching order. The call reads state and takes no draw.
+    """
+    reach = dict.fromkeys(
+        [*_reachable_front_rank(group, _placement(session)), *(retreat_reach or {}).get(group.id, ())]
+    )
+    living = [member for member in _seen(session, reach) if not has_condition(member, Condition.DEAD)]
+    reachable = _passing_over_hidden(session, _reachable_targets(session, actor, living))
+    if isinstance(actor, MonsterInstance):
+        return reachable, _preferred_targets(actor, reachable)
+    return reachable, _passing_over_statues(reachable)
+
+
+def _passed_over(target, reachable: list, candidates: list) -> bool:
+    """Whether the target is in reach and the policy's narrowing of the members in reach leaves it out."""
+    return any(member.id == target.id for member in reachable) and all(member.id != target.id for member in candidates)
+
+
+def _routine_retarget(
+    session,
+    group,
+    action: MonsterAction,
+    target,
+    *,
+    moved: bool,
+    retreat_reach: Mapping[str, Collection[str]] | None,
+    retreating: Collection[str],
+) -> Callable[[Any], tuple[Any, bool] | None]:
+    """Return the check a monster's melee routine makes between its attacks, for where the next attack goes.
+
+    The check takes the routine's current target. When an attack of the routine has just left that target one the
+    built-in policy would pass over at the start of a round (see `_preferred_targets`), such as a member a ghoul has
+    paralysed or a member turned to stone, the check returns the member the routine's next attack goes to and whether
+    that member is exposed by a retreat. That member is the one `_named_or_default_ready` gives: the first other
+    member in marching order whom the policy would let the monster pick. The Ghoul page says: "After paralysing a
+    target, ghouls will attack others". Otherwise the check returns None and the attacks stay where they are, as they
+    do when no other member is in reach.
+
+    The check turns the attacks only from a target that an attack of this routine has just left passed over. A
+    target the policy would already pass over when the routine began, which a policy of your own can name, keeps the
+    routine's attacks. A hasted monster's second routine is a separate choice: `_named_or_default_ready` makes it at
+    the routine's start, and it turns from a named target that the policy would pass over at that moment, however
+    the target got that way. The check reads state and takes no draw.
+    """
+    actor = session.combatant(action.monster_id)
+    reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+    passed_at_start = {target.id} if _passed_over(target, reachable, candidates) else set()
+
+    def turn(current) -> tuple[Any, bool] | None:
+        if current.id in passed_at_start:
+            return None
+        reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
+        if not _passed_over(current, reachable, candidates):
+            return None
+        named = action.model_copy(update={"target_id": current.id})
+        ready = _named_or_default_ready(session, group, named, moved=moved, retreat_reach=retreat_reach)
+        if ready is None or ready.target.id == current.id:
+            return None
+        _stop_hiding(session, ready.target.id)
+        return ready.target, ready.target.id in retreating
+
+    return turn
+
+
+def _npc_cast_ready(session, npc, action: MonsterAction, group) -> _Ready | None:
     """Return what the session needs to carry out an NPC adventurer's `npc_cast`, or None when it can't.
 
     The NPC has a memorized copy of the action's `spell_id` in its normal form, because a disrupted cast spends a
     memorized copy (see `disrupt_casting`). The `spell_mode` is a mode of that form, and the NPC's class casts
     spells. When the mode isn't an area mode, the `target_id`, if the action has one, names a creature the session
-    knows. `_resolve_npc_cast` checks whether the rules allow the cast at that creature as it stands when the cast
-    comes up (see `_npc_cast_rejections`), so a declared cast at a target that has died or turned invisible since
-    fizzles there.
+    knows. An area mode keeps its `target_id` only when the id names an NPC of the caster's `group` and the usage
+    helps its targets (see `_area_helps`), because the area is then centred on the group (see `_npc_cast_targets`).
+    Otherwise an area mode has no target. `_resolve_npc_cast` checks whether the rules allow the cast at that
+    creature as it stands when the cast comes up (see `_npc_cast_rejections`), so a declared cast at a target that
+    has died or turned invisible since fizzles there.
     """
     from osrlib.core.spells import caster_profile
 
@@ -7954,7 +8036,8 @@ def _npc_cast_ready(session, npc, action: MonsterAction) -> _Ready | None:
     mode = next((mode for mode in spell.modes if mode.key == action.spell_mode), None)
     if mode is None:
         return None
-    if action.target_id is None or (mode.targeting is not None and mode.targeting.mode is TargetingMode.AREA):
+    area = mode.targeting is not None and mode.targeting.mode is TargetingMode.AREA
+    if action.target_id is None or (area and (action.target_id not in group.monster_ids or not _area_helps(mode))):
         return _Ready(npc, None, spell, mode, profile)
     target = session.registry().get(action.target_id)
     if target is None:
@@ -8134,9 +8217,26 @@ def _monster_block(
                     if action.kind == "melee":
                         if actor.id not in state_fought:
                             state_fought.append(actor.id)
+                        retarget = None
+                        if isinstance(actor, MonsterInstance):
+                            retarget = _routine_retarget(
+                                session,
+                                group,
+                                action,
+                                ready.target,
+                                moved=moved,
+                                retreat_reach=retreat_reach,
+                                retreating=retreating,
+                            )
                         events.extend(
                             _resolve_melee(
-                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                                session,
+                                actor,
+                                ready.target,
+                                group,
+                                retreating=exposed,
+                                routine=action.routine,
+                                retarget=retarget,
                             )
                         )
                     elif action.kind == "shoot":
@@ -8285,13 +8385,16 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     """Return the targets an NPC adventurer's cast takes and the distance its range is checked against.
 
     An area spell covers the ranks toward the NPC's group by the footprint rule (see `_area_rows`), and its range is
-    checked against the nearest member's distance. A spell with one target is checked against the target member's
-    own distance to the group. A spell on one of the group's NPCs is checked at 0', because the NPCs of a group stand
-    together on the range track, so a cure spell, which works by touch, reaches any of them. A usage that takes one
-    target per missile, such as *magic missile*'s, lists the target once for each missile the NPC's level gives, with
-    `_missile_count`, the count `validate_cast` asks for. The OSE SRD's Magic Missile page says "Multiple missiles
-    may be directed at a single target", and the NPC aims them all at the member its policy picked. The call reads
-    state and takes no draw.
+    checked against the nearest member's distance. An area spell whose `target` is an NPC of the group, which
+    `_npc_cast_ready` allows only for a usage that helps its targets, covers the group's NPCs instead, and under
+    `aoe_friendly_fire` the members in melee with the group (see `_npc_group_area`), at 0'. That's the mirror of a
+    party member's area spell that names no group, which is centred on the party. A spell with one target is checked
+    against the target member's own distance to the group. A spell on one of the group's NPCs is checked at 0',
+    because the NPCs of a group stand together on the range track, so a cure spell, which works by touch, reaches
+    any of them. A usage that takes one target per missile, such as *magic missile*'s, lists the target once for
+    each missile the NPC's level gives, with `_missile_count`, the count `validate_cast` asks for. The OSE SRD's
+    Magic Missile page says "Multiple missiles may be directed at a single target", and the NPC aims them all at the
+    member its policy picked. The call reads state and takes no draw.
     """
     from osrlib.core.spells import _missile_count
 
@@ -8299,6 +8402,8 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     placement = _placement(session)
     distance = _nearest_member_distance(session, group)
     if targeting is not None and targeting.mode is TargetingMode.AREA:
+        if target is not None and target.id in group.monster_ids:
+            return _npc_group_area(session, group, mode), 0
         covered = _area_rows(group, placement, targeting.shape, targeting.dimensions)
         return [session.member(member_id) for member_id in covered], distance
     if target is None:
@@ -8316,6 +8421,57 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     ):
         count = _missile_count(mode.effect, npc.level)
     return [target] * count, distance
+
+
+def _area_helps(mode) -> bool:
+    """Whether an `area` usage helps the creatures it covers, so an NPC adventurer can centre it on its own group.
+
+    A usage that offers a saving throw, or whose page names only enemies (`area_scope` `"enemies"`), doesn't. A usage
+    whose page names only allies (`area_scope` `"allies"`), such as *bless* or *protection from evil 10' radius*,
+    does. Of the rest, a usage that gives only bonuses, such as *resist cold*, helps, and so does one that makes its
+    targets invisible, such as *invisibility 10' radius*. Damage, a condition such as *web*'s, and *dispel magic*,
+    which ends every spell in its area, don't. The call reads the usage and takes no draw.
+    """
+    effect = mode.effect
+    if effect is None or mode.save is not None:
+        return False
+    scope = _area_scope(mode)
+    if scope != "all":
+        return scope == "allies"
+    if effect.kind == "modifiers":
+        return all(spec.value >= 0 for spec in effect.modifiers)
+    return effect.kind == "condition" and effect.condition is Condition.INVISIBLE
+
+
+def _npc_group_area(session, group, mode) -> list:
+    """The creatures an area spell centred on an NPC adventurer's own group covers: its NPCs, then members in melee.
+
+    The NPCs of a group stand together on the range track, so the area reaches every living one of them. A usage with
+    `excludes_in_melee`, as *bless*'s "Allies ... who are not yet in melee", leaves out the NPCs of the group's front
+    rank while a party member stands within 5' of the group.
+
+    It's the mirror of an area a party member centres on the party (see `_party_area`). When the usage's
+    `area_scope` is `"all"` and the ruleset's `aoe_friendly_fire` is on, the area also covers the party's front rank
+    toward the group when those members stand within 5' of it (see `_reachable_front_rank`) and 5' is within the
+    area's reach, half its extent. A usage whose page names allies covers only the NPCs. The call reads state and
+    takes no draw.
+
+    Returns:
+        The covered NPCs in the group's order, then the covered members in marching order.
+    """
+    placement = _placement(session)
+    npcs = list(_living_monsters(session, group))
+    params = mode.effect.params if mode.effect is not None else {}
+    in_melee = _reachable_front_rank(group, placement)
+    if _flag_param(params, "excludes_in_melee") and in_melee:
+        front = {npc.id for npc in _group_front_rank(session, group)}
+        npcs = [npc for npc in npcs if npc.id not in front]
+    targeting = mode.targeting
+    if _area_scope(mode) != "all" or not session.ruleset.aoe_friendly_fire or targeting is None:
+        return npcs
+    if _area_extent_feet(targeting.shape, targeting.dimensions) // 2 < MELEE_RANGE_FEET:
+        return npcs
+    return [*npcs, *(session.member(member_id) for member_id in in_melee)]
 
 
 def _npc_cast_rejections(session, npc, group, spell, mode, target) -> list[Rejection]:
@@ -8353,8 +8509,9 @@ def _npc_target_rejection(session, npc, target) -> Rejection | None:
     - An invisible target gets `battle.declaration.invisible_target`, whichever side it's on. The NPC can name
       itself while invisible, as a party member can.
 
-    The rejection's `target` param is the target's id. It returns None for an area spell, which has no target. The
-    call reads state and takes no draw.
+    The rejection's `target` param is the target's id. It returns None for an area spell with no target. An area spell
+    centred on an NPC of the caster's group takes the same checks for that NPC. The call reads state and takes no
+    draw.
     """
     if target is None:
         return None
@@ -8400,8 +8557,7 @@ def _resolve_npc_cast(
         disrupt_casting(npc, spell.id, reversed=False)
         return [_fizzle_event(npc.id, spell.id, reversed=False, reason=rejections[0].code)]
     if target is not None:
-        # `_npc_cast_ready` sets a target only for a spell that isn't an area spell, and a spell cast at a hiding
-        # member ends the attempt.
+        # A spell cast at a hiding member ends the attempt.
         _stop_hiding(session, target.id)
     result = cast_spell(
         npc,
@@ -9060,20 +9216,35 @@ weapon. The referee handles any other gaze or breath.
 
 
 def _resolve_monster_melee(
-    session, monster, target, group, *, retreating: bool, routine: int | None = None
+    session,
+    monster,
+    target,
+    group,
+    *,
+    retreating: bool,
+    routine: int | None = None,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
 ) -> list[Event]:
-    """Resolve one of a monster's attack routines against one target at 5', with what each hit does beyond damage.
+    """Resolve one of a monster's attack routines at 5', with what each hit does beyond damage.
 
     `group` is the monster's group, which decides the target's rank-mates for a ring of protection (see
     `_ally_protection_bonus`). `routine` is an index into the template's `attacks`. None resolves the first
     routine, as a confused monster's attack does. An index out of range, negative included, resolves nothing, and
-    so does a `SPECIAL` routine. See `_resolve_routine` for the rest.
+    so does a `SPECIAL` routine. `retarget`, when given, can move the routine's later attacks to another member (see
+    `_routine_retarget`). See `_resolve_routine` for the rest.
     """
     chosen = _routine(monster, routine)
     if chosen is None:
         return []
     return _resolve_routine(
-        session, monster, target, group, chosen, distance_feet=MELEE_RANGE_FEET, retreating=retreating
+        session,
+        monster,
+        target,
+        group,
+        chosen,
+        distance_feet=MELEE_RANGE_FEET,
+        retreating=retreating,
+        retarget=retarget,
     )
 
 
@@ -9090,23 +9261,39 @@ def _resolve_monster_shot(session, monster, target, group, *, retreating: bool, 
 
 
 def _resolve_routine(
-    session, monster, target, group, chosen: AttackRoutine, *, distance_feet: int, retreating: bool
+    session,
+    monster,
+    target,
+    group,
+    chosen: AttackRoutine,
+    *,
+    distance_feet: int,
+    retreating: bool,
+    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
 ) -> list[Event]:
-    """Resolve each attack of one routine against one target at `distance_feet`, with what each hit does.
+    """Resolve each attack of one routine at `distance_feet`, with what each hit does.
 
-    An attack in `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile,
-    so it takes no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one
-    with `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack
-    with a `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no
-    more once the supply is out. The attacks stop when the target dies.
+    The attacks go to `target`. When `retarget` is given, the routine asks it before each attack after the first, and
+    the attack and the ones after it go to the member it returns (see `_routine_retarget`). An attack in
+    `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile, so it takes
+    no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
+    `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a
+    `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no more
+    once the supply is out. The attacks stop when their target dies.
     """
     events: list[Event] = []
+    first = True
     for attack in chosen.attacks:
         if attack.name in _UNROLLED_ATTACK_NAMES:
             continue
         for _ in range(attack.count):
             if has_condition(target, Condition.DEAD):
                 return events
+            if retarget is not None and not first:
+                turned = retarget(target)
+                if turned is not None:
+                    target, retreating = turned
+            first = False
             if attack.supply is not None:
                 left = _missiles_left(monster, session.clock.days)
                 if left is None or left < 1:
