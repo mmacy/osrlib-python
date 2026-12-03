@@ -37,13 +37,16 @@ A trigger has these parts:
   [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), a member acquiring an item
   ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), a monster defeated
   ([`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]), or a flag written
-  ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]). The interpreter matches a pattern
+  ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]), or dawn or dusk
+  ([`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]). The interpreter matches a pattern
   against the event, never against the current state. A command that the interpreter runs for
   a trigger can move the party, but each event still describes the moment it happened.
 - Conditions ([`ConditionSpec`][osrlib.crawl.gates.ConditionSpec]) narrow the match. Each one has
   to hold, against the session's state at the moment of the match. A condition with
   `consumes=True` fails validation, because a trigger matches an event that has already
   happened, and there's no attempt to charge a toll for.
+- A chance ([`TriggerSpec.chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six]), for a trigger that
+  fires on only some of its matches, such as "1 in 6 each time the party enters".
 - Consequences ([`ConsequenceCommand`][osrlib.crawl.commands.ConsequenceCommand]) are the referee
   commands the interpreter runs when the trigger fires, in the order you write them. In a grant,
   a removal, or an award, write [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR] or
@@ -63,7 +66,7 @@ adventure document that uses all three, see
 
 from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from osrlib.core.frozen import _Model
 from osrlib.crawl.commands import ConsequenceCommand
@@ -75,6 +78,7 @@ __all__ = [
     "FIRST_LIVING_SELECTOR",
     "PARTY_SELECTOR",
     "AreaEnteredPattern",
+    "DawnDuskPattern",
     "DungeonEnteredPattern",
     "FlagSetPattern",
     "ItemAcquiredPattern",
@@ -365,6 +369,41 @@ class FlagSetPattern(_Model):
     `True` doesn't match an authored `1`."""
 
 
+class DawnDuskPattern(_Model):
+    """A pattern that matches dawn or dusk, wherever the party is.
+
+    It matches a [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent], which the session emits each time the clock
+    reaches the adventure's [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or
+    [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour]. The party can be in town, underground, or on a level
+    open to the sky. Use it for a gate that shuts at nightfall, a creature that goes out to hunt, or a flag that a
+    later condition reads.
+
+    The interpreter reads a command's events only after the command is done. A command that passes several dawns and
+    dusks, such as a long rest or an [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime], has one event for each, in
+    the order they came. A repeatable trigger fires once for each matching event, and a trigger that fires once fires
+    on the first. Its conditions are checked against the state at the end of the command, so a
+    [`TimeOfDayCondition`][osrlib.crawl.gates.TimeOfDayCondition] reads the hour the command ended at, not the hour of
+    the dawn or dusk.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import DawnDuskPattern
+
+        nightfall = DawnDuskPattern(moment="dusk")
+        print(nightfall.model_dump(mode="json"))
+        # {'pattern_type': 'dawn_dusk', 'moment': 'dusk'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["dawn_dusk"] = "dawn_dusk"
+    """The discriminator value, `dawn_dusk`. It appears in the document, and you
+    never set it yourself."""
+    moment: Literal["dawn", "dusk"]
+    """Which moment to match: `"dawn"`, when the day begins, or `"dusk"`, when night begins."""
+
+
 TriggerPattern = Annotated[
     AreaEnteredPattern
     | LevelEnteredPattern
@@ -372,7 +411,8 @@ TriggerPattern = Annotated[
     | TownEnteredPattern
     | ItemAcquiredPattern
     | MonsterDefeatedPattern
-    | FlagSetPattern,
+    | FlagSetPattern
+    | DawnDuskPattern,
     Field(discriminator="pattern_type"),
 ]
 """The pattern union, discriminated on `pattern_type`.
@@ -393,6 +433,8 @@ class TriggerSpec(_Model):
     [`Interpreter`][osrlib.crawl.interpreter.Interpreter] on the session to run them. The
     interpreter is the only part of osrlib that reads a trigger, so without it the
     trigger does nothing.
+
+    Set `chance_in_six` for a trigger that fires on only some of its matches.
 
     By default a trigger fires once per session. When it fires, the interpreter executes
     [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired], which adds the trigger's
@@ -450,6 +492,21 @@ class TriggerSpec(_Model):
     repeatable: bool = False
     """Whether the trigger fires every time its pattern matches. With `False`, the default,
     it fires once per session."""
+    chance_in_six: StrictInt | None = Field(default=None, ge=1, le=5)
+    """The chance, from 1 to 5 in six, that the trigger fires when it otherwise would, or `None`, the default, for
+    every time. Use it for a module's "1 in 6 chance each time the party enters". A document with a value outside 1 to
+    5 fails validation when it loads. Leave it unset for a trigger that always fires, because a chance of 6 in six
+    would roll a die that can't fail.
+
+    The interpreter rolls a d6 only when the pattern matches, the trigger hasn't fired or is `repeatable`, every
+    condition holds, and the depth limit lets it act, so a match that fails any of those draws nothing. It rolls by
+    executing [`RollDice`][osrlib.crawl.commands.RollDice] with `"1d6"` and `source` `trigger:{id}`, which draws from
+    [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] and emits a referee-visible
+    [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent]. The command log records the roll, so a replay draws the
+    same. On a roll equal to or under the chance, the trigger fires at once. On a higher roll, nothing else happens:
+    the trigger isn't marked fired, so a trigger that fires once can fire on a later match, and no note is recorded.
+    A trigger without a chance draws nothing. The players never see the chance or the roll, only what the
+    consequences show."""
     consequences: tuple[ConsequenceCommand, ...] = ()
     """The referee commands the interpreter runs when the trigger fires, in the order you write
     them. The interpreter replaces [`PARTY_SELECTOR`][osrlib.crawl.triggers.PARTY_SELECTOR],

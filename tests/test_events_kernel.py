@@ -172,6 +172,7 @@ def sample_event(event_class, code):
             title="Warrior",
         ),
         "TimeAdvancedEvent": dict(n=2, unit="turn", rounds_total=120),
+        "DawnDuskEvent": dict(moment="dusk", rounds_total=3600),
         "GameOverEvent": dict(reason="tpk"),
         "DiceRolledEvent": dict(expression="2d6", total=7, rolls=(3, 4)),
         "HoardGeneratedEvent": dict(
