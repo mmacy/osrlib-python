@@ -1201,7 +1201,8 @@ class EffectDefinition(_Model):
     `"false"` in any letter case are false, and any other value is refused. The checked params:
 
     - On any effect: `attacks_multiplier` and `movement_multiplier` are whole numbers, `bars_melee_from` is a list
-      of creature categories or one category as a string, and `healing_rest_days` is as above.
+      of creature categories or one category as a string, `cannot_carry_heavy` is a flag, and `healing_rest_days` is
+      as above.
     - On an effect whose `condition` is `confused`: `resave_category` is a
       [`SaveCategory`][osrlib.core.combat.SaveCategory] value, `behaviour_dice` is a dice expression,
       `resave_hd_min_count` is a whole number, `resave_at_hd_count_2_with_bonus` is a flag, and each entry of
@@ -1209,7 +1210,7 @@ class EffectDefinition(_Model):
     - `light` and `continual_light`: `light_radius_feet`, or `radius_feet` when that's absent, is a whole number.
       On a light whose `source` is `"sword"`, `instance_id`, when present, is a string. On a light whose `source` is
       `"torch"`, `in_hand`, when present, is `True` or `False`.
-    - `darkness` and `continual_darkness`: `blocks_infravision` is a flag.
+    - `darkness` and `continual_darkness`: `blocks_infravision` is a flag, and `radius_feet` is a whole number.
     - `infravision`: `range_feet` is a whole number.
     - `protection_ward`: `affected_1_3`, `affected_4_5`, and `affected_6_plus` are whole numbers, `all_affected` is
       a flag, and `bars_template_ids` and `bars_categories` are lists or one name as a string.

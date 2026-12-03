@@ -305,7 +305,11 @@ def exploration_rate(session) -> int:
     A weakened member, as *raise dead* leaves its subject, "cannot carry heavy items", so their
     load limit is lower: under basic encumbrance they can't move while carrying treasure the
     referee judges significant, and under detailed encumbrance they can't move past 800 coins,
-    the top of the band before the heaviest.
+    the top of the band before the heaviest. Under detailed encumbrance, the party lifts that stop
+    by dropping the load or handing it to another member. Under basic encumbrance, the stop lasts
+    until the referee clears the judgment with
+    [`SetCarryingTreasure`][osrlib.crawl.commands.SetCarryingTreasure], a treasure drop on an
+    `Evade` included.
 
     Each member's rate is their rate for their load, from
     [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], slowed in one order:

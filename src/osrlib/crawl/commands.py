@@ -2511,10 +2511,11 @@ class UseItem(Command):
     reversed: bool = False
     """Read the scroll's spell in its reversed form, like *cause light wounds* off a scroll of *cure light wounds*.
     The reader chooses the form when reading, from an arcane scroll or a divine one, as a divine caster chooses when
-    casting. An identified scroll's spell with no reversed form is refused with `magic.cast.not_reversible`, the code a
-    memorized cast gets. A read of a scroll the party hasn't identified isn't refused for it: the read reports
-    `items.scroll.misread`, as any read the cast can't take does. The field applies only to a spell scroll, and
-    the session ignores it for any other item, as it does for a battle's `use_item` declaration."""
+    casting. Outside a battle, an identified scroll's spell with no reversed form is refused with
+    `magic.cast.not_reversible`, the code a memorized cast gets. A read of a scroll the party hasn't identified isn't
+    refused for it: the read reports `items.scroll.misread`, as any read the cast can't take does. The field applies
+    only to a spell scroll, and the session ignores it for any other item, as it does for a battle's `use_item`
+    declaration."""
     targets: tuple[str, ...] = ()
     """The read spell's targets, named as in
     [`CastSpell.targets`][osrlib.crawl.commands.CastSpell.targets]. During an encounter, a target
