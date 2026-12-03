@@ -7,13 +7,16 @@ battle ends it: each slain monster gets its experience record, and a keyed area 
 
 from osrlib.core.clock import TimeUnit
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
+from osrlib.core.events import ReactionRolledEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.tables import ReactionResult
-from osrlib.crawl.commands import AdvanceTime, MoveParty, PlaceParty, UseItem
+from osrlib.crawl.commands import AdvanceTime, Evade, MoveParty, PlaceParty, UseItem, Wait
 from osrlib.crawl.dungeon import Direction, PartyLocation
-from osrlib.crawl.events import EncounterEndedEvent
+from osrlib.crawl.events import BattleStartedEvent, EncounterEndedEvent
 from osrlib.crawl.session import GameSession, SessionMode
 from test_encounter import quiet_session, start
+
+MEMBERS = ("character-0001", "character-0002", "character-0003", "character-0004")
 
 MAGIC_USER = "character-0004"
 ITEM_ID = "magic-item-9001"
@@ -80,11 +83,8 @@ def test_a_scrolls_spell_that_kills_the_last_monster_ends_the_encounter():
     _ended_in_victory(session, result, list(group.monster_ids))
 
 
-def test_an_effect_that_kills_the_last_monster_as_the_referee_moves_the_clock_ends_the_encounter():
-    """A flask's splash still pending when a battle turns into a chase deals its second die as a round passes."""
-    session = _goblins()
-    group = session.encounter.groups[0]
-    (goblin_id,) = group.monster_ids
+def _splash(session: GameSession, monster_id: str) -> None:
+    """A flask's splash still pending when a battle turns into a chase, which deals its second die as a round passes."""
     splash = EffectDefinition(
         kind="oil_splash",
         duration_unit=TimeUnit.ROUND,
@@ -93,12 +93,110 @@ def test_an_effect_that_kills_the_last_monster_as_the_referee_moves_the_clock_en
         params={"dice": "6d6+20", "element": "fire", "keys": ("fire",)},
     )
     session.ledger.attach(
-        splash, goblin_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
+        splash, monster_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
     )
+
+
+def test_an_effect_that_kills_the_last_monster_as_the_referee_moves_the_clock_ends_the_encounter():
+    session = _goblins()
+    (goblin_id,) = session.encounter.groups[0].monster_ids
+    _splash(session, goblin_id)
 
     result = session.execute(AdvanceTime(n=1, unit=TimeUnit.ROUND))
 
     _ended_in_victory(session, result, [goblin_id])
+
+
+def test_an_effect_that_kills_the_last_monster_in_an_encounter_round_ends_the_encounter():
+    session = _goblins()
+    (goblin_id,) = session.encounter.groups[0].monster_ids
+    _splash(session, goblin_id)
+
+    result = session.execute(Wait())
+
+    _ended_in_victory(session, result, [goblin_id])
+    assert not any(isinstance(event, ReactionRolledEvent) for event in result.events)
+
+
+def test_a_wand_that_kills_the_last_pursuer_ends_the_chase_in_victory():
+    """Seed 1: a hostile dire wolf 60' away chases the party when it runs."""
+    session = quiet_session(seed=1)
+    start(session, template_id="dire_wolf", count=1, distance=60, pinned_stance=ReactionResult.HOSTILE)
+    assert session.execute(Evade(drop="none")).accepted
+    assert session.encounter is not None and session.encounter.pursuit is not None, "precondition: the wolf gives chase"
+    _wand(session)
+    group = session.encounter.groups[0]
+    (wolf_id,) = group.monster_ids
+    session.combatant(wolf_id).current_hp = 1
+
+    result = session.execute(UseItem(character_id=MAGIC_USER, item_id=ITEM_ID, target_id=group.id))
+
+    assert result.accepted, result.rejections
+    assert session.encounter is None and session.mode is SessionMode.EXPLORING
+    assert [event.outcome for event in result.events if isinstance(event, EncounterEndedEvent)] == ["victory"]
+    assert "encounter.pursuit.escaped" not in [event.code for event in result.events]
+    assert [(record.monster_id, record.outcome) for record in session.defeated_monsters] == [(wolf_id, "slain")]
+
+
+def test_a_dead_group_rolls_no_reaction_after_the_kill():
+    session = _goblins()
+    session.encounter.stance = ReactionResult.UNCERTAIN.value
+    _wand(session)
+    group = session.encounter.groups[0]
+
+    result = session.execute(UseItem(character_id=MAGIC_USER, item_id=ITEM_ID, target_id=group.id))
+
+    _ended_in_victory(session, result, list(group.monster_ids))
+    assert not any(isinstance(event, ReactionRolledEvent) for event in result.events)
+
+
+def test_a_hostile_group_killed_at_its_deadline_opens_no_battle():
+    session = quiet_session(seed=1)
+    start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.HOSTILE)
+    assert session.mode is SessionMode.ENCOUNTER
+    _wand(session)
+    group = session.encounter.groups[0]
+
+    result = session.execute(UseItem(character_id=MAGIC_USER, item_id=ITEM_ID, target_id=group.id))
+
+    _ended_in_victory(session, result, list(group.monster_ids))
+    assert not any(isinstance(event, BattleStartedEvent) for event in result.events)
+
+
+def _poison(session: GameSession, member_ids) -> None:
+    """A poison that kills when it runs out in 10 rounds, inside the turn the encounter's close advances the clock."""
+    poison = EffectDefinition(
+        kind="poison", condition=Condition.POISONED, duration_unit=TimeUnit.ROUND, duration_amount=10, expiry="death"
+    )
+    for member_id in member_ids:
+        session.ledger.attach(
+            poison, member_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
+        )
+
+
+def test_a_poison_that_fells_a_member_in_the_closing_advance_records_the_death():
+    session = _goblins()
+    _poison(session, MEMBERS[:1])
+    _wand(session)
+
+    session.execute(UseItem(character_id=MAGIC_USER, item_id=ITEM_ID, target_id=session.encounter.groups[0].id))
+
+    assert session.mode is SessionMode.EXPLORING
+    assert sorted(session.death_records) == [MEMBERS[0]]
+
+
+def test_a_poison_that_fells_the_party_in_the_closing_advance_ends_the_game():
+    session = _goblins()
+    _poison(session, MEMBERS)
+    _wand(session)
+
+    result = session.execute(
+        UseItem(character_id=MAGIC_USER, item_id=ITEM_ID, target_id=session.encounter.groups[0].id)
+    )
+
+    assert session.mode is SessionMode.GAME_OVER
+    assert [event.code for event in result.events][-1] == "session.game_over"
+    assert sorted(session.death_records) == list(MEMBERS)
 
 
 def test_a_kill_that_leaves_a_monster_alive_keeps_the_encounter_open():

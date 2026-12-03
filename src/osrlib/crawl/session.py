@@ -1031,7 +1031,10 @@ class GameSession:
         [`load_game`][osrlib.persistence.load_game] instead.
 
         The session keeps the party you pass, not a copy, so from then on your character objects
-        are the session's live party members. To add a member once play has begun, execute
+        are the session's live party members. A member's unidentified bag of holding that already takes their
+        treasure, because the treasure outside their identified bags weighs more than 600 coins, is identified
+        here, with no event, so the first view shows the member's true load. That changes the item in your party
+        object too. To add a member once play has begun, execute
         [`AddMember`][osrlib.crawl.commands.AddMember]. It gives the new member the next
         `character-NNNN` id from the session's [`IdAllocator`][osrlib.core.monsters.IdAllocator].
         Don't append to `party.members` yourself, because the command log wouldn't record the
@@ -1423,9 +1426,12 @@ class GameSession:
         killed them. If the command's events killed or petrified a member and left no member
         standing, which means neither dead nor turned to stone, the session ends in `game_over`,
         and a [`GameOverEvent`][osrlib.crawl.events.GameOverEvent] closes the result. A session
-        that has already ended stays in its mode. If the command's events killed a monster outside a battle and left
-        no monster of the open encounter alive, the encounter ends with the outcome `"victory"`, as a won battle
-        ends it, with the experience for each slain monster and the keyed area's record.
+        that has already ended stays in its mode.
+
+        If the command's events killed a monster outside a battle and left no monster of the open encounter alive,
+        the encounter ends with the outcome `"victory"` before any of those steps, as a won battle ends it, with the
+        experience for each slain monster and the keyed area's record. So a death in the closing advance of the clock
+        is recorded, and can end the session, as after a battle.
 
         The result contains the whole chain in log order: the handler's events, then, for each
         registered listener in turn, the events of the commands that listener executed, however
@@ -1509,6 +1515,12 @@ class GameSession:
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
         self.command_log.append(command)
+        if self._slew_a_monster(events):
+            # The close comes first, as a battle's victory closes inside its handler, so every step below sees what
+            # the closing advance of the clock did, such as a poison that runs out and fells a member.
+            from osrlib.crawl import encounter as encounter_module
+
+            events.extend(encounter_module._end_if_all_slain(self))
         if ranks_before is not None:
             events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)
@@ -1521,10 +1533,6 @@ class GameSession:
         self._record_deaths(events)
         if self._felled_a_member(events):
             events.extend(self._end_on_party_wipe())
-        if self._slew_a_monster(events):
-            from osrlib.crawl import encounter as encounter_module
-
-            events.extend(encounter_module._end_if_all_slain(self))
         events = battle_module._withhold_unseen(self, events, unseen_before)
         events = _stamp_player_effect_ids(self, events)
         self.event_log.extend(events)
@@ -2589,8 +2597,8 @@ class GameSession:
 
         A session never holds such a bag unidentified, so the first view shows the true load and movement rate.
         [`GameSession.new`][osrlib.crawl.session.GameSession.new] calls this for a party that comes in with one, and
-        [`load_game`][osrlib.persistence.load_game] calls it for a save from 2.16.0 or before, whose engine put
-        treasure in an unidentified bag. The rule is the one `_identify_filled_bags` applies after every command. No
+        [`load_game`][osrlib.persistence.load_game] calls it for a save from an older engine that put treasure in an
+        unidentified bag. The rule is the one `_identify_filled_bags` applies after every command. No
         event records it, because no command used the bag, and it makes no draws.
         """
         from osrlib.core.items import _bags_to_identify
@@ -2747,7 +2755,8 @@ class GameSession:
         """Whether these events killed a creature that isn't a party member while an encounter is open.
 
         A monster or an NPC adventurer can die outside a battle, to a wand, a scroll, or an effect that runs out
-        while time passes, and the session then checks whether the encounter has anyone left to meet.
+        while time passes, and the session then checks whether the encounter has anyone left to meet, before it
+        records deaths and checks for a lost party.
         """
         if self.encounter is None:
             return False

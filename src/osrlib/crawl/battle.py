@@ -415,6 +415,7 @@ from osrlib.core.events import (
     ConditionRemovedEvent,
     DamageAbsorbedEvent,
     DamageDealtEvent,
+    DeathEvent,
     DeclarationFizzledEvent,
     EquipmentDestroyedEvent,
     Event,
@@ -6192,12 +6193,16 @@ def _round_passes(session) -> list[Event]:
     [`AdvanceTime`][osrlib.crawl.commands.AdvanceTime] while a monster stands in the sunlight. So a monster that
     sunlight destroys saves exactly once a round, whatever the round's shape and whether its group acts in it.
 
-    Outside a battle, a round in which sunlight destroys the last living monster ends the encounter here with the
-    outcome `"victory"`, so every caller finds the encounter closed and stops. A caller checks `session.encounter`
-    after this returns. In a battle, the battle's end check counts the deaths, as it does for any other kill.
+    Outside a battle, a round in which the last living monster dies, to sunlight or to an effect that runs out, ends
+    the encounter here with the outcome `"victory"`, so every caller finds the encounter closed and stops. A caller
+    checks `session.encounter` after this returns. In a battle, the battle's end check counts the deaths, as it does
+    for any other kill.
     """
     events = [*_sunlight_saves(session), *session.advance_rounds(1)]
-    if session.battle is None and any(isinstance(event, MonsterDisintegratedEvent) for event in events):
+    member_ids = {member.id for member in session.party.members}
+    if session.battle is None and any(
+        isinstance(event, DeathEvent) and event.target_id not in member_ids for event in events
+    ):
         from osrlib.crawl import encounter as encounter_module
 
         events.extend(encounter_module._end_if_all_slain(session))

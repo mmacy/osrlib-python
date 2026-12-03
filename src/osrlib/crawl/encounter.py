@@ -1046,8 +1046,9 @@ def _end_if_all_slain(session) -> list[Event]:
     Play outside a battle can kill the last monster without a blow: a wand or a scroll the party uses, an effect that
     runs out while time passes, or sunlight that destroys a vampire at the end of a round. Nobody is left to meet, so
     the encounter ends there, and the party gets the experience for each slain monster as it does after a battle.
-    The session calls this after every command whose events killed a monster, and the end of a round calls it
-    after sunlight destroys one, so a handler that goes on after the round finds the encounter closed. The function
+    The session calls this after every command whose events killed a monster, a command's round calls it before the
+    round runs when the command killed the last monster, and the end of a round calls it after any monster dies in
+    the round, so a handler that goes on after the round finds the encounter closed. The function
     does nothing when no encounter is open, when a monster still lives, or in a battle, whose end check counts the
     deaths. It also does nothing when nobody in the party is alive, because the session's check for a lost party ends
     that game instead.
@@ -1116,7 +1117,8 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
-    is left to spend, and the call returns no events. Before the round, the call splits off the members that the
+    is left to spend, and the call returns no events. When the command killed the last monster, the encounter ends
+    with the outcome `"victory"` in place of the round. Before the round, the call splits off the members that the
     command frightened, as `_split_off_shaken` does in a battle.
 
     Args:
@@ -1126,6 +1128,10 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     """
     if session.encounter is None:
         return []
+    if _all_slain(session):
+        # The command killed the last monster: nobody is left to react, chase, or attack, so the encounter ends in
+        # victory before the round runs.
+        return _end_if_all_slain(session)
     from osrlib.crawl.battle import _split_off_shaken
 
     # A wand of fear or a scroll of *cause fear* used outside a battle can frighten some of a group, and the
