@@ -302,6 +302,10 @@ def exploration_rate(session) -> int:
     reason `overloaded`, until the member lightens the load with
     [`DropItems`][osrlib.crawl.commands.DropItems] or [`GiveItems`][osrlib.crawl.commands.GiveItems].
     In the second case the session is already in `game_over`.
+    A weakened member, as *raise dead* leaves its subject, "cannot carry heavy items", so their
+    load limit is lower: under basic encumbrance they can't move while carrying treasure the
+    referee judges significant, and under detailed encumbrance they can't move past 800 coins,
+    the top of the band before the heaviest.
 
     Each member's rate is their rate for their load, from
     [`Character.movement_rate`][osrlib.core.character.Character.movement_rate], slowed in one order:

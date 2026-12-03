@@ -3142,21 +3142,27 @@ def _bags_to_identify(inventory: Inventory) -> list[MagicItemInstance]:
     return found
 
 
-def _room_left_coins(inventory: Inventory, mode: EncumbranceMode) -> int | None:
+def _room_left_coins(inventory: Inventory, mode: EncumbranceMode, *, limit: int | None = None) -> int | None:
     """Return how many more coins of treasure the character can take and still move, or `None` under `none`.
 
     Only identified bags of holding count, so the answer never shows what an unidentified item is. Past the
     maximum load every coin a character carries is in a bag, so the maximum load plus the bags' capacity is more
-    than any character can take, and the search stops there.
+    than any character can take, and the search stops there. A `limit` lower than the maximum load replaces it, as
+    the crawl's limit for a character who can't carry heavy items does.
     """
     if mode is EncumbranceMode.NONE:
         return None
     ceiling = _max_load_coins(inventory, mode) + sum(capacity for capacity, _ in _bags_of_holding(inventory)) + 1
-    return _treasure_room_coins(inventory, mode, ceiling)
+    return _treasure_room_coins(inventory, mode, ceiling, limit=limit)
 
 
 def _treasure_room_coins(
-    inventory: Inventory, mode: EncumbranceMode, wanted: int, *, unidentified_bags: bool = False
+    inventory: Inventory,
+    mode: EncumbranceMode,
+    wanted: int,
+    *,
+    unidentified_bags: bool = False,
+    limit: int | None = None,
 ) -> int:
     """Return how many more coins, up to `wanted`, the character can take and stay within the maximum load.
 
@@ -3170,13 +3176,16 @@ def _treasure_room_coins(
         wanted: The most coins on offer.
         unidentified_bags: Whether the bags the party hasn't identified take coins too, as they do for the haul
             spreader.
+        limit: The load to stay within, in coins, when it's lower than the maximum load. `None` uses the maximum
+            load.
 
     Returns:
         The number of coins, from 0 to `wanted`.
     """
     if mode is EncumbranceMode.NONE:
         return wanted
-    limit = _max_load_coins(inventory, mode)
+    if limit is None:
+        limit = _max_load_coins(inventory, mode)
     equipment = equipment_weight_coins(inventory) if mode is EncumbranceMode.DETAILED else 0
     loose = _loose_treasure_coins(inventory)
     bags = _bags_of_holding(inventory, unidentified=unidentified_bags)

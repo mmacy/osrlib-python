@@ -1369,12 +1369,14 @@ def _movement_pct_param(params: Mapping[str, Any]) -> int | None:
 def _check_any_effect_params(params: Mapping[str, Any]) -> None:
     """Check the params that the crawl reads from an effect of any kind.
 
-    They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, and the melee bar.
+    They're *haste*'s multipliers, the slowing share in `movement_multiplier_pct`, the melee bar, and the
+    `cannot_carry_heavy` flag.
     """
     _optional_whole_number_param(params, "attacks_multiplier")
     _optional_whole_number_param(params, "movement_multiplier")
     _movement_pct_param(params)
     _melee_bar_categories(params)
+    _flag_param(params, "cannot_carry_heavy")
 
 
 def _confusion_resave_category(params: Mapping[str, Any]) -> Any:

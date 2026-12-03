@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The effect ids in the players' copies of condition and *dispel magic* events count only the effects the players have been shown, so they no longer tell the players how many hidden effects exist. [`player_copy`][osrlib.crawl.events.player_copy] sends the new player ids, such as `player-effect-0001`, from the new `player_effect_id` fields and [`GameSession.player_effect_ids`][osrlib.crawl.session.GameSession.player_effect_ids] ([#660](https://github.com/mmacy/osrlib-python/pull/660)).
 - An identified item's entry in [`MemberView.inventory`][osrlib.crawl.views.MemberView.inventory] says `cursed` for a cursed item after *remove curse* frees its bearer, and the new `stuck` key says whether the curse holds the bearer now ([#660](https://github.com/mmacy/osrlib-python/pull/660)).
 - A *darkness* or *continual darkness* cast at a dungeon cell now puts out the party's light while the party stands within the spell's radius of that cell, for searching, the map's reveal, surprise, and sight in a battle ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
+- A member weakened by *raise dead* can't move while carrying a heavy load: treasure judged significant under basic encumbrance, or more than 800 coins under detailed encumbrance ([#PRNUM](https://github.com/mmacy/osrlib-python/pull/PRNUM)).
 
 ## [2.19.0] - 2026-11-30
 
