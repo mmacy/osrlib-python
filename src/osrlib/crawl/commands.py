@@ -2636,6 +2636,10 @@ class EnterDungeon(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the party is not in town.
+        - `exploration.move.cannot_move` - the party can't walk, as for a
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living member can't move, such as
+          one who is paralysed or caught in a *web*, or every living member is confused, with the `reason` param
+          `"confused"`.
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
           the dungeon has no level with an entrance.
 
@@ -2687,6 +2691,11 @@ class TravelToTown(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
+        - `exploration.move.cannot_move` - the party can't walk, as for a
+          [`MoveParty`][osrlib.crawl.commands.MoveParty] step: it is overloaded, a living member can't move, such as
+          one who is paralysed or caught in a *web*, or every living member is confused, with the `reason` param
+          `"confused"`. [`PlayerView.can_travel_to_town`][osrlib.crawl.views.PlayerView.can_travel_to_town] is False
+          while it can't.
         - `exploration.travel.not_at_entrance` - the party is not on the entrance
           cell.
 

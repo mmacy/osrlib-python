@@ -229,7 +229,7 @@ def test_cure_light_wounds_is_the_only_service_sold_in_more_than_one_usage():
 
 
 def test_outside_town_the_usage_map_is_empty_and_the_names_stay():
-    game = session()
+    game = session(gold=500)  # 5,000 gp would overload the carrier, who couldn't set out
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     view = game.view(Visibility.PLAYER)
     assert view.town_healing_mode_rejections == {}

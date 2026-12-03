@@ -346,11 +346,11 @@ def test_a_dead_members_purse_counts_and_the_patient_doesnt_change_the_total():
 
 
 def test_the_map_is_empty_in_a_dungeon_where_the_temple_refuses_every_purchase():
-    game, patient = patient_in("wounded")
+    game, patient = patient_in("wounded", gold=500)  # 5,000 gp would overload the carrier, who couldn't set out
     assert game.execute(EnterDungeon(dungeon_id="crypt")).accepted
     view = game.view(Visibility.PLAYER)
     assert (view.town_healing_rejections, view.town_healing_caster_levels) == ({}, {})
-    assert view.town_healing_funds_gp == 5000, "the funds are stated in every mode, like the prices"
+    assert view.town_healing_funds_gp == 500, "the funds are stated in every mode, like the prices"
     result = game.execute(PurchaseHealing(character_id=patient.id, service="cure_light_wounds"))
     assert [rejection.code for rejection in result.rejections] == ["session.command.wrong_mode"]
 

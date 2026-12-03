@@ -145,7 +145,11 @@ def test_no_accepted_command_leaves_a_session_stuck_or_unloadable(fallen, seed):
 
 def test_a_battle_a_fallen_party_enters_ends_the_session():
     game = GameSession.new(_party(4), cf.build_adventure(wandering_chance=0), seed=7)
-    assert game.execute(EnterDungeon(dungeon_id="delve")).accepted
+    # A party with nobody alive can't walk into the dungeon, so the referee places it there.
+    entrance = PartyLocation(
+        kind="dungeon", dungeon_id="delve", level_number=1, position=(0, 0), facing=Direction.NORTH
+    )
+    assert game.execute(PlaceParty(location=entrance)).accepted
     assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30)).accepted
     engaged = game.execute(EngageBattle())
     codes = [getattr(event, "code", "") for event in engaged.events]
