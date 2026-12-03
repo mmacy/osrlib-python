@@ -263,13 +263,14 @@ def test_a_staff_of_healing_cant_be_used_on_a_member_it_cant_heal(fate):
     tam, hild = pf.named(game, "Tam"), pf.named(game, "Hild")
     assert game.execute(GrantItem(character_id=tam, item_id="staff_of_healing")).accepted
     staff = next(item for item in game.member(tam).inventory.items if isinstance(item, MagicItemInstance))
+    # The checks below are an identified staff's. An unidentified one is judged by what the players know (#635).
+    staff.identified = True
     if fate == "dead":
         kill(game.member(hild))
     else:
         grant_condition(game.member(hild), Condition.PETRIFIED, None)
     rejections = pf.refused(game, pf.declare(tam, "use_item", item_id=staff.instance_id, targets=(hild,)))
     assert [code for code, _ in rejections] == ["items.use.target_cannot_be_healed"]
-    assert not staff.identified
 
 
 def harm(game: GameSession, caster: str, monster_id: str):
@@ -339,6 +340,8 @@ def test_a_staff_of_healing_cant_be_used_on_a_member_it_cant_heal_while_explorin
     tam, hild = pf.named(game, "Tam"), pf.named(game, "Hild")
     assert game.execute(GrantItem(character_id=tam, item_id="staff_of_healing")).accepted
     staff = next(item for item in game.member(tam).inventory.items if isinstance(item, MagicItemInstance))
+    # The checks below are an identified staff's. An unidentified one is judged by what the players know (#635).
+    staff.identified = True
     if fate == "dead":
         kill(game.member(hild))
     else:
@@ -346,7 +349,6 @@ def test_a_staff_of_healing_cant_be_used_on_a_member_it_cant_heal_while_explorin
     clock = game.clock.rounds
     result = game.execute(UseItem(character_id=tam, item_id=staff.instance_id, target_id=hild))
     assert [rejection.code for rejection in result.rejections] == ["items.use.target_cannot_be_healed"]
-    assert not staff.identified
     assert game.clock.rounds == clock
 
 

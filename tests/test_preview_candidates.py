@@ -427,6 +427,8 @@ def test_a_potion_and_a_staff_of_healing_cant_reach_a_member_out_of_reach():
     ids = _ids(game)
     tam = game.member(ids["Tam"])
     plan = [pf.close(game, ids["Hild"])]
+    # An identified staff's refusal. An unidentified one is judged by what the players know (#635).
+    next(e for e in tam.inventory.items if getattr(e, "template_id", None) == "staff_of_healing").identified = True
     for template_id in ("potion_of_healing", "staff_of_healing"):
         item_id = next(e.instance_id for e in tam.inventory.items if getattr(e, "template_id", None) == template_id)
         use = pf.declare(ids["Tam"], "use_item", item_id=item_id)

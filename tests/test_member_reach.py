@@ -41,6 +41,10 @@ def grant(game: GameSession, name: str, item_id: str, quantity: int = 1) -> str:
     # The newest instance is last, so a second grant of the same template returns the second item's id.
     for entry in reversed(member.inventory.items):
         if isinstance(entry, MagicItemInstance) and entry.template_id == item_id:
+            # A device's checks here are an identified one's. An unidentified one is judged by what the players
+            # know (#635).
+            if item_id.startswith(("rod_", "staff_", "wand_")):
+                entry.identified = True
             return entry.instance_id
     return item_id
 

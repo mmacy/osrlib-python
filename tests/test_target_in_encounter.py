@@ -112,11 +112,14 @@ def staff_of_healing(game: GameSession, name: str) -> MagicItemInstance:
     """Grant the member a staff of healing by command, and return it."""
     member_id = pf.named(game, name)
     accepted(game.execute(GrantItem(character_id=member_id, item_id="staff_of_healing")))
-    return next(
+    staff = next(
         item
         for item in game.member(member_id).inventory.items
         if isinstance(item, MagicItemInstance) and item.template_id == "staff_of_healing"
     )
+    # The checks below are an identified staff's. An unidentified one is judged by what the players know (#635).
+    staff.identified = True
+    return staff
 
 
 def die(game: GameSession, member_id: str) -> None:

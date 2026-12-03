@@ -861,31 +861,110 @@ def _left_to_referee(template, *, strikes_a_group: bool) -> bool:
     return effect.kind == "striking" and not strikes_a_group and bool(template.params.get("manual_powers"))
 
 
-def _use_device(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
+def _device_use_rejections(session, member, instance: MagicItemInstance, template, command):
+    """Return why a `UseItem` can't use the device, and what it would act on, as `(rejections, target, group)`.
+
+    These are the checks of an identified device, in this order: `items.use.not_usable` for a class the device's
+    `usable_by` leaves out, `items.device.inert` for a charged device with no charges left, then, in an open
+    encounter, `items.use.target_required` and `items.use.unknown_target` for an area device whose `target_id`
+    names no group that hasn't fled, `items.use.battle_only` for a staff whose only power is its strike, and the
+    touch checks of a staff of healing (see `_healing_target`). `target` is the creature a staff of healing touches
+    and `group` the group an area device covers, each `None` when the use has none. A device the party hasn't
+    identified takes the same checks, but a failure doesn't refuse its use (see `_use_device`). The call reads state
+    and takes no draw.
+    """
     definition = member.definition
     if not usable_by_class(template, definition):
-        return [Rejection(code="items.use.not_usable", params={"item": instance.instance_id})], []
+        return [Rejection(code="items.use.not_usable", params={"item": instance.instance_id})], None, None
     if template.charges_dice is not None and (instance.charges_remaining or 0) <= 0:
-        return [Rejection(code="items.device.inert", params={"item": instance.instance_id})], []
+        return [Rejection(code="items.device.inert", params={"item": instance.instance_id})], None, None
     effect_spec = template.effect
     referee = _left_to_referee(template, strikes_a_group=False)
     group = None
     if effect_spec is not None and effect_spec.kind in ("damage_area", "condition_area"):
         if session.encounter is not None:
             if command.target_id is None:
-                return [Rejection(code="items.use.target_required", params={"item": instance.instance_id})], []
+                return [Rejection(code="items.use.target_required", params={"item": instance.instance_id})], None, None
             group = next((entry for entry in session.encounter.groups if entry.id == command.target_id), None)
             if group is None or group.fled:
-                return [Rejection(code="items.use.unknown_target", params={"target": command.target_id or ""})], []
+                rejection = Rejection(code="items.use.unknown_target", params={"target": command.target_id or ""})
+                return [rejection], None, None
     if effect_spec is not None and effect_spec.kind == "striking" and not referee:
-        return [Rejection(code="items.use.battle_only", params={"item": instance.instance_id})], []
+        return [Rejection(code="items.use.battle_only", params={"item": instance.instance_id})], None, None
     target: Any = None
     if effect_spec is not None and effect_spec.kind == "healing":
-        # Resolve the touch target before anything mutates: a rejected command
-        # mutates nothing, and identification below is a mutation.
         target, rejections = _healing_target(session, member, instance, command.target_id)
         if rejections:
-            return rejections, []
+            return rejections, None, None
+    return [], target, group
+
+
+def _unidentified_device_rejections(session, member, target_refs, *, in_battle: bool) -> list[Rejection]:
+    """Return why a member can't use a device the party hasn't identified on `target_refs`, from what they see, or `[]`.
+
+    The player view names every unidentified rod, staff, or wand by its category alone, so the checks are of the ids
+    the use names, and they're the same for every device. `UseItem` passes its `target_id`, and a battle's `use_item`
+    declaration its `targets`, after the check of its group (see `battle._unidentified_device_declaration`). Each id
+    has to be a party member's or a creature's in a group of the open encounter that hasn't fled (see
+    `_party_members._actable_target`), or `items.use.unknown_target` with the id as `target`. `UseItem` also takes
+    the id of such a group. A creature that stands and is invisible gets `items.use.invisible_target`, as a staff of
+    healing's touch does (see `_healing_target`): outside a battle, a monster or NPC adventurer of the open
+    encounter, and in a battle, any creature but the member whose invisibility keeps the party from naming it (see
+    `battle._invisible_to_party`). The member's ability to act and the device being carried are checked before this.
+    The call reads state and takes no draw.
+    """
+    from osrlib.crawl.battle import _invisible_to_party
+
+    for target_ref in target_refs:
+        target, group = _actable_target(session, target_ref)
+        if target is None:
+            if (
+                not in_battle
+                and session.encounter is not None
+                and any(entry.id == target_ref and not entry.fled for entry in session.encounter.groups)
+            ):
+                continue
+            return [Rejection(code="items.use.unknown_target", params={"target": target_ref})]
+        if target is member or not _stands(target) or not has_condition(target, Condition.INVISIBLE):
+            continue
+        if _invisible_to_party(session, target, group) if in_battle else group is not None:
+            return [Rejection(code="items.use.invisible_target", params={"target": target_ref})]
+    return []
+
+
+def _use_device(session, member, instance: MagicItemInstance, template, command) -> tuple[list[Rejection], list]:
+    """Use a rod, staff, or wand as `UseItem` does, outside a battle, or say why it can't be used.
+
+    An identified device takes the checks of `_device_use_rejections`, and any failure refuses the use. A device the
+    party hasn't identified is refused only by `_unidentified_device_rejections`, for what the players can see,
+    because a refusal that depended on what the device is would tell the players for free which device it is. When
+    the device's own checks then fail,
+    the use is accepted and does nothing (see `_nothing_happens`), with `items.device.unusable`: it spends no charge,
+    and the device stays unidentified. A use that passes activates the device (see `_activate_device`).
+    """
+    if not instance.identified:
+        target_refs = () if command.target_id is None else (command.target_id,)
+        refused = _unidentified_device_rejections(session, member, target_refs, in_battle=False)
+        if refused:
+            return refused, []
+        rejections, target, group = _device_use_rejections(session, member, instance, template, command)
+        if rejections:
+            return [], _nothing_happens(session, member, instance, "items.device.unusable")
+        return [], _activate_device(session, member, instance, template, target, group)
+    rejections, target, group = _device_use_rejections(session, member, instance, template, command)
+    if rejections:
+        return rejections, []
+    return [], _activate_device(session, member, instance, template, target, group)
+
+
+def _activate_device(session, member, instance: MagicItemInstance, template, target, group) -> list[Event]:
+    """Activate a device whose `UseItem` passed its checks, spend a charge, and return the events.
+
+    The use identifies the device. A staff of healing heals `target`, and an area device covers `group` when the
+    use has one. A use the session leaves to the referee (see `_left_to_referee`) has the device's `manual` text.
+    """
+    effect_spec = template.effect
+    referee = _left_to_referee(template, strikes_a_group=False)
     events: list[Event] = []
     events.extend(_identify_item_events(session, member, instance))
     events.append(
@@ -902,7 +981,7 @@ def _use_device(session, member, instance: MagicItemInstance, template, command)
     elif group is not None:
         events.extend(_device_area_events(session, member, instance, template, group))
     _spend_device_charge(instance, template)
-    return [], events
+    return events
 
 
 _LIGHT_SWORD = "sword_plus_1_light"
@@ -1030,6 +1109,9 @@ def _nothing_happens(session, member, instance: MagicItemInstance, code: str) ->
     - `items.scroll.misread`: a read of a scroll the reader has read and learned without putting it to work: a spell
       scroll whose cast can't take the read, or a protection scroll read by a silenced member. The scroll is identified
       first.
+    - `items.device.unusable`: a use of a rod, staff, or wand that the device's own checks refuse: the member's class
+      can't use it, it has no charges left, it works only in a battle, or it can't act on what the use names. Nothing
+      is spent, and the device stays unidentified.
 
     The event names the item by the name the player view gives it after the call. The call draws nothing.
     """
@@ -1080,9 +1162,9 @@ def _use_ends_invisibility(template, events: list[Event]) -> bool:
     circle, and a rod's, staff's, or wand's power. The session can't tell whether a power it leaves to the referee is
     an attack, and a referee can give back an invisibility that ended wrongly with `SetMemberCondition`, but can't end
     one that wrongly lasted. A use where nothing happens leaves the member invisible: `items.item.no_effect`,
-    `items.scroll.unusable`, `items.scroll.misread`, and `items.scroll.fizzled`. So do a treasure map, a cursed scroll,
-    whose curse falls on the reader, a potion, and a sword's light. A staff's charged strike is a blow, and
-    `_resolve_strike` ends invisibility for it.
+    `items.scroll.unusable`, `items.scroll.misread`, `items.scroll.fizzled`, and `items.device.unusable`. So do a
+    treasure map, a cursed scroll, whose curse falls on the reader, a potion, and a sword's light. A staff's charged
+    strike is a blow, and `_resolve_strike` ends invisibility for it.
 
     Args:
         template: The item's template.

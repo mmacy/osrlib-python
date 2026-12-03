@@ -2373,6 +2373,13 @@ class UseItem(Command):
     a use of either one is one of their other powers, like the cone of cold, the same way. The
     staff of striking has no other power, so the session refuses it with `items.use.battle_only`.
 
+    A rod, staff, or wand the party hasn't identified follows the same rule. Its use is refused only for a
+    `target_id` that names nothing the party can act on (a party member, a creature in a group of the open
+    encounter that hasn't fled, or such a group), or that names an invisible monster or NPC adventurer of the
+    open encounter. A use the device's own checks under Rejections would refuse
+    is accepted and takes the round, but it does nothing, spends no charge, leaves the device unidentified,
+    and reports `items.device.unusable`. So the session never tells the players for free which device it is.
+
     A member can give a potion they carry to another member to drink. The use is the carrier's,
     and so is the round it takes. The potion's effect lands on the drinker. Outside a battle the
     party stands together, so any member can reach any other.
@@ -2410,7 +2417,7 @@ class UseItem(Command):
         - `exploration.item.not_carried` - the member carries no magic item with
           that instance id.
         - `items.use.not_usable` - the item is identified and has no use, or the member's class
-          can't use the device.
+          can't use the identified device.
 
         By kind of item:
 
@@ -2437,7 +2444,7 @@ class UseItem(Command):
           `magic.cast.target_count`, `magic.cast.target_must_be_creature`,
           `magic.cast.out_of_range`, `magic.cast.caster_incapacitated`,
           `magic.cast.caster_restrained`, and `magic.cast.anti_magic_shell`.
-        - Devices: `items.device.inert` (no charges left),
+        - Devices, identified: `items.device.inert` (no charges left),
           `items.use.target_required` (an area device used in an encounter needs a
           `target_id`), `items.use.unknown_target` (a group that isn't in the open encounter or
           has fled, or a staff of healing's target that isn't a party member and isn't in a group
@@ -2449,6 +2456,10 @@ class UseItem(Command):
           healed today, because the OSE SRD's staff "Is effective on any individual at most once
           per day"), and `items.use.battle_only` (a staff whose only power is its strike, like the staff of
           striking, works only as a battle declaration).
+        - Devices the party hasn't identified: `items.use.unknown_target`, for a `target_id` that
+          names no party member, no creature in a group of the open encounter that hasn't fled, and no such
+          group, and `items.use.invisible_target`, for an invisible monster or NPC adventurer of the open
+          encounter that stands.
 
     Events:
         [`ItemIdentifiedEvent`][osrlib.crawl.events.ItemIdentifiedEvent], and
@@ -3969,7 +3980,12 @@ class BattleDeclaration(_Model):
     magic item the party hasn't identified, other than a potion, a scroll, or a device, is accepted
     too, because the player view doesn't show whether it has a power a command sets off. It takes the
     member's action, does nothing, stays unidentified, and reports `items.item.no_effect`, as
-    [`UseItem`][osrlib.crawl.commands.UseItem] describes. The session refuses any other
+    [`UseItem`][osrlib.crawl.commands.UseItem] describes. A rod, staff, or wand the party hasn't
+    identified is judged only by the group and targets the declaration names, and a use its own checks
+    would refuse takes the member's action, does nothing, spends no charge, and reports
+    `items.device.unusable`. An unidentified staff aimed at a group comes up with the slow blows at the
+    end of the round, whatever its kind, unless a use of a kind that doesn't strike works in the magic
+    phase. The session refuses any other
     mundane item, like a torch or a rope, an item the member doesn't carry, or an identified magic
     item that can't be used in battle, with `battle.declaration.item_unusable`. It judges the item before
     the group, so a declaration with no `target_group_id` and an item the member can't throw
@@ -4282,7 +4298,8 @@ class ResolveBattleRound(Command):
           resolves, and a turning that gets `no_target` then fails and has no effect.
         - Item declarations: `battle.declaration.item_unusable`,
           `battle.declaration.unknown_group`, `battle.declaration.no_target`,
-          `items.use.not_usable`, `items.device.inert`, `items.scroll.spent`,
+          `battle.declaration.item_needs_group`, `items.use.not_usable`, `items.device.inert`,
+          `items.scroll.spent`,
           `items.scroll.wrong_caster`, `items.scroll.no_such_spell`, `items.scroll.unknown_spell`,
           `exploration.action.requires_light`, and `combat.attack.out_of_reach`. A staff's
           strike for a charge is a melee attack, so it also gets
@@ -4305,6 +4322,11 @@ class ResolveBattleRound(Command):
           `items.use.target_healed_today` on a creature the staff already healed today, and
           `battle.declaration.member_out_of_reach` on another member. On a monster, it gets the
           checks of a touch spell on a monster.
+          The device checks apply to an identified device. A rod, staff, or wand the party hasn't
+          identified gets only `battle.declaration.unknown_group` for a named group that isn't in the
+          battle or has fled, `items.use.unknown_target` for an id in `targets` that names no member and
+          no creature of a group that hasn't fled, and `items.use.invisible_target` for an invisible
+          creature other than the member that stands, unless no member can see its group.
         - Hand-over declarations, `give_item`: `battle.declaration.target_count` for anything
           but one id in `targets`, `exploration.give.same_member`,
           `session.command.unknown_member`, `session.command.member_incapacitated`,

@@ -716,7 +716,7 @@ class TestDevicesInPlay:
         assert result.rejections[0].code == "items.device.inert"
 
     def test_wand_requires_an_arcane_caster(self):
-        session, member, wand = session_with_item("wand_of_cold", charges_remaining=5)
+        session, member, wand = session_with_item("wand_of_cold", charges_remaining=5, identified=True)
         result = session.execute(UseItem(character_id=member.id, item_id=wand.instance_id))
         assert not result.accepted and result.rejections[0].code == "items.use.not_usable"
 
