@@ -17,6 +17,9 @@ The members, in the order you use them:
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]: takes an adventure and the
   built-in catalogs, and raises [`ContentValidationError`][osrlib.errors.ContentValidationError]
   with a list of every problem it finds.
+- [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields]: takes an adventure document
+  parsed from JSON, and returns an [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each
+  field that the models don't define, such as a misspelled one, which loading the document drops.
 
 An adventure is frozen. The session reads it and never changes it. Everything that changes in play
 goes into the session's [`DungeonState`][osrlib.crawl.dungeon.DungeonState] instead, so what you
@@ -43,7 +46,7 @@ walks through a complete program you can run.
 from collections.abc import Mapping
 from typing import Annotated, NamedTuple
 
-from pydantic import ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictInt, computed_field, model_validator
 
 from osrlib.core.clock import TURNS_PER_DAY
 from osrlib.core.frozen import FrozenMap, _Model
@@ -59,6 +62,7 @@ from osrlib.core.items import (
 from osrlib.core.monsters import MonsterCatalog, MonsterTemplate
 from osrlib.core.spells import SpellCatalog, SpellTemplate
 from osrlib.crawl._authored_scrolls import _authored_scroll_state, _scroll_problem_line
+from osrlib.crawl._unknown_fields import _location, _unknown_fields
 from osrlib.crawl.commands import (
     _ADVANCE_DAYS_LIMIT,
     AwardXP,
@@ -112,6 +116,8 @@ __all__ = [
     "Adventure",
     "PartySpec",
     "TownSpec",
+    "UnknownField",
+    "find_unknown_fields",
     "validate_adventure",
 ]
 
@@ -1535,3 +1541,133 @@ def validate_adventure(adventure: Adventure, monsters: MonsterCatalog, equipment
         _validate_quest(quest, adventure, effective, effective_items, magic, errors)
     if errors:
         raise ContentValidationError("adventure validation failed:\n" + "\n".join(errors))
+
+
+class UnknownField(_Model):
+    """A field in an adventure document that the adventure's models don't define.
+
+    [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns one for each such field.
+
+    Loading the document drops the field without an error, so it has no effect on play. It's
+    usually a misspelling, a field that belongs on another model, or a field from a newer osrlib.
+    Show it to the author before you save the document, because a save from the loaded
+    [`Adventure`][osrlib.crawl.adventure.Adventure] doesn't contain it.
+
+    The model is frozen. Its `model_dump(mode="json")` returns `path`, `model`, and `location`,
+    which you can send to a client.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import UnknownField
+
+        warning = UnknownField(path=("dungeons", 0, "levels", 0, "areas", 2, "trap", "target"), model="TrapSpec")
+        print(warning.location)
+        # dungeons[0].levels[0].areas[2].trap.target
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    path: tuple[str | int, ...] = Field(min_length=1)
+    """The steps from the root of the document to the field, where a string is a key of an object and an integer is an
+    index into an array. Follow the steps through the document to reach the field: the last step is the field's own
+    key, and the steps before it reach the object that contains it. A step is always a key or an index of the document
+    itself, so the path of a field inside a member of a discriminated union, such as a command among a trigger's
+    `consequences`, has no step for the union's tag. `model` names the member instead. This is where the path differs
+    from the `loc` of a pydantic validation error, which adds the tag as a step."""
+    model: str
+    """The class name of the model that the object containing the field validates as, such as `"TrapSpec"` or, for a
+    command in a trigger's `consequences`, `"GrantCoins"`."""
+
+    @computed_field
+    @property
+    def location(self) -> str:
+        """The path as one string to show the author, such as `dungeons[0].levels[0].areas[2].trap.target`.
+
+        An index is in brackets. A key made of ASCII letters, digits, and underscores, not starting with a digit,
+        follows a dot, or starts the string. Any other key is in brackets, encoded as a JSON string with non-ASCII
+        letters kept, such as `edges["1,0:west"]`. So an index and a key never read the same, and the string holds no
+        raw newline or control character.
+        """
+        return _location(self.path)
+
+
+def find_unknown_fields(document: object) -> tuple[UnknownField, ...]:
+    """Return every field of an adventure document that the adventure's models don't define.
+
+    Call it on the raw document, the `dict` you parsed from JSON, before you validate it, and show
+    each warning to the author. It's for authoring tools and scripts. Validating the document with
+    `Adventure.model_validate` ignores a field that the models don't define, so a misspelled field, such as
+    `target` for a trap's `affects`, loads without an error and does nothing in play. This
+    function finds those fields. It doesn't change what loading accepts: a document with unknown
+    fields still validates and plays as before, and
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] still checks the loaded
+    adventure.
+
+    It checks the whole document, with everything the adventure bundles: the town, the dungeons
+    and their levels, areas, features, traps, keyed encounters, and treasure, the bundled
+    monsters, items, and spells, and the triggers and quests. A command that a trigger or a quest
+    runs as a consequence or a reward is checked as any other model is, although a command you
+    pass to [`GameSession.execute`][osrlib.crawl.session.GameSession.execute] ignores unknown
+    fields by design. It reads the models' field definitions, so it covers a field that a
+    later osrlib adds without a change of its own. It accepts a field by its name or by its
+    alias, finds the member of a discriminated union by the member's tag, and reads the keys of
+    a mapping field, such as a level's `edges`, as data rather than field names.
+
+    The function doesn't validate the document. It skips a part of the document whose structure
+    doesn't fit the model there, and checks the rest. Examples are a string where a model is
+    expected, and a union member whose tag is missing or matches no member. The function returns
+    no warning for that part, and validating the document reports the part as an error. A
+    document that isn't a JSON object returns no warnings. The function never raises for a value
+    parsed from JSON.
+
+    Args:
+        document: The adventure document, as a JSON object parsed into a `dict`.
+
+    Returns:
+        One [`UnknownField`][osrlib.crawl.adventure.UnknownField] for each unknown field, in the
+        order they appear in the document. The tuple is empty when every field is known.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import Adventure, find_unknown_fields
+
+        document = {
+            "name": "A First Delve",
+            "town": {"name": "Startingdale"},
+            "dungeons": [
+                {
+                    "id": "crypt",
+                    "levels": [
+                        {
+                            "number": 1,
+                            "width": 1,
+                            "height": 1,
+                            "entrance": [0, 0],
+                            "areas": [
+                                {
+                                    "id": "hall",
+                                    "cells": [[0, 0]],
+                                    "trap": {
+                                        "kind": "room",
+                                        "trigger": "enter",
+                                        "effect": {"damage_dice": "1d6"},
+                                        "target": "party",
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+        for warning in find_unknown_fields(document):
+            print(warning.location, warning.model)
+        # dungeons[0].levels[0].areas[0].trap.target TrapSpec
+
+        adventure = Adventure.model_validate(document)  # still loads, without the field
+        print(adventure.dungeon("crypt").level(1).areas[0].trap.affects)
+        # triggerer
+        ```
+    """
+    return tuple(UnknownField(path=path, model=model) for path, model in _unknown_fields(Adventure, document))

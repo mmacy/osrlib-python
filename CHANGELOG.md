@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns the path and model of each field in an adventure document that the models don't define, such as a misspelled one, so an authoring tool can warn the author before a save. Loading the document doesn't change. ([#675](https://github.com/mmacy/osrlib-python/pull/675))
+
 ### Fixed
 
 - The message for `exploration.trap.found` says "beyond the east side" instead of "beyond the east door" for a found room trap, because the side can be open and the event doesn't say whether it has a door ([#669](https://github.com/mmacy/osrlib-python/pull/669)).
