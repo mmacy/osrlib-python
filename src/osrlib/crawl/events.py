@@ -2391,7 +2391,7 @@ class MonsterFledEvent(Event):
 
 
 class MonsterEscapedEvent(Event):
-    """A monster group got away and left the battle.
+    """A monster group got away and left the battle, or left the encounter outside a battle.
 
     A group that's running leaves the battle once it stands farther than
     [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] from every living party member. A group

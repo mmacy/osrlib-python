@@ -1369,7 +1369,8 @@ class TakeTreasure(Command):
     of an authored cache or a cache the engine generated, or the literal `"pile"` for goods
     dropped on the party's cell.
 
-    By default the goods spread across the living members:
+    By default the goods spread across the members who stand, which leaves out a dead member and a
+    petrified one, because the party carries a statue as it carries a body:
 
     - Each item goes to a member whose class can use it, so the fighter takes the plate mail
       and the magic-user takes the arcane scroll.
@@ -1390,7 +1391,7 @@ class TakeTreasure(Command):
     Under the immediate XP timing, the treasure's XP divides evenly among the living
     members, however the goods end up split, as the OSE SRD's rule for treasure XP says.
 
-    The named recipient, or the first living member in marching order when nobody is named,
+    The named recipient, or the first member in marching order who stands when nobody is named,
     reaches into the cache. A cache whose trap hasn't been removed gets its chance to spring
     on that member first.
 
@@ -1399,7 +1400,8 @@ class TakeTreasure(Command):
 
     Rejections:
         - `session.command.wrong_mode` - the session is not exploring a dungeon.
-        - `session.command.no_living_members` - nobody is left alive to carry anything.
+        - `session.command.no_living_members` - nobody is left alive to carry anything, or every
+          living member is petrified.
         - `session.command.unknown_member` - `recipient_id` matches no party member.
         - `session.command.member_incapacitated` - the recipient can't act.
         - `session.command.member_confused` - the recipient is confused and can't be told to act.

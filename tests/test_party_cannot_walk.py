@@ -252,3 +252,178 @@ def test_a_statue_at_the_head_of_the_marching_order_springs_no_trap():
     assert leaving.execute(MoveParty(direction=Direction.EAST)).accepted
     assert leaving.execute(MoveParty(direction=Direction.EAST)).accepted
     assert victims(leaving.execute(MoveParty(direction=Direction.EAST))) == [leaving.party.members[1].id]
+
+
+# Nothing on the walk, at a trap, or in a haul harms, tests, or loads a statue, as nothing does a dead member's body.
+
+
+def _burning_cell(session: GameSession) -> None:
+    """Set burning oil on the cell east of the entrance, where the next step goes."""
+    from osrlib.core.clock import TimeUnit
+
+    pool = EffectDefinition(
+        kind="burning_oil_pool", duration_unit=TimeUnit.TURN, duration_amount=10, params={"dice": "1d8"}
+    )
+    session.ledger.attach(
+        pool, "cell:delve:1:1,0", clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+
+
+def _damaged(result) -> list[str]:
+    return [event.target_id for event in result.events if event.code == "combat.damage.dealt"]
+
+
+def test_burning_oil_on_the_way_burns_the_walkers_and_not_the_statue():
+    """Seed 17 rolls enough fire to kill the statue if it were burned."""
+    session = quiet_session(seed=17)
+    petrify(session, "character-0002")
+    hp = session.member("character-0002").current_hp
+    _burning_cell(session)
+
+    result = session.execute(MoveParty(direction=Direction.EAST))
+
+    assert result.accepted
+    assert _damaged(result) == ["character-0001", "character-0003", "character-0004"]
+    assert session.member("character-0002").current_hp == hp
+
+
+def test_burning_oil_burns_every_member_of_a_party_with_no_statue():
+    session = quiet_session(seed=17)
+    _burning_cell(session)
+    assert _damaged(session.execute(MoveParty(direction=Direction.EAST))) == list(MEMBERS)
+
+
+def test_a_web_on_the_way_catches_the_walkers_and_not_the_statue():
+    session = quiet_session()
+    petrify(session, "character-0002")
+    web = EffectDefinition(kind="web")
+    session.ledger.attach(
+        web, "cell:delve:1:1,0", clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+
+    assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+
+    caught = [member.id for member in session.party.members if session.ledger.active_on(member.id, "web")]
+    assert caught == ["character-0001", "character-0003", "character-0004"]
+
+
+def _party_trap_victims(petrified: bool) -> tuple[list[str], dict]:
+    from osrlib.crawl.dungeon import TrapEffect, TrapSpec
+
+    trap = TrapSpec(
+        kind="room", trigger="enter", chance_in_six=6, affects="party", effect=TrapEffect(damage_dice="2d6")
+    )
+    session = keep_session(trap)
+    if petrified:
+        petrify(session, session.party.members[1].id)
+    result = session.execute(MoveParty(direction=Direction.EAST))
+    assert result.accepted
+    return _damaged(result), session.streams.export_states()
+
+
+def test_a_trap_that_hits_the_whole_party_passes_the_statue_by():
+    victims, _ = _party_trap_victims(petrified=True)
+    assert victims == ["character-0001", "character-0003", "character-0004"]
+    everyone, _ = _party_trap_victims(petrified=False)
+    assert everyone == list(MEMBERS)
+
+
+def test_a_treasure_trap_that_hits_the_whole_party_passes_the_statue_by():
+    """Seed 4 springs the coffer's killing trap, which takes everyone who stands."""
+    from crawl_fixtures import build_lethal_coffer_adventure
+    from osrlib.core.effects import has_condition
+    from osrlib.crawl.commands import TakeTreasure
+
+    session = GameSession.new(build_party(), build_lethal_coffer_adventure(), seed=4)
+    assert session.execute(EnterDungeon(dungeon_id="strongroom")).accepted
+    statue = session.party.members[1]
+    petrify(session, statue.id)
+
+    result = session.execute(TakeTreasure(feature_id="coffer"))
+
+    assert any(event.code == "exploration.trap.sprung" for event in result.events)
+    assert not has_condition(statue, Condition.DEAD)
+    assert all(has_condition(member, Condition.DEAD) for member in session.party.members if member is not statue)
+
+
+def test_a_door_trap_passes_a_statue_at_the_head_of_the_party_by():
+    """The blade falls on the first member who stands when nobody names who opens the door."""
+    from crawl_fixtures import build_blade_adventure
+    from osrlib.crawl.commands import OpenDoor
+    from osrlib.crawl.events import TrapEvent
+
+    for seed in range(1, 40):
+        session = GameSession.new(build_party(), build_blade_adventure(), seed=seed)
+        assert session.execute(EnterDungeon(dungeon_id="blades")).accepted
+        petrify(session, session.party.members[0].id)
+        assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+        result = session.execute(OpenDoor(direction=Direction.EAST))
+        sprung = [event for event in result.events if isinstance(event, TrapEvent) and event.code.endswith("sprung")]
+        if sprung:
+            assert sprung[0].character_id == session.party.members[1].id
+            return
+    raise AssertionError("no seed sprang the blade")
+
+
+@pytest.mark.parametrize("condition", ["petrified", "dead"])
+def test_a_statue_takes_no_share_of_a_haul_as_a_dead_member_takes_none(condition):
+    from osrlib.core.items import Coins
+    from osrlib.crawl.commands import DropItems, TakeTreasure
+
+    session = quiet_session()
+    leader, other = "character-0001", "character-0002"
+    if condition == "petrified":
+        petrify(session, other)
+    else:
+        member = session.member(other)
+        member.conditions = (ActiveCondition(condition=Condition.DEAD),)
+        member.current_hp = 0
+    for _ in range(3):
+        session.member(leader).inventory.purse.gp = 1600
+        assert session.execute(DropItems(character_id=leader, coins=Coins(gp=1600))).accepted
+
+    assert session.execute(TakeTreasure(feature_id="pile")).accepted
+
+    assert {member.id: member.inventory.purse.gp for member in session.party.members} == {
+        "character-0001": 1600,
+        "character-0002": 0,
+        "character-0003": 1600,
+        "character-0004": 1600,
+    }
+
+
+def test_a_party_of_statues_takes_no_haul():
+    from osrlib.crawl.commands import TakeTreasure
+
+    session = quiet_session()
+    _statues_alone(session)
+    before = save_game(session)
+
+    result = session.execute(TakeTreasure(feature_id="pile"))
+
+    assert [rejection.code for rejection in result.rejections] == ["session.command.no_living_members"]
+    assert save_game(session) == before
+
+
+def test_a_paralysed_member_behind_a_statue_is_the_one_named():
+    session = quiet_session()
+    petrify(session, "character-0001")
+    assert session.execute(SetMemberCondition(character_id="character-0003", condition="paralysed")).accepted
+
+    result = session.execute(MoveParty(direction=Direction.EAST))
+
+    assert [(r.code, dict(r.params)) for r in result.rejections] == [
+        ("exploration.move.cannot_move", {"character": "character-0003"})
+    ]
+
+
+def test_an_overloaded_statue_alone_is_named_as_the_statue():
+    session = quiet_session()
+    _statues_alone(session)
+    session.member("character-0002").inventory.purse.gp = 1601
+
+    result = session.execute(MoveParty(direction=Direction.EAST))
+
+    assert [(r.code, dict(r.params)) for r in result.rejections] == [
+        ("exploration.move.cannot_move", {"character": "character-0002"})
+    ]

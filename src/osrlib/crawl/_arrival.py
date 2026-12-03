@@ -66,9 +66,11 @@ def _boundary_events(session, old_area, new_position) -> list[Event]:
 def _enter_hooks(session) -> list[Event]:
     """Run location-bound effect enter behaviors, in attachment order.
 
-    The burning-oil pool deals its 1d8 to each living member entering the cell.
-    A *web* cell entangles each entering member with the escape countdown. A
+    The burning-oil pool deals its 1d8 to each member who walks into the cell.
+    A *web* cell entangles each member who walks in, with the escape countdown. A
     stationary *silence* has no enter behavior (it gates casting while there).
+    A statue the party carries doesn't walk in, so neither touches it, as neither
+    touches a dead member's body (see `_walkers`).
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -78,7 +80,7 @@ def _enter_hooks(session) -> list[Event]:
         kind = effect.definition.kind
         if kind == "burning_oil_pool":
             dice = _burning_oil_dice(effect.definition.params)
-            for member in session.party.living_members():
+            for member in _walkers(session):
                 result = roll(dice, session.streams.get(EXPLORATION_STREAM))
                 events.extend(
                     deal_damage(
@@ -91,7 +93,7 @@ def _enter_hooks(session) -> list[Event]:
                 )
         elif kind == "web":
             entangle = _web_entangle_definition(effect.definition.params)
-            for member in session.party.living_members():
+            for member in _walkers(session):
                 if session.ledger.active_on(member.id, "web"):
                     continue
                 _, attach_events = session.ledger.attach(
@@ -225,7 +227,8 @@ def _walkers(session) -> list:
     """The members who walk when the party moves: the living members who aren't petrified, in marching order.
 
     A statue doesn't walk. The party brings it along as it brings a dead member's body, so it neither sets the pace
-    nor leads the marching order on a step.
+    nor leads the marching order on a step, and nothing on the way harms it, tests it, or loads it: a cell's effects,
+    a trap that hits the whole party, and a share of a haul all pass it by.
     """
     return [member for member in session.party.living_members() if _stands(member)]
 
@@ -312,9 +315,10 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
     spring on each opening, like every triggering action. A found trap never
     springs, just as it doesn't when the party enters its area. The engine rolls for
     the far side first when a door joins two trapped areas. Each spring hits the opener,
-    meaning the named `triggerer`, or the first living member in marching order,
+    meaning the named `triggerer`, or the first member in marching order who stands,
     and passes to the next member standing if an earlier spring killed the opener.
-    The engine rolls no die for a trap with no living victim left, and a spring whose effect
+    A statue the party carries never takes it. The engine rolls no die for a trap
+    with nobody left standing, and a spring whose effect
     moved the party (a chute) cancels the springs after it, even when the chute lands on the cell it left:
     the party went down the chute and is no longer at the door it opened.
     """
@@ -328,10 +332,10 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
         if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
             continue
-        living = session.party.living_members()
-        if not living:
+        walkers = _walkers(session)
+        if not walkers:
             break
-        victim = triggerer if triggerer in living else living[0]
+        victim = triggerer if triggerer in walkers else walkers[0]
         spring_events, sprung, relocated = _spring_check(
             session,
             area.trap,
@@ -374,7 +378,9 @@ def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bo
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     stream = session.streams.get(EXPLORATION_STREAM)
-    victims = [triggerer] if trap.affects == "triggerer" else list(session.party.living_members())
+    # A trap that hits the whole party hits the members who stand, so a statue the party carries is spared, as a dead
+    # member's body is.
+    victims = [triggerer] if trap.affects == "triggerer" else _walkers(session)
     effect = trap.effect
     events: list[Event] = []
     # A chute with no save takes everyone. With a save, it takes the party only

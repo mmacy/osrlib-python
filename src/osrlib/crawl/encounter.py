@@ -1636,7 +1636,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
 
 
 def _party_run_rate(session) -> int:
-    """Running: full movement rate in feet per round (rules as written), slowest living member.
+    """Running: full movement rate in feet per round (rules as written), of the slowest member who stands.
 
     The members who can act carry the ones who are paralysed, petrified, or asleep at the party's rate (see the
     adaptations register). A party with no living member able to act, or with a living member caught in a *web*, is

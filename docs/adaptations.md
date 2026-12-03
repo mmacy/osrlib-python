@@ -420,7 +420,9 @@ Locked by `test_petrified_party.py`.
 The SRD doesn't say what a party does with a companion turned to stone. osrlib reads the statue as it reads a dead member's body: the others bring it along, and it doesn't stop the party. So `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` accept a party with a petrified member, and the statue travels with the party until *stone to flesh* or a referee's command frees it.
 
 - The statue doesn't walk, so it doesn't set the pace. `exploration_rate` reads the slowest member who is neither dead nor petrified, and a statue's load doesn't overload the party.
-- A room trap that the party's step springs hits the first member in marching order who stands, so a statue at the head of the order doesn't take it.
+- Nothing on the walk, at a trap, or in a haul harms, tests, or loads the statue, as nothing does a dead member's body. A cell's burning oil and *web* pass it by, and so does a room, door, or treasure trap that hits the whole party, so its saves don't count toward whether a chute takes the party.
+- A room trap that the party's step springs hits the first member in marching order who stands, so a statue at the head of the order doesn't take it. A door trap with no named opener does the same.
+- `TakeTreasure` gives the statue no share, as it gives a dead member none, and a party whose living members are all petrified is refused with `session.command.no_living_members`.
 - A party whose living members are all petrified has nobody to walk, so the four commands refuse it with `exploration.move.cannot_move` and the `character` param naming the first statue in marching order. The `reason` param `no_living_member` doesn't fit, because a statue isn't dead and counts among `Party.living_members()`.
 
 Locked by `test_party_cannot_walk.py`.
@@ -1031,8 +1033,8 @@ How a room trap springs:
 - osrlib rolls once for the party's step or door opening, not once for each member. The SRD's wording is "When a character performs the action that triggers a trap", and the party moves as one, so the character who performs the action is the first member in marching order who stands, or the member who forces the door. A statue the party carries doesn't step into the trap. A trap with `affects="triggerer"` hits that one member. So a 6-in-6 pit that resets catches only the leader on each step into it, and the members behind the leader walk in unharmed.
 - A door belongs to the area from either adjoining cell, so the blade over the lintel drops on the way out too.
 - If one door joins two trapped areas, the far side rolls first.
-- Each spring hits the opener: the forcing character, or else the first living member in marching order. If an earlier spring killed the opener, it hits the next member standing.
-- A spring needs a living victim, so the engine rolls no spring die for a party with no one left.
+- Each spring hits the opener: the forcing character, or else the first member in marching order who stands, which leaves out a statue the party carries. If an earlier spring killed the opener, it hits the next member standing.
+- A spring needs a victim who stands, so the engine rolls no spring die for a party with no one left standing.
 - A spring that carries the party away from the door, like a chute, cancels the springs behind it, because the party is no longer opening the door.
 
 The SRD doesn't settle these spring rules, so they're osrlib's readings.
@@ -1041,7 +1043,7 @@ What a trap does:
 
 - A trap with a transition, like a slide, moves the whole party, because the party model has one location. When the trap allows a save, it moves the party only if at least one victim fails the save, so a party that passes every save stays on the trapped cell. A transition with no save always moves the party ([#167](https://github.com/mmacy/osrlib-python/issues/167)).
 - The darts volley resolves as one damage application whose rolls are every dart's die.
-- A treasure trap that `TakeTreasure` springs hits the character who reaches in: the command's `recipient_id` when it names one, and otherwise the first living member in marching order. This is osrlib's reading.
+- A treasure trap that `TakeTreasure` springs hits the character who reaches in: the command's `recipient_id` when it names one, and otherwise the first member in marching order who stands. This is osrlib's reading.
 
 A treasure trap springs only when its cache is opened, so the model rejects `trigger="enter"` on `kind="treasure"`. Schema version 3 added that rejection, and its lossless migration rewrites the unused value to `"open"` on load. Locked by `test_exploration.py::TestSearching`, `TestTreasureTraps`, `TestFailedTrapRemoval`, `TestDoorTraps`, `TestTwoTrappedAreas`, `TestTrapResolutionCensus`, `TestDiscoveringASecretDoorRefundsTheCellsTrapSearch`, `TestDiscoveringASecretDoorRefundsBothCells`, `TestHidingASecretDoorAgainRefundsItsSearches`, and `test_hidden_features.py`.
 
