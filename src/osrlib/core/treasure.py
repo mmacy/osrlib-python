@@ -846,6 +846,12 @@ def plan_treasure_ref(ref: TreasureRef) -> TreasureRefPlan:
     )
 
 
+def _check_stocking_table(table: object) -> None:
+    """Refuse a room-contents table that is neither `None` nor a `StockingTable`, before any draw."""
+    if table is not None and not isinstance(table, StockingTable):
+        raise ValueError(f"a room-contents table is a StockingTable or None, got {type(table).__name__}")
+
+
 def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None) -> RoomContentsResult:
     """Roll what is in a room and whether there's treasure with it.
 
@@ -872,6 +878,10 @@ def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None)
         Both rolls and the row they selected. See
         [`RoomContentsResult`][osrlib.core.treasure.RoomContentsResult].
 
+    Raises:
+        ValueError: If `table` is neither `None` nor a [`StockingTable`][osrlib.core.treasure.StockingTable]. The
+            function raises before its first draw, so the stream doesn't advance.
+
     Examples:
         ```python
         from osrlib.core.rng import RngStreams
@@ -894,6 +904,7 @@ def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None)
         # 6 monster
         ```
     """
+    _check_stocking_table(table)
     if table is None:
         from osrlib.data import load_treasure_tables
 

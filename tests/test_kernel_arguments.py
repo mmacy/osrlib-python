@@ -36,8 +36,9 @@ from osrlib.core.npc import generate_npc_party, npc_defeat_xp
 from osrlib.core.rng import RngStream, RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import select_encounter_individuals
-from osrlib.core.treasure import TREASURE_STREAM, MagicItemType, generate_magic_item
-from osrlib.crawl.stocking import stock_area
+from osrlib.core.treasure import TREASURE_STREAM, MagicItemType, generate_magic_item, roll_room_contents
+from osrlib.crawl.dungeon import AreaSpec, LevelSpec
+from osrlib.crawl.stocking import stock_area, stock_level
 from osrlib.data import load_classes, load_encounter_tables, load_equipment, load_monsters, load_spells
 
 
@@ -430,3 +431,36 @@ def test_stock_area_refuses_a_catalog_without_the_tables_monsters(seed):
     stream = RngStream.from_seed_material(seed, "stocking")
     with refused(stream):
         stock_area(1, catalog=MonsterCatalog(monsters=()), stream=stream)
+
+
+# ------------------------------------------------- the room-contents table argument (#692)
+
+BAD_CONTENTS_TABLES = ["x", 6, {"rows": ()}]
+
+
+@pytest.mark.parametrize("bad", BAD_CONTENTS_TABLES)
+def test_roll_room_contents_refuses_a_table_that_isnt_a_stocking_table(bad):
+    stream = stream_for(TREASURE_STREAM)
+    with refused(stream, match="StockingTable"):
+        roll_room_contents(stream, table=bad)
+
+
+@pytest.mark.parametrize("bad", BAD_CONTENTS_TABLES)
+def test_stock_area_refuses_a_contents_table_that_isnt_a_stocking_table(bad):
+    stream = RngStream.from_seed_material(7, "stocking")
+    with refused(stream, match="StockingTable"):
+        stock_area(1, catalog=load_monsters(), stream=stream, contents_table=bad)
+
+
+@pytest.mark.parametrize("keyed", [False, True])
+@pytest.mark.parametrize("bad", BAD_CONTENTS_TABLES)
+def test_stock_level_refuses_a_contents_table_that_isnt_a_stocking_table(bad, keyed):
+    from osrlib.crawl.dungeon import AreaTreasureSpec
+
+    treasure = AreaTreasureSpec(unguarded=True) if keyed else None
+    level = LevelSpec(
+        number=1, width=2, height=1, entrance=(0, 0), areas=(AreaSpec(id="a", cells=((1, 0),), treasure=treasure),)
+    )
+    stream = RngStream.from_seed_material(7, "stocking")
+    with refused(stream, match="StockingTable"):
+        stock_level(level, catalog=load_monsters(), stream=stream, contents_table=bad)
