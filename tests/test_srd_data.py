@@ -17,6 +17,7 @@ DATA_FILES = (
     "abilities.json",
     "classes.json",
     "combat_tables.json",
+    "dungeon_design.json",
     "encounter_tables.json",
     "equipment.json",
     "languages.json",

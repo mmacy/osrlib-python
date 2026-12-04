@@ -39,6 +39,7 @@ Kernel modules never import from `osrlib.crawl`, so you can use them without it.
 | [`osrlib.core.combat`][] | Roll initiative, attacks, damage, saving throws, and morale. |
 | [`osrlib.core.effects`][] | Run a timed effect, like a *sleep* spell, against the clock and end it on time. |
 | [`osrlib.core.treasure`][] | Roll treasure from a treasure type: coins, gems, jewellery, and magic items. |
+| [`osrlib.core.dungeon_design`][] | Read the dungeon setting table and the example room traps that stocking uses. |
 | [`osrlib.core.events`][] | The base class of every event, and the events the kernel functions return. |
 
 ## The crawl framework
@@ -58,7 +59,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.triggers`][] | Write what happens when an event you describe occurs in play. |
 | [`osrlib.crawl.quests`][] | Write quests: their objectives and the events that complete them. |
 | [`osrlib.crawl.narrative`][] | Write the text shown with a gate, trigger, or quest, and the guidance for a narrator. |
-| [`osrlib.crawl.stocking`][] | Roll a room's monsters and treasure from the B/X tables. |
+| [`osrlib.crawl.stocking`][] | Roll a room's or a whole level's monsters, treasure, and traps from the B/X tables. |
 | [`osrlib.crawl.generation`][] | Lay out fresh dungeon levels from a seed: rooms, corridors, doors, and stairs. |
 | [`osrlib.crawl.content_pack`][] | Move room contents from one adventure to another, without the map. |
 | [`osrlib.crawl.session`][] | Start a game from a party, an adventure, and a seed, and run it one command at a time. |

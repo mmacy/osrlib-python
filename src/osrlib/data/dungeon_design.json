@@ -1,0 +1,137 @@
+{
+  "_meta": {
+    "generator": "tools/srd_compile",
+    "license": "Open Game Content under OGL 1.0a; see LICENSE-OGL.md in this directory",
+    "source_pages": [
+      "Designing_a_Dungeon.md"
+    ]
+  },
+  "room_traps": [
+    {
+      "affects": "triggerer",
+      "damage_dice": "1d10",
+      "fall_feet": null,
+      "id": "falling_block",
+      "kills": false,
+      "name": "Falling block",
+      "overrides_applied": [
+        "affects"
+      ],
+      "poison": false,
+      "roll": 1,
+      "save": {
+        "category": "paralysis",
+        "modifier": 0,
+        "on_save": "negates"
+      },
+      "slide": false
+    },
+    {
+      "affects": "party",
+      "damage_dice": null,
+      "fall_feet": null,
+      "id": "gas",
+      "kills": true,
+      "name": "Gas",
+      "overrides_applied": [],
+      "poison": true,
+      "roll": 2,
+      "save": {
+        "category": "death",
+        "modifier": 0,
+        "on_save": "negates"
+      },
+      "slide": false
+    },
+    {
+      "affects": "party",
+      "damage_dice": null,
+      "fall_feet": null,
+      "id": "mist",
+      "kills": false,
+      "name": "Mist",
+      "overrides_applied": [
+        "affects"
+      ],
+      "poison": false,
+      "roll": 3,
+      "save": null,
+      "slide": false
+    },
+    {
+      "affects": "party",
+      "damage_dice": null,
+      "fall_feet": 10,
+      "id": "pit",
+      "kills": false,
+      "name": "Pit",
+      "overrides_applied": [
+        "fall_feet"
+      ],
+      "poison": false,
+      "roll": 4,
+      "save": null,
+      "slide": false
+    },
+    {
+      "affects": "triggerer",
+      "damage_dice": "1d8",
+      "fall_feet": null,
+      "id": "scything_blade",
+      "kills": false,
+      "name": "Scything blade",
+      "overrides_applied": [
+        "affects"
+      ],
+      "poison": false,
+      "roll": 5,
+      "save": null,
+      "slide": false
+    },
+    {
+      "affects": "party",
+      "damage_dice": null,
+      "fall_feet": null,
+      "id": "slide",
+      "kills": false,
+      "name": "Slide",
+      "overrides_applied": [],
+      "poison": false,
+      "roll": 6,
+      "save": null,
+      "slide": true
+    }
+  ],
+  "settings": [
+    {
+      "id": "crypt_or_tomb_complex",
+      "name": "Crypt or tomb complex",
+      "roll": 1
+    },
+    {
+      "id": "natural_caverns",
+      "name": "Natural caverns",
+      "roll": 2
+    },
+    {
+      "id": "settlement",
+      "name": "Settlement (e.g. stronghold, city)",
+      "roll": 3
+    },
+    {
+      "id": "subterranean_delving",
+      "name": "Subterranean delving (e.g. mine)",
+      "roll": 4
+    },
+    {
+      "id": "temple",
+      "name": "Temple",
+      "roll": 5
+    },
+    {
+      "id": "tower_or_fortification",
+      "name": "Tower or fortification",
+      "roll": 6
+    }
+  ]
+}

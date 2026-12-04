@@ -846,7 +846,7 @@ def plan_treasure_ref(ref: TreasureRef) -> TreasureRefPlan:
     )
 
 
-def roll_room_contents(stream: RngStream) -> RoomContentsResult:
+def roll_room_contents(stream: RngStream, *, table: StockingTable | None = None) -> RoomContentsResult:
     """Roll what is in a room and whether there's treasure with it.
 
     Use it to fill a dungeon level before play. It rolls a d6 for the contents. When the
@@ -861,6 +861,12 @@ def roll_room_contents(stream: RngStream) -> RoomContentsResult:
     Args:
         stream: The RNG stream to draw from, conventionally
             [`TREASURE_STREAM`][osrlib.core.treasure.TREASURE_STREAM].
+        table: A room-contents table of your own, to roll on in place of the SRD's, such as one with
+            more monster rooms for a busier dungeon. Build it as a
+            [`StockingTable`][osrlib.core.treasure.StockingTable] whose rows cover the d6. `None`, the
+            default, rolls on the compiled table from
+            [`load_treasure_tables`][osrlib.data.load_treasure_tables]. Either table takes the same draws:
+            the contents d6, then the treasure d6 only when the selected row gives a chance of treasure.
 
     Returns:
         Both rolls and the row they selected. See
@@ -875,10 +881,23 @@ def roll_room_contents(stream: RngStream) -> RoomContentsResult:
         print(result.roll, result.row.contents, result.treasure_present)
         # 6 trap False
         ```
-    """
-    from osrlib.data import load_treasure_tables
 
-    table = load_treasure_tables().stocking
+        A table of your own, where every room holds monsters:
+
+        ```python
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.treasure import TREASURE_STREAM, StockingRow, StockingTable, roll_room_contents
+
+        busy = StockingTable(rows=(StockingRow(roll_min=1, roll_max=6, contents="monster", treasure_chance_in_six=3),))
+        result = roll_room_contents(RngStreams(master_seed=5).get(TREASURE_STREAM), table=busy)
+        print(result.roll, result.row.contents)
+        # 6 monster
+        ```
+    """
+    if table is None:
+        from osrlib.data import load_treasure_tables
+
+        table = load_treasure_tables().stocking
     contents_roll = stream.randbelow(6) + 1
     row = table.row_for_roll(contents_roll)
     if row.treasure_chance_in_six == 0:

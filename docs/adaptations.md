@@ -2053,6 +2053,23 @@ The engine rolls treasure when it's first needed, not when the adventure loads, 
 
 For one keyed group, the order of draws on the treasure stream is the carried treasure for each monster line of the keyed encounter, in the order the author listed them, then the lair hoard. Locked by `test_exploration.py::TestTreasure`, `test_loot_and_traps.py::TestLairHoardOnce`, and the milestone golden.
 
+### A stocked trap room gets one of the SRD's example room traps
+
+The SRD's room stocking table gives a trap room, and its "Example Room Traps" list gives six traps a referee can use: "Falling block", "Gas", "Mist", "Pit", "Scything blade", and "Slide". The SRD calls them examples, so using them is osrlib's choice. [`stock_level`][osrlib.crawl.stocking.stock_level] gives each trap room one of the six, picked with one draw among the examples its `trap_examples` argument allows, after the room's stocking draws. The slide is left out when you pass no landing, because only the caller knows the level below. The trap springs when the party enters the room, on the SRD's 2-in-6, and springs once. A trap room that rolled treasure keeps the unguarded treasure, because treasure traps are out of scope for stocking.
+
+The six compile into `dungeon_design.json`. Where the SRD's words leave a value open, the value is osrlib's, set in an override with its reason:
+
+- The falling block and the scything blade hit one victim, the first living member in marching order, because each is one block or one blade. The SRD doesn't say whom they hit.
+- The mist reaches the whole party, as the gas it "looks like" fills the room. It has no effect, so it springs and harms no one.
+- The pit is 10 feet deep, so it deals 1d6 by the SRD's falling rule. The SRD says only "inflicting falling damage on any who fall in".
+
+Two more values are osrlib's without an override:
+
+- The compiler reads the scything blade's "attacking for 1d8 damage" as automatic 1d8 damage, because a trap in osrlib makes no attack roll, under the SRD's rule that "Damage inflicted by a triggered trap is usually automatic, without an attack roll".
+- The slide's landing is the cell the caller passes as a [`SlideLanding`][osrlib.crawl.stocking.SlideLanding]. The SRD says only "sending them to a lower level".
+
+Locked by `test_dungeon_design_data.py` and `test_stock_level.py`.
+
 ### Loot drops: slain sides drop, routed sides keep
 
 At the end of a battle, slain groups drop their carried treasure and group bundles into a pile on the party's cell. A routed group, one that fled, keeps everything and leaves with it. Defeated NPC adventurers drop their equipment and their share of the group's U + V treasure bundle the same way: one bundle of treasure types U and V for the whole group. Locked by `test_encounter.py` and the milestone golden.
