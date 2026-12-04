@@ -254,73 +254,201 @@ It has three layers, and a client uses any of them alone or together: geometry o
 
 | Layer | Home | Public surface | Returns |
 | --- | --- | --- | --- |
-| Geometry | `osrlib.crawl.generation` | `LayoutSettings`, `generate_level`, `generate_dungeon` | a `LevelSpec` or a `DungeonSpec` whose rooms are `AreaSpec`s with no content |
+| Geometry | `osrlib.crawl.generation` | `LayoutSettings`, `GeneratedLevel`, `GeneratedDungeon`, `generate_level`, `generate_dungeon` | a `GeneratedLevel` or a `GeneratedDungeon`: a `LevelSpec` or a `DungeonSpec` whose rooms are `AreaSpec`s with no content, with the ids of the hidden rooms |
 | Stocking | `osrlib.crawl.stocking` | `SlideLanding`, `StockedRoom`, `StockedLevel`, `stock_level`, plus a table argument on `roll_room_contents` and `stock_area` | a `StockedLevel`: the stocked `LevelSpec` and a row for each area |
-| Adventure | `osrlib.crawl.generation` | `GeneratedAdventure`, `generate_adventure` | a `GeneratedAdventure`: a validated `Adventure`, the dungeon setting, and the stocking rows |
+| Adventure | `osrlib.crawl.generation` | `GeneratedAdventure`, `generate_adventure` | a `GeneratedAdventure`: a validated `Adventure`, the dungeon setting, the stocking rows, the hidden rooms, and the lairs |
 
 Each geometry and stocking function draws only from the `RngStream`s its caller passes, and `generate_adventure` draws only from streams it derives from its seed. Each one checks its arguments before its first draw and raises `ValueError` for a bad one, so a refused call leaves every stream where it was. Within one engine version, the same arguments and the same stream states give an identical document, field for field and in the same order. Across versions there is no such promise (see the determinism contract). No function iterates a set or any other order-unstable structure on the way to a draw or to its output.
 
-The end-to-end layer follows the SRD's "Designing a Dungeon" procedure: choose the setting (step 1), map the dungeon (step 3), and stock it (step 4). Step 2, choosing monsters, happens when stocking rolls on the encounter tables. The SRD gives no procedure for step 3, so the layout algorithm below is osrlib's, and `docs/adaptations.md` records it with every other value osrlib chooses where the SRD is silent.
+The end-to-end layer follows the SRD's "Designing a Dungeon" procedure: choose the setting (step 1), map the dungeon (step 3), and stock it (step 4). Step 2, choosing monsters, happens when stocking rolls on the encounter tables. The SRD gives no procedure for step 3, so the layout below is osrlib's, and `docs/adaptations.md` records it with every other value osrlib chooses where the SRD is silent: the door odds, the hidden rooms, the lair on each level, the treasure in hidden rooms, and the room trap values listed under "Room traps".
 
-**Layout settings.** `LayoutSettings` is a frozen model in `osrlib.crawl.generation`, and documents never serialize it. Its fields and defaults:
+**The layout.** The layout builds one level at a time by accretion: it starts from the level's arrival cell and repeatedly attaches a new piece to a wall of something already built, so every piece is connected when it is placed. Then it adds loop connections, rolls the doors, puts the stairs down where the walk from the arrival cell is longest, and adds dead-end passages and alcoves last. The paragraphs from here through "Numbering and output order" specify the whole procedure.
+
+**Layout vocabulary.** The layout procedure uses these terms:
+
+- **Rock**: a cell that is neither room nor corridor. Every cell starts as rock.
+- **Built part**: every cell that is room or corridor.
+- **Corridor**: a cell outside every room that has an open edge or a door. Corridors are one cell wide.
+- **Connection**: an open edge or a door on a cell. A corridor cell's connections are its *degree*, and a corridor cell of degree 3 or more is a *junction*.
+- **Site**: a built cell and one of its four sides, where the cell on that side is on the grid and is rock. A site is where a piece attaches, and the rock cell is the site's *front cell*. Cells of a hidden room have no sites. The site list contains every site in scan order.
+- **Piece**: a group of cells placed in one step and joined to a site by a door or an open edge.
+- **Exit**: a connection on a room's boundary, between one of its cells and a cell outside it.
+- **Plain door**: a door that is neither locked nor secret. It can be stuck.
+- **Loop connection**: a door or a passage that joins two parts of the level that were already connected. Only a loop connection's door can be locked or, apart from a hidden room's door, secret.
+- **Hidden room**: a room joined to the level by exactly one secret door, with no other exit.
+- **Alcove**: a space of one or two cells off a room, behind a door or an opening. It is corridor, not a room, so it has no number and no key.
+- **Bump**: one or two cells pushed out of a room's wall when the room is shaped. A bump is part of the room.
+- **Tile**: one square of a fixed tiling of the grid into 2 by 2 blocks, starting at cell `(0, 0)`. A tile is *untouched* while all four of its cells are rock. An odd last row or column belongs to no tile.
+- **Walk**: the fewest steps between two cells, one step for each connection crossed. Each stage that measures a walk says which connections it crosses.
+- **Exit limit**: a room of up to 9 cells takes at most 3 exits from growth and the last stage, a room of 10 to 25 cells at most 4, and a larger room at most 6.
+
+The procedure uses these conventions for its draws. Every draw is `stream.randbelow(n)` on the stream the caller passes. A *d100 at `p`* passes when `randbelow(100) < p`. A *coin* is `randbelow(2)`. A *shuffle* of a list of `n` items is a Fisher-Yates pass: for each `i` from 0 to `n - 2`, draw `j = i + randbelow(n - i)` and swap items `i` and `j`. A *random member* of a list is the item at `randbelow(len(list))`. Scan order is by `y`, then `x`, then side north, east, south, west, and the procedure gathers every candidate list in scan order before it shuffles or draws from it. The draws happen in the order the procedure describes its steps. The spec doesn't fix that order any further, because osrlib doesn't promise the same output for a seed across versions and no golden file checks generated output.
+
+**Layout settings.** `LayoutSettings` is a frozen model in `osrlib.crawl.generation`, and documents never serialize it. Every integer field is strict, so a bool is refused. The door odds are whole percentages, because their defaults aren't sixths, and their names end in `_chance_pct` as `TreasureEntry.chance_pct` does. A field whose default is `None` takes the value in the "Default" column, worked out from `room_count`.
 
 | Field | Type and range | Default | Meaning |
 | --- | --- | --- | --- |
-| `style` | `Literal["rooms_and_corridors"]` | `"rooms_and_corridors"` | The layout style. One style exists, so another can arrive as a new value without a breaking change. |
-| `width`, `height` | int, 3 to 100 | 31, 31 | The level's grid, in cells. |
-| `room_count` | int, 1 or more | 13 | The rooms on each level. |
-| `room_size_min`, `room_size_max` | int, 1 to 20 | 2, 5 | The range each room's width and height are drawn from, in cells, inclusive. |
-| `extra_connections` | int, 0 or more | 3 | The second doors that give a level loops. |
-| `stuck_door_chance_in_six` | int, 0 to 6 | 2 | The chance that a door is stuck. |
-| `locked_door_chance_in_six` | int, 0 to 6 | 1 | The chance that a door on an extra connection is locked. |
-| `secret_door_chance_in_six` | int, 0 to 6 | 1 | The chance that a door on an extra connection is secret. |
+| `style` | `Literal["accretion"]` | `"accretion"` | The layout style. One style exists, so another style can be added as a new value without a breaking change. |
+| `width`, `height` | int, 12 to 100 | 30, 30 | The level's grid, in cells. |
+| `room_count` | int, 1 or more | 13 | The keyed rooms on each level, hidden rooms included. |
+| `hidden_rooms` | int, 0 to `room_count // 4`, or `None` | `room_count // 12` | The hidden rooms wanted on each level. They count toward `room_count`. A level can have fewer (see the guarantees). |
+| `loops` | int, 0 to `room_count`, or `None` | `max(2, (3 * room_count + 5) // 10)` | The loop connections wanted. The level gets fewer when too few places qualify. |
+| `loop_min_walk` | int, 4 to `width * height` | 12 | The shortest walk, in cells, between the two sides of a wall that qualifies it for a loop door. |
+| `wings` | int, 0 to `room_count // 3`, or `None` | `room_count // 10` | The wings wanted. The level gets fewer when a wing doesn't fit. |
+| `dead_end_passages` | int, 0 to 8, or `None` | 1 or 2, drawn | The dead-end passages that the last stage adds. Growth can leave others. |
+| `alcoves` | int, 0 to `room_count`, or `None` | `room_count // 12` | The alcoves wanted. |
+| `stuck_door_chance_pct` | int, 0 to 100 | 14 | The chance in 100 that a door with a corridor cell on at least one side is stuck. |
+| `stuck_door_between_rooms_chance_pct` | int, 0 to 100 | 6 | The chance in 100 that a door between two rooms is stuck. |
+| `locked_door_chance_pct` | int, 0 to 100 | 17 | The chance in 100 that a loop connection's door is locked. |
+| `secret_door_chance_pct` | int, 0 to 100 | 10 | The chance in 100 that a loop connection's door is secret. |
 
-The door odds are osrlib's, because the SRD says only "Doors are common in many dungeons, some hidden, some obvious, some locked, and some stuck." A chance in six works as `chance_in_six` does on `TrapSpec` and `WanderingSpec`: the generator rolls a d6 (`randbelow(6) + 1`) and the door has the property on a roll at or under the chance. It rolls every die whatever the chance, 0 and 6 included, so changing the odds never moves the layout's other draws.
+The door odds are osrlib's, because the SRD says only "Doors are common in many dungeons, some hidden, some obvious, some locked, and some stuck." Stuck doors are uncommon by default, so a party forces a door now and then rather than on most routes.
 
-The up-front check is the model's validation, so an unsatisfiable set of settings can't be constructed, and pydantic's `ValidationError`, a `ValueError`, reports it. With the pitch `P = room_size_max + 1`, the lattice has `cols = (width - 1) // P` slot columns and `rows = (height - 1) // P` slot rows. The model refuses settings unless all of these hold:
+With the defaults, the three preset level sizes get these counts:
 
-- `room_size_min <= room_size_max`.
-- `width >= P + 1` and `height >= P + 1`, so the lattice has at least one slot.
-- `room_count <= cols * rows`.
-- `extra_connections <= 3 * room_count`.
+| Level | Hidden rooms | Loops wanted | Wings | Alcoves |
+| --- | --- | --- | --- | --- |
+| 30 by 30, 13 rooms | 1 | 4 | 1 | 1 |
+| 32 by 32, 17 rooms | 1 | 5 | 1 | 1 |
+| 40 by 40, 25 rooms | 2 | 8 | 2 | 2 |
 
-Every set of settings that passes this check produces a layout, with no retry: each room has a slot of its own that is large enough for any room the size range allows, and every later step draws a bounded number of times.
+The layout is tuned for about 60 grid cells per room. It accepts as few as 36, but a level that dense is mostly rooms, with few corridors.
 
-**The lattice.** A level is a lattice of square slots separated by one-cell corridor lanes. Lane columns stand at `x = i * P` for `i` from 0 to `cols`, and lane rows at `y = j * P` for `j` from 0 to `rows`. The cell where a lane column crosses a lane row is a *junction*, `(cols + 1) * (rows + 1)` of them, indexed row-major (`index = j * (cols + 1) + i`). A *segment* is the `P - 1` lane cells between two neighbouring junctions. The segment list is every horizontal segment in row-major order of its west junction, then every vertical segment in row-major order of its north junction. Slot `(i, j)`, for `i` below `cols` and `j` below `rows`, is the `room_size_max` by `room_size_max` square of cells from `(i * P + 1, j * P + 1)`, indexed row-major (`index = j * cols + i`), and four segments bound it, one on each side. Cells to the east of `x = cols * P` or south of `y = rows * P` stay rock.
+**The up-front check.** The model's validation is the up-front check, so a set of settings that can't be laid out can't be constructed, and pydantic's `ValidationError`, a `ValueError`, reports it. The model refuses settings unless all of these hold:
 
-**Draw order.** A level draws from its one stream in this order:
+- Every field has the type and range in the table.
+- `width * height` is at least `36 * room_count`.
+- `locked_door_chance_pct + secret_door_chance_pct` is at most 100.
 
-1. The rooms' slots, by a partial Fisher-Yates pass: with `S = cols * rows` and the list `L = [0, 1, ..., S - 1]`, for each `k` from 0 to `room_count - 1`, draw `r = randbelow(S - k)` and swap `L[k]` with `L[k + r]`. The rooms take the slots `L[0:room_count]`, sorted ascending. Every later per-room step goes in that slot order.
-2. For each room: its width, `room_size_min + randbelow(room_size_max - room_size_min + 1)`; its height, the same way; its offset in the slot, `ox = randbelow(room_size_max - width + 1)` and `oy = randbelow(room_size_max - height + 1)`; its primary side, `randbelow(4)` over north, east, south, west in that order; the door's offset along that side, `randbelow(width)` for north or south and `randbelow(height)` for east or west, counted from the room's west or north end; and the primary door's stuck roll.
-3. The arrival junction `U = randbelow(J)`, with `J` the junction count, then the down junction: `r = randbelow(J - 1)`, and `D = r` when `r < U`, else `r + 1`.
-4. The corridor tree: shuffle the segment list with a Fisher-Yates pass, for each `k` from 0 to `n - 2` drawing `r = randbelow(n - k)` and swapping items `k` and `k + r`. Then take the segments in the shuffled order and keep each one whose two junctions are not yet joined by kept segments (Kruskal's algorithm). The kept segments form `T`, a spanning tree over every junction.
-5. The extra connections: the candidate list is, for each room in slot order, its sides in the order north, east, south, west, leaving out its primary side, so it has `3 * room_count` entries. Pick `extra_connections` of them with the partial Fisher-Yates pass of step 1. For each pick, in pick order, draw the door's offset along that side as in step 2, then the secret roll, the locked roll, and the stuck roll.
+A level whose settings pass this check is always laid out, and the guarantees below explain why.
 
-Carving and numbering follow and draw nothing.
+**Stage 1: arrival.** With `arrival="edge"`, draw a side of the grid (`randbelow(4)`, over north, east, south, and west), a depth of `randbelow(3)` cells in from that side, and a position along the side of `3 + randbelow(L - 6)`, where `L` is the side's length, so the arrival cell is at least three cells from that side's corners. A passage of `1 + randbelow(3)` cells leads from the arrival cell, straight away from that side. With `arrival="anywhere"`, the arrival cell is at `x = 4 + randbelow(width - 8)` and `y = 4 + randbelow(height - 8)`, and the passage leads in the direction `randbelow(4)`. The arrival cell and its passage are corridor, and the passage follows the rules for a new corridor cell under "Rules against snakes, blocks, tangles, and hubs".
 
-**Rooms, stubs, and doors.** A room is the rectangle of cells at offset `(ox, oy)` in its slot. Every edge between two of its cells is open. A doorway on a side of a room is a door on the edge between the room's boundary cell at the door's offset and the cell outside it, then a *stub*: the straight run of cells from that outside cell to the lane on that side of the slot, which is empty when the room is flush against the lane. The stub's cells are corridor, outside every area. Its edges are open from the door to the lane cell where it ends, which is always an interior cell of the slot's bounding segment on that side, never a junction. Each slot contains one room, and its four gaps (north, east, south, and west of the room) don't overlap, so no stub crosses another or a room. Lanes separate slots, so no two rooms touch. A door is an `Edge` of kind `door` with a `DoorSpec` whose `kind` is `"secret"` on a passed secret roll and `"normal"` otherwise, with `locked` and `stuck` from their rolls. Every other `DoorSpec` field keeps its default. A primary door rolls only for stuck, so it is never locked or secret.
+**Stage 2: growth.** Growth places every room that isn't hidden, `room_count - hidden_rooms` of them, in a series of attempts. Each attempt chooses a kind of piece and a site, plans the piece, and places it only if the whole piece fits in rock, keeps the tile rule (see "The room count is exact"), and passes the rules against snakes, blocks, tangles, and hubs. A failed attempt changes nothing on the level, but its draws still advance the stream.
 
-**Carving.** The *terminal* junctions are `U`, `D`, and both junctions of each room's primary segment, the segment on its primary side. The carved segments start as the smallest subtree of `T` that contains every terminal junction, which is unique, plus every primary segment, each of which joins two junctions already in that subtree. Then each extra connection, in pick order, carves its side's segment when that segment isn't carved yet: the segment joins the carved set, and from its lower-indexed junction the generator walks `T` breadth-first, taking neighbours in ascending junction index, to the nearest carved junction (one at an end of a carved segment), and carves the segments of that path, which is empty when that junction is already carved. A carved segment's cells are corridor, and the edges along it are open, from each of its two junctions through its cells. Lanes meet only at junctions, so no other lane edge opens. An extra connection always closes a loop, because its room already reaches the carved network through its primary door.
+Growth picks a site in one of two ways. Both consider only sites whose cell is of the kind the piece wants (a room, a corridor, or either), whose room has fewer exits than its exit limit, and whose corridor cell isn't a junction. *Open rock ahead* is the count of rock cells in the window 7 cells deep and 7 wide directly in front of the site, and *far rock* is the count of rock cells in a square box of side `2h + 1` centred `r` cells in front of the site.
 
-**Arrival cells and stairs.** The cell of junction `U` is the level's arrival cell: the entrance on a dungeon's top level and on a level from `generate_level`, and the cell where the up stairs stand on every deeper level. The cell of junction `D` is where the down stairs stand when a level lies below. Both are always carved, so a standalone or bottom level has a corridor to `D` that ends there. A landing's facing is its first open side in the order north, east, south, west. Every carved junction has one, because the carved set always contains a segment.
+- *Frontier pick* (`top`, `r`, `h`): score every eligible site that has at least 12 cells of open rock ahead by open rock ahead plus far rock, sort the scores from high to low with ties in scan order, and take a random member of the first `top`. Unless a step says otherwise, `r` is 8 and `h` is 6.
+- *Sampled pick* (`k`, `far`): draw random members of the site list until `k` eligible sites have been drawn or `4k` draws have been made, score each eligible one by open rock ahead plus `randbelow(14)` plus `far` times far rock (with `r` 8 and `h` 6) divided by 4, rounded down, and take the first with the highest score.
 
-**Numbering and order.** Rooms are numbered from 1 in order of walking distance from the arrival cell: the fewest steps, by breadth-first search through every open edge and every door of any kind, from the arrival cell to any cell of the room. A tie goes to the room whose northwest cell has the smaller `y`, then the smaller `x`. Room `n` is the `AreaSpec` with `id` `"room-{n}"` and `name` `"{n}"`, or `"{level}-{n}"` in a dungeon of more than one level, where `level` is the level's number. Its `cells` are listed row-major, so its first cell, where the session puts a lair hoard, is its northwest corner. Its other content fields keep their defaults. `LevelSpec.areas` lists the rooms by number. `LevelSpec.edges` lists its entries in ascending order of the key cell's `y`, then `x`, then side, with `north` before `west`. `LevelSpec.transitions` lists the up stairs first, then the down stairs. Every other `LevelSpec` field keeps its default.
+Growth runs in this order:
 
-**Geometry guarantees.** Each of these holds by construction, and each is tested as a property over seeds:
+1. **The first room.** The first attempt is a room on a corridor at a sampled pick (`k` 6, `far` 0) among the corridor sites.
+2. **The spine.** While fewer than `max(2, 3 * room_count // 10)` rooms are placed and fewer than 12 attempts in a row have failed, each attempt is a long passage with a room, at a frontier pick of any site with `top` set to 3 plus the failures in a row, `r` 10, and `h` 8. The spine spreads the level across the grid before the space near the arrival cell fills in.
+3. **Wings.** Each later attempt first tries a wing, while fewer wings are placed than `wings`, fewer than `30 * wings` wing tries have been made, and at least 3 rooms are still owed. When the wing fails, the attempt goes on to the next step.
+4. **Suites.** When a suite is open, the attempt places a small-class room on the suite's anchor room at a sampled pick (`k` 4, `far` 0) among the anchor's sites, and the suite has one room fewer to go whether or not it is placed. When it is placed, a d100 at 40 makes it the new anchor.
+5. **Rows.** Otherwise, while fewer rows are placed than `max(1, room_count // 10)`, a d100 at 10 makes the attempt a row.
+6. **Infill.** Otherwise, draw `randbelow(100)`. Below 28, the attempt is a room on a room, at a sampled pick (`k` 6, `far` 1) among room sites. From 28 to 57, it is a room on a corridor, at the same sampled pick among corridor sites. From 58 to 87, it is a passage with a room from a room, at a frontier pick among room sites with `top` set to 8 plus twice the failures in a row. From 88 up, it is a passage with a room from a corridor, at the same frontier pick among corridor sites. When the piece is placed, a d100 at 40 opens a suite of `1 + randbelow(2)` more rooms anchored on the room the piece placed.
+
+The pieces:
+
+- **Room on a room, room on a corridor.** Draw a room size and fit a room against the site, joined by a door. Where the site is a corridor cell of degree 1 and the corridor runs straight into the site (the cell's connection is on the side opposite the site), a d100 at 25 makes the join an open archway instead.
+- **Passage with a room.** A passage runs from the site straight ahead for up to `2 + randbelow(5)` cells, or `3 + randbelow(5)` in the spine, stopping early where the next cell breaks a corridor rule. Fewer than 2 cells fails the attempt. On a d100 at 50 it then turns left or right (a coin) and runs up to `2 + randbelow(5)` more cells, and that leg is dropped when it is shorter than 2. Then draw a room size and fit a room at the far end, trying three sides of the end cell: straight ahead, then right, then left, or on a d100 at 30, a random one of the two sides first, then ahead, then the other side. The room can't use the passage's cells, and the tile rule counts the passage's cells with the room's. The passage joins the site by a door when the site is a room and by an open edge when it is a corridor. The room joins the end cell by a door, or by an open archway on a d100 at 15 when it lies straight ahead.
+- **Dead-end passage.** When no room fits at the end of a passage, the passage is kept as a dead end when growth has left fewer dead ends than `max(1, room_count // 6)`, the passage has at most 4 cells, the tile rule holds, and a d100 at 40 passes. The attempt then succeeds without placing a room.
+- **Row.** At a sampled pick (`k` 6, `far` 0) among corridor sites, with at least 2 rooms still owed: draw the row's direction along the corridor (a coin for left or right of the site's side), a room width and depth of `2 + randbelow(2)` each, a door offset of `randbelow(width)`, and a count of `min(owed, 2 + randbelow(3))` rooms. Room `i` lies on the site's side of the corridor, along the `width` cells that start `i * width` cells from the site's cell in the row's direction, and runs `depth` cells out from them. Every cell it runs along must be corridor, and every cell of the room must be rock. The row stops at the first room that fails, and it needs at least 2 rooms. Each room has its own door to the corridor, at the same offset.
+- **Wing.** A block of three to six rooms, described under stage 3.
+
+Room sizes come from a size class, drawn as `randbelow(100)`, or `randbelow(70)` for a suite room so that a suite room is never large or a hall:
+
+| Roll | Class | Width by height |
+| --- | --- | --- |
+| below 10 | small | 2 by 2 |
+| 10 to 67 | ordinary | `2 + randbelow(4)` by `2 + randbelow(4)`, and when that is fewer than 6 cells, one side (a coin) becomes 3 |
+| 68 to 90, or above 90 once the level has `max(1, room_count // 9)` halls | large | `4 + randbelow(3)` by `4 + randbelow(4)`, swapped on a coin |
+| above 90 | hall | `6 + randbelow(3)` by `7 + randbelow(4)`, swapped on a coin |
+
+An ordinary or a large room then grows by one cell on one side (a coin) on a d100 at `g`, where `g` is `(width * height / room_count - 40) * 3 / 2` rounded down and held between 0 and 60. So a room grows only when the grid has more than 40 cells per room.
+
+To fit a room against a site, try the room's rectangle at each offset along the site's wall, in shuffled order, with the site's front cell in the rectangle's near side. Take the first offset where the rectangle lies on the grid, every cell is rock, and the piece doesn't exclude any of its cells. When no offset fits, shrink the longer side by one (on a tie, a coin picks the side) and try again, at most 8 sizes and never below 2 by 2. A placed room then gets its shape:
+
+- On a room of at least 3 by 3, a d100 at 42 cuts corners: shuffle the four corners, and cut two of them when the room is at least 4 by 4 and a d100 at 30 passes, otherwise one. Each cut is a block of `1 + randbelow(max(1, width // 2))` by `1 + randbelow(max(1, height // 2))` cells at its corner, skipped when it holds the cell the room is joined through. The cut room is used only if its cells still join edge to edge and number at least 4, which makes an L, a T, or a Z.
+- Otherwise, on a room of 6 cells or more, a d100 at 16 adds a bump: a side (`randbelow(4)`), a length of `1 + randbelow(2)` cells, and a random position along that side. The bump is used only if its cells are rock.
+
+A keyed room never has fewer than 4 cells.
+
+**Stage 3: wings.** A wing fills a rectangular block with rooms that share walls and are joined door to door, so it looks like one building. Its room count is `min(owed, 3 + randbelow(4))`, and its block is `w` by `h`, each drawn from the range for that count: 5 to 7 cells for three rooms, 6 to 8 for four, 7 to 9 for five, and 8 to 10 for six. Its site is a frontier pick among corridor sites on a d100 at 50 and among all sites otherwise, with `top` set to 6 plus the wing tries made so far, and the block is fitted against the site as a room is, without shrinking.
+
+- **Three rooms.** One L-shaped room wraps around a corner block, and a wall splits the corner block into two rooms. When `w` is at least 6 and either `h` is under 6 or a coin passes, the corner block is `4 + randbelow(w - 5)` wide and `2 + randbelow(min(3, h - 3))` tall, split by a north-south wall `2 + randbelow(blockwidth - 3)` cells from its west side. Otherwise, when `h` is under 6, the wing fails, and when it isn't, the same rule applies with width and height swapped and an east-west wall. Two coins put the corner block at the west or east side and the north or south side of the block.
+- **Four to six rooms.** Four arms turn around a centre, as in a pinwheel, and the block needs `w` and `h` of at least 6. The centre is `cw = 2 + randbelow(min(2, w - 5))` by `ch = 2 + randbelow(min(2, h - 5))` cells, with its west side at `a = 2 + randbelow(w - cw - 3)` and its north side at `c = 2 + randbelow(h - ch - 3)`. With `b = a + cw` and `d = c + ch`, the arms are these half-open rectangles: north from `(0, 0)` to `(b, c)`, east from `(b, 0)` to `(w, d)`, south from `(a, d)` to `(w, h)`, and west from `(0, c)` to `(a, h)`. On a d100 at 55, one random arm is stepped: it loses `1 + randbelow(2)` cells at its outer end (the north arm at its west end, the east arm at its north end, the south arm at its east end, the west arm at its south end) when it keeps a length of at least 3. With four rooms, the centre joins a random arm. With five, the centre is a room. With six, the arm with the longest side (on a tie, the first in north, east, south, west order) is also split across that side, `2 + randbelow(length - 3)` cells from its start, when that side is at least 5 cells. A coin then mirrors the wing from west to east.
+
+These two layouts rule out three shapes. No room is one cell wide, because every arm and every split leaves at least 2 cells each way. No wall runs the full width of the block, because each arm's wall stops at the next arm. No more than two rooms of the same width lie in a line, because only a split arm or a split corner block makes such a pair. A stepped arm gives the block a stepped outline.
+
+The wing fails when any of its rooms has fewer than 4 cells or the site's front cell isn't in a room. Otherwise it is joined to its site by a door into the room that contains the front cell. Inside the wing, doors go on a random spanning tree of the rooms that share walls: start a list with the entry room, and until the list is empty, remove a random member, shuffle the rooms that share a wall with it, and give each one not yet joined a door on a random edge of the shared wall and add it to the list. On a d100 at 60, one more pair of the wing's rooms that share a wall with no door in it gets a door on a random edge of that wall. That door is a loop connection, and it doesn't count toward `loops`.
+
+**Stage 4: hidden rooms.** Hidden rooms are placed after every other room, so nothing is ever attached to one. Each gets at most 40 tries. A try takes a sampled pick (`k` 4, `far` 0) among room sites on a d100 at 70 and among corridor sites otherwise, and fits a plain rectangle of `2 + randbelow(2)` by `2 + randbelow(2)` cells against it, with no shaping. The try fails unless, with the new room in place, at least one untouched tile is still reachable for each hidden room owed after it (see "The room count is exact"). The room joins its site through one secret door, which is never stuck or locked. When every try fails, the fallback places the room. Every later stage ignores hidden rooms: they get no loop doors, no connecting passages, no stairs, no alcoves, and no dead-end passages. A hidden room is therefore a dead end and never lies on the way to anything.
+
+**Stage 5: loops.** Loops are added in two passes, up to `loops` in all. Both passes measure walks through every connection except a hidden room's secret door, on the level as it stands, so each loop added shortens later walks.
+
+1. **Connecting passages.** From each built cell that isn't in a hidden room, look east and then south along up to 7 rock cells for the first cell that isn't rock. A candidate is such a run of 2 to 7 rock cells that ends at a built cell outside every hidden room. Shuffle the candidates and try them in that order, adding at most `min(loops, max(1, room_count // 5))` passages and measuring at most 60. A candidate is skipped without a measurement when any of its cells is no longer rock, a corridor cell lies one or two cells to either side of any of its cells, either end is a junction, or both ends are in the same room. It qualifies when the walk between its ends is at least `loop_min_walk + 2` plus twice its length. The passage joins its start by a door when the start is a room and by an open edge otherwise, so the passage is always reachable. It joins its far end by a loop door when that end is a room and by an open edge otherwise.
+2. **Doors in shared walls.** A candidate pair is two rooms, or a room and one corridor cell, outside every hidden room, that share a wall with no connection in it. For each pair, in the scan order of its first shared edge, draw one random edge of the shared wall. Shuffle those edges, then move every edge with a room side of 6 cells or more and exactly one exit to the front, keeping the order otherwise. Try them in that order until `loops` loop connections are placed or the two passes together have measured `4 * room_count + 40` walks. An edge is skipped without a measurement when either side is a junction. It gets a loop door when the walk between its two sides is at least `loop_min_walk`.
+
+**Stage 6: doors.** Every door placed so far, except a hidden room's, is rolled once, in the order of its edge key (see "Numbering and output order"). Each roll is a d100 for stuck, at `stuck_door_between_rooms_chance_pct` when both sides of the door are room cells and at `stuck_door_chance_pct` otherwise. A loop door then draws `r = randbelow(100)`: below `locked_door_chance_pct` it is locked, and below `locked_door_chance_pct + secret_door_chance_pct` it is otherwise secret and not stuck. Every die is rolled whatever the chance, 0 and 100 included, so changing the odds never moves the layout's other draws. A door placed by a later stage is rolled the same way when it is placed, and none of those is a loop door. A hidden room's door is secret and nothing else. A door is an `Edge` of kind `door` with a `DoorSpec` whose `kind` is `"secret"` or `"normal"`, with `locked` and `stuck` from the roll, and every other `DoorSpec` field keeps its default.
+
+**Stage 7: stairs down.** The stairs go where the walk from the arrival cell is longest, through open edges and plain doors only. Scan every built cell, apart from the arrival cell and hidden rooms. A corridor cell of degree 1 is a candidate scored by its walk. Each rock cell beside the scanned cell that has no corridor cell beside it, other than the scanned cell, is a candidate scored by the scanned cell's walk plus 1, plus 2 more when the rock cell's other three sides are rock or off the grid. The highest score wins, and the first in scan order wins a tie, with a cell's own candidacy before its sides'. A rock candidate becomes a passage that starts there and runs up to `randbelow(3)` cells more, straight on, joined by a door when it leaves a room and by an open edge otherwise, and the stairs are on its last cell. If the level has no candidate at all, the stairs go on the corridor cell, other than the arrival cell, with the longest walk.
+
+**Stage 8: dead-end passages and alcoves.** Dead-end passages are added last, so no loop or stairs can use them. Their number is `dead_end_passages`, or `1 + randbelow(2)` when that is `None`. The candidates are the sites, apart from the arrival cell's and the stairs cell's, on corridor cells of degree exactly 2 and on rooms below their exit limit, in two lists, each shuffled. Each of at most 80 tries takes the next site from the corridor list when only it has sites left or when both do and a d100 at 65 passes, and otherwise from the room list. A corridor site whose degree is no longer 2 is skipped. The passage runs straight for up to 5 cells, stopping before the first cell that breaks a corridor rule or has a built cell beside it other than the cell before it. It needs at least 2 cells, and it is cut to `2 + randbelow(n - 1)` of its `n` cells. When it has 3 or more cells, a d100 at 35 bends it at its end: it turns left or right (a coin) and runs up to 2 more cells by the same rule, keeping `1 + randbelow(m)` of the `m` it found. It joins its site by a door when the site is a room and by an open edge otherwise.
+
+Alcoves follow, up to `alcoves` of them. The candidates are the room sites of rooms below their exit limit, shuffled, and a room gets at most one alcove. Each of at most 80 tries runs `1 + randbelow(2)` cells straight out by the same rule and needs at least one. It joins the room by an opening on a d100 at 30 and by a door otherwise.
+
+**Rules against snakes, blocks, tangles, and hubs.** Growth by accretion is prone to four failures, and these rules prevent them.
+
+- **Against one long snake.** Sites are scored by the rock they face, so growth branches toward open rock instead of extending the newest piece. Suites and rows attach several rooms to one place.
+- **Against one solid block.** The spine places its rooms at the ends of long passages into unexplored rock before infill begins, and passages with rooms remain a large share of infill.
+- **Against corridor tangles.** A new corridor cell must be rock, must not lie beside any corridor cell or any cell of its own passage except the cell it continues from, and must not have a corridor cell two cells to either side of its direction of travel, which would leave two parallel corridors one rock cell apart. A planned passage is rejected when more than 3 of its cells lie beside a room cell other than the cell each one continues from. Each leg of a passage is at least 2 cells, except the arrival passage and the stairs passage.
+- **Against hub rooms.** No piece attaches to a room at its exit limit or to a junction, so growth never gives a corridor cell four connections, and the last stage follows the same limits. Loop connections skip junctions but ignore the exit limits, so a room can end with more exits than its limit.
+
+**The room count is exact.** Growth stops when `room_count - hidden_rooms` rooms are placed, and the hidden-room stage stops when `room_count` rooms are placed. No piece places more rooms than are still owed, because a row and a wing are cut down to the rooms remaining.
+
+A piece is placed only if, afterward, the number of untouched tiles is at least the number of rooms still owed, hidden rooms included. This is the tile rule. The arrival cell and its passage touch at most three tiles, and the up-front check leaves far more tiles than rooms, so the rule holds when growth begins.
+
+The fallback places one room with no draw, and it depends on the tile rule. Growth calls it after 60 failed attempts in a row and when its attempts run out. The fallback searches outward through rock from the built part, breadth first, seeded with the rock cells beside built cells outside hidden rooms in scan order, and takes the first untouched tile it reaches as a 2 by 2 room. Such a tile exists because the rule guarantees one for each room owed, and the search reaches it because every region of rock borders the built part. When the tile lies against the built part, the room joins it by a door. When it doesn't, the fallback digs a corridor to it along the search path, joined to the built part by a door when it starts at a room and by an open edge otherwise, and the room joins the corridor by a door. Every cell of that path was reached before any untouched tile, so the path touches no untouched tile, the placement uses exactly one tile for one room, and the rule still holds afterward.
+
+A hidden room can't be a site, so rock that only a hidden room borders is lost to later hidden rooms. A hidden room is therefore placed only if, with it in place, at least one untouched tile for each hidden room still owed is reachable through rock from something that isn't a hidden room. For a hidden room, the fallback takes the first of its nearest 12 tiles that passes that test, with the room joined by a secret door. If none passes, it places the room as an ordinary room, and the level has one hidden room fewer than the setting. This isn't expected on a grid that passes the up-front check, but nothing rules it out, so a level can have fewer hidden rooms than `hidden_rooms`. The hidden room ids in the result are the hidden rooms the level actually has, so read them from the result instead of assuming their count.
+
+**It always finishes.** Every loop in the procedure has a fixed cap:
+
+- Growth makes at most `60 * room_count + 100` attempts, plus at most `room_count` fallback placements.
+- Each hidden room gets at most 40 tries before the fallback places it.
+- The connecting-passage pass measures at most 60 walks, and the shared-wall pass stops when the two together have measured `4 * room_count + 40`.
+- Dead-end passages and alcoves get at most 80 tries each.
+- A sampled pick makes at most `4k` draws, and fitting a room tries at most 8 sizes.
+
+Each attempt, fallback placement, and walk costs at most a fixed number of passes over the grid and one sort of the sites, so the total work is bounded by a constant times `room_count * A * log(A)`, where `A` is `width * height`. Nothing retries without a bound, and a hang would be a crash.
+
+**Geometry guarantees.** Each of these follows from the procedure, and each is tested as a property over seeds:
 
 - The level passes `validate_adventure` when wrapped in an adventure.
-- Every room and every stair is reachable from the arrival cell through open edges and doors that are neither locked nor secret. The primary doors and carved segments reach every room and both landings. A locked or secret door stands only on an extra connection, so it is never the only way to anything. A stuck door can be on the only way, because forcing it is the SRD's procedure for getting through.
-- The arrival cells, the entrance and every stair landing, are corridor cells outside every room.
-- No edge is written on the level's outer boundary (issue #670): every entry joins two cells on the grid.
-- The same settings and stream state give an identical document.
+- Every room that isn't hidden, and every stair, is reachable from the arrival cell through open edges and plain doors. Every piece that growth, the fallback, the stairs stage, and the last stage place is joined to the built part by an open edge or a plain door when it is placed, and never to a hidden room. A connecting passage has a plain door or an open edge at its start. Locked and secret doors stand only on loop connections, which join cells that were already connected, and on hidden rooms. So a locked door is never the only way to anything, and a secret door is the only way only to a hidden room. A stuck door can be on the only way, because forcing it is the SRD's procedure for getting through.
+- Every hidden room is reachable once secret doors count, because its one secret door joins it to a cell that the previous guarantee covers.
+- The arrival cells, the entrance and every stair landing, are corridor cells outside every room. The arrival cell is made corridor before any room exists, a room is only ever made from rock, and the stairs cell is an existing corridor cell or a rock cell that the stairs stage makes corridor.
+- No edge is written on the level's outer boundary (issue #670). An edge is written only between two cells on the grid: two cells of one room, consecutive cells of a corridor, or a site's cell and its front cell, which the procedure has checked is on the grid.
+- No keyed room has fewer than 4 cells.
+- The level has exactly `room_count` rooms, and the hidden room ids name every room that is hidden.
+- The same settings, arguments, and stream state give an identical result.
+
+**Numbering and output order.** The rooms that aren't hidden are numbered from 1 in order of walking distance from the arrival cell, through open edges and plain doors: a room's distance is the walk to its nearest cell. The hidden rooms take the numbers after them, in order of their own walking distance, which also crosses each hidden room's secret door. So a client that shows room numbers never gives a hidden room away through a gap in the numbers near the entrance. Within each group, a tie goes to the room whose first cell has the smaller `y`, then the smaller `x`. Room `n` is the `AreaSpec` with `id` `"room-{n}"` and `name` `"{n}"`, or `"{level}-{n}"` in a dungeon of more than one level, where `level` is the level's number. Its `cells` are sorted by `y`, then `x`, so its first cell, where the session puts a lair hoard, is the leftmost cell of its top row. Its other content fields keep their defaults. No two rooms share a cell. `LevelSpec.areas` lists the rooms in number order. `LevelSpec.edges` has one entry for each open edge and each door, keyed by `edge_key`, in ascending order of the key cell's `y`, then `x`, then side, with `north` before `west`. Walls have no entry. `LevelSpec.transitions` lists the up stairs first, then the down stairs. Every other `LevelSpec` field keeps its default.
+
+**`GeneratedLevel`.** A frozen model in `osrlib.crawl.generation`, which documents never serialize. It has three fields:
+
+- `level`: the `LevelSpec`.
+- `stairs_down`: the cell the stairs stage chose, as a `Position`. `generate_dungeon` puts the down stairs there. On a level you use alone, it is where you can put a way down of your own.
+- `hidden_room_ids`: the ids of the level's hidden rooms, in number order. It can be shorter than `hidden_rooms`.
 
 **`generate_level`.**
 
 ```python
-def generate_level(settings: LayoutSettings, *, stream: RngStream, number: int = 1) -> LevelSpec
+def generate_level(
+    settings: LayoutSettings,
+    *,
+    stream: RngStream,
+    number: int = 1,
+    arrival: Literal["edge", "anywhere"] = "edge",
+) -> GeneratedLevel
 ```
 
-It lays out one level, numbered `number`, with its `entrance` on the arrival cell and no transitions. It raises `ValueError` when `number` is below 1.
+It lays out one level, numbered `number`, with its `entrance` on the arrival cell and no transitions. Use `"edge"` for a level the party enters from town and `"anywhere"` for a level the party enters by stairs. It raises `ValueError` when `number` is below 1 or `arrival` is neither value.
+
+**`GeneratedDungeon`.** A frozen model with `dungeon`, the `DungeonSpec`, and `hidden_room_ids`, one tuple of hidden room ids for each level, top first.
 
 **`generate_dungeon`.**
 
@@ -332,10 +460,10 @@ def generate_dungeon(
     streams: Sequence[RngStream],
     top_level: int = 1,
     name: str = "",
-) -> DungeonSpec
+) -> GeneratedDungeon
 ```
 
-It lays out one level for each stream, numbered from `top_level` down, each from its own stream, so a level's layout never depends on another's draws. Level `top_level + i` lays out exactly as `generate_level(settings, stream=streams[i], number=top_level + i)` would, and then `generate_dungeon` changes three things. Only the top level keeps its `entrance`. Each level with a level below gets a `stairs_down` transition on its `D` cell, leading to the arrival cell of the level below, facing that landing's facing. Each level with a level above gets a `stairs_up` transition on its arrival cell, leading to the `D` cell of the level above, facing that landing's facing. With more than one level, each room's name takes its level as a prefix. The dungeon's `id` is `dungeon_id` and its `name` is `name`, and `levels` lists the levels top first. It raises `ValueError` when `dungeon_id` is empty, `streams` is empty, the same stream object appears in `streams` more than once, or `top_level` is below 1.
+It lays out one level for each stream, numbered from `top_level` down, each from its own stream, so a level's layout never depends on another's draws. Level `top_level + i` lays out exactly as `generate_level(settings, stream=streams[i], number=top_level + i, arrival=a)` would, where `a` is `"edge"` for the top level and `"anywhere"` for every level below it. Then `generate_dungeon` changes three things. Only the top level keeps its `entrance`. Each level with a level below gets one `stairs_down` transition on its `stairs_down` cell, leading to the arrival cell of the level below, facing that landing's facing. Each level with a level above gets a `stairs_up` transition on its arrival cell, leading to the `stairs_down` cell of the level above, facing that landing's facing. A landing's facing is its first side, in the order north, east, south, west, that has a connection. Every landing has one, because the arrival cell and the stairs cell are corridor cells. With more than one level, each room's name takes its level as a prefix. The dungeon's `id` is `dungeon_id`, its `name` is `name`, and `levels` lists the levels top first. Each level has one stair down in this version. It raises `ValueError` when `dungeon_id` is empty, `streams` is empty, the same stream object appears in `streams` more than once, or `top_level` is below 1.
 
 A dungeon whose top level isn't 1 validates and plays: `EnterDungeon` puts the party on the first level in `levels` that has an entrance, and the level's number selects its wandering table and its unguarded treasure, so a dungeon for higher-level characters can start on the deeper tables.
 
@@ -377,25 +505,28 @@ def stock_level(
     table: EncounterTable | None = None,
     contents_table: StockingTable | None = None,
     slide_landing: SlideLanding | None = None,
+    trap_examples: tuple[str, ...] | None = None,
 ) -> StockedLevel
 ```
 
-It stocks every area of any level, generated or hand-drawn, in `LevelSpec.areas` order. An area that already has an `encounter`, a `treasure`, a `trap`, or any `features` keeps them, draws nothing, and gets a row with `stocked=None`. For each other area it calls `stock_area(level.number, catalog=catalog, stream=stream, table=table, contents_table=contents_table)` and applies the result:
+It stocks every area of any valid level in `LevelSpec.areas` order, whether the generator drew it or you drew it by hand, in an editor, or with a model. A test stocks a level that the generator didn't make. An area that already has an `encounter`, a `treasure`, a `trap`, or any `features` keeps them, draws nothing, and gets a row with `stocked=None`. For each other area it calls `stock_area(level.number, catalog=catalog, stream=stream, table=table, contents_table=contents_table)` and applies the result:
 
 - A monster room gets the `encounter`. A monster room whose roll produced an NPC party gets nothing on the area, because a keyed encounter can't hold one, and the row contains the `npc_party` marker.
 - An empty room with treasure gets the unguarded `treasure`.
-- A trap room keeps its unguarded `treasure` when it rolled one and gets a room trap. After `stock_area`'s draws for that room, one draw, `randbelow(len(eligible))`, picks the example from the eligible list, the examples in SRD order with `slide` left out when `slide_landing` is `None`. Treasure traps are out of this version.
+- A trap room keeps its unguarded `treasure` when it rolled one and gets a room trap. After `stock_area`'s draws for that room, one draw, `randbelow(len(eligible))`, picks the example from the eligible list: the examples in SRD order whose ids are in `trap_examples` (all six when it is `None`), with `slide` left out when `slide_landing` is `None`. Treasure traps are out of this version.
 - A special room gets no content, and its row's `contents` is `"special"`, for the client to design.
 
-The new `LevelSpec` equals the old one except for those three fields of the stocked areas. Before its first draw it raises `ValueError` when the encounter table it would roll on (`table`, or the compiled table for `level.number`) lists a monster id that `catalog` lacks, the check `stock_area` makes, or when `slide_landing.level_number` isn't greater than `level.number`. It doesn't check the landing's cell against a level it can't see, and `validate_adventure` checks it once the levels are in an adventure.
+The new `LevelSpec` equals the old one except for those three fields of the stocked areas. Before its first draw it raises `ValueError` when the encounter table it would roll on (`table`, or the compiled table for `level.number`) lists a monster id that `catalog` lacks, the check `stock_area` makes, when `slide_landing.level_number` isn't greater than `level.number`, when `trap_examples` is empty or holds an id that isn't one of the six, or when the eligible list would be empty because `trap_examples` allows only the slide and there is no landing. The `trap_examples` limit exists for a client that wants to leave out an example: the gas is save or die for the whole party, which a client for new players may not want. It doesn't check the landing's cell against a level it can't see, and `validate_adventure` checks it once the levels are in an adventure.
 
 **Size presets.** `generate_adventure` takes a size, and each size is a private preset of `LayoutSettings` and a level count. Every field the table doesn't name keeps its default.
 
 | Size | Levels | Grid | Rooms per level | Rooms in all |
 | --- | --- | --- | --- | --- |
-| `small` | 1 | 31 by 31 | 13 | 13 |
-| `medium` | 3 | 31 by 31 | 11 | 33 |
-| `large` | 5 | 31 by 31 | 15 | 75 |
+| `small` | 1 | 30 by 30 | 13 | 13 |
+| `medium` | 2 | 32 by 32 | 17 | 34 |
+| `large` | 3 | 40 by 40 | 25 | 75 |
+
+Each preset gives the layout about 60 cells of grid per room, the density it is tuned for.
 
 **Streams.** `StreamName` in `core/rng.py`, where every stream name lives, gains `GENERATION_SETTING = "generation_setting"`, `GENERATION_LAYOUT = "generation_layout"`, and `GENERATION_STOCKING = "generation_stocking"`. No session draws from them. `generate_adventure` makes each stream with `RngStream.from_seed_material(seed, key)`. The setting's key is `"generation_setting"`. Level `n`'s layout key is `"generation_layout:{n}"`, and its stocking key is `"generation_stocking:{n}"`, with `n` the level's number. So a stocking setting never changes the map, one level's draws never change another level, and passing a setting draws nothing at all.
 
@@ -412,6 +543,8 @@ def generate_adventure(
     setting: str | None = None,
     dungeon_id: str = "dungeon",
     contents_table: StockingTable | None = None,
+    trap_examples: tuple[str, ...] | None = None,
+    lairs: bool = True,
 ) -> GeneratedAdventure
 ```
 
@@ -419,12 +552,25 @@ It runs the SRD's steps in this order:
 
 1. The setting: the row whose `id` is `setting`, or, when `setting` is `None`, the row for `randbelow(6) + 1` on the setting stream. It changes nothing mechanical in this version.
 2. The map: `generate_dungeon` with the size's preset, `dungeon_id`, `name` as the dungeon's name, `top_level`, and one layout stream for each level.
-3. The stock: `stock_level` on each level with `load_monsters()` as the catalog, that level's stocking stream, the compiled encounter table for its number, and `contents_table`. A level with a level below gets a `SlideLanding` from its `stairs_down` transition: that transition's `to_dungeon_id`, `to_level_number`, `to_position`, and `to_facing`, so a slide lands on the up stairs below.
+3. The stock, level by level, top first, with each level's draws on that level's stocking stream:
+    1. The lair, when `lairs` is true. The lair is the room farthest from the level's arrival cell that isn't hidden, which is the highest-numbered room that isn't hidden. The eligible rows are the rows of the compiled encounter table for the level's number that have a monster entry, where `plan_treasure_ref(template.treasure)` gives lair treasure for every monster id the entry lists. Every compiled table has such rows, and a test checks that. One draw, `randbelow(len(eligible))`, picks the row. The count follows as `stock_area` rolls it (the row's `count_fixed`, or its `count_dice` rolled, and at least 1), then `select_encounter_individuals` picks the individuals. The room gets `KeyedEncounter(monsters=..., hoard=True, in_lair=True)`. The SRD's room dice alone leave a level without a room that reads as its goal, so the lair is osrlib's choice and goes in `docs/adaptations.md`.
+    2. The rooms: `stock_level` with `load_monsters()` as the catalog, the compiled encounter table for the level's number, `contents_table`, and `trap_examples`. It leaves the lair alone, because the lair already has an encounter. A level with a level below gets a `SlideLanding` from its `stairs_down` transition: that transition's `to_dungeon_id`, `to_level_number`, `to_position`, and `to_facing`, so a slide lands on the up stairs below.
+    3. The hidden rooms' treasure. A hidden room always contains treasure. Each hidden room that has no `treasure` and no encounter with `hoard=True` gets `treasure=AreaTreasureSpec(unguarded=True)`, so the session rolls the SRD's unguarded treasure for the level when the party first enters. This step draws nothing. The SRD says nothing about treasure in hidden rooms, so this is osrlib's choice and goes in `docs/adaptations.md`.
 4. The NPC parties: for each row with an `npc_party`, in level order then row order, a `TriggerSpec` with `id` `"npc-party-{level}-{area_id}"`, `when=AreaEnteredPattern(dungeon_id=dungeon_id, level_number=level, area_id=area_id)`, and one consequence, `SpawnNpcParty(party_kind=kind, count_fixed=count, distance_feet=feet)`. Here `feet` is 10 times one less than the longer side of the bounding box of the area's cells, the far side of the room. The trigger keeps the defaults: no conditions, no chance, no narrative, and not `repeatable`, so it fires on the party's first entry. The session plays triggers only when an `Interpreter` is registered, so a client that wants the NPC parties registers one.
-5. The adventure: `Adventure(name=name, town=town, party=PartySpec(min_level=top_level, max_level=<the bottom level's number>), dungeons=(dungeon,), triggers=...)`, with every other field at its default. The party range follows the SRD's "Normally, 1 HD monsters live in the 1st level of a dungeon, 2 HD monsters in the 2nd level, and so on." The `description`, `hooks`, area descriptions, and `guidance` stay empty, because osrlib writes no prose. The adventure has no quests and no triggers other than the NPC party spawns.
+5. The adventure: `Adventure(name=name, town=town, party=PartySpec(min_level=top_level, max_level=<the bottom level's number>), dungeons=(dungeon,), triggers=...)`, with every other field at its default. The party range is the top and bottom level numbers, because the SRD matches a monster's Hit Dice to the dungeon level ("Normally, 1 HD monsters live in the 1st level of a dungeon, 2 HD monsters in the 2nd level, and so on."), so a party of level-1 characters belongs on level 1. The `description`, `hooks`, area descriptions, and `guidance` stay empty, because osrlib writes no prose. The adventure has no quests and no triggers other than the NPC party spawns.
 6. The check: `validate_adventure(adventure, load_monsters(), load_equipment())`. A generated adventure that fails it, or that validates and then makes a session raise, is a crash.
 
-It returns `GeneratedAdventure`, a frozen model with `adventure`, `setting` (the `DungeonSettingRow`), and `levels` (one `StockedLevel` per level, top first, whose `level` is the adventure's level). Before any draw it raises `ValueError` when `seed` is outside 0 to `2**128 - 1`, `size` isn't one of the three, `top_level` is below 1, `setting` is neither `None` nor a setting id, `dungeon_id` is empty, or `town.travel_turns` names a dungeon other than `dungeon_id`.
+It returns `GeneratedAdventure`, a frozen model with these fields. The last three have one entry for each level, top first.
+
+- `adventure`: the validated `Adventure`.
+- `setting`: the `DungeonSettingRow`.
+- `levels`: the `StockedLevel` for each level, whose `level` is the adventure's level.
+- `hidden_room_ids`: the ids of each level's hidden rooms, as `GeneratedDungeon` reports them. A level can have fewer hidden rooms than its preset asks for, and this field gives the actual ones.
+- `lair_room_ids`: the id of each level's lair, or `None` for every level when `lairs` is false.
+
+Before any draw it raises `ValueError` when `seed` is outside 0 to `2**128 - 1`, `size` isn't one of the three, `top_level` is below 1, `setting` is neither `None` nor a setting id, `dungeon_id` is empty, `town.travel_turns` names a dungeon other than `dungeon_id`, or `trap_examples` is empty, holds an id that isn't one of the six, or allows only the slide, which the bottom level can't hold.
+
+**Out of this version.** The generator makes no quests, no treasure traps, and one stair down per level, and the dungeon setting changes nothing mechanical. Issue #688 lists the ideas deferred from this version, each of which can be added without a breaking change.
 
 ## Extension points
 
@@ -510,7 +656,7 @@ The crawl framework implements the dungeon adventuring procedures:
 - Evasion and pursuit: evasion only before combat begins, speed comparison, pursuit in rounds at running speed, dropped-treasure and food distractions (3-in-6 for intelligent monsters), running exhaustion after 30 rounds (−2 to attacks, damage, and AC until rested 3 turns)
 - Battle state machine wrapping kernel combat: declared spells tracked for disruption, a cast or scroll-read declaration judged again in the magic phase before it resolves, a member who closes and attacks in the same round, a fighting withdrawal or retreat that moves the formation when every declarer makes it and otherwise moves back only the member who makes it, monster groups that close on the nearest member they can see and strike only the members within their reach, morale checks, fleeing and pursuit outcomes, and victory or a total party kill (TPK)
 - XP awarded at adventure end per RAW (survive and return to safety), with an immediate-award `Ruleset` adaptation for continuous CRPG play
-- Procedural dungeon generation as an authoring tool: the SRD's "Designing a Dungeon" steps, with osrlib's layout for the mapping step, the stocking tables for each room, and the example room traps for trap rooms (see procedural dungeon generation)
+- Procedural dungeon generation as an authoring tool: the SRD's "Designing a Dungeon" steps, with osrlib's layout for the mapping step, the stocking tables for each room, the example room traps for trap rooms, and osrlib's lair and hidden-room treasure (see procedural dungeon generation)
 
 Out of scope for 1.0 (tracked for later): wilderness and sea adventuring, strongholds and domain play, hirelings/retainers as full NPCs, magical research, Advanced Fantasy content. Generated quests stay out of scope with the authored layer's other exclusions.
 
@@ -557,7 +703,11 @@ Flags are read at resolution time, so a `Ruleset` is fixed for the life of a ses
 - **Data validation**: generated SRD data validates against models; count and spot-check assertions guard the compiler.
 - **Table fidelity tests**: attack matrix, saves, turning, thief skills, and progression tables asserted against the SRD values directly.
 - **Example game as integration test**: the `examples/` TUI crawler doubles as an end-to-end smoke test.
-- **Generator properties**: each guarantee of procedural dungeon generation is a property test over seeds, capped at a few hundred cases in all: each value of each setting once, plus the combinations that plausibly interact, never the full product. A test checks a refused call by comparing each stream's exported state before and after. A smoke test starts a session on generated adventures and walks them (enter, move, open and force doors, take stairs) without an exception. No golden file checks a generated dungeon, because output may change between versions.
+- **Generator properties**: each guarantee of procedural dungeon generation is a property test over seeds, capped at a few hundred cases in all: each value of each setting once, plus the combinations that plausibly interact, never the full product. A test checks a refused call by comparing each stream's exported state before and after. A smoke test starts a session on generated adventures and walks them (enter, move, open and force doors, take stairs) without an exception. A test stocks a level that the generator didn't make. No golden file checks a generated dungeon, because output may change between versions.
+- **Layout quality floors**: a small set of tests lays out a level with `generate_level` and the `"edge"` arrival for each of a fixed list of 20 seeds at each of the three preset sizes and checks three measures against floors, so a change that turns the layout back into a chain or a grid fails. The floors guard against regression and aren't targets: each sits well below what the layout achieves, and a change that lowers a measure but stays above its floor passes. The measures count every room as one node and every corridor cell as one node, joined by each open edge or door between two different nodes.
+    - The share of rooms with two or more exits, over all the levels at a size, is at least 60 percent. The layout achieves about 78 percent.
+    - The median number of independent loops (joins minus nodes plus one) is at least 2, 3, and 5 at the small, medium, and large sizes. The layout achieves 4, 5, and 9.
+    - The median walk from the arrival cell to the stairs-down cell, through open edges and plain doors, is at least 25, 30, and 38 cells at the three sizes. The layout achieves 39, 46, and 58.
 
 ## Licensing
 
@@ -611,8 +761,8 @@ Phases 10 to 15 deliver authored gates, triggers, and quests (see that section).
 
 **Phase 18: procedural dungeon generation.** The three layers of procedural dungeon generation, built in three chunks. Geometry and stocking share no code and can be built in parallel. Adventure depends on both. Each chunk's pull request includes its tests, its API reference pages, and a changelog bullet, and everything is additive within the current `schema_version`.
 
-- **Geometry**: `osrlib.crawl.generation` with `LayoutSettings`, `generate_level`, and `generate_dungeon`; the property tests for the geometry guarantees and the refused-call checks; and the `docs/adaptations.md` entry for the layout algorithm and the door odds.
-- **Stocking**: `osrlib.core.dungeon_design` with `DungeonSettingRow`, `RoomTrapExample`, and `DungeonDesignTables`; the compiler module, its overrides, `dungeon_design.json`, and `load_dungeon_design_tables`; the `table` argument of `roll_room_contents` and the `contents_table` argument of `stock_area`; `SlideLanding`, `StockedRoom`, `StockedLevel`, and `stock_level`, with tests on hand-drawn levels; and the `docs/adaptations.md` entries for the room trap examples.
-- **Adventure**: the three `StreamName` members, the size presets, `GeneratedAdventure`, and `generate_adventure`; the session smoke test over generated adventures; and the guide page under `docs/guides/` for the three layers, with the README's module table.
+- **Geometry**: `osrlib.crawl.generation` with `LayoutSettings`, `GeneratedLevel`, `GeneratedDungeon`, `generate_level`, and `generate_dungeon`; the property tests for the geometry guarantees, the refused-call checks, and the layout quality floors; and the `docs/adaptations.md` entries for the layout, the door odds, and the hidden rooms.
+- **Stocking**: `osrlib.core.dungeon_design` with `DungeonSettingRow`, `RoomTrapExample`, and `DungeonDesignTables`; the compiler module, its overrides, `dungeon_design.json`, and `load_dungeon_design_tables`; the `table` argument of `roll_room_contents` and the `contents_table` argument of `stock_area`; `SlideLanding`, `StockedRoom`, `StockedLevel`, and `stock_level` with its `trap_examples` limit, with tests on hand-drawn levels; and the `docs/adaptations.md` entries for the room trap examples.
+- **Adventure**: the three `StreamName` members, the size presets, `GeneratedAdventure`, and `generate_adventure` with the lair on each level and the treasure in hidden rooms; the session smoke test over generated adventures; the `docs/adaptations.md` entries for the lair and the hidden-room treasure; and the guide page under `docs/guides/` for the three layers, with the README's module table.
 
-Milestone: a client generates a small, a medium, and a large adventure from seeds, each validates, and a session walks each one from the entrance through doors and down every stair without an exception. Generating the same arguments twice gives identical documents, a refused call moves no stream, and `stock_level` stocks a hand-drawn level's empty rooms and leaves its authored ones alone.
+Milestone: a client generates a small, a medium, and a large adventure from seeds, each validates, and a session walks each one from the entrance through doors and down every stair without an exception. Each level has its lair, every hidden room holds treasure, and the layout quality floors pass. Generating the same arguments twice gives identical documents, a refused call moves no stream, and `stock_level` stocks a hand-drawn level's empty rooms and leaves its authored ones alone.
