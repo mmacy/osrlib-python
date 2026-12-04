@@ -23,6 +23,9 @@ The table below lists every key, the constant for it, and what it governs.
 | `"exploration"` | [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] | Exploration: forcing doors, listening, searching, traps, tinder, and thief skill checks outside a battle. |
 | `"monster_action"` | [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM] | Monster action policy during battle: which action a monster group takes each round, which target it picks, and which attack routine a monster uses when it has a free choice. |
 | `"adjudication"` | [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] | The referee's ad-hoc adjudication rolls: freeform dice commanded through the seeded session. |
+| `"generation_setting"` | [`StreamName.GENERATION_SETTING`][osrlib.core.rng.StreamName.GENERATION_SETTING] | Dungeon generation: the dungeon setting d6, when you pass no setting. |
+| `"generation_layout"` | [`StreamName.GENERATION_LAYOUT`][osrlib.core.rng.StreamName.GENERATION_LAYOUT] | Dungeon generation: each level's layout, on a stream of its own. |
+| `"generation_stocking"` | [`StreamName.GENERATION_STOCKING`][osrlib.core.rng.StreamName.GENERATION_STOCKING] | Dungeon generation: each level's lair and room contents, on a stream of its own. |
 
 ## Character streams
 
@@ -65,6 +68,16 @@ The [`EXPLORATION_STREAM`][osrlib.crawl.session.EXPLORATION_STREAM] (key `"explo
 The [`MONSTER_ACTION_STREAM`][osrlib.crawl.session.MONSTER_ACTION_STREAM] (key `"monster_action"`) covers the action policy that drives monster groups during battle: which action a group takes on its turn, which target it selects, and which attack routine a monster uses when its stat block offers a free choice. A monster with only one routine to choose from makes no draw for it. Because the policy has a separate stream, swapping in a different monster action policy never shifts the combat stream's attack and damage rolls.
 
 The [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM] (key `"adjudication"`) covers the referee's ad-hoc rolls for freeform adjudication: dice commanded through the seeded session to resolve a chance outcome the content model can't express, like whether a frayed rope holds. Because these rolls have a separate stream, an ad-hoc referee roll never changes the draws of any other stream. The outcomes of encounters, combat, and exploration stay the same under replay, however many adjudication rolls the referee makes in between them.
+
+## Generation streams
+
+[`generate_adventure`][osrlib.crawl.generation.generate_adventure] draws from three streams of its own, and no session draws from them, so they have no `*_STREAM` constant. It doesn't use an `RngStreams` container. It makes each stream with [`RngStream.from_seed_material`][osrlib.core.rng.RngStream.from_seed_material] from the seed you pass and a key:
+
+- `"generation_setting"` rolls the dungeon setting d6. When you pass a setting, nothing draws from it.
+- `"generation_layout:{n}"` lays out level `n`, where `n` is the level's number, such as `"generation_layout:2"`.
+- `"generation_stocking:{n}"` stocks level `n`: its lair first, then its rooms.
+
+Each level has its own layout stream and its own stocking stream, so a stocking argument never changes the map, and one level's draws never change another level. The same arguments give the same adventure within one osrlib version, but a later version can generate a different adventure from the same seed.
 
 ## Stream independence in practice
 

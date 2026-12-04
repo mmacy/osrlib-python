@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A battle declaration's `ammunition_id` also accepts the catalog id of plain ammunition the member carries, such as `"silver_tipped_arrow"`, so a member can choose which arrows to shoot ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 - [`AttackContext.ammunition`][osrlib.core.combat.AttackContext.ammunition] also accepts a plain ammunition `ItemInstance`, such as a silver tipped arrow, which 2.20.0 refused when it built the context ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 - [`stock_level`][osrlib.crawl.stocking.stock_level] fills every empty room of a level, hand-drawn or generated, from the B/X stocking tables, and gives each trap room one of the SRD's example room traps, which [`load_dungeon_design_tables`][osrlib.data.load_dungeon_design_tables] returns with the dungeon setting table. [`roll_room_contents`][osrlib.core.treasure.roll_room_contents] and [`stock_area`][osrlib.crawl.stocking.stock_area] take a room-contents table of your own ([#689](https://github.com/mmacy/osrlib-python/pull/689)).
+- [`generate_adventure`][osrlib.crawl.generation.generate_adventure] returns a validated, playable adventure from a name, a town, a seed, and a size, with a lair on each level, every room stocked, and treasure in every hidden room ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
 
 ### Changed
 

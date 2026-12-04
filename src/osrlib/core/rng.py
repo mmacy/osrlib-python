@@ -94,7 +94,7 @@ _SEED_BOUND = 1 << 128
 
 
 class StreamName(_StrEnum):
-    """Every stream name a running session draws from.
+    """Every stream name osrlib draws from, in a running session or while it generates a dungeon.
 
     Each member is a string, so [`RngStreams.get`][osrlib.core.rng.RngStreams.get] returns the same
     stream for `StreamName.COMBAT` and `"combat"`, and a save file uses the same key for both. Draw
@@ -104,7 +104,8 @@ class StreamName(_StrEnum):
 
     Each `*_STREAM` constant in the library, like
     [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM], is one of these members, and each member's
-    docstring gives its constant. The member docstrings and
+    docstring gives its constant. The three `GENERATION_*` members have no constant, because no
+    session draws from them. The member docstrings and
     [the RNG streams reference](https://mmacy.github.io/osrlib-python/reference/rng-streams/) describe
     what each stream covers.
 
@@ -174,6 +175,20 @@ class StreamName(_StrEnum):
     ADJUDICATION = "adjudication"
     """The referee's freeform dice rolls, separate from the streams rules functions draw from. Its constant is
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM]."""
+
+    GENERATION_SETTING = "generation_setting"
+    """The dungeon setting d6 that [`generate_adventure`][osrlib.crawl.generation.generate_adventure] rolls
+    when you pass it no setting. The stream's key is this name alone."""
+
+    GENERATION_LAYOUT = "generation_layout"
+    """The layout of each level that [`generate_adventure`][osrlib.crawl.generation.generate_adventure]
+    generates. Level `n` draws from its own stream, whose key is this name, a colon, and `n`, such as
+    `"generation_layout:2"`."""
+
+    GENERATION_STOCKING = "generation_stocking"
+    """The stocking of each level that [`generate_adventure`][osrlib.crawl.generation.generate_adventure]
+    generates: its lair, then its rooms. Level `n` draws from its own stream, whose key is this name, a
+    colon, and `n`, such as `"generation_stocking:2"`."""
 
 
 def derive_init_pair(master_seed: int, key: str) -> tuple[int, int]:
