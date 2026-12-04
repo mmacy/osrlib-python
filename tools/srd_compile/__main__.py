@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from osrlib.core.abilities import AbilityTables
 from osrlib.core.classes import ClassCatalog
+from osrlib.core.dungeon_design import DungeonDesignTables
 from osrlib.core.items import EquipmentCatalog, MagicItemCatalog
 from osrlib.core.monsters import MonsterCatalog
 from osrlib.core.spells import SpellCatalog
@@ -32,6 +33,7 @@ from . import (
     abilities,
     classes,
     combat_tables,
+    dungeon_design,
     encounter_tables,
     equipment,
     languages,
@@ -134,6 +136,14 @@ def main() -> None:
         "magic_items.json",
         MagicItemCatalog.model_validate(magic_items_data),
         magic_items.source_pages(srd_dir),
+    )
+
+    dungeon_design_data = dungeon_design.compile_dungeon_design(srd_dir, load_overrides("dungeon_design.json"))
+    _write(
+        out_dir,
+        "dungeon_design.json",
+        DungeonDesignTables.model_validate(dungeon_design_data),
+        (dungeon_design.SOURCE_PAGE,),
     )
 
 

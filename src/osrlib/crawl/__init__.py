@@ -24,7 +24,7 @@ The crawl framework has these modules:
   is trying to accomplish. [`osrlib.crawl.narrative`][osrlib.crawl.narrative] is the text you
   attach to any of them.
 - [`osrlib.crawl.stocking`][osrlib.crawl.stocking]: roll a room's monsters and treasure from the
-  B/X tables instead of choosing them by hand.
+  B/X tables instead of choosing them by hand, or fill every empty room of a level, traps included.
 - [`osrlib.crawl.content_pack`][osrlib.crawl.content_pack]: move finished room contents from one
   adventure to another, without the map.
 - [`osrlib.crawl.session`][osrlib.crawl.session]: start a game from a party and an adventure, and

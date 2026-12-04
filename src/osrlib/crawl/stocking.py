@@ -1,4 +1,4 @@
-"""Roll what one keyed room contains, from the B/X stocking tables.
+"""Roll what a keyed room, or every empty room of a level, contains, from the B/X stocking tables.
 
 B/X fills an unkeyed dungeon room with dice: the referee rolls a d6 for whether the room has a
 monster, a trap, something special, or nothing, and a second d6 for whether it has treasure. This module runs that
@@ -7,8 +7,15 @@ session, and it returns content for you to place, not game state.
 
 The members, in the order you use them:
 
+- [`stock_level`][osrlib.crawl.stocking.stock_level] takes a whole
+  [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec], fills every area that has no content yet, and puts
+  one of the SRD's example room traps in each trap room. It returns a
+  [`StockedLevel`][osrlib.crawl.stocking.StockedLevel]: the stocked level and a
+  [`StockedRoom`][osrlib.crawl.stocking.StockedRoom] row for each area. A slide trap needs a
+  [`SlideLanding`][osrlib.crawl.stocking.SlideLanding] on a deeper level, which you pass.
 - [`stock_area`][osrlib.crawl.stocking.stock_area] takes a dungeon level number, a monster catalog,
-  and an [`RngStream`][osrlib.core.rng.RngStream], and rolls one room.
+  and an [`RngStream`][osrlib.core.rng.RngStream], and rolls one room. `stock_level` calls it for
+  each room it fills.
 - [`StockedArea`][osrlib.crawl.stocking.StockedArea] is what it returns. Its `contents` field gives
   the kind of room. At most one of its `encounter`, `npc_party`, and `treasure` is set. Copy an
   `encounter` (a [`KeyedEncounter`][osrlib.crawl.dungeon.KeyedEncounter]) or a `treasure` (an
@@ -19,7 +26,8 @@ The members, in the order you use them:
 
 The tables come from the compiled data: the room-contents table is
 [`StockingTable`][osrlib.core.treasure.StockingTable], and the encounter tables come from
-[`load_encounter_tables`][osrlib.data.load_encounter_tables].
+[`load_encounter_tables`][osrlib.data.load_encounter_tables]. Both functions take a table of your
+own in place of either one.
 
 Every draw comes from the stream you pass, in a fixed order, so the same stream state and the same
 level give the same room every time. The order is the one the session uses for a wandering
@@ -32,14 +40,20 @@ encounter, so stocking a monster room gives exactly what a wandering encounter o
 3. Then, for a row whose monster depends on a die roll, like a hydra whose number of heads is
    rolled, one roll that picks the monster for the whole group. For a row that lists several
    monsters, one pick for each individual, each monster equally likely.
+4. With `stock_level`, on a trap room, one more draw that picks the example room trap.
+
+`stock_level` rolls the rooms one after another in the order of the level's areas, on the same
+stream, and an area it leaves alone draws nothing.
 
 `stock_area` groups a monster room's individuals into [`KeyedMonster`][osrlib.crawl.dungeon.KeyedMonster]
 lines with fixed counts, the way a printed adventure gives concrete numbers that you can review and
 edit. An empty or trap room with treasure gets an `AreaTreasureSpec` for unguarded treasure.
 A monster room's treasure is the encounter's `hoard` flag instead. A trap or a special room gets no
 model, because B/X describes those with example lists for the referee rather than with tables, and
-an NPC party gets only its kind and size. You design the traps, the specials, and the NPC parties
-yourself.
+an NPC party gets only its kind and size. With `stock_area` alone, you design the traps, the
+specials, and the NPC parties yourself. `stock_level` designs the traps for you from the SRD's example
+room traps, which [`load_dungeon_design_tables`][osrlib.data.load_dungeon_design_tables] returns, and
+leaves you the specials and the NPC parties.
 
 Typical usage:
 
@@ -66,21 +80,37 @@ print([(line.template_id, line.count_fixed) for line in areas[0].encounter.monst
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from osrlib.core.dice import roll
+from osrlib.core.dungeon_design import RoomTrapExample
 from osrlib.core.frozen import _Model
 from osrlib.core.monsters import MonsterCatalog
 from osrlib.core.rng import RngStream
 from osrlib.core.tables import EncounterTable, select_encounter_individuals
-from osrlib.core.treasure import roll_room_contents
-from osrlib.crawl.dungeon import AreaTreasureSpec, KeyedEncounter, KeyedMonster
-from osrlib.data import load_encounter_tables
+from osrlib.core.treasure import StockingTable, roll_room_contents
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    AreaTreasureSpec,
+    Direction,
+    KeyedEncounter,
+    KeyedMonster,
+    LevelSpec,
+    Position,
+    TransitionSpec,
+    TrapEffect,
+    TrapSpec,
+)
+from osrlib.data import load_dungeon_design_tables, load_encounter_tables
 
 __all__ = [
+    "SlideLanding",
     "StockedArea",
+    "StockedLevel",
     "StockedNpcParty",
+    "StockedRoom",
     "stock_area",
+    "stock_level",
 ]
 
 
@@ -165,6 +195,7 @@ def stock_area(
     catalog: MonsterCatalog,
     stream: RngStream,
     table: EncounterTable | None = None,
+    contents_table: StockingTable | None = None,
 ) -> StockedArea:
     """Roll one keyed room's contents from the B/X stocking tables.
 
@@ -201,6 +232,10 @@ def stock_area(
             wandering check rolls on that table too, so passing it stocks the room with the monsters
             you chose for the level. `None`, the default, uses
             [`load_encounter_tables`][osrlib.data.load_encounter_tables] for the level.
+        contents_table: A room-contents table to roll the first d6 on in place of the SRD's, such as
+            one with more monster rooms. It's a [`StockingTable`][osrlib.core.treasure.StockingTable], and
+            [`roll_room_contents`][osrlib.core.treasure.roll_room_contents] rolls on it. The draws and
+            their order are the same with either table. `None`, the default, uses the SRD's table.
 
     Returns:
         What the room contains. See [`StockedArea`][osrlib.crawl.stocking.StockedArea].
@@ -230,13 +265,8 @@ def stock_area(
     if level_number < 1:
         raise ValueError(f"dungeon levels are 1-based, got {level_number}")
     resolved_table = table if table is not None else load_encounter_tables().for_level(level_number)
-    # Look up every monster the table can give before the first draw, the way session.spawn
-    # would, so a refused call costs no draws and a stocked encounter has only real monsters.
-    for row in resolved_table.rows:
-        if row.entry.kind == "monster":
-            for template_id in row.entry.monster_ids:
-                catalog.get(template_id)
-    result = roll_room_contents(stream)
+    _check_table_monsters(resolved_table, catalog)
+    result = roll_room_contents(stream, table=contents_table)
     contents = result.row.contents
     treasure_present = result.treasure_present
     if contents == "monster":
@@ -246,6 +276,18 @@ def stock_area(
     # has an encounter: the referee designs the special and the trap.
     treasure = AreaTreasureSpec(unguarded=True) if treasure_present and contents in ("empty", "trap") else None
     return StockedArea(contents=contents, treasure_present=treasure_present, treasure=treasure)
+
+
+def _check_table_monsters(table: EncounterTable, catalog: MonsterCatalog) -> None:
+    """Look up every monster the table can give, before the first draw.
+
+    It's the lookup `session.spawn` makes, so a refused call costs no draws and a stocked encounter has only real
+    monsters. `MonsterCatalog.get` raises `ValueError` for a missing id.
+    """
+    for row in table.rows:
+        if row.entry.kind == "monster":
+            for template_id in row.entry.monster_ids:
+                catalog.get(template_id)
 
 
 def _stock_monster_room(table: EncounterTable, stream: RngStream, treasure_present: bool) -> StockedArea:
@@ -284,3 +326,308 @@ def _group_monsters(template_ids: list[str]) -> tuple[KeyedMonster, ...]:
     for template_id in template_ids:
         counts[template_id] = counts.get(template_id, 0) + 1
     return tuple(KeyedMonster(template_id=template_id, count_fixed=count) for template_id, count in counts.items())
+
+
+class SlideLanding(_Model):
+    """Where a slide trap drops the party: a cell on a level below the one you stock.
+
+    The SRD's slide trap opens "beneath characters' feet, sending them to a lower level", so it needs
+    a landing that only you know, because [`stock_level`][osrlib.crawl.stocking.stock_level] sees one
+    level at a time. Pass one as `stock_level`'s `slide_landing`, and a trap room can get the slide.
+    Without one, `stock_level` never places a slide.
+
+    A good landing is the arrival cell of the stairs that lead up from the level below, so the party
+    lands where a way back up stands. `stock_level` can't see the level below, so it doesn't check the
+    cell. [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] checks it once the levels
+    are in an adventure.
+
+    The model is frozen.
+
+    Attributes:
+        dungeon_id: The dungeon the party lands in.
+        level_number: The level the party lands on.
+        position: The cell the party lands on.
+        facing: The direction the party faces on landing.
+
+    Raises:
+        pydantic.ValidationError: If `dungeon_id` is empty or `level_number` is below 1.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import Direction
+        from osrlib.crawl.stocking import SlideLanding
+
+        landing = SlideLanding(dungeon_id="crypt", level_number=2, position=(4, 7), facing=Direction.NORTH)
+        print(landing.level_number, landing.position)
+        # 2 (4, 7)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    dungeon_id: str = Field(min_length=1)
+    """The id of the dungeon the party lands in, usually the dungeon of the level you stock."""
+    level_number: int = Field(ge=1)
+    """The number of the level the party lands on. It has to be greater than the stocked level's number,
+    because the slide sends the party down, and `stock_level` raises `ValueError` otherwise."""
+    position: Position
+    """The cell the party lands on, on the landing level's grid."""
+    facing: Direction
+    """The direction the party faces on landing."""
+
+
+class StockedRoom(_Model):
+    """What [`stock_level`][osrlib.crawl.stocking.stock_level] did with one area of the level.
+
+    [`StockedLevel.rooms`][osrlib.crawl.stocking.StockedLevel.rooms] has one for each area, in the
+    order of the level's `areas`. Read it to find what the dice gave that the level itself can't
+    contain: an NPC party in `stocked.npc_party`, a special room to design in `stocked.contents`,
+    and which example trap a trap room got in `trap_example`.
+
+    The model is frozen.
+
+    Attributes:
+        area_id: The id of the area this row is about.
+        stocked: What the dice gave the area, or `None` for an area that `stock_level` left alone.
+        trap_example: The example trap a trap room got.
+
+    Raises:
+        ValueError: If `trap_example` is set on a row whose `stocked.contents` isn't `"trap"`, or isn't set on one
+            whose contents are.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    area_id: str
+    """The [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec.id] of the area this row is about."""
+    stocked: StockedArea | None = None
+    """What [`stock_area`][osrlib.crawl.stocking.stock_area] rolled for the area, or `None` when the area
+    already had an encounter, treasure, a trap, or features, so `stock_level` left it alone and rolled
+    nothing for it. Its `contents` says what kind of room it is. Its `npc_party`, on a monster room, is a
+    party that the level doesn't contain, because a keyed encounter can't. To put the party in play, execute
+    [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] from a trigger on the area, or from your own
+    code. A special room gets nothing on the level, and you design it."""
+    trap_example: str | None = None
+    """The [`RoomTrapExample.id`][osrlib.core.dungeon_design.RoomTrapExample.id] of the trap a trap room
+    got, such as `"pit"`, and `None` on every other row. Look the example up with
+    [`DungeonDesignTables.room_trap`][osrlib.core.dungeon_design.DungeonDesignTables.room_trap] to
+    describe the trap, such as the mist, which harms no one and so has nothing to show in its effect."""
+
+    @model_validator(mode="after")
+    def _trap_example_exactly_on_trap_rooms(self) -> StockedRoom:
+        is_trap_room = self.stocked is not None and self.stocked.contents == "trap"
+        if is_trap_room != (self.trap_example is not None):
+            raise ValueError("a stocked room names a trap example exactly when its contents are 'trap'")
+        return self
+
+
+class StockedLevel(_Model):
+    """A level that [`stock_level`][osrlib.crawl.stocking.stock_level] stocked, with a row for each area.
+
+    Put `level` in your [`DungeonSpec`][osrlib.crawl.dungeon.DungeonSpec] in place of the level you
+    passed, and read `rooms` for what the dice gave each area.
+
+    The model is frozen.
+
+    Attributes:
+        level: The stocked level.
+        rooms: One row for each area, in the order of the level's areas.
+
+    Raises:
+        ValueError: If the rows' area ids aren't the level's area ids in order.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    level: LevelSpec
+    """The stocked [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec]. It equals the level you passed except
+    for the `encounter`, `treasure`, and `trap` of the areas that `stock_level` stocked."""
+    rooms: tuple[StockedRoom, ...]
+    """One [`StockedRoom`][osrlib.crawl.stocking.StockedRoom] for each area, in the order of `level.areas`,
+    so `rooms[i]` is about `level.areas[i]`."""
+
+    @model_validator(mode="after")
+    def _rows_line_up_with_areas(self) -> StockedLevel:
+        if [room.area_id for room in self.rooms] != [area.id for area in self.level.areas]:
+            raise ValueError("a stocked level has one row for each area, in the order of the level's areas")
+        return self
+
+
+def stock_level(
+    level: LevelSpec,
+    *,
+    catalog: MonsterCatalog,
+    stream: RngStream,
+    table: EncounterTable | None = None,
+    contents_table: StockingTable | None = None,
+    slide_landing: SlideLanding | None = None,
+    trap_examples: tuple[str, ...] | None = None,
+) -> StockedLevel:
+    """Stock every empty area of a level from the B/X stocking tables.
+
+    Call it on a level whose rooms you have drawn but not filled, whether you drew it by hand, in an
+    editor, or with a generator. It runs [`stock_area`][osrlib.crawl.stocking.stock_area] for each
+    area in the order of the level's `areas` and puts the result on the area:
+
+    - A monster room gets the `encounter`. When the encounter roll gave an NPC party, the area gets
+      nothing, because a keyed encounter can't contain one, and the area's row reports the party.
+    - An empty room that rolled treasure gets the unguarded `treasure`.
+    - A trap room keeps any unguarded `treasure` it rolled and gets a room `trap`: one of the SRD's
+      example room traps, picked with one more draw. The trap springs when the party enters, on the
+      SRD's 2-in-6, and springs once.
+    - A special room gets nothing, and you design it.
+
+    An area that already has an `encounter`, a `treasure`, a `trap`, or any `features` keeps them and
+    draws nothing, so you can key the rooms that matter by hand and let the dice fill the rest. The
+    area's `name` and `description` don't count as content.
+
+    A trap room's example is picked by `stream.randbelow(len(eligible))`, after the room's
+    `stock_area` draws. The eligible examples are the SRD's six in its order (falling block, gas,
+    mist, pit, scything blade, slide), kept to the ids in `trap_examples`, and without the slide when
+    you pass no `slide_landing`. The trap uses the example's effect fields, and the slide's effect is
+    a `"chute"` [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec] on the area's first cell,
+    which drops the party on the landing.
+
+    Every draw comes from `stream`, so the same level, arguments, and stream state give the same
+    result. The function reads no session. Check the finished adventure with
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure], which also checks a slide's
+    landing.
+
+    Args:
+        level: The level to stock. Its `number` selects the compiled encounter table when you pass no
+            `table`.
+        catalog: The monster catalog to look up each monster id in, as for `stock_area`. Pass
+            [`load_monsters`][osrlib.data.load_monsters]`()` when the adventure bundles no monsters.
+        stream: The [`RngStream`][osrlib.core.rng.RngStream] that every draw advances.
+        table: An encounter table to roll on in place of the compiled table for the level, such as the
+            level's [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table]. `None`, the
+            default, uses the compiled table for `level.number`.
+        contents_table: A room-contents table to roll on in place of the SRD's, as a
+            [`StockingTable`][osrlib.core.treasure.StockingTable]. `None`, the default, uses the SRD's.
+        slide_landing: Where a slide trap drops the party, as a
+            [`SlideLanding`][osrlib.crawl.stocking.SlideLanding] on a deeper level. `None`, the default,
+            leaves the slide out of the eligible examples, which suits the bottom level of a dungeon.
+        trap_examples: The ids of the example room traps a trap room can get, from
+            [`RoomTrapExample.id`][osrlib.core.dungeon_design.RoomTrapExample.id]. Leave out an example
+            you don't want, such as the gas, which is save or die for the whole party. `None`, the default,
+            allows all six. The order you list them in doesn't matter.
+
+    Returns:
+        The stocked level and a row for each area. See
+            [`StockedLevel`][osrlib.crawl.stocking.StockedLevel].
+
+    Raises:
+        ValueError: If the encounter table it would roll on lists a monster id that `catalog` doesn't contain,
+            if `slide_landing.level_number` isn't greater than `level.number`, if `trap_examples` is empty or
+            holds an id that isn't an example's, or if `trap_examples` allows only the slide and you pass no
+            `slide_landing`. It raises before its first draw, so the stream doesn't advance.
+
+    Examples:
+        ```python
+        from osrlib.core.rng import RngStream
+        from osrlib.crawl.dungeon import AreaSpec, KeyedEncounter, KeyedMonster, LevelSpec
+        from osrlib.crawl.stocking import stock_level
+        from osrlib.data import load_monsters
+
+        # Five rooms in a row. The throne room is keyed by hand, and the dice fill the rest.
+        throne = KeyedEncounter(monsters=(KeyedMonster(template_id="goblin", count_fixed=6),), hoard=True)
+        areas = [AreaSpec(id=f"room-{x}", cells=((x, 0),)) for x in range(4)]
+        areas.append(AreaSpec(id="throne-room", cells=((4, 0),), encounter=throne))
+        level = LevelSpec(number=1, width=5, height=1, entrance=(0, 0), areas=tuple(areas))
+
+        stocked = stock_level(
+            level,
+            catalog=load_monsters(),
+            stream=RngStream.from_seed_material(10, "stocking"),
+            trap_examples=("falling_block", "pit", "scything_blade"),
+        )
+        for room in stocked.rooms:
+            print(room.area_id, room.stocked.contents if room.stocked else "kept", room.trap_example)
+        # room-0 special None
+        # room-1 trap falling_block
+        # room-2 monster None
+        # room-3 trap pit
+        # throne-room kept None
+        print(stocked.level.areas[3].trap.effect.fall_feet, stocked.level.areas[3].treasure.unguarded)
+        # 10 True
+        print(stocked.level.areas[4] == level.areas[4])
+        # True
+        ```
+    """
+    resolved_table = table if table is not None else load_encounter_tables().for_level(level.number)
+    _check_table_monsters(resolved_table, catalog)
+    if slide_landing is not None and slide_landing.level_number <= level.number:
+        raise ValueError(
+            f"a slide drops the party to a lower level, but its landing is on level {slide_landing.level_number}"
+            f" and the stocked level is {level.number}"
+        )
+    eligible = _eligible_trap_examples(trap_examples, slide_landing)
+    areas: list[AreaSpec] = []
+    rooms: list[StockedRoom] = []
+    for area in level.areas:
+        if area.encounter is not None or area.treasure is not None or area.trap is not None or area.features:
+            areas.append(area)
+            rooms.append(StockedRoom(area_id=area.id))
+            continue
+        stocked = stock_area(level.number, catalog=catalog, stream=stream, table=table, contents_table=contents_table)
+        update: dict[str, object] = {}
+        trap_example: str | None = None
+        if stocked.encounter is not None:
+            update["encounter"] = stocked.encounter
+        if stocked.treasure is not None:
+            update["treasure"] = stocked.treasure
+        if stocked.contents == "trap":
+            # The trap draw comes after the room's stock_area draws, so the order of those
+            # draws, which the determinism contract fixes, is the same as stock_area's alone.
+            example = eligible[stream.randbelow(len(eligible))]
+            update["trap"] = _room_trap(example, area, slide_landing)
+            trap_example = example.id
+        areas.append(area.model_copy(update=update) if update else area)
+        rooms.append(StockedRoom(area_id=area.id, stocked=stocked, trap_example=trap_example))
+    return StockedLevel(level=level.model_copy(update={"areas": tuple(areas)}), rooms=tuple(rooms))
+
+
+def _eligible_trap_examples(
+    trap_examples: tuple[str, ...] | None, slide_landing: SlideLanding | None
+) -> tuple[RoomTrapExample, ...]:
+    """The example room traps a trap room can get, in the SRD's order, or `ValueError` for a bad limit."""
+    examples = load_dungeon_design_tables().room_traps
+    if trap_examples is not None:
+        known = [example.id for example in examples]
+        if not trap_examples:
+            raise ValueError("trap_examples is empty: allow at least one example room trap, or pass None for all six")
+        unknown = [example_id for example_id in trap_examples if example_id not in known]
+        if unknown:
+            raise ValueError(f"unknown room trap example ids {unknown!r}; the ids are {known!r}")
+    eligible = tuple(
+        example
+        for example in examples
+        if (trap_examples is None or example.id in trap_examples) and (slide_landing is not None or not example.slide)
+    )
+    if not eligible:
+        raise ValueError("trap_examples allows only the slide, which needs a slide_landing")
+    return eligible
+
+
+def _room_trap(example: RoomTrapExample, area: AreaSpec, slide_landing: SlideLanding | None) -> TrapSpec:
+    """Turn an example room trap into the room trap that springs when the party enters the area."""
+    transition = None
+    if example.slide:
+        assert slide_landing is not None  # the eligible list holds the slide only with a landing
+        transition = TransitionSpec(
+            kind="chute",
+            position=area.cells[0],
+            to_dungeon_id=slide_landing.dungeon_id,
+            to_level_number=slide_landing.level_number,
+            to_position=slide_landing.position,
+            to_facing=slide_landing.facing,
+        )
+    effect = TrapEffect(
+        damage_dice=example.damage_dice,
+        save=example.save,
+        kills=example.kills,
+        poison=example.poison,
+        fall_feet=example.fall_feet,
+        transition=transition,
+    )
+    return TrapSpec(kind="room", trigger="enter", affects=example.affects, effect=effect)
