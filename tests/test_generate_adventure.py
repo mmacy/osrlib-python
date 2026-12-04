@@ -450,6 +450,8 @@ class TestRefusals:
             {"town": TownSpec(name="Hollin", travel_turns={"elsewhere": 1})},
             {"town": TownSpec(name="Hollin", travel_turns={"dungeon": 1, "elsewhere": 1})},
             {"town": "Hollin"},
+            {"contents_table": "traps only"},
+            {"contents_table": {"monster": 100}},
             {"trap_examples": ()},
             {"trap_examples": ("pit", "rolling_boulder")},
             {"trap_examples": ("slide",)},

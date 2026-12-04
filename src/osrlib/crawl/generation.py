@@ -656,7 +656,8 @@ def generate_adventure(
         ValueError: If `name` isn't a string, `seed` isn't an `int` from 0 to `2**128 - 1`, `size` isn't one
             of the three, `top_level` is below 1 or isn't an `int`, `setting` is neither `None` nor a setting id,
             `dungeon_id` is empty, `town` isn't a [`TownSpec`][osrlib.crawl.adventure.TownSpec] or its
-            `travel_turns` names a dungeon other than `dungeon_id`, or `trap_examples` isn't a non-empty
+            `travel_turns` names a dungeon other than `dungeon_id`, `contents_table` is neither `None` nor a
+            [`StockingTable`][osrlib.core.treasure.StockingTable], or `trap_examples` isn't a non-empty
             tuple, holds an id that isn't an example's, or allows only the slide, which the bottom level
             can't hold. It raises before it lays out or rolls anything.
 
@@ -712,7 +713,7 @@ def generate_adventure(
         # True
         ```
     """
-    _check_adventure_arguments(name, seed, size, top_level, setting, dungeon_id, town, trap_examples)
+    _check_adventure_arguments(name, seed, size, top_level, setting, dungeon_id, town, contents_table, trap_examples)
     settings, level_count = _SIZES[size]
     tables = load_dungeon_design_tables()
     if setting is None:
@@ -777,6 +778,7 @@ def _check_adventure_arguments(
     setting: object,
     dungeon_id: object,
     town: object,
+    contents_table: object,
     trap_examples: object,
 ) -> None:
     """Refuse a bad argument to `generate_adventure` with `ValueError`, before anything is drawn."""
@@ -799,6 +801,8 @@ def _check_adventure_arguments(
         raise ValueError(
             f"town.travel_turns names dungeons {others!r}, but the adventure's only dungeon is {dungeon_id!r}"
         )
+    if contents_table is not None and not isinstance(contents_table, StockingTable):
+        raise ValueError(f"contents_table must be None or a StockingTable, not {type(contents_table).__name__}")
     if trap_examples is not None:
         examples = load_dungeon_design_tables().room_traps
         known = [example.id for example in examples]

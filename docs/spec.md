@@ -569,7 +569,7 @@ It returns `GeneratedAdventure`, a frozen model with these fields. The last thre
 - `hidden_room_ids`: the ids of each level's hidden rooms, as `GeneratedDungeon` reports them. A level can have fewer hidden rooms than its preset asks for, and this field gives the actual ones.
 - `lair_room_ids`: the id of each level's lair, or `None` for every level when `lairs` is false.
 
-Before any draw it raises `ValueError` when `name` isn't a string, `seed` is outside 0 to `2**128 - 1`, `size` isn't one of the three, `top_level` is below 1, `setting` is neither `None` nor a setting id, `dungeon_id` is empty, `town.travel_turns` names a dungeon other than `dungeon_id`, or `trap_examples` is empty, holds an id that isn't one of the six, or allows only the slide, which the bottom level can't hold.
+Before any draw it raises `ValueError` when `name` isn't a string, `seed` is outside 0 to `2**128 - 1`, `size` isn't one of the three, `top_level` is below 1, `setting` is neither `None` nor a setting id, `dungeon_id` is empty, `town.travel_turns` names a dungeon other than `dungeon_id`, `contents_table` is neither `None` nor a `StockingTable`, or `trap_examples` is empty, holds an id that isn't one of the six, or allows only the slide, which the bottom level can't hold.
 
 **Out of this version.** The generator makes no quests, no treasure traps, and one stair down per level, and the dungeon setting changes nothing mechanical. Issue #688 lists the ideas deferred from this version, each of which can be added without a breaking change.
 
