@@ -82,6 +82,7 @@ nav:
       - Using the rules without a session: guides/rules-without-a-session.md
       - Listeners and flags: guides/listeners-and-flags.md
       - Gates, triggers, and quests: guides/gates-triggers-quests.md
+      - Generating dungeons: guides/dungeon-generation.md
       - Authoring custom classes, spells, monsters, and items: guides/authoring-custom-content.md
       - Ruleset options: guides/ruleset-options.md
   - Front ends:

@@ -222,6 +222,7 @@ assert len(session.monsters) == 2
 ## Where next
 
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - gating doors and transitions, scripting triggers, and defining quests.
+- [Generating dungeons](../guides/dungeon-generation.md) - generating a stocked adventure from a seed instead of drawing it by hand, or stocking the rooms of a level you drew.
 - [The TUI crawler](../front-ends/tui-crawler.md) - inspecting a two-level barrow with a fetch quest, custom wandering table, and bundled quest item, plus [The FastAPI pattern](../front-ends/fastapi-pattern.md), which serves the same adventure over HTTP.
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - executing commands, handling rejections, and reading the event log.
 - [Authoring custom classes, spells, monsters, and items](../guides/authoring-custom-content.md) - bundling custom monsters, items, and spells or extending class catalogs.
