@@ -59,6 +59,8 @@ The kernel has these modules, in the order you usually need them:
   the clock, and end it on time.
 - [`osrlib.core.treasure`][osrlib.core.treasure]: roll coins, gems, jewellery, and magic items from
   a treasure-type letter.
+- [`osrlib.core.dungeon_design`][osrlib.core.dungeon_design]: read the dungeon setting table and
+  the example room traps that stocking a dungeon uses.
 - [`osrlib.core.events`][osrlib.core.events]: the base class of every kernel event, and the events
   the kernel functions return.
 

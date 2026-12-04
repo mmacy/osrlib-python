@@ -1,0 +1,30 @@
+[
+  {
+    "id": "falling_block",
+    "reason": "The SRD's 'Inflicts 1d10 damage (save versus petrification to avoid)' doesn't say whom the block hits. The value is osrlib's: one block falls on one victim, the first living member in marching order.",
+    "set": {
+      "affects": "triggerer"
+    }
+  },
+  {
+    "id": "mist",
+    "reason": "The SRD's 'Harmless; looks like poison gas' doesn't say whom the mist reaches. The value is osrlib's: it fills the room as the gas it looks like does, so it reaches the whole party.",
+    "set": {
+      "affects": "party"
+    }
+  },
+  {
+    "id": "pit",
+    "reason": "The SRD's 'inflicting falling damage on any who fall in' gives no depth. The value is osrlib's: a 10-foot pit, which deals 1d6 by the SRD's falling rule of 1d6 per 10 feet.",
+    "set": {
+      "fall_feet": 10
+    }
+  },
+  {
+    "id": "scything_blade",
+    "reason": "The SRD's 'Swings from the ceiling, attacking for 1d8 damage' doesn't say whom the blade hits. The value is osrlib's: one blade strikes one victim, the first living member in marching order.",
+    "set": {
+      "affects": "triggerer"
+    }
+  }
+]

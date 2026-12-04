@@ -28,6 +28,8 @@ The loaders, one per catalog:
   turning, and reactions.
 - [`load_encounter_tables`][osrlib.data.load_encounter_tables]: wandering monsters by dungeon level.
 - [`load_treasure_tables`][osrlib.data.load_treasure_tables]: the treasure types, by letter.
+- [`load_dungeon_design_tables`][osrlib.data.load_dungeon_design_tables]: the dungeon settings and the
+  example room traps, for stocking a dungeon.
 
 To use a catalog with ids, call the loader, look one entry up by id, then pass that entry to
 the function that takes it. `load_classes().get("fighter")` gives you the
@@ -86,6 +88,7 @@ from pydantic import ConfigDict, ValidationError, model_validator
 
 from osrlib.core.abilities import AbilityTables
 from osrlib.core.classes import ClassCatalog
+from osrlib.core.dungeon_design import DungeonDesignTables
 from osrlib.core.frozen import _Model
 from osrlib.core.items import EquipmentCatalog, MagicItemCatalog
 from osrlib.core.monsters import MonsterCatalog
@@ -100,6 +103,7 @@ __all__ = [
     "load_ability_tables",
     "load_classes",
     "load_combat_tables",
+    "load_dungeon_design_tables",
     "load_encounter_tables",
     "load_equipment",
     "load_languages",
@@ -632,3 +636,40 @@ def load_languages() -> LanguageCatalog:
         return LanguageCatalog.model_validate(data)
     except ValidationError as error:
         raise ContentValidationError(f"languages.json failed validation: {error}") from error
+
+
+@cache
+def load_dungeon_design_tables() -> DungeonDesignTables:
+    """Load the dungeon design tables: the dungeon setting d6 and the example room traps.
+
+    Read [`DungeonDesignTables.settings`][osrlib.core.dungeon_design.DungeonDesignTables.settings]
+    to choose a theme for a dungeon you write, and
+    [`DungeonDesignTables.room_traps`][osrlib.core.dungeon_design.DungeonDesignTables.room_traps]
+    to see the traps that [`stock_level`][osrlib.crawl.stocking.stock_level] places in trap rooms.
+    `stock_level` loads the tables itself, so you call this loader only to show or choose among
+    them, for example to build the `trap_examples` argument from the examples' ids. No content-id page
+    covers this catalog: the ids are on
+    [`RoomTrapExample.id`][osrlib.core.dungeon_design.RoomTrapExample.id] and
+    [`DungeonSettingRow.id`][osrlib.core.dungeon_design.DungeonSettingRow.id].
+
+    Returns:
+        The frozen tables. The first call validates the data, and every later call returns the
+            same object.
+
+    Raises:
+        ContentValidationError: If the generated data is missing, isn't valid JSON, or fails validation.
+
+    Examples:
+        ```python
+        from osrlib.data import load_dungeon_design_tables
+
+        tables = load_dungeon_design_tables()
+        print([example.id for example in tables.room_traps if example.affects == "party"])
+        # ['gas', 'mist', 'pit', 'slide']
+        ```
+    """
+    data = _read("dungeon_design.json")
+    try:
+        return DungeonDesignTables.model_validate(data)
+    except ValidationError as error:
+        raise ContentValidationError(f"dungeon_design.json failed validation: {error}") from error
