@@ -217,7 +217,7 @@ The town's `travel_turns` can name only the generated dungeon, so pass the same 
 
 ## Choosing what the stocking can place
 
-Three arguments change how the rooms are stocked. None of them changes the map, because the layout and the stocking draw from separate streams made from the seed.
+These arguments change how the rooms are stocked. None of them changes the map, because the layout and the stocking draw from separate streams made from the seed.
 
 - `trap_examples` limits which of the SRD's six example room traps a trap room can get: `"falling_block"`, `"gas"`, `"mist"`, `"pit"`, `"scything_blade"`, and `"slide"`. The gas is save or die for the whole party, so a client for new players may leave it out. The slide drops the party to the level below, so the bottom level never gets one.
 - `lairs=False` stocks every room on the dice alone, with no lair, and `lair_room_ids` is `None` for every level.
@@ -298,7 +298,7 @@ Only the top level keeps its `entrance`. The party reaches the others by the sta
 | --- | --- | --- |
 | `width`, `height` | 30, 30 | The grid, from 12 to 100 cells each way. |
 | `room_count` | 13 | The rooms on each level, hidden rooms included. Every level gets exactly this many. |
-| `hidden_rooms` | one for every 12 rooms | How many of the rooms are hidden rooms. A crowded level can rarely end up with fewer, so read the actual ones from `hidden_room_ids`. |
+| `hidden_rooms` | one for every 12 rooms | How many of the rooms are hidden rooms. A crowded level occasionally ends up with fewer, so read the actual ones from `hidden_room_ids`. |
 | `loops` | about 3 for every 10 rooms, at least 2 | How many second ways round to add: a door or a short passage between two places that were already connected. A level gets fewer when too few places qualify. |
 | `loop_min_path` | 12 | How long the path between two places has to be before a loop joins them. Raise it for fewer, longer loops. |
 | `stuck_door_chance_pct` | 14 | The chance in 100 that a door with a corridor on at least one side is stuck, so the party has to force it. |
