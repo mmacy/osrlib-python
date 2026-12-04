@@ -178,6 +178,46 @@ def test_the_bottom_level_never_gets_a_slide_and_the_others_land_on_the_stairs_b
     assert slides > 0
 
 
+def test_a_slide_springs_in_a_session_and_drops_the_party_on_the_up_stairs_below() -> None:
+    """A generated slide, made sure to spring, drops the party onto the level below's up stairs."""
+    generated = generate(3, size="medium", trap_examples=("slide", "mist"), contents_table=traps_only())
+    dungeon = generated.adventure.dungeons[0]
+    top, below = dungeon.levels
+    slide = next(area for area in top.areas if area.trap is not None and area.trap.effect.transition is not None)
+    sure = slide.model_copy(update={"trap": slide.trap.model_copy(update={"chance_in_six": 6})})
+    areas = tuple(sure if area.id == slide.id else area for area in top.areas)
+    levels = tuple(
+        level.model_copy(update={"wandering": WanderingSpec(enabled=False)})
+        for level in (top.model_copy(update={"areas": areas}), below)
+    )
+    dungeon = dungeon.model_copy(update={"levels": levels})
+    adventure = generated.adventure.model_copy(update={"dungeons": (dungeon,)})
+    validate_adventure(adventure, load_monsters(), load_equipment())
+
+    outside, direction = doorway(levels[0], sure)
+    party = Party(members=[character("Hild", "fighter", level=5), character("Brom", "dwarf", level=5)])
+    session = GameSession.new(party, adventure, seed=3)
+    assert session.execute(EnterDungeon(dungeon_id="dungeon")).accepted
+    location = PartyLocation(kind="dungeon", dungeon_id="dungeon", level_number=1, position=outside, facing=direction)
+    assert session.execute(PlaceParty(location=location)).accepted
+    edge = levels[0].edge(outside, direction)
+    if edge.kind is EdgeKind.DOOR:
+        ref = edge_ref("dungeon", 1, outside, direction)
+        for _ in range(100):
+            if session.dungeon_state.door(ref).open:
+                break
+            if not session.execute(OpenDoor(direction=direction)).accepted:
+                session.execute(ForceDoor(direction=direction, character_id=str(session.party.members[0].id)))
+        assert session.dungeon_state.door(ref).open
+    result = session.execute(MoveParty(direction=direction))
+    assert result.accepted
+    assert any(event.code == "exploration.trap.sprung" for event in result.events)
+    up = next(t for t in below.transitions if t.kind == "stairs_up")
+    location = session.dungeon_state.location
+    assert (location.level_number, location.position) == (below.number, up.position)
+    assert session.mode is SessionMode.EXPLORING
+
+
 class TestDeterminism:
     def test_the_same_arguments_give_the_same_adventure(self) -> None:
         first = generate(9, size="medium", trap_examples=SAFER)
@@ -395,6 +435,8 @@ class TestRefusals:
     @pytest.mark.parametrize(
         "arguments",
         [
+            {"name": 5},
+            {"name": None},
             {"seed": -1},
             {"seed": 2**128},
             {"seed": True},
@@ -408,6 +450,8 @@ class TestRefusals:
             {"town": TownSpec(name="Hollin", travel_turns={"elsewhere": 1})},
             {"town": TownSpec(name="Hollin", travel_turns={"dungeon": 1, "elsewhere": 1})},
             {"town": "Hollin"},
+            {"contents_table": "traps only"},
+            {"contents_table": {"monster": 100}},
             {"trap_examples": ()},
             {"trap_examples": ("pit", "rolling_boulder")},
             {"trap_examples": ("slide",)},
