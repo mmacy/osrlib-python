@@ -88,7 +88,7 @@ from osrlib.core.frozen import _Model
 from osrlib.core.monsters import MonsterCatalog
 from osrlib.core.rng import RngStream
 from osrlib.core.tables import EncounterTable, select_encounter_individuals
-from osrlib.core.treasure import StockingTable, roll_room_contents
+from osrlib.core.treasure import StockingTable, _check_stocking_table, roll_room_contents
 from osrlib.crawl.dungeon import (
     AreaSpec,
     AreaTreasureSpec,
@@ -241,7 +241,8 @@ def stock_area(
         What the room contains. See [`StockedArea`][osrlib.crawl.stocking.StockedArea].
 
     Raises:
-        ValueError: If `level_number` is less than 1, or the encounter table lists a monster id that
+        ValueError: If `level_number` is less than 1, `contents_table` is neither `None` nor a
+            [`StockingTable`][osrlib.core.treasure.StockingTable], or the encounter table lists a monster id that
             `catalog` doesn't contain, whichever row the dice would pick. Pass a catalog that includes
             the adventure's bundled monsters, or fix the table. Spawning raises the same error during
             play. The function raises before its first draw, so the stream doesn't advance.
@@ -264,6 +265,7 @@ def stock_area(
     """
     if level_number < 1:
         raise ValueError(f"dungeon levels are 1-based, got {level_number}")
+    _check_stocking_table(contents_table)
     resolved_table = table if table is not None else load_encounter_tables().for_level(level_number)
     _check_table_monsters(resolved_table, catalog)
     result = roll_room_contents(stream, table=contents_table)
@@ -517,7 +519,8 @@ def stock_level(
             [`StockedLevel`][osrlib.crawl.stocking.StockedLevel].
 
     Raises:
-        ValueError: If the encounter table it would roll on lists a monster id that `catalog` doesn't contain,
+        ValueError: If `contents_table` is neither `None` nor a [`StockingTable`][osrlib.core.treasure.StockingTable],
+            if the encounter table it would roll on lists a monster id that `catalog` doesn't contain,
             if `slide_landing.level_number` isn't greater than `level.number`, if `trap_examples` is empty or
             holds an id that isn't an example's, or if `trap_examples` allows only the slide and you pass no
             `slide_landing`. It raises before its first draw, so the stream doesn't advance.
@@ -554,6 +557,7 @@ def stock_level(
         # True
         ```
     """
+    _check_stocking_table(contents_table)
     resolved_table = table if table is not None else load_encounter_tables().for_level(level.number)
     _check_table_monsters(resolved_table, catalog)
     if slide_landing is not None and slide_landing.level_number <= level.number:
