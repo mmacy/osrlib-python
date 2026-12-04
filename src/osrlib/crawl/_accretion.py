@@ -43,7 +43,7 @@ _WING_BLOCK = {3: (5, 7), 4: (6, 8), 5: (7, 9), 6: (8, 10)}
 type _Key = tuple[int, int, int]
 type _Cell = tuple[int, int]
 type _Site = tuple[int, int, int, int]
-"""A site: the built cell's `x` and `y`, the side `d`, and the cell's kind, a room id or `_CORRIDOR`."""
+"""A site: the floor cell's `x` and `y`, the side `d`, and the cell's kind, a room id or `_CORRIDOR`."""
 
 
 def _key(x: int, y: int, d: int) -> _Key:
@@ -67,7 +67,7 @@ class _Plan:
     room_count: int
     hidden_rooms: int
     loops: int
-    loop_min_walk: int
+    loop_min_path: int
     wings: int
     dead_end_passages: int | None
     alcoves: int
@@ -869,7 +869,7 @@ class _Builder:
     # The fallback and stage 4: hidden rooms.
 
     def reachable_tiles(self, blocked: list[_Cell], extra: list[_Cell] | None = None) -> int:
-        """Count the untouched tiles that rock joins to something built that isn't a hidden room.
+        """Count the untouched tiles that rock joins to floor outside every hidden room.
 
         `blocked` cells count as a hidden room about to be placed, and `extra` cells as corridor
         about to be dug.
@@ -918,8 +918,8 @@ class _Builder:
     ) -> list[tuple[list[_Cell], list[_Cell], tuple[int, int, int], tuple[int, int, int]]]:
         """Return untouched tiles in the order a breadth-first search through rock reaches them.
 
-        Each candidate is the tile's cells, the corridor path to it, the path's anchor on the built
-        part, and the side the room joins through. The search draws nothing.
+        Each candidate is the tile's cells, the corridor path to it, the path's anchor on the
+        floor, and the side the room joins through. The search draws nothing.
         """
         w, h, grid = self.w, self.h, self.grid
         parent: dict[_Cell, tuple[_Cell | None, tuple[int, int, int] | None]] = {}
@@ -1000,9 +1000,9 @@ class _Builder:
             if not placed:
                 self.fallback_room(hidden=True)
 
-    # Walks.
+    # Paths.
 
-    def walk_from(self, start: _Cell, passable: Callable[[_Key, int], bool]) -> dict[_Cell, int]:
+    def path_lengths(self, start: _Cell, passable: Callable[[_Key, int], bool]) -> dict[_Cell, int]:
         dist = {start: 0}
         queue = deque([start])
         conn = self.conn
@@ -1020,8 +1020,8 @@ class _Builder:
                     queue.append(cell)
         return dist
 
-    def loop_walk(self, a: _Cell, b: _Cell) -> int | None:
-        return self.walk_from(a, lambda _key, kind: kind != _HIDDEN_DOOR).get(b)
+    def loop_path(self, a: _Cell, b: _Cell) -> int | None:
+        return self.path_lengths(a, lambda _key, kind: kind != _HIDDEN_DOOR).get(b)
 
     def plain(self, key: _Key, kind: int) -> bool:
         if kind == _OPEN:
@@ -1035,9 +1035,9 @@ class _Builder:
 
     def add_loops(self) -> None:
         want = self.p.loops
-        min_walk = self.p.loop_min_walk
-        walk_cap = 4 * self.n + 40
-        walks = 0
+        min_path = self.p.loop_min_path
+        path_cap = 4 * self.n + 40
+        measured_paths = 0
         made = 0
         w, h, grid = self.w, self.h, self.grid
         candidates: list[tuple[int, int, int, list[_Cell], _Cell]] = []
@@ -1075,9 +1075,9 @@ class _Builder:
             if grid[y][x] > 0 and grid[y][x] == grid[hy][hx]:
                 continue
             measured += 1
-            walks += 1
-            walk = self.loop_walk((x, y), (hx, hy))
-            if walk is None or walk < min_walk + 2 + 2 * len(path):
+            measured_paths += 1
+            length = self.loop_path((x, y), (hx, hy))
+            if length is None or length < min_path + 2 + 2 * len(path):
                 continue
             start_room = grid[y][x] > 0
             far_room = grid[hy][hx] > 0
@@ -1086,14 +1086,14 @@ class _Builder:
             self.connect(ex, ey, d, _LOOP_DOOR if far_room else _OPEN)
             made += 1
         for x, y, d in self.shared_wall_edges():
-            if made >= want or walks >= walk_cap:
+            if made >= want or measured_paths >= path_cap:
                 break
             nx, ny = x + _DX[d], y + _DY[d]
             if self.is_junction(x, y) or self.is_junction(nx, ny):
                 continue
-            walks += 1
-            walk = self.loop_walk((x, y), (nx, ny))
-            if walk is None or walk < min_walk:
+            measured_paths += 1
+            length = self.loop_path((x, y), (nx, ny))
+            if length is None or length < min_path:
                 continue
             self.connect(x, y, d, _LOOP_DOOR)
             made += 1
@@ -1194,18 +1194,18 @@ class _Builder:
 
     def place_stairs(self) -> None:
         grid = self.grid
-        dist = self.walk_from(self.arrival, self.plain)
+        dist = self.path_lengths(self.arrival, self.plain)
         best: tuple[int, _Cell, tuple[int, int, int] | None] | None = None
         for y in range(self.h):
             for x in range(self.w):
                 kind = grid[y][x]
                 if kind == _ROCK or (x, y) == self.arrival or self.is_hidden(kind):
                     continue
-                walk = dist.get((x, y))
-                if walk is None:
+                length = dist.get((x, y))
+                if length is None:
                     continue
-                if kind == _CORRIDOR and self.degree[y][x] == 1 and (best is None or walk > best[0]):
-                    best = (walk, (x, y), None)
+                if kind == _CORRIDOR and self.degree[y][x] == 1 and (best is None or length > best[0]):
+                    best = (length, (x, y), None)
                 for d in range(4):
                     nx, ny = x + _DX[d], y + _DY[d]
                     if not self.corridor_ok(nx, ny, (x, y), []):
@@ -1215,16 +1215,16 @@ class _Builder:
                         for e in range(4)
                         if e != (d + 2) % 4
                     )
-                    score = walk + 1 + (2 if alone else 0)
+                    score = length + 1 + (2 if alone else 0)
                     if best is None or score > best[0]:
                         best = (score, (nx, ny), (x, y, d))
         if best is None:
             for y in range(self.h):
                 for x in range(self.w):
-                    walk = dist.get((x, y))
-                    if grid[y][x] == _CORRIDOR and (x, y) != self.arrival and walk is not None:
-                        if best is None or walk > best[0]:
-                            best = (walk, (x, y), None)
+                    length = dist.get((x, y))
+                    if grid[y][x] == _CORRIDOR and (x, y) != self.arrival and length is not None:
+                        if best is None or length > best[0]:
+                            best = (length, (x, y), None)
         assert best is not None
         _, cell, anchor = best
         if anchor is None:
@@ -1315,8 +1315,8 @@ class _Builder:
         self.add_dead_ends()
         self.add_alcoves()
 
-        plain_dist = self.walk_from(self.arrival, self.plain)
-        hidden_dist = self.walk_from(self.arrival, lambda key, kind: kind == _HIDDEN_DOOR or self.plain(key, kind))
+        plain_dist = self.path_lengths(self.arrival, self.plain)
+        hidden_dist = self.path_lengths(self.arrival, lambda key, kind: kind == _HIDDEN_DOOR or self.plain(key, kind))
         far = self.w * self.h + 1
 
         def order(dist: dict[_Cell, int], room: _Room) -> tuple[int, int, int]:
@@ -1325,10 +1325,10 @@ class _Builder:
         shown = sorted((r for r in self.rooms if not r.hidden), key=lambda r: order(plain_dist, r))
         hidden = sorted((r for r in self.rooms if r.hidden), key=lambda r: order(hidden_dist, r))
         areas = tuple(
-            AreaSpec(id=f"room-{n}", name=str(n), cells=tuple(room.cells))
+            AreaSpec(id=str(n), name=str(n), cells=tuple(room.cells))
             for n, room in enumerate([*shown, *hidden], start=1)
         )
-        hidden_ids = tuple(f"room-{n}" for n in range(len(shown) + 1, len(shown) + len(hidden) + 1))
+        hidden_ids = tuple(str(n) for n in range(len(shown) + 1, len(shown) + len(hidden) + 1))
         edges: dict[str, Edge] = {}
         for key in sorted(self.conn, key=_key_order):
             x, y, side = key

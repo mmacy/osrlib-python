@@ -37,7 +37,7 @@ def plain(edge) -> bool:
     return edge.kind is EdgeKind.DOOR and edge.door.kind == "normal" and not edge.door.locked
 
 
-def walk(level: LevelSpec, start: Position, crosses) -> dict[Position, int]:
+def path_lengths(level: LevelSpec, start: Position, crosses) -> dict[Position, int]:
     """Return the fewest steps from `start` to each cell reached through edges that `crosses` accepts."""
     dist = {start: 0}
     queue = deque([start])
@@ -94,7 +94,7 @@ def check_level(generated: GeneratedLevel, settings: LayoutSettings, number: int
     assert len(level.areas) == n
     seen: set[Position] = set()
     for i, area in enumerate(level.areas, start=1):
-        assert (area.id, area.name) == (f"room-{i}", str(i))
+        assert (area.id, area.name) == (str(i), str(i))
         assert len(area.cells) >= 4
         assert list(area.cells) == sorted(area.cells, key=lambda c: (c[1], c[0]))
         assert all(level.in_bounds(c) for c in area.cells)
@@ -107,7 +107,7 @@ def check_level(generated: GeneratedLevel, settings: LayoutSettings, number: int
     hidden = generated.hidden_room_ids
     expected_hidden = settings.hidden_rooms if settings.hidden_rooms is not None else n // 12
     assert len(hidden) <= expected_hidden
-    assert hidden == tuple(f"room-{i}" for i in range(n - len(hidden) + 1, n + 1))
+    assert hidden == tuple(str(i) for i in range(n - len(hidden) + 1, n + 1))
     hidden_doors = set()
     for area_id in hidden:
         ((cell, direction),) = exits(level, area_id)
@@ -144,17 +144,17 @@ def check_level(generated: GeneratedLevel, settings: LayoutSettings, number: int
         assert level.in_bounds(cell) and cell not in owner
         assert any(level.edge(cell, d).kind is not EdgeKind.WALL for d in DIRECTIONS if level.in_bounds(step(cell, d)))
 
-    # Every built cell outside the hidden rooms, the stairs included, is reachable through open edges and plain
+    # Every floor cell outside the hidden rooms, the stairs included, is reachable through open edges and plain
     # doors, so a locked or a secret door is never the only way to anything but a hidden room.
-    plain_dist = walk(level, arrival, lambda _c, _d, edge: plain(edge))
+    plain_dist = path_lengths(level, arrival, lambda _c, _d, edge: plain(edge))
     hidden_cells = {cell for area in level.areas if area.id in hidden for cell in area.cells}
-    built = set(owner)
+    floor = set(owner)
     for key in level.edges:
         cell, side = key.split(":")
         x, y = (int(v) for v in cell.split(","))
-        built.add((x, y))
-        built.add((x, y - 1) if side == "north" else (x - 1, y))
-    for cell in built - hidden_cells:
+        floor.add((x, y))
+        floor.add((x, y - 1) if side == "north" else (x - 1, y))
+    for cell in floor - hidden_cells:
         assert cell in plain_dist, f"{cell} unreachable through plain doors"
     assert hidden_cells.isdisjoint(plain_dist)
 
@@ -162,10 +162,10 @@ def check_level(generated: GeneratedLevel, settings: LayoutSettings, number: int
     def with_hidden(cell, direction, edge) -> bool:
         return plain(edge) or edge_key(cell, direction) in hidden_doors
 
-    hidden_dist = walk(level, arrival, with_hidden)
+    hidden_dist = path_lengths(level, arrival, with_hidden)
     assert hidden_cells <= set(hidden_dist)
 
-    # The rooms that aren't hidden are numbered by walk, then the hidden rooms by their own walk.
+    # The rooms that aren't hidden are numbered by path length, then the hidden rooms by their own path length.
     def order(dist: dict[Position, int], area) -> tuple[int, int, int]:
         return (min(dist[c] for c in area.cells), area.cells[0][1], area.cells[0][0])
 
@@ -208,11 +208,11 @@ SETTINGS_CASES = {
     "most hidden rooms": LayoutSettings(hidden_rooms=3),
     "most hidden rooms, densest": LayoutSettings(width=30, height=30, room_count=25, hidden_rooms=6),
     "most hidden rooms, smallest grid": LayoutSettings(width=12, height=12, room_count=4, hidden_rooms=1),
-    # Loops, none and most, and the shortest and a very long qualifying walk.
+    # Loops, none and most, and the shortest and a very long qualifying path.
     "no loops": LayoutSettings(loops=0),
     "most loops": LayoutSettings(loops=13),
-    "shortest loop walk": LayoutSettings(loops=13, loop_min_walk=4),
-    "long loop walk": LayoutSettings(loop_min_walk=900),
+    "shortest loop path": LayoutSettings(loops=13, loop_min_path=4),
+    "long loop path": LayoutSettings(loop_min_path=900),
     # Wings, none and most, and most on a small room count.
     "no wings": LayoutSettings(wings=0),
     "most wings": LayoutSettings(wings=4),
@@ -261,13 +261,38 @@ def test_door_odds_reach_the_doors() -> None:
     assert not any(d.locked or d.kind == "secret" for d in plain_odds)
 
 
-def test_changing_the_door_odds_moves_no_other_draw() -> None:
-    """Every door die is rolled whatever its chance, so the map is the same under any odds."""
-    base = generate_level(SMALL, stream=stream(4)).level
-    for update in ({"stuck_door_chance_pct": 0}, {"stuck_door_chance_pct": 100, "locked_door_chance_pct": 0}):
-        other = generate_level(SMALL.model_copy(update=update), stream=stream(4)).level
-        assert other.areas == base.areas
-        assert list(other.edges) == list(base.edges)
+def test_changing_the_door_odds_moves_no_draw_before_the_stairs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every door die is rolled whatever its chance, so the draws up to the stairs are the same under any odds.
+
+    Changing only the stuck odds leaves the whole map as it was. A locked or secret door blocks the path that
+    places the stairs and numbers the rooms, so other odds can change those, and the last stage's draws with them.
+    """
+    after_doors: list = []
+    real = _accretion._Builder.roll_doors
+
+    def roll_doors(self) -> None:
+        real(self)
+        after_doors.append(self.stream.export_state())
+
+    monkeypatch.setattr(_accretion._Builder, "roll_doors", roll_doors)
+    changes = (
+        {"stuck_door_chance_pct": 0},
+        {"stuck_door_chance_pct": 100, "stuck_door_between_rooms_chance_pct": 0},
+        {"locked_door_chance_pct": 60, "secret_door_chance_pct": 40},
+        {"locked_door_chance_pct": 0, "secret_door_chance_pct": 0},
+    )
+    for seed in (1, 4):
+        after_doors.clear()
+        base_stream = stream(seed)
+        base = generate_level(SMALL, stream=base_stream).level
+        for update in changes:
+            other_stream = stream(seed)
+            other = generate_level(SMALL.model_copy(update=update), stream=other_stream).level
+            assert after_doors[-1] == after_doors[0]
+            if "locked_door_chance_pct" not in update:
+                assert other.areas == base.areas
+                assert list(other.edges) == list(base.edges)
+                assert other_stream.export_state() == base_stream.export_state()
 
 
 def spy_on_fallback(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
@@ -296,6 +321,39 @@ def test_the_room_count_is_exact_with_growth_forced_onto_the_fallback(monkeypatc
             assert calls.count(False) == settings.room_count - len(hidden)
             sizes = [len(a.cells) for a in generated.level.areas if a.id not in hidden]
             assert sizes == [4] * len(sizes)
+
+
+def test_the_growth_fallback_digs_a_corridor_to_a_distant_tile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With every tile near the arrival passage marked touched, each fallback room needs a corridor dug to it."""
+    real_arrival = _accretion._Builder.place_arrival
+
+    def place_arrival(self, arrival: str) -> None:
+        real_arrival(self, arrival)
+        floor = [(x, y) for y in range(self.h) for x in range(self.w) if self.grid[y][x] != _accretion._ROCK]
+        for ty in range(self.tiles_h):
+            for tx in range(self.tiles_w):
+                near = any(abs(2 * tx - x) <= 4 and abs(2 * ty - y) <= 4 for x, y in floor)
+                if self.tile_rock[ty][tx] == 4 and near:
+                    self.tile_rock[ty][tx] = 3
+                    self.untouched -= 1
+
+    digs: list[int] = []
+    real_candidates = _accretion._Builder.fallback_candidates
+
+    def fallback_candidates(self, limit: int):
+        found = real_candidates(self, limit)
+        digs.append(len(found[0][1]))
+        return found
+
+    monkeypatch.setattr(_accretion._Builder, "place_arrival", place_arrival)
+    monkeypatch.setattr(_accretion._Builder, "attempt", lambda self: _accretion._FAIL)
+    monkeypatch.setattr(_accretion._Builder, "fallback_candidates", fallback_candidates)
+    for seed in range(3):
+        for arrival in ("edge", "anywhere"):
+            digs.clear()
+            generated = generate_level(SMALL, stream=stream(seed), arrival=arrival)
+            check_level(generated, SMALL)
+            assert digs[0] > 0
 
 
 def test_the_room_count_is_exact_with_hidden_rooms_forced_onto_the_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -406,8 +464,8 @@ def test_the_same_arguments_give_the_same_dungeon() -> None:
         ({"hidden_rooms": 4}, "hidden_rooms"),
         ({"hidden_rooms": -1}, "hidden_rooms"),
         ({"loops": 14}, "loops"),
-        ({"loop_min_walk": 3}, "loop_min_walk"),
-        ({"loop_min_walk": 901}, "loop_min_walk"),
+        ({"loop_min_path": 3}, "loop_min_path"),
+        ({"loop_min_path": 901}, "loop_min_path"),
         ({"wings": 5}, "wings"),
         ({"dead_end_passages": 9}, "dead_end_passages"),
         ({"alcoves": 14}, "alcoves"),

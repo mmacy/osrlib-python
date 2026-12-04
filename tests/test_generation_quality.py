@@ -25,7 +25,7 @@ SIZES = {
 }
 
 LOOP_FLOORS = {"small": 2, "medium": 3, "large": 5}
-WALK_FLOORS = {"small": 25, "medium": 30, "large": 38}
+PATH_FLOORS = {"small": 25, "medium": 30, "large": 38}
 
 
 @cache
@@ -57,7 +57,7 @@ def independent_loops(level: LevelSpec) -> int:
     return len(pairs) - len(nodes) + 1
 
 
-def walk_to_stairs(generated: GeneratedLevel) -> int:
+def path_to_stairs(generated: GeneratedLevel) -> int:
     level = generated.level
     start: Position = level.entrance
     dist = {start: 0}
@@ -98,5 +98,5 @@ def test_the_level_has_loops(size: str) -> None:
 
 
 @pytest.mark.parametrize("size", SIZES)
-def test_the_stairs_are_a_long_walk_from_the_arrival_cell(size: str) -> None:
-    assert statistics.median(walk_to_stairs(g) for g in levels(size)) >= WALK_FLOORS[size]
+def test_the_stairs_are_a_long_path_from_the_arrival_cell(size: str) -> None:
+    assert statistics.median(path_to_stairs(g) for g in levels(size)) >= PATH_FLOORS[size]

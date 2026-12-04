@@ -21,8 +21,9 @@ The members, in the order you use them:
 
 **How a level is laid out.** osrlib calls the method *accretion*: the level starts from the cell where the
 party arrives and grows outward, one piece at a time, by attaching a room, a passage with a room at its end,
-a row of rooms along a corridor, or a block of rooms that share walls to a wall of something already built.
-Then it adds loops, places the stairs down where the walk from the arrival cell is longest, and adds a few
+a row of rooms along a corridor, or a block of rooms that share walls to a wall of the floor laid so far.
+osrlib calls every room or corridor cell *floor*. Then it adds loops, places the stairs down where the
+*path*, the shortest route through the level, from the arrival cell is longest, and adds a few
 dead-end passages and alcoves. The B/X rules give no procedure for drawing a map, so this one is osrlib's,
 and the adaptations register at https://mmacy.github.io/osrlib-python/adaptations/ records it.
 
@@ -30,8 +31,8 @@ Every level it returns meets these guarantees:
 
 - It passes [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] once you put it in an
   adventure.
-- It has exactly `room_count` rooms, none smaller than 4 cells, numbered `room-1`, `room-2`, and so on in
-  order of the walk from the arrival cell.
+- It has exactly `room_count` rooms, none smaller than 4 cells. A room is an area whose number is its key:
+  its id is `"1"`, `"2"`, and so on, in order of the length of the path from the arrival cell.
 - The party can reach every room and the stairs from the arrival cell through open edges and doors that
   are neither locked nor secret. A door on the only way can be stuck, so the party may have to force it.
 - The arrival cell and the stairs cell are corridor, outside every room.
@@ -118,10 +119,10 @@ class LayoutSettings(_Model):
         style: The layout method.
         width: The level's width in cells.
         height: The level's height in cells.
-        room_count: The keyed rooms on each level, hidden rooms included.
+        room_count: The rooms on each level, hidden rooms included.
         hidden_rooms: How many of the rooms are hidden rooms.
         loops: How many loop connections to add.
-        loop_min_walk: How far apart two places have to be on foot before a loop door joins them.
+        loop_min_path: How long the path between two places has to be before a loop door joins them.
         wings: How many blocks of rooms that share walls to build.
         dead_end_passages: How many dead-end passages to add at the end.
         alcoves: How many alcoves to add off rooms.
@@ -157,14 +158,15 @@ class LayoutSettings(_Model):
 
     style: Literal["accretion"] = "accretion"
     """The layout method. `"accretion"`, the only value, grows the level outward from the cell where the
-    party arrives by attaching each new room or passage to a wall of something already built."""
+    party arrives by attaching each new room or passage to a wall of the floor laid so far, where floor is every room or
+    corridor cell."""
     width: StrictInt = Field(default=30, ge=12, le=100)
     """The level's width in cells, from 12 to 100. A cell is 10 feet on a side."""
     height: StrictInt = Field(default=30, ge=12, le=100)
     """The level's height in cells, from 12 to 100."""
     room_count: StrictInt = Field(default=13, ge=1)
-    """The keyed rooms on each level, hidden rooms included, 1 or more. Every level gets exactly this many.
-    `width * height` has to be at least 36 times this number."""
+    """The rooms on each level, hidden rooms included, 1 or more. A room is a keyed area, numbered from 1.
+    Every level gets exactly this many. `width * height` has to be at least 36 times this number."""
     hidden_rooms: StrictInt | None = Field(default=None, ge=0)
     """How many of the rooms are hidden rooms, from 0 to `room_count // 4`. A hidden room is a room with one
     secret door and no other way in or out, so the party finds it only by searching. `None` means
@@ -178,10 +180,11 @@ class LayoutSettings(_Model):
     connection's door can be locked or secret. `None` means `max(2, (3 * room_count + 5) // 10)`: 4 for 13
     rooms. A level gets fewer when too few places qualify, and 0 gives a level with only the loops inside a
     wing."""
-    loop_min_walk: StrictInt = Field(default=12, ge=4)
-    """How far apart, in steps on foot, the two sides of a wall have to be before a loop door can join them,
-    from 4 to `width * height`. A connecting passage needs 2 more steps, plus 2 for each of its cells. Raise
-    it for fewer, longer loops, and lower it for more, shorter ones."""
+    loop_min_path: StrictInt = Field(default=12, ge=4)
+    """How many steps long the path between the two sides of a wall has to be before a loop door can join
+    them, from 4 to `width * height`. The path is the shortest route through the level's connections. A
+    connecting passage needs 2 more steps, plus 2 for each of its cells. Raise it for fewer, longer loops,
+    and lower it for more, shorter ones."""
     wings: StrictInt | None = Field(default=None, ge=0)
     """How many wings to build, from 0 to `room_count // 3`. A wing is a block of three to six rooms that
     share walls and open into each other, like one building. `None` means `room_count // 10`. A level gets
@@ -191,7 +194,7 @@ class LayoutSettings(_Model):
     means one or two, drawn from the stream. Growing the level can leave a few more of its own."""
     alcoves: StrictInt | None = Field(default=None, ge=0)
     """How many alcoves to add, from 0 to `room_count`. An alcove is one or two corridor cells off a room,
-    behind a door or an opening, with no number and no key. `None` means `room_count // 12`."""
+    behind a door or an open edge, with no number and no key. `None` means `room_count // 12`."""
     stuck_door_chance_pct: StrictInt = Field(default=14, ge=0, le=100)
     """The chance in 100 that a door with a corridor cell on at least one side is stuck, so the party has to
     force it open."""
@@ -218,7 +221,7 @@ class LayoutSettings(_Model):
             ("loops", self.loops, n),
             ("wings", self.wings, n // 3),
             ("alcoves", self.alcoves, n),
-            ("loop_min_walk", self.loop_min_walk, self.width * self.height),
+            ("loop_min_path", self.loop_min_path, self.width * self.height),
         )
         for name, value, most in limits:
             if value is not None and value > most:
@@ -248,7 +251,7 @@ class GeneratedLevel(_Model):
     """The level, with its `entrance` on the arrival cell and no transitions. Its rooms are
     [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]s with an id and a name and no content."""
     stairs_down: Position
-    """The cell where the walk from the arrival cell is longest, which the layout chose for the stairs down.
+    """The cell where the path from the arrival cell is longest, which the layout chose for the stairs down.
     It's a corridor cell outside every room. [`generate_dungeon`][osrlib.crawl.generation.generate_dungeon]
     puts the down stairs here. On a level you use alone, put a way down of your own here, or ignore it."""
     hidden_room_ids: tuple[str, ...]
@@ -291,8 +294,9 @@ def generate_level(
     Its rooms are empty: fill them yourself, or roll their contents with
     [`stock_area`][osrlib.crawl.stocking.stock_area].
 
-    The rooms are numbered from `room-1` in order of the walk from the arrival cell, and each room's
-    `name` is its number. Hidden rooms take the numbers after every other room, so a gap in the numbers
+    The rooms are numbered from 1 in order of the length of the path from the arrival cell, the shortest
+    route through open edges and doors that are neither locked nor secret. Each room's `id` and `name` are
+    its number as a string, such as `"1"`. Hidden rooms take the numbers after every other room, so a gap in the numbers
     never gives one away. A room's cells are sorted by `y`, then `x`.
 
     The same settings, `number`, `arrival`, and stream state give the same level every time with one
@@ -326,9 +330,9 @@ def generate_level(
         level = generated.level
 
         print(len(level.areas), level.areas[0].id, level.areas[0].name)
-        # 13 room-1 1
+        # 13 1 1
         print(generated.hidden_room_ids)
-        # ('room-13',)
+        # ('13',)
         print(level.area_at(generated.stairs_down) is None, level.area_at(level.entrance) is None)
         # True True
         ```
@@ -368,9 +372,10 @@ def generate_dungeon(
     - The party arrives facing the first side of the landing cell, in the order north, east, south, west,
       that isn't a wall.
     - With more than one level, each room's name takes its level number as a prefix, such as `"2-5"` for room
-      5 on level 2. The ids stay `room-1`, `room-2`, and so on, unique within each level.
+      5 on level 2. The ids stay `"1"`, `"2"`, and so on, unique within each level.
 
-    Each level has one stair down and one stair up. A dungeon whose top level isn't 1 validates and plays:
+    Every level but the bottom one has one stair down, and every level but the top one has one stair up.
+    A dungeon whose top level isn't 1 validates and plays:
     the session uses each level's number for its wandering monsters and unguarded treasure, so a dungeon for
     higher-level characters starts on the deeper tables.
 
@@ -483,7 +488,7 @@ def _plan(settings: LayoutSettings) -> _Plan:
         room_count=n,
         hidden_rooms=n // 12 if settings.hidden_rooms is None else settings.hidden_rooms,
         loops=max(2, (3 * n + 5) // 10) if settings.loops is None else settings.loops,
-        loop_min_walk=settings.loop_min_walk,
+        loop_min_path=settings.loop_min_path,
         wings=n // 10 if settings.wings is None else settings.wings,
         dead_end_passages=settings.dead_end_passages,
         alcoves=n // 12 if settings.alcoves is None else settings.alcoves,
