@@ -59,6 +59,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.quests`][] | Write quests: their objectives and the events that complete them. |
 | [`osrlib.crawl.narrative`][] | Write the text shown with a gate, trigger, or quest, and the guidance for a narrator. |
 | [`osrlib.crawl.stocking`][] | Roll a room's monsters and treasure from the B/X tables. |
+| [`osrlib.crawl.generation`][] | Lay out fresh dungeon levels from a seed: rooms, corridors, doors, and stairs. |
 | [`osrlib.crawl.content_pack`][] | Move room contents from one adventure to another, without the map. |
 | [`osrlib.crawl.session`][] | Start a game from a party, an adventure, and a seed, and run it one command at a time. |
 | [`osrlib.crawl.commands`][] | Every command you can execute, and the session modes each one is legal in. |

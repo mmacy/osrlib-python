@@ -2429,6 +2429,43 @@ A listener returns only the events it creates itself.
 
 Locked by `test_session.py` and the phase 5 milestone golden.
 
+### Generated levels: the accretion layout
+
+The SRD's "Designing a Dungeon" procedure has you map the dungeon (step 3) but gives no procedure for drawing the map, so the layout that [`generate_level`][osrlib.crawl.generation.generate_level] and [`generate_dungeon`][osrlib.crawl.generation.generate_dungeon] use is osrlib's. osrlib calls it accretion: the level grows outward from the cell where the party arrives, and each new piece attaches to a wall of something already built.
+
+1. The arrival cell goes near a side of the grid for the top level, or anywhere for a level the party reaches by stairs, with a short passage leading from it.
+2. Growth places every room that isn't hidden. It starts with a spine of rooms at the ends of long passages into open rock, so the level spreads across the grid first. Then it attaches rooms to rooms, rooms to corridors, passages with a room at the end, rows of like rooms along a corridor, suites of small rooms around one room, and wings, which are blocks of three to six rooms that share walls and open into each other. A site is scored by the rock in front of it, so growth branches toward open space instead of extending the newest piece.
+3. Hidden rooms go in after every other room (see [Generated levels: hidden rooms](#generated-levels-hidden-rooms)).
+4. Loops follow: short connecting passages and doors in shared walls, each only where the walk between its two sides is long, so a loop saves a real walk.
+5. The doors are rolled (see [Generated levels: door odds](#generated-levels-door-odds)), the stairs down go where the walk from the arrival cell is longest, and a few dead-end passages and alcoves of one or two cells go in last.
+
+Rules against corridor tangles keep corridors one cell wide and apart from one another, and a room accepts new pieces only up to a number of exits that grows with its size, so no room becomes a hub. A keyed room is never smaller than 4 cells. Every level gets exactly the number of rooms you ask for. The layout divides the grid into fixed 2 by 2 blocks, and it places a piece only if one untouched block is left for each room still owed. When growth fails 60 times in a row, a fallback that draws nothing places a 2 by 2 room in the nearest untouched block. The rooms are numbered in order of the walk from the arrival cell.
+
+Within one osrlib version, the same settings and stream state give the same level. A later version can lay out a different level from the same seed, so no golden file checks a generated level.
+
+Locked by `test_generation.py`, `test_generation_quality.py`, and `test_generation_smoke.py`.
+
+### Generated levels: door odds
+
+The SRD gives no frequencies for doors: "Doors are common in many dungeons, some hidden, some obvious, some locked, and some stuck." The odds that [`LayoutSettings`][osrlib.crawl.generation.LayoutSettings] uses by default are osrlib's, in whole percentages:
+
+| Door | Stuck | Locked | Secret |
+| --- | --- | --- | --- |
+| With a corridor on at least one side | 14 in 100 | Never | Never |
+| Between two rooms | 6 in 100 | Never | Never |
+| On a loop connection | By its sides, as in the first two rows | 17 in 100 | 10 in 100 |
+| Into a hidden room | Never | Never | Always |
+
+Stuck doors are uncommon, so the party forces a door now and then rather than on most routes. Only a loop connection, a door or passage between two places that were already connected, can have a locked or secret door, so neither is ever the only way to anything but a hidden room. A stuck door can be on the only way, because forcing it is how the party gets through. A secret door is never also stuck or locked. Each door's dice are rolled whatever the odds, so changing the odds changes the doors and nothing else on the map.
+
+Locked by `test_generation.py`.
+
+### Generated levels: hidden rooms
+
+A generated level has a few hidden rooms by default, one for every 12 rooms, rounded down. A hidden room is a plain rectangle of 2 or 3 cells a side whose only way in is one secret door, and nothing lies beyond it, because every later step of the layout leaves hidden rooms alone. The SRD's "some hidden" doors suggest such rooms without saying how many there are or where they go, so osrlib chose this. The hidden rooms count toward the room total and take the highest numbers, so a gap in the numbers near the entrance never gives one away. [`GeneratedLevel.hidden_room_ids`][osrlib.crawl.generation.GeneratedLevel.hidden_room_ids] lists them. On a crowded level a hidden room can find no place that leaves room for the hidden rooms after it, and then it's placed as an ordinary room, so a level can have fewer hidden rooms than its settings ask for.
+
+Locked by `test_generation.py`.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.
