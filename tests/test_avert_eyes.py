@@ -446,7 +446,9 @@ class TestThePenalties:
         assert _modifiers(guarded_events, attacker_ids=ogre, defender_ids={hild}) == theirs, "only a gazer gains +2"
 
     def test_the_minus_four_applies_to_a_missile_attack(self):
-        plain, guarded = _paired("ogre", distance_feet=60, grants=((0, "short_bow"),), equips=((0, "short_bow"),))
+        plain, guarded = _paired(
+            "ogre", distance_feet=60, grants=((0, "short_bow"), (0, "arrows")), equips=((0, "short_bow"),)
+        )
         hild = plain.party.members[0].id
         ogre = _monster_ids(plain)
 

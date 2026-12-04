@@ -174,10 +174,11 @@ from osrlib.core.items import (
     GearTemplate,
     ItemInstance,
     MagicItemInstance,
+    Material,
     MissileRanges,
     WeaponQuality,
     WeaponTemplate,
-    _ammunition_base,
+    _ammunition_template,
     _item_name_fields,
     _masked_names,
     _shield_ac_parts,
@@ -472,30 +473,38 @@ class AttackContext(_Model):
     insect swarm's 2 or 4.
     """
 
-    ammunition: MagicItemInstance | None = None
-    """The enchanted ammunition a missile weapon fires, like a stack of arrows +1, or `None` for a plain shot.
+    ammunition: ItemInstance | MagicItemInstance | None = None
+    """The ammunition a missile weapon fires, or `None` for a shot that names none.
 
-    The shot takes the stack's attack bonus and damage bonus on top of the weapon's own, so a bow +1 firing arrows +2
-    adds 3 to the attack roll and 3 to the damage. It also counts as a magic weapon, so it harms a monster that only
-    magic can harm, even from a mundane bow. The weapon's dice, qualities, and ranges are unchanged.
+    It's a stack of plain ammunition, like arrows or silver tipped arrows, or a stack of enchanted ammunition, like
+    arrows +1. A stack of silver ammunition gives the shot the `silver` key, so a long bow firing a silver tipped
+    arrow harms a werewolf. An enchanted stack gives the shot its attack bonus and damage bonus on top of the weapon's
+    own, so a bow +1 firing arrows +2 adds 3 to the attack roll and 3 to the damage. An enchanted stack also counts as
+    a magic weapon, so it harms a monster that only magic can harm, even from a mundane bow. The weapon's dice,
+    qualities, and ranges are unchanged.
 
     The stack has to be ammunition that the attack's weapon fires: a missile use of a weapon in the
-    [`fired_by`][osrlib.core.items.AmmunitionTemplate.fired_by] of the stack's mundane ammunition, with at least one
-    unit left. [`validate_attack`][osrlib.core.combat.validate_attack] says why it isn't, and
+    [`fired_by`][osrlib.core.items.AmmunitionTemplate.fired_by] of the stack's ammunition, with at least one unit left.
+    [`validate_attack`][osrlib.core.combat.validate_attack] says why it isn't, and
     [`attack_roll`][osrlib.core.combat.attack_roll], [`damage_roll`][osrlib.core.combat.damage_roll], and
     [`resolve_attack`][osrlib.core.combat.resolve_attack] raise `ValueError` for it before they draw. The context
-    can't be built with a magic item that isn't ammunition.
+    can't be built with an item that isn't ammunition.
 
-    The combat functions don't use the stack up or identify it. A
-    [`GameSession`][osrlib.crawl.session.GameSession] does both for a battle attack that names a stack in
-    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id].
+    The combat functions don't require ammunition for a shot, and they don't use a stack up or identify it. A
+    [`GameSession`][osrlib.crawl.session.GameSession] requires a unit for every shot from a weapon that fires
+    ammunition, puts the unit it fires here, uses it up, and identifies an enchanted stack (see
+    [`BattleDeclaration.ammunition_id`][osrlib.crawl.commands.BattleDeclaration.ammunition_id]).
     """
 
     @field_validator("ammunition")
     @classmethod
-    def _ammunition_is_ammunition(cls, value: MagicItemInstance | None) -> MagicItemInstance | None:
-        if value is not None and _ammunition_base(value) is None:
-            raise ValueError(f"{value.instance_id} ({value.template_id}) isn't enchanted ammunition")
+    def _ammunition_is_ammunition(
+        cls, value: ItemInstance | MagicItemInstance | None
+    ) -> ItemInstance | MagicItemInstance | None:
+        if value is not None and _ammunition_template(value) is None:
+            if isinstance(value, MagicItemInstance):
+                raise ValueError(f"{value.instance_id} ({value.template_id}) isn't enchanted ammunition")
+            raise ValueError(f"{value.template.id} isn't ammunition")
         return value
 
     monster_missile: bool = False
@@ -1014,7 +1023,7 @@ def _magic_base(attack: MagicItemInstance) -> WeaponTemplate | None:
     return base if isinstance(base, WeaponTemplate) else None
 
 
-def _magic_weapon_bonus(attack: Attack, defender: Any | None, *, damage: bool, lit: bool = False) -> int:
+def _magic_weapon_bonus(attack: Attack | ItemInstance, defender: Any | None, *, damage: bool, lit: bool = False) -> int:
     """Return an enchanted arm's attack or damage bonus against a defender.
 
     The template's `attack_bonus` applies to the attack roll, and its `damage_bonus` to the
@@ -1247,8 +1256,9 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
       so a burning flaming sword deals fire. Without `lit` it deals no element.
     - A weapon, but not an unarmed strike, has `magic` while its wielder is under the
       *striking* spell.
-    - A shot with the enchanted ammunition in the context's `ammunition` has `magic`, from
-      a mundane bow too.
+    - A shot with silver ammunition in the context's `ammunition`, such as a silver tipped
+      arrow, has `silver`, from a mundane bow too. A shot with enchanted ammunition has `magic`.
+      The weapon's own keys stay, so a bow +1 firing a silver tipped arrow has both.
     - A monster attack has no keys, and its `kind` is `monster`.
     - The function marks a missile weapon used at a distance, and thrown oil or holy water,
       as a small missile. It marks a monster attack only when the context's
@@ -1330,10 +1340,16 @@ def damage_source_for(attacker: Creature, attack: Attack, context: AttackContext
         if has_modifier(attacker, "counts_as_magical"):
             keys.append("magic")
             magical = True
-    if context.ammunition is not None and "magic" not in keys:
-        # A shot with enchanted ammunition is a magic weapon's, even from a mundane bow.
-        keys.append("magic")
-        magical = True
+    ammunition = context.ammunition
+    if ammunition is not None:
+        base = _ammunition_template(ammunition)
+        if base is not None and base.material is Material.SILVER and "silver" not in keys:
+            # A silver tipped arrow is a silver weapon's shot, whatever the bow is made of.
+            keys.append("silver")
+        if isinstance(ammunition, MagicItemInstance) and "magic" not in keys:
+            # A shot with enchanted ammunition is a magic weapon's, even from a mundane bow.
+            keys.append("magic")
+            magical = True
     return DamageSource(keys=tuple(keys), element=element, kind=kind, magical=magical, missile=missile)
 
 
@@ -1367,10 +1383,10 @@ def _ammunition_rejections(attacker: Creature, attack: Attack, context: AttackCo
     ammunition = context.ammunition
     if ammunition is None:
         return []
-    base = _ammunition_base(ammunition)
+    base = _ammunition_template(ammunition)
     params: dict[str, int | str | tuple[int | str, ...]] = {
         "attacker": _entity_id(attacker),
-        "item": ammunition.instance_id,
+        "item": ammunition.instance_id if isinstance(ammunition, MagicItemInstance) else ammunition.template.id,
     }
     rejections: list[Rejection] = []
     if isinstance(attack, MonsterAttack) or not _is_missile_use(attack, context):
@@ -1418,10 +1434,14 @@ def validate_attack(
     - `combat.attack.no_launcher`: the context names
       [`ammunition`][osrlib.core.combat.AttackContext.ammunition], and the attack isn't a missile shot: it's unarmed,
       a melee weapon, a melee-and-missile weapon such as a dagger within 5', or a monster's attack. The `item` param
-      is the stack's instance id.
+      is an enchanted stack's instance id or a plain stack's catalog id.
     - `combat.attack.wrong_ammunition`: the attack is a missile shot, but its weapon doesn't fire the ammunition,
       such as a crossbow with arrows. The `weapon` param is the weapon's instance id or catalog id.
     - `combat.attack.ammunition_spent`: the ammunition stack has no units left.
+
+    The function doesn't refuse a shot whose context names no ammunition. A
+    [`GameSession`][osrlib.crawl.session.GameSession] refuses a battle shot with nothing to fire with
+    `battle.declaration.no_ammunition`.
 
     An attacker who is incapacitated or blind gets that one rejection, and the other checks
     don't run. [The rejection code reference][rejection-codes] lists every code and its

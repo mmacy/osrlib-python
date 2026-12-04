@@ -14,11 +14,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`AdvanceTime.n_dice`][osrlib.crawl.commands.AdvanceTime.n_dice] rolls the span of time on the adjudication stream, for a consequence such as "1d4 turns pass" ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 - [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] fires a trigger at dawn or dusk wherever the party is. Every command that passes a dawn or a dusk now includes a referee-visible [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each one ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
 - [`deal_damage`][osrlib.core.combat.deal_damage] takes a new `halved_by_save` argument. Pass the whole roll with it set when a save halves the damage, and the function halves the total after any reduction per die ([#677](https://github.com/mmacy/osrlib-python/pull/677)).
+- A battle declaration's `ammunition_id` also accepts the catalog id of plain ammunition the member carries, such as `"silver_tipped_arrow"`, so a member can choose which arrows to shoot ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- [`AttackContext.ammunition`][osrlib.core.combat.AttackContext.ammunition] also accepts a plain ammunition `ItemInstance`, such as a silver tipped arrow, which 2.20.0 refused when it built the context ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Changed
 
 - In a chase, a pursuer with at least 3 Hit Dice more than a hold's caster breaks the held door open, and every pursuer spends that round at the door. A wizard-locked door no longer stops NPC adventurers with a magic-user 3 or more levels above the lock's caster ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
 - [`AdvanceTime.n`][osrlib.crawl.commands.AdvanceTime.n] is now optional and `None` when `n_dice` is used, and the command takes exactly one of the two. An `AdvanceTime` with both `n` and `n_dice` is now refused when it is built, where 2.20.0 accepted it and ignored the unknown `n_dice` key ([#679](https://github.com/mmacy/osrlib-python/pull/679)).
+- A shot from a bow, a crossbow, or a sling now fires one unit of ammunition the weapon fires and uses it up, hit or miss, and fired ammunition isn't recovered. A shot that names no ammunition fires plain ammunition only, never silver tipped or enchanted ammunition ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` that shoots a bow, a crossbow, or a sling, names no `ammunition_id`, and comes from a member who carries no plain ammunition the weapon fires is refused with the new `battle.declaration.no_ammunition`, where 2.20.0 accepted it ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` whose `ammunition_id` is the catalog id of an item the member carries that isn't ammunition is refused with `battle.declaration.not_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` whose `ammunition_id` is the catalog id of carried ammunition the weapon doesn't fire, such as crossbow bolts for a bow, is refused with `combat.attack.wrong_ammunition`, where 2.20.0 gave `battle.declaration.ammunition_not_carried` ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A battle `attack` that names no weapon now passes over a missile weapon with nothing to fire, so a member with a dagger and an empty bow throws the dagger ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- An NPC adventurer with nothing to fire closes instead of shooting. The halfling's kit has 20 sling stones instead of 1, and an NPC who wields a rolled bow +1 or sling +1 gets 20 arrows or sling stones ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ### Fixed
 
@@ -39,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An encounter outside a battle whose monsters are all slain or gone now ends in victory, with experience for each routed monster as after a battle, where it used to end only when every monster was dead ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
 - A petrified member the party carries takes no harm on the way: burning oil and *web* on a cell, and a room, door, or treasure trap that hits the whole party, pass the statue by, and a door trap with no named opener hits the first member who stands. `TakeTreasure` gives the statue no share of a haul, as it gives a dead member none, and refuses a party whose living members are all petrified with `session.command.no_living_members` ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
 - Three walking refusals keep `exploration.move.cannot_move` with different params: a party of statues whose statue is overloaded gets the `character` param naming the statue where it got `reason: overloaded`, and a party with a paralysed member behind a statue now names the paralysed member. A party whose only member who isn't confused is a statue gets `reason: confused` where it used to name the statue ([#678](https://github.com/mmacy/osrlib-python/pull/678)).
+- A shot that fires a silver tipped arrow counts as a silver weapon, so it harms a werewolf or another monster that only silver or magic harms ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
+- A plain ammunition stack from a save or party document written before 2.20.0 now lists the weapons that fire it in `fired_by` in the player view, read from the built-in catalog, where it showed an empty list (#686) ([#682](https://github.com/mmacy/osrlib-python/pull/682)).
 
 ## [2.20.0] - 2026-12-02
 

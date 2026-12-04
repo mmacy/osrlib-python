@@ -213,9 +213,11 @@ def _battle(
     template_id: str = "goblin",
     distance: int = 40,
     seeds: tuple[int, ...] = tuple(range(40)),
+    plain_arrows: int = 20,
 ) -> GameSession:
     """A battle against two monsters at `distance`, with the fighter wielding `wielded` and carrying `carried`.
 
+    The fighter also carries `plain_arrows` plain arrows, so a shot from a bow that names no stack has arrows to fire.
     It takes the first seed under which the monsters don't move before the party's first round.
     """
     for seed in seeds:
@@ -227,6 +229,8 @@ def _battle(
             assert session.execute(EquipItem(character_id=FIGHTER, item_id=held_id)).accepted
         for item_id in carried:
             assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
+        if plain_arrows:
+            assert session.execute(GrantItem(character_id=FIGHTER, item_id="arrows", quantity=plain_arrows)).accepted
         _light_and_enter(session)
         session.execute(SpawnMonsters(template_id=template_id, count_fixed=2, distance_feet=distance))
         if session.mode is SessionMode.ENCOUNTER:
@@ -534,7 +538,7 @@ class TestNpcGeneration:
 
 class TestNpcShots:
     def _fight(self, carried: bool) -> tuple[GameSession, Character]:
-        """Hild against one NPC who wields a long bow and, when `carried`, carries arrows +1, 40' away."""
+        """Hild against one NPC, 40' away, who wields a long bow with plain arrows, and arrows +1 when `carried`."""
         for seed in range(40):
             game = positions_fixtures.session(seed, (positions_fixtures.HILD,), light=True)
             result = game.execute(SpawnNpcParty(party_kind="basic", count_fixed=1, distance_feet=40))
@@ -543,6 +547,8 @@ class TestNpcShots:
                 continue
             bow = ItemInstance(template=load_equipment().get("long_bow"))
             npc.inventory.wielded = [bow]
+            # Plain arrows, so the NPC shoots whether or not it carries the stack.
+            npc.inventory.items.append(ItemInstance(template=load_equipment().get("arrows"), quantity=20))
             if carried:
                 npc.inventory.items.append(
                     MagicItemInstance(instance_id="magic-item-0900", template_id="arrows_plus_1", quantity=2)

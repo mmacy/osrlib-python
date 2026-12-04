@@ -130,6 +130,7 @@ from osrlib.core.items import (
     MagicItemInstance,
     ValuableInstance,
     _ammunition_base,
+    _ammunition_template,
     _masked_names,
     _movement_bands,
     _player_item_names,
@@ -438,9 +439,11 @@ class MemberView(_Model):
     empty. It also has `base_item_id`, the plain weapon's id, like `"long_bow"`. Every magic staff displays as
     `"a staff"` and has the staff's `qualities`. Any other item whose display name comes from its category, like
     `"a wand"`, has none of these keys, because its display name doesn't refer to a weapon. Enchanted arrows and
-    bolts have `base_item_id`, `"arrows"` or `"crossbow_bolts"`, and `fired_by`, the ids of the plain weapons that
-    fire them. Offer a stack on the attack menu of a member who wields one of those weapons, and send its
-    `instance_id` as a battle declaration's `ammunition_id`. Charges never appear.
+    bolts have `base_item_id`, `"arrows"` or `"crossbow_bolts"`, `fired_by`, the ids of the plain weapons that
+    fire them, and `quantity`, the units left, whether or not they're identified. Plain ammunition's template has
+    the same `fired_by`, and its `material`. Offer a stack on the attack menu of a member who wields one of those
+    weapons, and send an enchanted stack's `instance_id`, or a plain stack's catalog id, as a battle declaration's
+    `ammunition_id`. A shot that names no stack fires plain ammunition. Charges never appear.
 
     An identified item shows its `name` and its `template_id`, and two keys about a curse:
 
@@ -1535,7 +1538,12 @@ class EncounterView(_Model):
     fast, who is still reloading a crossbow, who can hide, who is hiding, and who can back-stab.
     Each group's [`front_rank`][osrlib.crawl.views.EncounterGroupView.front_rank] says who can attack
     that group in melee this round. Each of these matches a rejection that would refuse the whole
-    round, so if you read them, you offer only the declarations the session accepts. To check a
+    round, so if you read them, you offer only the declarations the session accepts. A shot from a
+    weapon that fires ammunition, such as a bow, also needs a unit the weapon fires. Offer a shot
+    that names no ammunition only when the member carries a plain stack, with the `standard`
+    material, whose `fired_by` contains the weapon's id, or an enchanted weapon's `base_item_id`.
+    For silver tipped or enchanted ammunition, offer a shot that names the stack in
+    `ammunition_id`. To check a
     choice against the choices already made for the round, call
     [`preview_battle_round`][osrlib.crawl.battle.preview_battle_round].
     """
@@ -3011,9 +3019,18 @@ def _spell_scroll(template) -> bool:
 
 
 def _masked_instance(instance) -> dict:
+    """One item as the player sees it: a magic item masked, a mundane item as it serializes.
+
+    A plain ammunition stack's template shows the `fired_by` that the battle reads (see `_ammunition_template`), so a
+    stack from a save written before `fired_by` existed lists the weapons that fire it.
+    """
     if isinstance(instance, MagicItemInstance):
         return _masked_magic_item(instance)
-    return instance.model_dump(mode="json")
+    payload = instance.model_dump(mode="json")
+    ammunition = _ammunition_template(instance)
+    if ammunition is not None:
+        payload["template"]["fired_by"] = list(ammunition.fired_by)
+    return payload
 
 
 def _masked_inventory(member) -> dict:

@@ -249,7 +249,10 @@ def test_every_rolled_item_the_class_can_use_is_kept(monkeypatch):
 
 
 def _wielding(*names: str) -> Character:
-    """A fighter who wields each item in `names` in order. A name with `plus` or `minus` in it is a magic sword."""
+    """A fighter who wields each item in `names` in order, with 20 sling stones for a sling.
+
+    A name with `plus` or `minus` in it is a magic sword.
+    """
     member = _adventurer("fighter")
     inventory = member.inventory
     inventory.items.extend(inventory.wielded)
@@ -263,6 +266,9 @@ def _wielding(*names: str) -> Character:
             )
         else:
             inventory.wielded.append(ItemInstance(template=equipment.get(item_name)))
+    if "sling" in names:
+        # A sling shoots only while the member has a stone to fire.
+        inventory.items.append(ItemInstance(template=equipment.get("sling_stones"), quantity=20))
     return member
 
 
