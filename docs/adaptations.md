@@ -2483,6 +2483,25 @@ A generated level has a few hidden rooms by default, one for every 12 rooms, rou
 
 Locked by `test_generation.py`.
 
+### Generated adventures: a lair on each level
+
+The SRD's room dice give a level its monsters and treasure one room at a time, and nothing among them stands out as the level's goal. [`generate_adventure`][osrlib.crawl.generation.generate_adventure] therefore keys one lair on each level before it stocks the other rooms, unless you pass `lairs=False`. The SRD says to note "Monsters, treasures, and areas that play an important role in the adventure" first, but it gives no rule for choosing them, so the lair is osrlib's choice:
+
+- The lair is the highest-numbered room that isn't hidden. The rooms are numbered by the length of the path from the arrival cell, so it's the room farthest from where the party arrives on the level.
+- Its monsters come from one row of the level's encounter table, picked with one draw among the rows whose every monster has a lair treasure type. Every encounter table has such rows. The number of monsters is the row's number appearing, rolled as for a wandering group, not the larger number that a stat block gives for a lair.
+- The room's keyed encounter has `hoard=True` and `in_lair=True`, so the session rolls the monsters' lair treasure when the party first meets them, and any alternative a stat block gives for monsters met in their lair applies.
+- The SRD matches a monster's Hit Dice to the dungeon level, so the lair's monsters suit the level as the rest of its monsters do.
+
+The lair's draws come first on the level's stocking stream, and the room stocking then leaves the lair alone, because it already has an encounter.
+
+Locked by `test_generate_adventure.py`.
+
+### Generated adventures: treasure in every hidden room
+
+The SRD says nothing about what a room behind a secret door holds. [`generate_adventure`][osrlib.crawl.generation.generate_adventure] puts treasure in every hidden room, so finding one is worth the search. A hidden room is stocked like any other room first. Then, when it has no treasure, it gets the unguarded treasure for its level, from the bands on the SRD's *Designing a Dungeon* page, which the session rolls when the party first enters. Every band gives silver, so the room always holds coins. A hidden room whose monsters keep a lair hoard gets the unguarded treasure as well, because a hoard can come up empty: some monsters keep no lair treasure type, such as wolves, and every entry of a treasure type is a percentage chance. This step draws nothing at generation time, so it moves no other draw. A hidden room can still hold monsters or a trap as well as its treasure.
+
+Locked by `test_generate_adventure.py`.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.

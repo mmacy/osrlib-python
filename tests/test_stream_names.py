@@ -26,6 +26,9 @@ STREAM_KEYS = {
     "exploration",
     "monster_action",
     "adjudication",
+    "generation_setting",
+    "generation_layout",
+    "generation_stocking",
 }
 
 
@@ -89,6 +92,12 @@ def test_the_enum_names_every_stream_and_the_constants_take_their_values_from_it
     for constant, key in constants.items():
         assert isinstance(constant, StreamName)
         assert constant == key
+    # No session draws from the generation streams, so they have no constant.
+    assert set(STREAM_KEYS) - set(constants.values()) == {
+        "generation_setting",
+        "generation_layout",
+        "generation_stocking",
+    }
 
 
 def test_no_module_outside_rng_uses_a_stream_name_literal():
