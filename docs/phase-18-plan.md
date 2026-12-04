@@ -10,7 +10,7 @@ The phase was a spec pull request, three chunks, and a guide.
 - **Stocking**, pull request 689: `osrlib.core.dungeon_design` with `DungeonDesignTables`, `DungeonSettingRow`, and `RoomTrapExample`, compiled from the SRD's "Designing a Dungeon" page into `dungeon_design.json` and loaded by `load_dungeon_design_tables`; a table argument on `roll_room_contents` and `contents_table` on `stock_area`; and `SlideLanding`, `StockedRoom`, `StockedLevel`, and `stock_level` in `osrlib.crawl.stocking`, with the `trap_examples` limit.
 - **Geometry**, pull request 690: `osrlib.crawl.generation` with `LayoutSettings`, `GeneratedLevel`, `GeneratedDungeon`, `generate_level`, and `generate_dungeon`, and the adaptations entries for the layout, the door odds, and the hidden rooms.
 - **Adventure**, pull request 691: `GeneratedAdventure` and `generate_adventure`, the private size presets, the `generation_setting`, `generation_layout`, and `generation_stocking` stream names, and the adaptations entries for the lair and the hidden-room treasure.
-- **Guide**, pull request 693: the "Generating dungeons" guide page, its links from the site navigation, the home page, the README, and "Building an adventure", and this record.
+- **Guide**, pull request 695: the "Generating dungeons" guide page, its links from the site navigation, the home page, the README, and "Building an adventure", and this record.
 
 Geometry and stocking share no code, so they were built in parallel. Adventure depends on both.
 
