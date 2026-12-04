@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- [`generate_level`][osrlib.crawl.generation.generate_level] and [`generate_dungeon`][osrlib.crawl.generation.generate_dungeon] lay out fresh dungeon levels from a seeded stream, with rooms, corridors, doors, hidden rooms, and stairs between levels, for a game that wants a new dungeon each time it starts ([#690](https://github.com/mmacy/osrlib-python/pull/690)).
 - [`find_unknown_fields`][osrlib.crawl.adventure.find_unknown_fields] returns the path and model of each field in an adventure document that the models don't define, such as a misspelled one, so an authoring tool can warn the author before a save. Loading the document doesn't change. ([#675](https://github.com/mmacy/osrlib-python/pull/675))
 - `Evade.door_spell` and `Evade.caster_id` let a member cast *hold portal*, *wizard lock*, or a bundled spell with either door effect on the door the party flees through, in the chase's first round, which the party spends at the door ([#676](https://github.com/mmacy/osrlib-python/pull/676)).
 - [`TriggerSpec.chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six] makes a trigger fire on a chance from 1 to 5 in six, rolled through a logged `RollDice` each time the trigger would otherwise fire, so an adventure can say "1 in 6 each time the party enters". A trigger without a chance draws nothing ([#679](https://github.com/mmacy/osrlib-python/pull/679)).

@@ -25,6 +25,8 @@ The crawl framework has these modules:
   attach to any of them.
 - [`osrlib.crawl.stocking`][osrlib.crawl.stocking]: roll a room's monsters and treasure from the
   B/X tables instead of choosing them by hand, or fill every empty room of a level, traps included.
+- [`osrlib.crawl.generation`][osrlib.crawl.generation]: lay out fresh dungeon levels from a seeded
+  stream, with rooms, corridors, doors, and stairs, for a game that wants a new dungeon each time.
 - [`osrlib.crawl.content_pack`][osrlib.crawl.content_pack]: move finished room contents from one
   adventure to another, without the map.
 - [`osrlib.crawl.session`][osrlib.crawl.session]: start a game from a party and an adventure, and
