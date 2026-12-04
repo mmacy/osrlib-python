@@ -526,7 +526,7 @@ class GeneratedAdventure(_Model):
     your own descriptions, because osrlib writes no prose. No adventure document or save contains this
     model.
 
-    The last four fields have one entry for each level, top first, so index `i` is about
+    The last three fields have one entry for each level, top first, so index `i` is about
     `adventure.dungeons[0].levels[i]`.
 
     The model is frozen.
@@ -653,8 +653,8 @@ def generate_adventure(
             [`GeneratedAdventure`][osrlib.crawl.generation.GeneratedAdventure].
 
     Raises:
-        ValueError: If `seed` isn't an `int` from 0 to `2**128 - 1`, `size` isn't one of the three,
-            `top_level` is below 1 or isn't an `int`, `setting` is neither `None` nor a setting id,
+        ValueError: If `name` isn't a string, `seed` isn't an `int` from 0 to `2**128 - 1`, `size` isn't one
+            of the three, `top_level` is below 1 or isn't an `int`, `setting` is neither `None` nor a setting id,
             `dungeon_id` is empty, `town` isn't a [`TownSpec`][osrlib.crawl.adventure.TownSpec] or its
             `travel_turns` names a dungeon other than `dungeon_id`, or `trap_examples` isn't a non-empty
             tuple, holds an id that isn't an example's, or allows only the slide, which the bottom level
@@ -712,7 +712,7 @@ def generate_adventure(
         # True
         ```
     """
-    _check_adventure_arguments(seed, size, top_level, setting, dungeon_id, town, trap_examples)
+    _check_adventure_arguments(name, seed, size, top_level, setting, dungeon_id, town, trap_examples)
     settings, level_count = _SIZES[size]
     tables = load_dungeon_design_tables()
     if setting is None:
@@ -770,6 +770,7 @@ def generate_adventure(
 
 
 def _check_adventure_arguments(
+    name: object,
     seed: object,
     size: object,
     top_level: object,
@@ -779,6 +780,8 @@ def _check_adventure_arguments(
     trap_examples: object,
 ) -> None:
     """Refuse a bad argument to `generate_adventure` with `ValueError`, before anything is drawn."""
+    if not isinstance(name, str):
+        raise ValueError(f"name must be a string, not {type(name).__name__}")
     if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed < _SEED_BOUND:
         raise ValueError(f"seed must be an int from 0 to 2**128 - 1, not {seed!r}")
     if not isinstance(size, str) or size not in _SIZES:
