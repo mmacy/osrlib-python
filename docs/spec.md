@@ -63,6 +63,7 @@ osrlib/
 │   ├── items.py         # weapons (qualities, materials), armour, gear, magic items,
 │   │                    # encumbrance
 │   ├── treasure.py      # treasure types A-V, hoard generation, coin/gem/magic rolls
+│   ├── dungeon_design.py # the SRD's dungeon setting table and example room traps
 │   └── tables.py        # attack matrix, turning undead, reaction, other lookups
 ├── data/                # generated SRD data (JSON) + typed loaders
 ├── errors.py            # exception hierarchy: OsrlibError → SaveVersionError, ...
@@ -82,8 +83,10 @@ osrlib/
 │   ├── battle.py        # combat state machine: side initiative, round sequence,
 │   │                    # range track, spell disruption, monster action policy,
 │   │                    # morale, flee/TPK outcomes
-│   └── session.py       # GameSession: command dispatch, event log, listeners,
-│                        # flags, RNG, clock
+│   ├── session.py       # GameSession: command dispatch, event log, listeners,
+│   │                    # flags, RNG, clock
+│   ├── stocking.py      # authoring: stock one room or a whole level from the SRD tables
+│   └── generation.py    # authoring: generate a level, a dungeon, or a whole adventure
 └── persistence.py       # save/load: JSON schema, versioning, migrations
 ```
 
@@ -154,6 +157,8 @@ Determinism is a public API guarantee, not an implementation detail:
 - Simultaneous effect resolution follows the canonical tick order (see time, resources, and effects).
 
 The exact engine version (package version) is stamped into saves and replays; identical outcomes are guaranteed only under an identical engine version.
+
+The dungeon generator's output is stable only within one engine version: the same arguments and stream states give an identical document, but a later version may lay out or stock the same seed differently, and no golden file checks generated output. A save embeds its adventure, so a saved game never depends on regenerating one.
 
 ## Dice expressions
 
@@ -241,6 +246,186 @@ Everything above is additive within the current `schema_version`: new optional f
 
 Out of scope by decision, not omission: NPC entities and dialogue, branching narrative, quest accept/decline, post-victory play, procedurally generated quests, quest content in content packs, and campaign continuity. `Adventure.hooks` stays inert rumor prose: town color in a different register from quest offers, with no mechanical linkage from a rumor to a quest id.
 
+## Procedural dungeon generation
+
+A game client can ask osrlib for a fresh dungeon each time a game starts, with no author involved. The generator is an authoring tool beside `osrlib.crawl.stocking`, not part of play: it reads no session, emits no events, and returns the existing document types, so a generated dungeon is an ordinary adventure document that validates, saves, and plays like a hand-written one. No document format is new, and no serialized model gains a field, so the generator is additive within the current `schema_version`.
+
+It has three layers, and a client uses any of them alone or together: geometry only, stocking only (on a hand-drawn level too), geometry then stocking, or the whole adventure end to end.
+
+| Layer | Home | Public surface | Returns |
+| --- | --- | --- | --- |
+| Geometry | `osrlib.crawl.generation` | `LayoutSettings`, `generate_level`, `generate_dungeon` | a `LevelSpec` or a `DungeonSpec` whose rooms are `AreaSpec`s with no content |
+| Stocking | `osrlib.crawl.stocking` | `SlideLanding`, `StockedRoom`, `StockedLevel`, `stock_level`, plus a table argument on `roll_room_contents` and `stock_area` | a `StockedLevel`: the stocked `LevelSpec` and a row for each area |
+| Adventure | `osrlib.crawl.generation` | `GeneratedAdventure`, `generate_adventure` | a `GeneratedAdventure`: a validated `Adventure`, the dungeon setting, and the stocking rows |
+
+Each geometry and stocking function draws only from the `RngStream`s its caller passes, and `generate_adventure` draws only from streams it derives from its seed. Each one checks its arguments before its first draw and raises `ValueError` for a bad one, so a refused call leaves every stream where it was. Within one engine version, the same arguments and the same stream states give an identical document, field for field and in the same order. Across versions there is no such promise (see the determinism contract). No function iterates a set or any other order-unstable structure on the way to a draw or to its output.
+
+The end-to-end layer follows the SRD's "Designing a Dungeon" procedure: choose the setting (step 1), map the dungeon (step 3), and stock it (step 4). Step 2, choosing monsters, happens when stocking rolls on the encounter tables. The SRD gives no procedure for step 3, so the layout algorithm below is osrlib's, and `docs/adaptations.md` records it with every other value osrlib chooses where the SRD is silent.
+
+**Layout settings.** `LayoutSettings` is a frozen model in `osrlib.crawl.generation`, and documents never serialize it. Its fields and defaults:
+
+| Field | Type and range | Default | Meaning |
+| --- | --- | --- | --- |
+| `style` | `Literal["rooms_and_corridors"]` | `"rooms_and_corridors"` | The layout style. One style exists, so another can arrive as a new value without a breaking change. |
+| `width`, `height` | int, 3 to 100 | 31, 31 | The level's grid, in cells. |
+| `room_count` | int, 1 or more | 13 | The rooms on each level. |
+| `room_size_min`, `room_size_max` | int, 1 to 20 | 2, 5 | The range each room's width and height are drawn from, in cells, inclusive. |
+| `extra_connections` | int, 0 or more | 3 | The second doors that give a level loops. |
+| `stuck_door_chance_in_six` | int, 0 to 6 | 2 | The chance that a door is stuck. |
+| `locked_door_chance_in_six` | int, 0 to 6 | 1 | The chance that a door on an extra connection is locked. |
+| `secret_door_chance_in_six` | int, 0 to 6 | 1 | The chance that a door on an extra connection is secret. |
+
+The door odds are osrlib's, because the SRD says only "Doors are common in many dungeons, some hidden, some obvious, some locked, and some stuck." A chance in six works as `chance_in_six` does on `TrapSpec` and `WanderingSpec`: the generator rolls a d6 (`randbelow(6) + 1`) and the door has the property on a roll at or under the chance. It rolls every die whatever the chance, 0 and 6 included, so changing the odds never moves the layout's other draws.
+
+The up-front check is the model's validation, so an unsatisfiable set of settings can't be constructed, and pydantic's `ValidationError`, a `ValueError`, reports it. With the pitch `P = room_size_max + 1`, the lattice has `cols = (width - 1) // P` slot columns and `rows = (height - 1) // P` slot rows. The model refuses settings unless all of these hold:
+
+- `room_size_min <= room_size_max`.
+- `width >= P + 1` and `height >= P + 1`, so the lattice has at least one slot.
+- `room_count <= cols * rows`.
+- `extra_connections <= 3 * room_count`.
+
+Every set of settings that passes this check produces a layout, with no retry: each room has a slot of its own that is large enough for any room the size range allows, and every later step draws a bounded number of times.
+
+**The lattice.** A level is a lattice of square slots separated by one-cell corridor lanes. Lane columns stand at `x = i * P` for `i` from 0 to `cols`, and lane rows at `y = j * P` for `j` from 0 to `rows`. The cell where a lane column crosses a lane row is a *junction*, `(cols + 1) * (rows + 1)` of them, indexed row-major (`index = j * (cols + 1) + i`). A *segment* is the `P - 1` lane cells between two neighbouring junctions. The segment list is every horizontal segment in row-major order of its west junction, then every vertical segment in row-major order of its north junction. Slot `(i, j)`, for `i` below `cols` and `j` below `rows`, is the `room_size_max` by `room_size_max` square of cells from `(i * P + 1, j * P + 1)`, indexed row-major (`index = j * cols + i`), and four segments bound it, one on each side. Cells to the east of `x = cols * P` or south of `y = rows * P` stay rock.
+
+**Draw order.** A level draws from its one stream in this order:
+
+1. The rooms' slots, by a partial Fisher-Yates pass: with `S = cols * rows` and the list `L = [0, 1, ..., S - 1]`, for each `k` from 0 to `room_count - 1`, draw `r = randbelow(S - k)` and swap `L[k]` with `L[k + r]`. The rooms take the slots `L[0:room_count]`, sorted ascending. Every later per-room step goes in that slot order.
+2. For each room: its width, `room_size_min + randbelow(room_size_max - room_size_min + 1)`; its height, the same way; its offset in the slot, `ox = randbelow(room_size_max - width + 1)` and `oy = randbelow(room_size_max - height + 1)`; its primary side, `randbelow(4)` over north, east, south, west in that order; the door's offset along that side, `randbelow(width)` for north or south and `randbelow(height)` for east or west, counted from the room's west or north end; and the primary door's stuck roll.
+3. The arrival junction `U = randbelow(J)`, with `J` the junction count, then the down junction: `r = randbelow(J - 1)`, and `D = r` when `r < U`, else `r + 1`.
+4. The corridor tree: shuffle the segment list with a Fisher-Yates pass, for each `k` from 0 to `n - 2` drawing `r = randbelow(n - k)` and swapping items `k` and `k + r`. Then take the segments in the shuffled order and keep each one whose two junctions are not yet joined by kept segments (Kruskal's algorithm). The kept segments form `T`, a spanning tree over every junction.
+5. The extra connections: the candidate list is, for each room in slot order, its sides in the order north, east, south, west, leaving out its primary side, so it has `3 * room_count` entries. Pick `extra_connections` of them with the partial Fisher-Yates pass of step 1. For each pick, in pick order, draw the door's offset along that side as in step 2, then the secret roll, the locked roll, and the stuck roll.
+
+Carving and numbering follow and draw nothing.
+
+**Rooms, stubs, and doors.** A room is the rectangle of cells at offset `(ox, oy)` in its slot. Every edge between two of its cells is open. A doorway on a side of a room is a door on the edge between the room's boundary cell at the door's offset and the cell outside it, then a *stub*: the straight run of cells from that outside cell to the lane on that side of the slot, which is empty when the room is flush against the lane. The stub's cells are corridor, outside every area. Its edges are open from the door to the lane cell where it ends, which is always an interior cell of the slot's bounding segment on that side, never a junction. Each slot contains one room, and its four gaps (north, east, south, and west of the room) don't overlap, so no stub crosses another or a room. Lanes separate slots, so no two rooms touch. A door is an `Edge` of kind `door` with a `DoorSpec` whose `kind` is `"secret"` on a passed secret roll and `"normal"` otherwise, with `locked` and `stuck` from their rolls. Every other `DoorSpec` field keeps its default. A primary door rolls only for stuck, so it is never locked or secret.
+
+**Carving.** The *terminal* junctions are `U`, `D`, and both junctions of each room's primary segment, the segment on its primary side. The carved segments start as the smallest subtree of `T` that contains every terminal junction, which is unique, plus every primary segment, each of which joins two junctions already in that subtree. Then each extra connection, in pick order, carves its side's segment when that segment isn't carved yet: the segment joins the carved set, and from its lower-indexed junction the generator walks `T` breadth-first, taking neighbours in ascending junction index, to the nearest carved junction (one at an end of a carved segment), and carves the segments of that path, which is empty when that junction is already carved. A carved segment's cells are corridor, and the edges along it are open, from each of its two junctions through its cells. Lanes meet only at junctions, so no other lane edge opens. An extra connection always closes a loop, because its room already reaches the carved network through its primary door.
+
+**Arrival cells and stairs.** The cell of junction `U` is the level's arrival cell: the entrance on a dungeon's top level and on a level from `generate_level`, and the cell where the up stairs stand on every deeper level. The cell of junction `D` is where the down stairs stand when a level lies below. Both are always carved, so a standalone or bottom level has a corridor to `D` that ends there. A landing's facing is its first open side in the order north, east, south, west. Every carved junction has one, because the carved set always contains a segment.
+
+**Numbering and order.** Rooms are numbered from 1 in order of walking distance from the arrival cell: the fewest steps, by breadth-first search through every open edge and every door of any kind, from the arrival cell to any cell of the room. A tie goes to the room whose northwest cell has the smaller `y`, then the smaller `x`. Room `n` is the `AreaSpec` with `id` `"room-{n}"` and `name` `"{n}"`, or `"{level}-{n}"` in a dungeon of more than one level, where `level` is the level's number. Its `cells` are listed row-major, so its first cell, where the session puts a lair hoard, is its northwest corner. Its other content fields keep their defaults. `LevelSpec.areas` lists the rooms by number. `LevelSpec.edges` lists its entries in ascending order of the key cell's `y`, then `x`, then side, with `north` before `west`. `LevelSpec.transitions` lists the up stairs first, then the down stairs. Every other `LevelSpec` field keeps its default.
+
+**Geometry guarantees.** Each of these holds by construction, and each is tested as a property over seeds:
+
+- The level passes `validate_adventure` when wrapped in an adventure.
+- Every room and every stair is reachable from the arrival cell through open edges and doors that are neither locked nor secret. The primary doors and carved segments reach every room and both landings. A locked or secret door stands only on an extra connection, so it is never the only way to anything. A stuck door can be on the only way, because forcing it is the SRD's procedure for getting through.
+- The arrival cells, the entrance and every stair landing, are corridor cells outside every room.
+- No edge is written on the level's outer boundary (issue #670): every entry joins two cells on the grid.
+- The same settings and stream state give an identical document.
+
+**`generate_level`.**
+
+```python
+def generate_level(settings: LayoutSettings, *, stream: RngStream, number: int = 1) -> LevelSpec
+```
+
+It lays out one level, numbered `number`, with its `entrance` on the arrival cell and no transitions. It raises `ValueError` when `number` is below 1.
+
+**`generate_dungeon`.**
+
+```python
+def generate_dungeon(
+    settings: LayoutSettings,
+    *,
+    dungeon_id: str,
+    streams: Sequence[RngStream],
+    top_level: int = 1,
+    name: str = "",
+) -> DungeonSpec
+```
+
+It lays out one level for each stream, numbered from `top_level` down, each from its own stream, so a level's layout never depends on another's draws. Level `top_level + i` lays out exactly as `generate_level(settings, stream=streams[i], number=top_level + i)` would, and then `generate_dungeon` changes three things. Only the top level keeps its `entrance`. Each level with a level below gets a `stairs_down` transition on its `D` cell, leading to the arrival cell of the level below, facing that landing's facing. Each level with a level above gets a `stairs_up` transition on its arrival cell, leading to the `D` cell of the level above, facing that landing's facing. With more than one level, each room's name takes its level as a prefix. The dungeon's `id` is `dungeon_id` and its `name` is `name`, and `levels` lists the levels top first. It raises `ValueError` when `dungeon_id` is empty, `streams` is empty, the same stream object appears in `streams` more than once, or `top_level` is below 1.
+
+A dungeon whose top level isn't 1 validates and plays: `EnterDungeon` puts the party on the first level in `levels` that has an entrance, and the level's number selects its wandering table and its unguarded treasure, so a dungeon for higher-level characters can start on the deeper tables.
+
+**Room contents table.** `roll_room_contents(stream, *, table: StockingTable | None = None)` rolls on `table` when given and on the compiled table otherwise, with the same draws. `stock_area` gains `contents_table: StockingTable | None = None`, which it passes on as that table. Its draws and their order don't change, because that order is part of the determinism contract. The room-contents odds are an authoring setting, not a rule of play, so `Ruleset` has no flag for them.
+
+**Room traps.** The SRD's six example room traps compile through `tools/srd_compile` into the shipped data, because SRD-derived values are OGL data, not constants in MIT code. A new module `osrlib.core.dungeon_design` holds the models, since `osrlib.core.tables` and `osrlib.core.treasure` can't import `SaveSpec` without an import cycle. `DungeonDesignTables` has `settings`, the six rows of the "Dungeon Setting" table, and `room_traps`, the six examples in the SRD's order. The new data file is `src/osrlib/data/dungeon_design.json`, its loader is `osrlib.data.load_dungeon_design_tables()`, its compiler module is `tools/srd_compile/dungeon_design.py`, and its overrides file is `tools/srd_compile/overrides/dungeon_design.json`.
+
+A `DungeonSettingRow` has `roll` (1 to 6), `id`, and `name`, the SRD's text. The ids are `crypt_or_tomb_complex`, `natural_caverns`, `settlement`, `subterranean_delving`, `temple`, and `tower_or_fortification`: the name's words before any parenthesis, lowercased and joined with underscores.
+
+A `RoomTrapExample` has `roll` (1 to 6), `id`, `name` (the SRD's bold name), `affects` (`"triggerer"` or `"party"`), `damage_dice`, `save` (a `SaveSpec` or `None`), `kills`, `poison`, `fall_feet`, and `slide` (whether it sends the party to the level below). The parser fills a field from a clause it recognizes, and it raises on any clause it doesn't. An override fills a field the SRD's words leave open, with a `reason` that says the value is osrlib's, and the compiler raises if, after overrides, an example has no `affects` or a falling clause with no `fall_feet`.
+
+| Example | SRD text | Compiled values | Values that are osrlib's |
+| --- | --- | --- | --- |
+| `falling_block` | "Inflicts 1d10 damage (save versus petrification to avoid)." | `damage_dice="1d10"`, `save` paralysis with `on_save="negates"` | `affects="triggerer"`, one block on one victim |
+| `gas` | "Poisonous gas fills the room (save versus poison or die)." | `kills=True`, `poison=True`, `save` death, `affects="party"` from "fills the room" | none |
+| `mist` | "Harmless; looks like poison gas." | no effect fields | `affects="party"`, as the gas it looks like |
+| `pit` | "Opens up beneath characters' feet, inflicting falling damage on any who fall in" | falling, `affects="party"` from "beneath characters' feet" | `fall_feet=10`, so 1d6 by the SRD's falling rule |
+| `scything_blade` | "Swings from the ceiling, attacking for 1d8 damage." | `damage_dice="1d8"`, no save | `affects="triggerer"` |
+| `slide` | "Opens up beneath characters' feet, sending them to a lower level." | `slide=True`, `affects="party"` | the landing, which the caller supplies |
+
+`TrapEffect` expresses five of the six exactly. It can't express the scything blade's attack roll, because a trap makes no attack roll. The blade compiles to automatic 1d8 damage, under the SRD's general rule that "Damage inflicted by a triggered trap is usually automatic, without an attack roll", and `docs/adaptations.md` records that, together with the choice of the room trap examples for trap rooms and every value in the last column. The mist has no effect fields, so it springs and harms no one, and the report's example id lets the client describe it.
+
+Stocking turns an example into `TrapSpec(kind="room", trigger="enter", affects=example.affects, effect=...)`, with `chance_in_six` and `resets` at their defaults (the SRD's 2-in-6, and a trap that springs once). The effect takes `damage_dice`, `save`, `kills`, `poison`, and `fall_feet` from the example. A slide's effect has `transition=TransitionSpec(kind="chute", position=<the area's first cell>, to_dungeon_id=..., to_level_number=..., to_position=..., to_facing=...)` from the `SlideLanding`.
+
+**Stocking models.** All three are frozen and live in `osrlib.crawl.stocking`. None is a field of an adventure document or a save.
+
+- `SlideLanding`: where a slide trap drops the party. `dungeon_id` (non-empty), `level_number` (1 or more), `position`, and `facing`.
+- `StockedRoom`: one row of the report. `area_id`; `stocked`, the `StockedArea` that `stock_area` returned, or `None` when the area already had content and the function left it alone; and `trap_example`, the `RoomTrapExample` id on a trap room, else `None`.
+- `StockedLevel`: `level`, the stocked `LevelSpec`, and `rooms`, one `StockedRoom` for each area in `LevelSpec.areas` order, so a client can line the rows up with the areas.
+
+**`stock_level`.**
+
+```python
+def stock_level(
+    level: LevelSpec,
+    *,
+    catalog: MonsterCatalog,
+    stream: RngStream,
+    table: EncounterTable | None = None,
+    contents_table: StockingTable | None = None,
+    slide_landing: SlideLanding | None = None,
+) -> StockedLevel
+```
+
+It stocks every area of any level, generated or hand-drawn, in `LevelSpec.areas` order. An area that already has an `encounter`, a `treasure`, a `trap`, or any `features` keeps them, draws nothing, and gets a row with `stocked=None`. For each other area it calls `stock_area(level.number, catalog=catalog, stream=stream, table=table, contents_table=contents_table)` and applies the result:
+
+- A monster room gets the `encounter`. A monster room whose roll produced an NPC party gets nothing on the area, because a keyed encounter can't hold one, and the row contains the `npc_party` marker.
+- An empty room with treasure gets the unguarded `treasure`.
+- A trap room keeps its unguarded `treasure` when it rolled one and gets a room trap. After `stock_area`'s draws for that room, one draw, `randbelow(len(eligible))`, picks the example from the eligible list, the examples in SRD order with `slide` left out when `slide_landing` is `None`. Treasure traps are out of this version.
+- A special room gets no content, and its row's `contents` is `"special"`, for the client to design.
+
+The new `LevelSpec` equals the old one except for those three fields of the stocked areas. Before its first draw it raises `ValueError` when the encounter table it would roll on (`table`, or the compiled table for `level.number`) lists a monster id that `catalog` lacks, the check `stock_area` makes, or when `slide_landing.level_number` isn't greater than `level.number`. It doesn't check the landing's cell against a level it can't see, and `validate_adventure` checks it once the levels are in an adventure.
+
+**Size presets.** `generate_adventure` takes a size, and each size is a private preset of `LayoutSettings` and a level count. Every field the table doesn't name keeps its default.
+
+| Size | Levels | Grid | Rooms per level | Rooms in all |
+| --- | --- | --- | --- | --- |
+| `small` | 1 | 31 by 31 | 13 | 13 |
+| `medium` | 3 | 31 by 31 | 11 | 33 |
+| `large` | 5 | 31 by 31 | 15 | 75 |
+
+**Streams.** `StreamName` in `core/rng.py`, where every stream name lives, gains `GENERATION_SETTING = "generation_setting"`, `GENERATION_LAYOUT = "generation_layout"`, and `GENERATION_STOCKING = "generation_stocking"`. No session draws from them. `generate_adventure` makes each stream with `RngStream.from_seed_material(seed, key)`. The setting's key is `"generation_setting"`. Level `n`'s layout key is `"generation_layout:{n}"`, and its stocking key is `"generation_stocking:{n}"`, with `n` the level's number. So a stocking setting never changes the map, one level's draws never change another level, and passing a setting draws nothing at all.
+
+**`generate_adventure`.**
+
+```python
+def generate_adventure(
+    *,
+    name: str,
+    town: TownSpec,
+    seed: int,
+    size: Literal["small", "medium", "large"] = "small",
+    top_level: int = 1,
+    setting: str | None = None,
+    dungeon_id: str = "dungeon",
+    contents_table: StockingTable | None = None,
+) -> GeneratedAdventure
+```
+
+It runs the SRD's steps in this order:
+
+1. The setting: the row whose `id` is `setting`, or, when `setting` is `None`, the row for `randbelow(6) + 1` on the setting stream. It changes nothing mechanical in this version.
+2. The map: `generate_dungeon` with the size's preset, `dungeon_id`, `name` as the dungeon's name, `top_level`, and one layout stream for each level.
+3. The stock: `stock_level` on each level with `load_monsters()` as the catalog, that level's stocking stream, the compiled encounter table for its number, and `contents_table`. A level with a level below gets a `SlideLanding` from its `stairs_down` transition: that transition's `to_dungeon_id`, `to_level_number`, `to_position`, and `to_facing`, so a slide lands on the up stairs below.
+4. The NPC parties: for each row with an `npc_party`, in level order then row order, a `TriggerSpec` with `id` `"npc-party-{level}-{area_id}"`, `when=AreaEnteredPattern(dungeon_id=dungeon_id, level_number=level, area_id=area_id)`, and one consequence, `SpawnNpcParty(party_kind=kind, count_fixed=count, distance_feet=feet)`. Here `feet` is 10 times one less than the longer side of the bounding box of the area's cells, the far side of the room. The trigger keeps the defaults: no conditions, no chance, no narrative, and not `repeatable`, so it fires on the party's first entry. The session plays triggers only when an `Interpreter` is registered, so a client that wants the NPC parties registers one.
+5. The adventure: `Adventure(name=name, town=town, party=PartySpec(min_level=top_level, max_level=<the bottom level's number>), dungeons=(dungeon,), triggers=...)`, with every other field at its default. The party range follows the SRD's "Normally, 1 HD monsters live in the 1st level of a dungeon, 2 HD monsters in the 2nd level, and so on." The `description`, `hooks`, area descriptions, and `guidance` stay empty, because osrlib writes no prose. The adventure has no quests and no triggers other than the NPC party spawns.
+6. The check: `validate_adventure(adventure, load_monsters(), load_equipment())`. A generated adventure that fails it, or that validates and then makes a session raise, is a crash.
+
+It returns `GeneratedAdventure`, a frozen model with `adventure`, `setting` (the `DungeonSettingRow`), and `levels` (one `StockedLevel` per level, top first, whose `level` is the adventure's level). Before any draw it raises `ValueError` when `seed` is outside 0 to `2**128 - 1`, `size` isn't one of the three, `top_level` is below 1, `setting` is neither `None` nor a setting id, `dungeon_id` is empty, or `town.travel_turns` names a dungeon other than `dungeon_id`.
+
 ## Extension points
 
 The library implements B/X; game-design systems with no SRD basis (achievements, story progression, dialogue, and anything beyond the authored quest surface) belong to the game. What the library owes them is deterministic, serializable hooks:
@@ -274,7 +459,7 @@ Schema versioning: saves, commands, and events share a single monotonically incr
 - **Spells** (~130 Classic): level, class list, duration, range, targeting (self, single, up-to-N, HD budget, area shape and size, gaze), and effect prose; mechanical effects get structured tags where automatable.
 - **Classes** (7): requirement tables, full level progression tables (XP, HD, THAC0, five save categories, spell slots), the thief skill progression table (d% skills plus hear noise), and allowed armour/weapons and class abilities.
 - **Equipment and magic items**: weapons (cost, weight, damage, qualities, material: silver matters), armour, adventuring gear, mounts, vehicles; magic item generation tables plus per-item mechanics from the individual item pages.
-- **Tables**: attack matrix, turning undead, reaction, morale, treasure types, ability modifiers, the language list, encounter tables by dungeon level (whose number-appearing values override the monster description's), dungeon stocking and unguarded-treasure tables by dungeon level, NPC adventurer class/level and alignment tables.
+- **Tables**: attack matrix, turning undead, reaction, morale, treasure types, ability modifiers, the language list, encounter tables by dungeon level (whose number-appearing values override the monster description's), dungeon stocking and unguarded-treasure tables by dungeon level, the dungeon setting table and the example room traps, NPC adventurer class/level and alignment tables.
 
 Pipeline rules:
 
@@ -325,8 +510,9 @@ The crawl framework implements the dungeon adventuring procedures:
 - Evasion and pursuit: evasion only before combat begins, speed comparison, pursuit in rounds at running speed, dropped-treasure and food distractions (3-in-6 for intelligent monsters), running exhaustion after 30 rounds (−2 to attacks, damage, and AC until rested 3 turns)
 - Battle state machine wrapping kernel combat: declared spells tracked for disruption, a cast or scroll-read declaration judged again in the magic phase before it resolves, a member who closes and attacks in the same round, a fighting withdrawal or retreat that moves the formation when every declarer makes it and otherwise moves back only the member who makes it, monster groups that close on the nearest member they can see and strike only the members within their reach, morale checks, fleeing and pursuit outcomes, and victory or a total party kill (TPK)
 - XP awarded at adventure end per RAW (survive and return to safety), with an immediate-award `Ruleset` adaptation for continuous CRPG play
+- Procedural dungeon generation as an authoring tool: the SRD's "Designing a Dungeon" steps, with osrlib's layout for the mapping step, the stocking tables for each room, and the example room traps for trap rooms (see procedural dungeon generation)
 
-Out of scope for 1.0 (tracked for later): wilderness and sea adventuring, strongholds and domain play, hirelings/retainers as full NPCs, magical research, procedural dungeon generation (the SRD stocking tables ship as data; the generator that consumes them comes later), Advanced Fantasy content.
+Out of scope for 1.0 (tracked for later): wilderness and sea adventuring, strongholds and domain play, hirelings/retainers as full NPCs, magical research, Advanced Fantasy content. Generated quests stay out of scope with the authored layer's other exclusions.
 
 ## The Ruleset
 
@@ -371,6 +557,7 @@ Flags are read at resolution time, so a `Ruleset` is fixed for the life of a ses
 - **Data validation**: generated SRD data validates against models; count and spot-check assertions guard the compiler.
 - **Table fidelity tests**: attack matrix, saves, turning, thief skills, and progression tables asserted against the SRD values directly.
 - **Example game as integration test**: the `examples/` TUI crawler doubles as an end-to-end smoke test.
+- **Generator properties**: each guarantee of procedural dungeon generation is a property test over seeds, capped at a few hundred cases in all: each value of each setting once, plus the combinations that plausibly interact, never the full product. A test checks a refused call by comparing each stream's exported state before and after. A smoke test starts a session on generated adventures and walks them (enter, move, open and force doors, take stairs) without an exception. No golden file checks a generated dungeon, because output may change between versions.
 
 ## Licensing
 
@@ -421,3 +608,11 @@ Phases 10 to 15 deliver authored gates, triggers, and quests (see that section).
 **Phase 16: documentation refresh.** The technical-writer pass over the post-phase-15 documentation: the staleness sweep, the authored layer's move from the getting-started tutorial into a guides-level home, the front-end walkthroughs brought into the interpreter era, the front-door and vocabulary pass, and the docstring linkage pass. Milestone: a developer who has never seen the repository finds, learns, and correctly uses gates, triggers, and quests from the published site alone, and no published sentence contradicts the shipped library.
 
 **Phase 17: passages.** A passage is a transition the party walks through. The phase adds the `passage` kind and its `side` to `TransitionSpec`, `LevelSpec.passage_at`, the passage branch of `MoveParty`, and the `validate_adventure` refusals. `transition_at` and `UseStairs` ignore passages, and the player view shows a passage's side as open. Passages ship in osrlib 2.0. Milestone: a party crosses a passage pair between two levels and a pair within one level, both ways. A gated passage refuses at no cost and takes its toll when the party passes, and a saved game with passages loads back and replays.
+
+**Phase 18: procedural dungeon generation.** The three layers of procedural dungeon generation, built in three chunks. Geometry and stocking share no code and can be built in parallel. Adventure depends on both. Each chunk's pull request includes its tests, its API reference pages, and a changelog bullet, and everything is additive within the current `schema_version`.
+
+- **Geometry**: `osrlib.crawl.generation` with `LayoutSettings`, `generate_level`, and `generate_dungeon`; the property tests for the geometry guarantees and the refused-call checks; and the `docs/adaptations.md` entry for the layout algorithm and the door odds.
+- **Stocking**: `osrlib.core.dungeon_design` with `DungeonSettingRow`, `RoomTrapExample`, and `DungeonDesignTables`; the compiler module, its overrides, `dungeon_design.json`, and `load_dungeon_design_tables`; the `table` argument of `roll_room_contents` and the `contents_table` argument of `stock_area`; `SlideLanding`, `StockedRoom`, `StockedLevel`, and `stock_level`, with tests on hand-drawn levels; and the `docs/adaptations.md` entries for the room trap examples.
+- **Adventure**: the three `StreamName` members, the size presets, `GeneratedAdventure`, and `generate_adventure`; the session smoke test over generated adventures; and the guide page under `docs/guides/` for the three layers, with the README's module table.
+
+Milestone: a client generates a small, a medium, and a large adventure from seeds, each validates, and a session walks each one from the entrance through doors and down every stair without an exception. Generating the same arguments twice gives identical documents, a refused call moves no stream, and `stock_level` stocks a hand-drawn level's empty rooms and leaves its authored ones alone.
