@@ -1383,7 +1383,7 @@ class EncounterGroupView(_Model):
     orcs asleep" and tell whether a second *sleep* is worth casting. Like `visible_conditions`, it's empty in a
     battle while no living member can see the group."""
     fled: bool = False
-    """True once the group has run away and left the battle, as in
+    """True once the group has run away and left the battle, or left an encounter outside a battle, as in
     [`EncounterGroup.fled`][osrlib.crawl.encounter.EncounterGroup.fled].
 
     A fled group stays in [`EncounterView.groups`][osrlib.crawl.views.EncounterView.groups], but the

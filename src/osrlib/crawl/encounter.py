@@ -149,7 +149,7 @@ from typing import Any, get_args
 
 from pydantic import ConfigDict, Field, ValidationInfo, field_validator
 
-from osrlib.core.combat import cannot_move, incapacitated, roll_reaction
+from osrlib.core.combat import cannot_move, effective_hd, incapacitated, roll_reaction
 from osrlib.core.effects import Condition, has_condition, regeneration_definition
 from osrlib.core.events import Event, UndeadTurnedEvent, Visibility
 from osrlib.core.frozen import _Model
@@ -171,6 +171,7 @@ from osrlib.crawl.events import (
     ItemsDroppedEvent,
     LootDroppedEvent,
     MonsterDefeatedEvent,
+    MonsterEscapedEvent,
     ParleyUnansweredEvent,
     PursuitEvent,
     StanceChangedEvent,
@@ -272,7 +273,8 @@ class EncounterGroup(_Model):
     the fight, or when its morale score is 2 and it ran as it entered the battle. It also becomes true
     when a battle ends with the group's living members all turned or afraid and the group past
     `FLEE_EXIT_FEET` without a move of its own, so the group ends the encounter routed, as a group
-    that ran out does. The session refuses
+    that ran out does. Outside a battle, a group whose living members are all turned or afraid
+    is marked fled as the encounter round closes. The session refuses
     every battle declaration aimed at the group, whether an attack, a move to close, an item, or a
     spell, with `battle.declaration.unknown_group`.
 
@@ -282,7 +284,8 @@ class EncounterGroup(_Model):
     [`GroupMovedEvent`][osrlib.crawl.events.GroupMovedEvent]. For a group of morale 2, it comes
     right after the group's [`MonsterFledEvent`][osrlib.crawl.events.MonsterFledEvent]. For a group
     marked fled as the battle ends, it comes right before the
-    [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]."""
+    [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]. For a group that gets away outside a
+    battle, it comes at the close of the encounter round."""
     morale_ruling: int | None = Field(default=None, ge=2, le=12)
     """The morale score a referee's [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] set for the group, from
     2 to 12, or `None`, the default, when no ruling holds. While it's set, the group checks morale at this score
@@ -1040,25 +1043,60 @@ def _all_slain(session) -> bool:
     )
 
 
-def _end_if_all_slain(session) -> list[Event]:
-    """End the open encounter with the outcome `"victory"` when every monster in it is dead, outside a battle.
+def _none_left(session) -> bool:
+    """Whether nobody in the open encounter is left to meet: each group has got away or has no living member."""
+    from osrlib.crawl.battle import _living_monsters
+
+    return all(group.fled or not _living_monsters(session, group) for group in session.encounter.groups)
+
+
+def _end_if_none_left(session) -> list[Event]:
+    """End the open encounter with the outcome `"victory"` when its monsters are all slain or gone, outside a battle.
 
     Play outside a battle can kill the last monster without a blow: a wand or a scroll the party uses, an effect that
-    runs out while time passes, or sunlight that destroys a vampire at the end of a round. Nobody is left to meet, so
-    the encounter ends there, and the party gets the experience for each slain monster as it does after a battle.
-    The session calls this after every command whose events killed a monster, a command's round calls it before the
-    round runs when the command killed the last monster, and the end of a round calls it after any monster dies in
-    the round, so a handler that goes on after the round finds the encounter closed. The function
-    does nothing when no encounter is open, when a monster still lives, or in a battle, whose end check counts the
-    deaths. It also does nothing when nobody in the party is alive, because the session's check for a lost party ends
-    that game instead.
+    runs out while time passes, or sunlight that destroys a vampire at the end of a round. Play can also drive the last
+    monsters off, when a wand of fear frightens them and they run (see `_run_off`). Nobody is left to meet, so the
+    encounter ends there through [`end_encounter`][osrlib.crawl.encounter.end_encounter], and the party gets the
+    experience for each slain or routed monster as it does after a battle. The session calls this after every command
+    whose events killed a monster, a command's round calls it before the round runs when nobody is left, and the end
+    of a round calls it after any monster dies in the round, so a handler that goes on after the round finds the
+    encounter closed. The function does nothing when no encounter is open, when a monster that hasn't got away still
+    lives, or in a battle, whose end check counts the deaths and the groups that got away. It also does nothing when
+    nobody in the party is alive, because the session's check for a lost party ends that game instead.
     """
     state = session.encounter
     if state is None or session.battle is not None or not session.party.living_members():
         return []
-    if not _all_slain(session):
+    if not _none_left(session):
         return []
     return end_encounter(session, "victory")
+
+
+def _run_off(session) -> list[Event]:
+    """Send each group that runs from the party out of the encounter, outside a battle, and return the events.
+
+    A group runs when its living members are all turned or afraid, or when it failed a morale check, as `_group_runs`
+    in the battle code decides. The OSE SRD's Wand of Fear page says its subjects "will flee from the wielder of the
+    wand at maximum speed for 30 rounds". In a battle, such a group moves its full rate away each round and is gone past
+    [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET]. Outside a battle, the encounter round closes with the group
+    gone: its members who can't move stay behind as a group of their own, as they do in a battle, and the runners are
+    marked fled with a [`MonsterEscapedEvent`][osrlib.crawl.events.MonsterEscapedEvent]. A group with no living member
+    able to move stays where it is until one of them can. A group that has got away counts as routed when the
+    encounter ends (see the adaptations register). The call draws nothing.
+    """
+    from osrlib.crawl import battle as battle_module
+
+    events: list[Event] = []
+    for group in list(session.encounter.groups):
+        living = battle_module._living_monsters(session, group)
+        if group.fled or not living or not battle_module._group_runs(session, group):
+            continue
+        if all(cannot_move(monster) for monster in living):
+            continue
+        events.extend(battle_module._leave_helpless_behind(session, group))
+        group.fled = True
+        events.append(MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group)))
+    return events
 
 
 def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
@@ -1069,7 +1107,10 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     isn't rolled again, and no battle opens. A battle with a dead party would
     end in defeat on its first check, and the party didn't die in a battle.
     A round in which sunlight destroys the last monster ends the encounter in
-    victory, and the round ends there too.
+    victory, and the round ends there too. Unless the monsters are surprised, each
+    group that runs from the party gets away as the round closes (see `_run_off`),
+    and when that leaves nobody to meet, the encounter ends in victory before the
+    monsters' stance acts.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session.
@@ -1089,6 +1130,11 @@ def _end_of_round(session, *, party_lost_beat: bool = False) -> list[Event]:
     if state.monsters_skip_rounds > 0:
         state.monsters_skip_rounds -= 1
         return events
+    # A group that runs gets away as the round closes, and an encounter with nobody left ends before the monsters'
+    # stance can act.
+    events.extend(_run_off(session))
+    if _none_left(session):
+        return [*events, *end_encounter(session, "victory")]
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
     if state.stance == ReactionResult.ATTACKS.value:
@@ -1117,9 +1163,9 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     [`WakeMember`][osrlib.crawl.commands.WakeMember], and [`UseItem`][osrlib.crawl.commands.UseItem] each take one
     round in an encounter. While monsters pursue the party, that round is a round of the chase, so the party keeps
     running and the gap changes as `_pursuit_round` works it out. When the command closed the encounter, no round
-    is left to spend, and the call returns no events. When the command killed the last monster, the encounter ends
-    with the outcome `"victory"` in place of the round. Before the round, the call splits off the members that the
-    command frightened, as `_split_off_shaken` does in a battle.
+    is left to spend, and the call returns no events. When the command killed the last monster that hadn't got away,
+    the encounter ends with the outcome `"victory"` in place of the round. Before the round, the call splits off the
+    members that the command frightened, as `_split_off_shaken` does in a battle.
 
     Args:
         session (osrlib.crawl.session.GameSession): The running session, in `encounter` mode.
@@ -1128,10 +1174,10 @@ def _pass_round(session, *, bait: str | None = None) -> list[Event]:
     """
     if session.encounter is None:
         return []
-    if _all_slain(session):
-        # The command killed the last monster: nobody is left to react, chase, or attack, so the encounter ends in
-        # victory before the round runs.
-        return _end_if_all_slain(session)
+    if _none_left(session):
+        # The command killed the last monster that hadn't got away: nobody is left to react, chase, or attack, so the
+        # encounter ends in victory before the round runs.
+        return _end_if_none_left(session)
     from osrlib.crawl.battle import _split_off_shaken
 
     # A wand of fear or a scroll of *cause fear* used outside a battle can frighten some of a group, and the
@@ -1191,15 +1237,23 @@ _EVADE_DROPS: tuple[str, ...] = get_args(Evade.model_fields["drop"].annotation)
 """Every value [`Evade.drop`][osrlib.crawl.commands.Evade.drop] can take, in the order the command declares them."""
 
 
-def _evade_rejections(session, drop: str, through: Direction | None = None, spike: bool = False) -> list[Rejection]:
+def _evade_rejections(
+    session,
+    drop: str,
+    through: Direction | None = None,
+    spike: bool = False,
+    door_spell: str | None = None,
+    caster_id: str | None = None,
+) -> list[Rejection]:
     """Return the rejections that an `Evade` with `drop` gets from its handler now.
 
     `_handle_evade` and the player view's `EncounterView.evade_rejections` both call this, so the view and the
     command can't disagree. The check reads whether an encounter is open, whether a pursuit is running, whether any
     living member can act, whether a living member is entangled, the living members' purses and packs, and whether a
     living member would carry too much to move once the drop is made. With `through`, it then reads the door on that
-    side of the party's cell, and with `spike`, whether a living member carries iron spikes. The player view shows
-    each of these, so the answer reveals nothing hidden from the players. The check leaves out the mode gate, because
+    side of the party's cell, with `spike`, whether a living member carries iron spikes, and with `door_spell`, the
+    checks a `CastSpell` of that spell makes of `caster_id` and the spell. The player view shows each of these, so
+    the answer reveals nothing hidden from the players. The check leaves out the mode gate, because
     the session refuses an `Evade` outside the `encounter` mode with `session.command.wrong_mode` before the handler
     runs. The call draws nothing and changes nothing.
 
@@ -1208,6 +1262,8 @@ def _evade_rejections(session, drop: str, through: Direction | None = None, spik
         drop: An [`Evade.drop`][osrlib.crawl.commands.Evade.drop] value.
         through: An [`Evade.through`][osrlib.crawl.commands.Evade.through] value.
         spike: An [`Evade.spike`][osrlib.crawl.commands.Evade.spike] value.
+        door_spell: An [`Evade.door_spell`][osrlib.crawl.commands.Evade.door_spell] value.
+        caster_id: An [`Evade.caster_id`][osrlib.crawl.commands.Evade.caster_id] value.
 
     Returns:
         The rejections, or an empty list when the handler would accept the command.
@@ -1241,8 +1297,21 @@ def _evade_rejections(session, drop: str, through: Direction | None = None, spik
             Rejection(code="encounter.evade.cannot_move", params={"character": overloaded.id, "reason": "overloaded"})
         ]
     if through is not None:
-        return _flight_door_rejections(session, through, spike)
+        rejections = _flight_door_rejections(session, through, spike)
+        if rejections or door_spell is None or caster_id is None:
+            return rejections
+        from osrlib.crawl import _spells
+
+        return _spells._flight_cast_rejections(session, caster_id, door_spell, _flight_door_ref(session, through))
     return []
+
+
+def _flight_door_ref(session, direction: Direction) -> str:
+    """The [`door_ref`][osrlib.crawl.dungeon.door_ref] of the door on the `direction` side of the party's cell."""
+    from osrlib.crawl.dungeon import door_ref
+
+    location = session.dungeon_state.location
+    return door_ref(location.dungeon_id, location.level_number, location.position, direction)
 
 
 def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Rejection]:
@@ -1326,7 +1395,9 @@ def _overloaded_after_drop(session, member, drop: str) -> bool:
 
 
 def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]]:
-    rejections = _evade_rejections(session, command.drop, command.through, command.spike)
+    rejections = _evade_rejections(
+        session, command.drop, command.through, command.spike, command.door_spell, command.caster_id
+    )
     if rejections:
         return rejections, []
     state = session.encounter
@@ -1374,10 +1445,20 @@ def _handle_evade(session, command: Evade) -> tuple[list[Rejection], list[Event]
     state.pursuit = PursuitState(
         gap_feet=min(group.distance_feet for group in pursuers), pursuer_ids=[group.id for group in pursuers]
     )
-    events.extend(_pursuit_round(session, dropped_kind=dropped_kind, at_door=command.spike))
-    if command.spike and command.through is not None and session.encounter is state and state.pursuit is not None:
-        # The party spent the round at the door and nobody caught it, so the spike goes in.
-        events.extend(_wedge_flight_door(session, command.through))
+    at_door = command.spike or command.door_spell is not None
+    events.extend(_pursuit_round(session, dropped_kind=dropped_kind, at_door=at_door))
+    if command.through is not None and session.encounter is state and state.pursuit is not None:
+        # The party spent the round at the door and nobody caught it, so the spike goes in and the spell is cast.
+        if command.spike:
+            events.extend(_wedge_flight_door(session, command.through))
+        if command.door_spell is not None and command.caster_id is not None:
+            from osrlib.crawl import _spells
+
+            events.extend(
+                _spells._flight_cast(
+                    session, command.caster_id, command.door_spell, _flight_door_ref(session, command.through)
+                )
+            )
     return [], events
 
 
@@ -1555,7 +1636,7 @@ def _handle_drop_during_encounter(session, command: DropItems) -> tuple[list[Rej
 
 
 def _party_run_rate(session) -> int:
-    """Running: full movement rate in feet per round (rules as written), slowest living member.
+    """Running: full movement rate in feet per round (rules as written), of the slowest member who stands.
 
     The members who can act carry the ones who are paralysed, petrified, or asleep at the party's rate (see the
     adaptations register). A party with no living member able to act, or with a living member caught in a *web*, is
@@ -1680,18 +1761,22 @@ def _chase_pursuers(session, pursuit: PursuitState) -> list[EncounterGroup]:
     return [group for group in pacing if group.id in pursuit.pursuer_ids or group.distance_feet <= FLEE_EXIT_FEET]
 
 
-def _run_chase_round(session, pursuers: list[EncounterGroup], *, at_door: bool = False) -> None:
+def _run_chase_round(
+    session, pursuers: list[EncounterGroup], *, at_door: bool = False, pursuers_at_door: bool = False
+) -> None:
     """Move every group that hasn't fled by one round of the chase, measured from the party's new place.
 
     The party runs at `_party_run_rate`, and each pursuing group runs at its own `_group_run_rate`, so each pursuing
     group's distance grows by the party's rate and shrinks by the group's, down to 0. A group that doesn't pursue
     stands where it is, so its distance grows by the party's rate. With `at_door`, the party spends the round
-    wedging the door it flees through and doesn't run, so its rate is 0 for the round. The call draws nothing.
+    wedging the door it flees through or casting a spell on it, and doesn't run, so its rate is 0 for the round.
+    With `pursuers_at_door`, every pursuer spends the round breaking a *hold portal* on that door, so each one stands
+    where it is, as a group that doesn't pursue does. The call draws nothing.
     """
     from osrlib.crawl.battle import _group_run_rate
 
     run = 0 if at_door else _party_run_rate(session)
-    pursuing = {group.id for group in pursuers}
+    pursuing = set() if pursuers_at_door else {group.id for group in pursuers}
     for group in session.encounter.groups:
         if group.fled:
             continue
@@ -1714,10 +1799,11 @@ def _pursuit_round(session, *, dropped_kind: str | None = None, at_door: bool = 
     which the party now runs faster than every pursuer left in it. When the
     party fled through a door, `_door_check` reads it next, and a door that
     stops every pursuer ends the chase with `encounter.pursuit.blocked`, before
-    any distraction roll. Otherwise `_run_chase_round` moves every group, and
-    the gap becomes the nearest pursuer's distance. With `at_door`, the party
-    spends the round at the door it flees through: the door isn't read, and
-    the party doesn't run.
+    any distraction roll. A held door that a pursuer breaks keeps every pursuer
+    at the door for the round. Otherwise `_run_chase_round` moves every group,
+    and the gap becomes the nearest pursuer's distance. With `at_door`, the
+    party spends the round at the door it flees through: the door isn't read,
+    and the party doesn't run.
     """
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -1738,10 +1824,11 @@ def _pursuit_round(session, *, dropped_kind: str | None = None, at_door: bool = 
         events.append(PursuitEvent(code="encounter.pursuit.escaped", round=pursuit.round, gap_feet=pursuit.gap_feet))
         events.extend(end_encounter(session, "escaped"))
         return events
+    door_outcome = "open"
     if state.fled_through is not None and not at_door:
-        blocked, door_events = _door_check(session, state.fled_through)
+        door_outcome, door_events = _door_check(session, state.fled_through, pursuers)
         events.extend(door_events)
-        if blocked:
+        if door_outcome == "blocked":
             # The door stops every pursuer, so the chase ends here, with no distraction roll and no exhaustion.
             events.append(
                 PursuitEvent(code="encounter.pursuit.blocked", round=pursuit.round, gap_feet=pursuit.gap_feet)
@@ -1758,7 +1845,7 @@ def _pursuit_round(session, *, dropped_kind: str | None = None, at_door: bool = 
                 )
                 events.extend(end_encounter(session, "escaped"))
                 return events
-    _run_chase_round(session, pursuers, at_door=at_door)
+    _run_chase_round(session, pursuers, at_door=at_door, pursuers_at_door=door_outcome == "broken")
     pursuit.gap_feet = min(group.distance_feet for group in pursuers)
     if pursuit.gap_feet <= 5:
         events.append(PursuitEvent(code="encounter.pursuit.caught", round=pursuit.round, gap_feet=pursuit.gap_feet))
@@ -1782,26 +1869,104 @@ def _pursuit_round(session, *, dropped_kind: str | None = None, at_door: bool = 
     return events
 
 
-def _door_check(session, direction: Direction) -> tuple[bool, list[Event]]:
-    """Read the door the party fled through for one round of the chase: whether it stops every pursuer, and events.
+def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -> tuple[str, list[Event]]:
+    """Read the door the party fled through for one round of the chase, and return its outcome and events.
 
     The OSE SRD's Monsters and Doors rule says "Monsters that live in the dungeon can usually open doors (even stuck
-    doors), unless they are blocked, magically closed, or wedged shut with spikes." So a shut door that is wedged,
-    under a *wizard lock*, or held by a *hold portal* stops every pursuer. A plain or stuck shut door costs the
-    pursuers nothing: they open it, and it stays open, with a player `DoorEvent` at `exploration.door.opened`,
-    because the player view shows the door open from then on. An open door does nothing. The call draws nothing.
+    doors), unless they are blocked, magically closed, or wedged shut with spikes." The outcome is one of these:
+
+    - `"blocked"`: the door stops every pursuer. A shut door does when it's wedged, when it's under a *wizard lock*
+      and no pursuing group passes the lock, or when it's held by a *hold portal* and no pursuing group can break the
+      hold.
+    - `"broken"`: a pursuing group breaks the door's hold. The OSE SRD's *Hold Portal* page says "Creatures with at
+      least 3 Hit Dice more than the caster can open the held portal with one round of effort", so every pursuer
+      spends the round at the door, because they all stand behind it. The hold ends, the door opens, and a referee
+      `DoorEvent` at `exploration.door.hold_broken` names the creature that broke it (see `_hold_breaker`). A player
+      `DoorEvent` at `exploration.door.opened` follows it, with no `character_id`, because the player view shows the
+      door open and no longer held from then on.
+    - `"open"`: the door doesn't slow the pursuers. A plain or stuck shut door, or one whose *wizard lock* a pursuing
+      group passes (see `_wizard_lock_passing_npc`), costs them nothing: they open it, and it stays open, with a
+      player `DoorEvent` at `exploration.door.opened`, because the player view shows the door open from then on. An
+      open door does nothing.
+
+    No player event names a pursuer or says why the door held or gave way. The call draws nothing.
     """
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
     door = _doors._door_state(session, direction)
     if door.open:
-        return False, []
-    if door.wedged or door.wizard_lock_level is not None or _doors._held(session, door):
-        return True, []
-    _doors._materialize_door(session, direction).open = True
+        return "open", []
+    if door.wedged:
+        return "blocked", []
+    if (
+        door.wizard_lock_level is not None
+        and _wizard_lock_passing_npc(session, pursuers, door.wizard_lock_level) is None
+    ):
+        return "blocked", []
     x, y = _party_location._position(session)
-    return False, [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
+    if _doors._held(session, door):
+        breaker = _hold_breaker(session, pursuers, door.hold_caster_level or 1)
+        if breaker is None:
+            return "blocked", []
+        stored = _doors._materialize_door(session, direction)
+        _doors._end_hold(stored)
+        stored.open = True
+        broken = DoorEvent(
+            code="exploration.door.hold_broken",
+            x=x,
+            y=y,
+            direction=direction.value,
+            character_id=breaker.id,
+            visibility=Visibility.REFEREE,
+        )
+        return "broken", [broken, DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
+    _doors._materialize_door(session, direction).open = True
+    return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
+
+
+def _able_pursuers(session, pursuers: list[EncounterGroup]):
+    """The living members of the pursuing groups who can move, group by group in the encounter's order."""
+    for group in pursuers:
+        for monster_id in group.monster_ids:
+            combatant = session.combatant(monster_id)
+            if not cannot_move(combatant):
+                yield combatant
+
+
+def _hold_breaker(session, pursuers: list[EncounterGroup], caster_level: int):
+    """The first pursuer who can break a *hold portal* of a caster of `caster_level`, or None.
+
+    The OSE SRD's *Hold Portal* page says "Creatures with at least 3 Hit Dice more than the caster can open the held
+    portal with one round of effort." The count is [`effective_hd`][osrlib.core.combat.effective_hd]: a monster
+    counts the Hit Dice it has left without the hit point bonus, so a 4+1 HD monster counts as 4, and an NPC
+    adventurer counts its level. The creature must be a living pursuer able to move whose count is at least
+    `caster_level` plus 3. The call reads only.
+    """
+    for combatant in _able_pursuers(session, pursuers):
+        if effective_hd(combatant) >= caster_level + 3:
+            return combatant
+    return None
+
+
+def _wizard_lock_passing_npc(session, pursuers: list[EncounterGroup], lock_level: int):
+    """The first pursuing NPC adventurer who passes a *wizard lock* of a caster of `lock_level`, or None.
+
+    The OSE SRD's *Wizard Lock* page says "Magic-using characters 3 or more levels higher than the caster of wizard
+    lock may pass." As for the party's `_doors._wizard_lock_passer`, a magic-using character is one whose class casts
+    arcane spells. The NPC must be a living pursuer able to move. A monster is never one, whatever its Hit Dice. The
+    call reads only.
+    """
+    from osrlib.core.spells import caster_profile
+
+    for combatant in _able_pursuers(session, pursuers):
+        definition = getattr(combatant, "definition", None)
+        if definition is None:
+            continue
+        profile = caster_profile(definition)
+        if profile is not None and profile.kind == "arcane" and combatant.level >= lock_level + 3:
+            return combatant
+    return None
 
 
 def _attach_exhaustion(session) -> list[Event]:
@@ -1917,7 +2082,8 @@ def end_encounter(session, outcome: str) -> list[Event]:
     """Close the open encounter: record defeats, drop loot, release effects, and advance the clock.
 
     You seldom call this yourself. The session calls it when the party wins a battle, evades,
-    escapes a chase, or turns every monster. When the party talks its way past or walks away, send
+    escapes a chase, or turns every monster, and outside a battle when the last monster that hasn't
+    got away dies or runs off. When the party talks its way past or walks away, send
     [`EndEncounter`][osrlib.crawl.commands.EndEncounter] instead. That command calls this function,
     and the session records the command in the command log, so
     [`replay_game`][osrlib.persistence.replay_game] reproduces the close. The session doesn't

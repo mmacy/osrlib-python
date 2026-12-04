@@ -249,6 +249,105 @@ def _handle_cast_spell(session, command: CastSpell) -> tuple[list[Rejection], li
     return [], events
 
 
+_FLIGHT_DOOR_EFFECTS = frozenset({"hold_portal", "wizard_lock"})
+"""The `door_effect` params of the door spells an [`Evade`][osrlib.crawl.commands.Evade] can cast as the party flees."""
+
+
+def _flight_door_mode(spell: SpellTemplate) -> str | None:
+    """The key of the spell's first mode whose effect holds or wizard-locks a door, or `None`.
+
+    The session knows a door spell by its data, the effect's `door_effect` param, as `_door_spell_outcome` does, so a
+    spell an adventure bundles with the effect of *hold portal* or *wizard lock* qualifies too. A manual mode applies
+    no effect, so it never qualifies.
+    """
+    for mode in spell.modes:
+        effect = mode.effect
+        if (
+            not mode.manual
+            and effect is not None
+            and effect.kind == "door"
+            and effect.params.get("door_effect") in _FLIGHT_DOOR_EFFECTS
+        ):
+            return mode.key
+    return None
+
+
+def _flight_cast_rejections(session, caster_id: str, spell_id: str, target_ref: str) -> list[Rejection]:
+    """Why the session refuses the door spell an [`Evade`][osrlib.crawl.commands.Evade] casts as the party flees.
+
+    These are the checks `_handle_cast_spell` makes of its caster and its spell, with its codes and in its order. A
+    member whose class casts nothing skips `_member_able`, as in `_handle_cast_spell`, so a sleeping fighter gets
+    `magic.cast.not_memorized`. Then come `magic.cast.unknown_spell` for an id the session's catalog doesn't know,
+    the *silence* on the party's cell, and `encounter.evade.not_a_door_spell` for a spell with no mode that holds or
+    wizard-locks a door (see `_flight_door_mode`), and last [`validate_cast`][osrlib.core.spells.validate_cast],
+    which refuses a caster without a memorized copy. The door check of a `CastSpell` is left out, because the party
+    casts on the door after it shuts it, and `Evade` has already checked the door. The call reads only and draws
+    nothing.
+    """
+    member = _living_member(session, caster_id)
+    if member is None or caster_profile(member.definition) is not None:
+        member, rejections = _member_able(session, caster_id)
+        if rejections:
+            return rejections
+    try:
+        spell = session.effective_spells.get(spell_id)
+    except ValueError:
+        return [Rejection(code="magic.cast.unknown_spell", params={"spell": spell_id})]
+    if _location(session).kind == "dungeon" and session.ledger.active_on(_cell_ref(session), "silence"):
+        return [Rejection(code="magic.cast.silenced_area", params={"caster": member.id})]
+    mode = _flight_door_mode(spell)
+    if mode is None:
+        return [Rejection(code="encounter.evade.not_a_door_spell", params={"spell": spell.id})]
+    profile = caster_profile(member.definition)
+    if profile is None:
+        return [Rejection(code="magic.cast.not_memorized", params={"spell": spell.id, "reversed": False})]
+    return validate_cast(
+        member,
+        spell,
+        mode,
+        profile=profile,
+        targets=[target_ref],
+        context=_cast_context(session, [target_ref], in_combat=False),
+        ledger=session.ledger,
+    )
+
+
+def _flight_cast(session, caster_id: str, spell_id: str, target_ref: str) -> list[Event]:
+    """Cast the door spell of an `Evade` on the shut door the party fled through, and return the events.
+
+    The cast is the one a [`CastSpell`][osrlib.crawl.commands.CastSpell] at the door makes: the kernel spends the
+    memorized copy and draws nothing, and `_cast_events` applies the door effect through
+    `_doors._door_spell_outcome`, where a *hold portal* rolls its duration on the effects stream. The chase round
+    covers the time, so no round passes here. When the checks of `_flight_cast_rejections` no longer pass, because
+    the round that just ran left the caster unable to cast, nothing is cast and nothing is spent.
+    """
+    if _flight_cast_rejections(session, caster_id, spell_id, target_ref):
+        return []
+    member = session.member(caster_id)
+    profile = caster_profile(member.definition)
+    spell = session.effective_spells.get(spell_id)
+    mode = _flight_door_mode(spell)
+    if profile is None or mode is None:  # unreachable: `_flight_cast_rejections` refuses both
+        return []
+    targets: list[Creature | str] = [target_ref]
+    result = cast_spell(
+        member,
+        spell,
+        mode,
+        profile=profile,
+        targets=targets,
+        context=_cast_context(session, targets, in_combat=False),
+        ledger=session.ledger,
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+        ruleset=session.ruleset,
+        stream=session.streams.get(MAGIC_STREAM),
+        effects_stream=session.streams.get(EFFECTS_STREAM),
+    )
+    return _cast_events(session, spell, result, targets)
+
+
 _DISPELLED_DOOR_CODES = frozenset({"exploration.door.hold_ended", "exploration.door.wizard_lock_dispelled"})
 
 

@@ -1042,9 +1042,9 @@ class TestBuffsAndWards:
             ally, SaveCategory.SPELLS, magical=True, element="cold", stream=harness.streams.get("combat")
         )
         assert cold_save.modifier == 0  # element-scoped
-        # Per-die reduction floors at 1 per die.
+        # Each die loses 1 point and keeps at least 1: the 1 stays 1, the 2 becomes 1, and the 6 becomes 5.
         events = deal_damage(ally, 9, source=DamageSource(element="fire", magical=True), rolls=(1, 2, 6))
-        assert events[0].amount == 6
+        assert events[0].amount == 7
         ally.current_hp = ally.max_hp
         events = deal_damage(ally, 2, source=DamageSource(element="fire", magical=True), rolls=(1, 1))
         assert events[0].amount == 2  # each die already at its minimum

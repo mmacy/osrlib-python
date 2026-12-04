@@ -114,6 +114,7 @@ __all__ = [
     "CharacterLeveledUpEvent",
     "CoinsExchangedEvent",
     "CurseRevealedEvent",
+    "DawnDuskEvent",
     "DetectionRolledEvent",
     "DiceRolledEvent",
     "DoorEvent",
@@ -441,7 +442,9 @@ class DoorEvent(Event):
 
     The door spells have their own codes: `.knocked` for a door a *knock* opened, `.held` for a *hold portal* cast on
     it, `.wizard_locked` for a *wizard lock* cast on it, `.wizard_lock_passed` for a member who passed a wizard lock
-    while opening the door, and `.hold_broken` for a member who forced a held door open. A referee's `SetDoorState`
+    while opening the door, and `.hold_broken` for a member who forced a held door open, or, at referee visibility, a
+    pursuer who broke the hold on the door the party fled through with
+    [`Evade.through`][osrlib.crawl.commands.Evade.through]. A referee's `SetDoorState`
     emits `.held` and `.wizard_locked` when it places a hold or a wizard lock, and `.hold_ended` and
     `.wizard_lock_lifted` when it removes one. A hold that runs out, or that a *dispel magic* ends, reports
     `.hold_ended`, and a wizard lock that a *dispel magic* ends reports `.wizard_lock_dispelled`. Each is a player
@@ -450,7 +453,8 @@ class DoorEvent(Event):
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility, except on an event from the referee's `SetDoorState`, which is referee."""
+    """Player visibility, except on an event from the referee's `SetDoorState` and on a pursuer's `.hold_broken`,
+    which are referee."""
     x: int
     """The column of the cell the door is named from. For a door command it's the party's cell,
     for `SetDoorState` it's the cell given in the command, and for a door swinging shut it's the cell
@@ -462,8 +466,9 @@ class DoorEvent(Event):
     [`Direction`][osrlib.crawl.dungeon.Direction] value."""
     character_id: str | None = None
     """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
-    who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. `None`
-    for the other codes, where the party acts as one or nobody acts."""
+    who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. On a
+    referee `.hold_broken` from a chase, it's the id of the monster or NPC adventurer who broke the hold. `None` for
+    the other codes, where the party acts as one or nobody acts."""
     dungeon_id: str | None = None
     """The id of the dungeon the door is in, on an event that can happen where the party isn't: a `.hold_ended` for a
     hold that ran out. `None` on every other event, whose door is on the party's level, and on an event from a save
@@ -1773,7 +1778,7 @@ class EncounterEndedEvent(Event):
     outcome: str
     """How it ended:
 
-    - `"victory"`: the monsters were beaten.
+    - `"victory"`: every monster was slain or routed, in a battle or outside one.
     - `"evaded"`: the party got away before or during a fight.
     - `"escaped"`: the party got away at the end of a chase.
     - `"turned"`: undead were driven off.
@@ -2387,7 +2392,7 @@ class MonsterFledEvent(Event):
 
 
 class MonsterEscapedEvent(Event):
-    """A monster group got away and left the battle.
+    """A monster group got away and left the battle, or left the encounter outside a battle.
 
     A group that's running leaves the battle once it stands farther than
     [`FLEE_EXIT_FEET`][osrlib.crawl.battle.FLEE_EXIT_FEET] from every living party member. A group
@@ -2409,6 +2414,13 @@ class MonsterEscapedEvent(Event):
     move. Such a group counts as gone, so once no other group is left fighting, the battle ends.
     The session then marks each such group fled and emits this event for it right before the
     [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent].
+
+    Outside a battle, a group whose living members are all turned or afraid gets away as the
+    encounter round closes, so the command that takes the round, such as a
+    [`Wait`][osrlib.crawl.commands.Wait] or the [`UseItem`][osrlib.crawl.commands.UseItem] of a
+    wand of fear, emits this event. When no other monster is left to meet, the encounter ends in
+    the same result, and the [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent]
+    comes after this event.
 
     The session emits one of these events for a group in the same command result in which
     [`EncounterGroupView.fled`][osrlib.crawl.views.EncounterGroupView.fled] becomes true, and
@@ -3141,7 +3153,7 @@ class TimeAdvancedEvent(Event):
     visibility: Visibility = Visibility.REFEREE
     """Referee visibility: the players see what the time passing does, not the command that passed it."""
     n: int
-    """How many units were asked for."""
+    """How many units were asked for: the command's `n`, or what its `n_dice` rolled, at least 1."""
     unit: str
     """Which unit, as a lowercase [`TimeUnit`][osrlib.core.clock.TimeUnit] value: `"round"`,
     `"turn"`, or `"day"`."""
@@ -3929,6 +3941,58 @@ class JointSpellEvent(Event):
     function. It can be more than the casters. `None` on an event built without it."""
 
 
+class DawnDuskEvent(Event):
+    """The clock reached dawn or dusk.
+
+    The session emits one each time time passing reaches the adventure's
+    [`dawn_hour`][osrlib.crawl.adventure.Adventure.dawn_hour] or
+    [`dusk_hour`][osrlib.crawl.adventure.Adventure.dusk_hour], wherever the party is: in town, underground, or on a
+    level open to the sky. Any command that passes time can emit it, and a span that passes several dawns and dusks
+    has one event for each, in order, among the other events of the time passing. While the party stands on a level
+    whose [`light`][osrlib.crawl.dungeon.LevelSpec.light] is `"open_sky"`, each one comes right after the player
+    [`LightEvent`][osrlib.crawl.events.LightEvent] at `exploration.light.dawn` or `exploration.light.dusk`. An
+    adventure whose day runs from hour 0 to 24 has neither dawn nor dusk, so it gets none.
+
+    A [`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern] matches it, so an adventure can make something happen
+    at nightfall wherever the party is.
+
+    It has referee visibility. The players learn of dawn and dusk from the `LightEvent` when they can see the sky, and
+    from the hour the player view shows.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"session.time.dawn", "session.time.dusk"})
+    """`session.time.dawn` when day begins and `session.time.dusk` when night begins."""
+
+    event_type: Literal["dawn_dusk"] = "dawn_dusk"
+    """The event type, `dawn_dusk`, which identifies this class in serialized form."""
+    code: str = "session.time.dawn"
+    """The message code: `session.time.dawn` or `session.time.dusk`, as `moment` says. Left out, it follows
+    `moment`, and a code that contradicts `moment` fails validation."""
+    visibility: Visibility = Visibility.REFEREE
+    """Referee visibility: the event marks the clock for the adventure's triggers, and the players see what the
+    daylight does."""
+    moment: Literal["dawn", "dusk"]
+    """Which moment the clock reached: `"dawn"` or `"dusk"`."""
+    rounds_total: int = Field(ge=0)
+    """The round the moment came at, counted from the start of the session as `GameSession.clock.rounds` counts. It
+    can be earlier than the clock after the command, because the command can pass more time after it."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _code_from_moment(cls, data: Any) -> Any:
+        """Fill the code from `moment` when it's left out, so a dusk never reads as a dawn."""
+        if isinstance(data, dict) and "code" not in data and data.get("moment") == "dusk":
+            return {**data, "code": "session.time.dusk"}
+        return data
+
+    @model_validator(mode="after")
+    def _code_matches_moment(self) -> DawnDuskEvent:
+        """Refuse a code that contradicts `moment`, such as a dusk with `session.time.dawn`."""
+        if self.code != f"session.time.{self.moment}":
+            raise ValueError(f"code {self.code!r} doesn't match moment {self.moment!r}")
+        return self
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -4012,6 +4076,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     JointSpellEvent,
     SleeperWokenEvent,
     MonsterRevealedEvent,
+    DawnDuskEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

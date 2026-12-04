@@ -6566,7 +6566,7 @@ def _round_passes(session) -> list[Event]:
     ):
         from osrlib.crawl import encounter as encounter_module
 
-        events.extend(encounter_module._end_if_all_slain(session))
+        events.extend(encounter_module._end_if_none_left(session))
     return events
 
 

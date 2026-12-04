@@ -62,6 +62,7 @@
   "encounter.evade.cannot_move": "The party tries to evade, but it can't run. The `reason` param is `entangled` when a living member is caught in a web and `overloaded` when one would still carry more than the maximum load after the drop, and the `character` param names the first such member in marching order.",
   "encounter.evade.door_shut": "The party tries to evade through a door with `Evade.through`, but the door is shut. The party can't open a door while it flees, so it can run only through a door that stands open. The `direction` param names the side.",
   "encounter.evade.nobody_able_to_act": "The party tries to evade, but every living party member is paralysed, petrified, asleep, or confused, so nobody can choose to run.",
+  "encounter.evade.not_a_door_spell": "The party tries to evade with `Evade.door_spell`, but the spell has no mode with the door effect of hold portal or wizard lock, so it can't hold or lock the door the party flees through. The `spell` param names the spell.",
   "encounter.evade.nothing_to_drop": "The party tries to drop treasure or food to slow its pursuers, but no living party member is carrying anything of that kind to drop.",
   "encounter.group.unknown": "A referee's `SetGroupMorale` names a group that isn't in the open encounter, or one that has fled. Read the open encounter's groups from `session.encounter.groups`, and name one whose `fled` is false.",
   "encounter.none_active": "The command applies only during an encounter, but no encounter is currently active in the session.",

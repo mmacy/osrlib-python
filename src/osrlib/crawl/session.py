@@ -224,6 +224,7 @@ from osrlib.crawl.events import (
     BattleEndedEvent,
     CarryingTreasureSetEvent,
     CharacterLeveledUpEvent,
+    DawnDuskEvent,
     DiceRolledEvent,
     DoorEvent,
     FlagSetEvent,
@@ -1526,7 +1527,7 @@ class GameSession:
             # the closing advance of the clock did, such as a poison that runs out and fells a member.
             from osrlib.crawl import encounter as encounter_module
 
-            events.extend(encounter_module._end_if_all_slain(self))
+            events.extend(encounter_module._end_if_none_left(self))
         if ranks_before is not None:
             events.extend(self._between_rounds(events, ranks_before))
         self._pile_saved_items(events)
@@ -2065,9 +2066,10 @@ class GameSession:
         Returns:
             The ledger's events, each expired light's event followed by its `LightEvent`, a
                 [`DoorEvent`][osrlib.crawl.events.DoorEvent] at `exploration.door.hold_ended` for each
-                *hold portal* that ended, a `LightEvent` at `exploration.light.dawn` or `exploration.light.dusk` for
-                each dawn and dusk the advance passes while the party stands on a level open to the sky, and then the
-                food and water events for each new day.
+                *hold portal* that ended, a referee [`DawnDuskEvent`][osrlib.crawl.events.DawnDuskEvent] for each
+                dawn and dusk the advance passes, wherever the party is, each after a `LightEvent` at
+                `exploration.light.dawn` or `exploration.light.dusk` while the party stands on a level open to the
+                sky, and then the food and water events for each new day.
 
         Raises:
             ValueError: If `n` is negative. The clock never runs backwards.
@@ -2101,10 +2103,10 @@ class GameSession:
                     )
                 )
         out.extend(_doors._expire_holds(self))
-        if sky:
-            # Dawn and dusk on a level open to the sky change the party's light, and the players hear of each as they
-            # hear of a torch that goes out. Time passes only while the party stays where it is.
-            out.extend(self._dawn_and_dusk(start, self.clock.rounds))
+        # Each dawn and dusk gets a referee event wherever the party is, for the adventure's triggers. On a level open
+        # to the sky, the daylight changes the party's light, and the players hear of it first, as they hear of a torch
+        # that goes out. Time passes only while the party stays where it is.
+        out.extend(self._dawn_and_dusk(start, self.clock.rounds, sky=sky))
         while self.clock.rounds // ROUNDS_PER_DAY > self._provisions_day:
             from osrlib.crawl import exploration
 
@@ -2112,8 +2114,11 @@ class GameSession:
             out.extend(exploration.consume_provisions(self))
         return out
 
-    def _dawn_and_dusk(self, start: int, end: int) -> list[Event]:
-        """A `LightEvent` for each dawn and dusk from just after round `start` up to round `end`, in order."""
+    def _dawn_and_dusk(self, start: int, end: int, *, sky: bool) -> list[Event]:
+        """A `DawnDuskEvent` for each dawn and dusk from just after round `start` up to round `end`, in order.
+
+        With `sky`, a player `LightEvent` comes before each one.
+        """
         dawn = self.adventure.dawn_hour
         dusk = self.adventure.dusk_hour % 24
         events: list[Event] = []
@@ -2123,10 +2128,16 @@ class GameSession:
         boundary = (start // _ROUNDS_PER_HOUR + 1) * _ROUNDS_PER_HOUR
         for at in range(boundary, end + 1, _ROUNDS_PER_HOUR):
             hour = (self.adventure.start_hour + at // _ROUNDS_PER_HOUR) % 24
+            moment: Literal["dawn", "dusk"]
             if hour == dawn:
-                events.append(LightEvent(code="exploration.light.dawn", source="daylight"))
+                moment = "dawn"
             elif hour == dusk:
-                events.append(LightEvent(code="exploration.light.dusk", source="daylight"))
+                moment = "dusk"
+            else:
+                continue
+            if sky:
+                events.append(LightEvent(code=f"exploration.light.{moment}", source="daylight"))
+            events.append(DawnDuskEvent(moment=moment, rounds_total=at))
         return events
 
     def advance_turns(
@@ -4087,12 +4098,20 @@ def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[li
     from osrlib.crawl import battle as battle_module
 
     per_unit = {TimeUnit.ROUND: 1, TimeUnit.TURN: ROUNDS_PER_TURN, TimeUnit.DAY: ROUNDS_PER_DAY}[command.unit]
-    end = session.clock.rounds + command.n * per_unit
+    rolled: list[Event] = []
+    if command.n_dice is not None:
+        # The command draws only when it asks for dice, so a span with `n` draws as it always has.
+        n, dice_event = _authored_roll(session, command.n_dice)
+        rolled.append(dice_event)
+    else:
+        n = command.n or 0
+    end = session.clock.rounds + n * per_unit
     # A vampire standing in daylight in the open encounter saves each round, as it does in every other round that
     # passes, so those rounds pass one at a time until none is left in the sunlight. With no such monster, no round
     # passes here and nothing draws. When the last one falls, the encounter ends and its closing advance counts toward
     # the span, so the clock still stops where the span ends, unless the encounter's own minimum time runs past it.
-    events, passed = battle_module._sunlit_rounds(session, command.n * per_unit)
+    events, passed = battle_module._sunlit_rounds(session, n * per_unit)
+    events[:0] = rolled
     rounds = max(0, end - session.clock.rounds)
     if command.unit is TimeUnit.ROUND:
         if rounds or not passed:
@@ -4107,7 +4126,7 @@ def _handle_advance_time(session: GameSession, command: AdvanceTime) -> tuple[li
             step = min(rounds, ROUNDS_PER_TURN - session.clock.rounds % ROUNDS_PER_TURN)
             events.extend(session.advance_rounds(step))
             rounds -= step
-    events.append(TimeAdvancedEvent(n=command.n, unit=command.unit.value, rounds_total=session.clock.rounds))
+    events.append(TimeAdvancedEvent(n=n, unit=command.unit.value, rounds_total=session.clock.rounds))
     return [], events
 
 

@@ -12,9 +12,10 @@ import pytest
 import positions_fixtures as pf
 from osrlib.core.events import AttackRolledEvent
 from osrlib.core.items import MagicItemInstance
-from osrlib.crawl.commands import EquipItem, GrantItem, SpawnMonsters, UseItem
+from osrlib.crawl.commands import EquipItem, GrantItem, IdentifyItem, SpawnMonsters, UseItem
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_magic_items
+from osrlib.persistence import load_game, save_game
 
 STAVES = (
     "staff_of_commanding",
@@ -90,8 +91,72 @@ def test_a_cleric_swings_any_staff_without_knowing_what_it_is(staff_id):
 
 @pytest.mark.parametrize("staff_id", STRIKING)
 def test_a_magic_user_wields_the_three_staves_the_srd_names(staff_id):
-    game, mage, staff = armed((MAGE, pf.HILD), staff_id)
+    game, mage, staff = armed((MAGE, pf.HILD), staff_id, identified=True)
     events = pf.play(game, pf.strike(game, mage, weapon_id=staff.instance_id))
+    assert [roll.attacker_id for roll in pf.attacks_by(events, mage)] == [mage]
+
+
+def _mage(game: GameSession) -> str:
+    return game.party.members[0].id
+
+
+def _equip_unidentified(staff_id: str):
+    """Grant a magic-user the staff unidentified, ask to equip it, and return the game, the result, and the staff."""
+    game = pf.session(0, (MAGE, pf.HILD))
+    mage = game.party.members[0].id
+    assert game.execute(GrantItem(character_id=mage, item_id=staff_id)).accepted
+    (staff,) = [item for item in game.member(mage).inventory.items if isinstance(item, MagicItemInstance)]
+    assert not staff.identified
+    return game, game.execute(EquipItem(character_id=mage, item_id=staff.instance_id)), staff
+
+
+@pytest.mark.parametrize("staff_id", STAVES)
+def test_a_magic_user_cant_wield_any_unidentified_staff(staff_id):
+    """The refusal is the plain staff's for every staff, so it tells the players nothing about which staff it is."""
+    game, refused, staff = _equip_unidentified(staff_id)
+    assert [(rejection.code, rejection.params) for rejection in refused.rejections] == [
+        ("items.equip.weapon_not_allowed", {"class": "magic_user", "item": "staff"})
+    ]
+    assert staff in game.member(_mage(game)).inventory.items
+
+
+@pytest.mark.parametrize("staff_id", STRIKING)
+def test_a_staff_the_party_identified_becomes_wieldable(staff_id):
+    game, _, staff = _equip_unidentified(staff_id)
+    mage = _mage(game)
+    assert game.execute(IdentifyItem(character_id=mage, item_id=staff.instance_id)).accepted
+    equipped = game.execute(EquipItem(character_id=mage, item_id=staff.instance_id))
+    assert equipped.accepted, [rejection.code for rejection in equipped.rejections]
+    assert staff in game.member(mage).inventory.wielded
+
+
+@pytest.mark.parametrize("staff_id", STRIKING)
+def test_a_magic_user_who_already_wields_an_unidentified_staff_keeps_swinging_it(staff_id):
+    """osrlib 2.20.0 let a magic-user equip one of the three unidentified, so a save can hold that state.
+
+    The save loads, the staff stays wielded, and a blow with it is declared and swung as with any staff.
+    """
+    for seed in range(0, 200):
+        game = pf.session(seed, (MAGE, pf.HILD))
+        mage = _mage(game)
+        assert game.execute(GrantItem(character_id=mage, item_id=staff_id)).accepted
+        inventory = game.member(mage).inventory
+        (staff,) = [item for item in inventory.items if isinstance(item, MagicItemInstance)]
+        inventory.items.remove(staff)
+        inventory.wielded.append(staff)
+        game = load_game(save_game(game))
+        if pf._opened(
+            game,
+            game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=5)),
+            surprised=False,
+            engage=True,
+        ):
+            break
+    else:
+        raise AssertionError("no seed opened the battle")
+    pf.hold_monsters(game)
+    (wielded,) = [item for item in game.member(mage).inventory.wielded if isinstance(item, MagicItemInstance)]
+    events = pf.play(game, pf.strike(game, mage, weapon_id=wielded.instance_id))
     assert [roll.attacker_id for roll in pf.attacks_by(events, mage)] == [mage]
 
 

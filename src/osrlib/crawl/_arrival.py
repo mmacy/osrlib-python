@@ -41,6 +41,7 @@ from osrlib.crawl.dungeon import (
     step,
 )
 from osrlib.crawl.events import DetectionRolledEvent, DoorEvent, LocationEnteredEvent, PartyMovedEvent, TrapEvent
+from osrlib.crawl.party import _stands
 
 
 def _boundary_events(session, old_area, new_position) -> list[Event]:
@@ -65,9 +66,11 @@ def _boundary_events(session, old_area, new_position) -> list[Event]:
 def _enter_hooks(session) -> list[Event]:
     """Run location-bound effect enter behaviors, in attachment order.
 
-    The burning-oil pool deals its 1d8 to each living member entering the cell.
-    A *web* cell entangles each entering member with the escape countdown. A
+    The burning-oil pool deals its 1d8 to each member who walks into the cell.
+    A *web* cell entangles each member who walks in, with the escape countdown. A
     stationary *silence* has no enter behavior (it gates casting while there).
+    A statue the party carries doesn't walk in, so neither touches it, as neither
+    touches a dead member's body (see `_walkers`).
     """
     from osrlib.crawl.session import EXPLORATION_STREAM
 
@@ -77,7 +80,7 @@ def _enter_hooks(session) -> list[Event]:
         kind = effect.definition.kind
         if kind == "burning_oil_pool":
             dice = _burning_oil_dice(effect.definition.params)
-            for member in session.party.living_members():
+            for member in _walkers(session):
                 result = roll(dice, session.streams.get(EXPLORATION_STREAM))
                 events.extend(
                     deal_damage(
@@ -90,7 +93,7 @@ def _enter_hooks(session) -> list[Event]:
                 )
         elif kind == "web":
             entangle = _web_entangle_definition(effect.definition.params)
-            for member in session.party.living_members():
+            for member in _walkers(session):
                 if session.ledger.active_on(member.id, "web"):
                     continue
                 _, attach_events = session.ledger.attach(
@@ -199,8 +202,9 @@ def _areas_at_door(level, position: Position, direction: Direction) -> list[Area
 def _room_trap_check(session) -> list[Event]:
     """The enter-trigger room trap: its chance in six to spring, and a found trap never springs.
 
-    A trap needs a living victim: the engine rolls no spring die for a party
-    with no one left standing.
+    A trap needs a victim who walked in: the engine rolls no spring die for a party with no one left standing, and
+    a spring hits the first member in marching order who stands. A statue the party brings along is carried, as a
+    dead member's body is, so it doesn't spring the trap (see `_cannot_move_rejection`).
     """
     level = _level(session)
     area = level.area_at(_position(session))
@@ -210,13 +214,23 @@ def _room_trap_check(session) -> list[Event]:
     state = session.dungeon_state
     if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
         return []
-    living = session.party.living_members()
-    if not living:
+    walkers = _walkers(session)
+    if not walkers:
         return []
     dungeon_id, level_number, _ = _dungeon_coords(session)
     handle = _area_handle(session, dungeon_id, level_number, area.id)
-    events, _, _ = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
+    events, _, _ = _spring_check(session, area.trap, trap_ref, triggerer=walkers[0], area_handle=handle)
     return events
+
+
+def _walkers(session) -> list:
+    """The members who walk when the party moves: the living members who aren't petrified, in marching order.
+
+    A statue doesn't walk. The party brings it along as it brings a dead member's body, so it neither sets the pace
+    nor leads the marching order on a step, and nothing on the way harms it, tests it, or loads it: a cell's effects,
+    a trap that hits the whole party, and a share of a haul all pass it by.
+    """
+    return [member for member in session.party.living_members() if _stands(member)]
 
 
 def _cannot_move_rejection(session) -> Rejection | None:
@@ -225,22 +239,30 @@ def _cannot_move_rejection(session) -> Rejection | None:
     `MoveParty`, `UseStairs`, `TravelToTown`, and `EnterDungeon` refuse with it, and a leave trap whose spring leaves
     the party unable to walk cancels the step it interrupted, so the commands and the trap agree on when a party can
     move. A member who is paralysed, asleep, or held can't move, as `cannot_move` reads the conditions. The OSE SRD's
-    Confusion page says its subjects "become unable to control their actions", so a party whose living members are all
-    confused goes nowhere, with the `reason` param `confused`. A party with one member who isn't confused leads the
+    Confusion page says its subjects "become unable to control their actions", so a party whose walking members are
+    all confused goes nowhere, with the `reason` param `confused`. A party with one member who isn't confused leads the
     others along. A party with no living member goes nowhere, with the `reason` param `no_living_member`, which the
     check gives before the walking rate because that rate is 0 for such a party too.
+
+    A petrified member doesn't stop the party. The SRD doesn't say what a party does with a companion turned to stone,
+    so osrlib reads it as a dead member's body: the others bring the statue along, and its load and its rate don't
+    count (see the adaptations register). A party whose living members are all petrified has nobody to walk, so it's
+    refused with the `character` param naming the first of them in marching order, as for any member who can't move.
     """
     from osrlib.crawl.exploration import exploration_rate
 
-    if not session.party.living_members():
+    living = session.party.living_members()
+    if not living:
         return Rejection(code="exploration.move.cannot_move", params={"reason": "no_living_member"})
+    walkers = _walkers(session)
+    if not walkers:
+        return Rejection(code="exploration.move.cannot_move", params={"character": living[0].id})
     if exploration_rate(session) <= 0:
         return Rejection(code="exploration.move.cannot_move", params={"reason": "overloaded"})
-    for member in session.party.living_members():
+    for member in walkers:
         if cannot_move(member):
             return Rejection(code="exploration.move.cannot_move", params={"character": member.id})
-    living = session.party.living_members()
-    if living and all(has_condition(member, Condition.CONFUSED) for member in living):
+    if all(has_condition(member, Condition.CONFUSED) for member in walkers):
         return Rejection(code="exploration.move.cannot_move", params={"reason": "confused"})
     return None
 
@@ -253,7 +275,7 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
     trap of the area the party stands in rolls when that area's trigger is `"leave"` and `destination` lies outside the
     area, so a step between two cells of the area rolls nothing. A trap that has sprung and doesn't reset, a found
     trap, and a disarmed trap roll nothing, and the engine rolls no die for a party with no one left standing. A spring
-    hits the first living member in marching order.
+    hits the first member in marching order who stands, so a statue the party carries never springs it.
 
     Returns the events and whether the step is cancelled. It is cancelled when the spring moved the party (a chute),
     left no one standing, or left the party unable to walk, as `_cannot_move_rejection` decides: a member paralysed or
@@ -273,12 +295,12 @@ def _leave_trap_check(session, dungeon_id: str, level_number: int, destination: 
     state = session.dungeon_state
     if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
         return [], False
-    living = session.party.living_members()
-    if not living:
+    walkers = _walkers(session)
+    if not walkers:
         return [], False
     here_dungeon, here_level, _ = _dungeon_coords(session)
     handle = _area_handle(session, here_dungeon, here_level, area.id)
-    events, sprung, relocated = _spring_check(session, area.trap, trap_ref, triggerer=living[0], area_handle=handle)
+    events, sprung, relocated = _spring_check(session, area.trap, trap_ref, triggerer=walkers[0], area_handle=handle)
     if not sprung:
         return events, False
     stopped = not session.party.living_members() or _cannot_move_rejection(session) is not None
@@ -293,9 +315,10 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
     spring on each opening, like every triggering action. A found trap never
     springs, just as it doesn't when the party enters its area. The engine rolls for
     the far side first when a door joins two trapped areas. Each spring hits the opener,
-    meaning the named `triggerer`, or the first living member in marching order,
+    meaning the named `triggerer`, or the first member in marching order who stands,
     and passes to the next member standing if an earlier spring killed the opener.
-    The engine rolls no die for a trap with no living victim left, and a spring whose effect
+    A statue the party carries never takes it. The engine rolls no die for a trap
+    with nobody left standing, and a spring whose effect
     moved the party (a chute) cancels the springs after it, even when the chute lands on the cell it left:
     the party went down the chute and is no longer at the door it opened.
     """
@@ -309,10 +332,10 @@ def _door_trap_check(session, direction: Direction, *, triggerer=None) -> list[E
         trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
         if trap_ref in state.sprung_traps or _trap_found(state, trap_ref) or trap_ref in state.removed_traps:
             continue
-        living = session.party.living_members()
-        if not living:
+        walkers = _walkers(session)
+        if not walkers:
             break
-        victim = triggerer if triggerer in living else living[0]
+        victim = triggerer if triggerer in walkers else walkers[0]
         spring_events, sprung, relocated = _spring_check(
             session,
             area.trap,
@@ -355,7 +378,9 @@ def _trap_effect(session, trap: TrapSpec, *, triggerer) -> tuple[list[Event], bo
     from osrlib.crawl.session import EXPLORATION_STREAM
 
     stream = session.streams.get(EXPLORATION_STREAM)
-    victims = [triggerer] if trap.affects == "triggerer" else list(session.party.living_members())
+    # A trap that hits the whole party hits the members who stand, so a statue the party carries is spared, as a dead
+    # member's body is.
+    victims = [triggerer] if trap.affects == "triggerer" else _walkers(session)
     effect = trap.effect
     events: list[Event] = []
     # A chute with no save takes everyone. With a save, it takes the party only
