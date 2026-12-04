@@ -2062,7 +2062,10 @@ The six compile into `dungeon_design.json`. Where the SRD's words leave a value 
 - The falling block and the scything blade hit one victim, the first living member in marching order, because each is one block or one blade. The SRD doesn't say whom they hit.
 - The mist reaches the whole party, as the gas it "looks like" fills the room. It has no effect, so it springs and harms no one.
 - The pit is 10 feet deep, so it deals 1d6 by the SRD's falling rule. The SRD says only "inflicting falling damage on any who fall in".
-- The scything blade's "attacking for 1d8 damage" compiles to automatic 1d8 damage, because a trap in osrlib makes no attack roll, under the SRD's rule that "Damage inflicted by a triggered trap is usually automatic, without an attack roll".
+
+Two more values are osrlib's without an override:
+
+- The compiler reads the scything blade's "attacking for 1d8 damage" as automatic 1d8 damage, because a trap in osrlib makes no attack roll, under the SRD's rule that "Damage inflicted by a triggered trap is usually automatic, without an attack roll".
 - The slide's landing is the cell the caller passes as a [`SlideLanding`][osrlib.crawl.stocking.SlideLanding]. The SRD says only "sending them to a lower level".
 
 Locked by `test_dungeon_design_data.py` and `test_stock_level.py`.

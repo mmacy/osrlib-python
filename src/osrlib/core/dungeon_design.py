@@ -17,7 +17,7 @@ The members, in the order you use them:
   [`stock_level`][osrlib.crawl.stocking.stock_level] turns one into a room
   [`TrapSpec`][osrlib.crawl.dungeon.TrapSpec] for each trap room it stocks.
 
-The SRD leaves some values open, such as how deep the pit is, and osrlib fills them. The entry's
+The SRD leaves some values open, such as how deep the pit is, and osrlib fills them. Each example's
 `overrides_applied` lists each such value, and the adaptations register on the documentation site
 explains the reason for each.
 
