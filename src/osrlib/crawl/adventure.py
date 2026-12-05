@@ -12,6 +12,10 @@ The members, in the order you use them:
 - [`TownSpec`][osrlib.crawl.adventure.TownSpec]: the base town, where a session starts.
 - [`PartySpec`][osrlib.crawl.adventure.PartySpec]: the levels and number of characters the
   adventure is written for. osrlib doesn't read it.
+- [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]: one headed section of text for the
+  referee, such as the background or the notes on running the adventure. osrlib doesn't read it.
+- [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]: one NPC or faction the referee reads about.
+  osrlib doesn't read it.
 - [`Adventure`][osrlib.crawl.adventure.Adventure]: the town, the dungeons, and the monsters, items,
   spells, triggers, and quests the adventure adds.
 - [`validate_adventure`][osrlib.crawl.adventure.validate_adventure]: takes an adventure and the
@@ -26,6 +30,13 @@ goes into the session's [`DungeonState`][osrlib.crawl.dungeon.DungeonState] inst
 wrote stays apart from what happened, and a save contains both. Names and descriptions live in these
 models, not in events. An event contains ids, so to show a player the text, you look each id up in
 the adventure.
+
+Each text field is written for one reader. A `description` is text the players read as written. A
+`referee_notes` field, the adventure's `referee_sections`, and its `roster` are text only the
+referee reads. A level's `guidance` is instructions for a narrator that uses a language model.
+osrlib reads none of this text. The player view shows the player text of each place the party has
+reached, and the referee view's [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]
+contains the whole document, so a front end never has to guess who may read a field.
 
 Besides its dungeons, an adventure can add content and behavior. `monsters`, `items`, and `spells`
 bundle templates that join the built-in catalogs in the sessions that play this adventure. `triggers`
@@ -44,7 +55,7 @@ walks through a complete program you can run.
 """
 
 from collections.abc import Mapping
-from typing import Annotated, NamedTuple
+from typing import Annotated, Literal, NamedTuple
 
 from pydantic import ConfigDict, Field, StrictInt, computed_field, model_validator
 
@@ -116,6 +127,8 @@ from osrlib.errors import ContentValidationError
 __all__ = [
     "Adventure",
     "PartySpec",
+    "RefereeSection",
+    "RosterEntry",
     "TownSpec",
     "UnknownField",
     "find_unknown_fields",
@@ -139,6 +152,7 @@ class TownSpec(_Model):
     Attributes:
         name: The town's name.
         description: Text describing the town.
+        referee_notes: What the referee reads about the town, and the players never do.
         services: The services the town offers, to list for the player.
         travel_turns: The travel time from town to each dungeon.
         healing_prices: The town's temple prices, for the services it doesn't charge the standard price for.
@@ -168,6 +182,14 @@ class TownSpec(_Model):
     """The town's name, to show the player, like `"Startingdale"`."""
     description: str = ""
     """Text to show the player while the party is in town."""
+    referee_notes: str = ""
+    """What the referee reads about the town, and the players never do: who runs it, what its people
+    know, and what a printed module tells the referee about it. Empty means you wrote none.
+
+    osrlib never reads it, no event includes it, and no rule depends on it. It's in the adventure
+    document, so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player
+    view never does."""
     services: tuple[str, ...] = ()
     """The services the town offers, as free-form strings like `("temple", "smith")`. osrlib doesn't
     read them: the shop and temple commands work in any town. The session passes them to the player view as
@@ -249,6 +271,115 @@ class PartySpec(_Model):
         return self
 
 
+class RefereeSection(_Model):
+    """One headed section of an adventure's text for the referee, such as its background.
+
+    A printed module opens and closes with sections for the referee: the background, a synopsis,
+    notes on running the adventure, the approach to the site, and what happens afterwards. Modules
+    put them in no settled order, so
+    [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections] is a list of
+    them in the author's order. Two sections can have the same `kind`, and a section that fits none
+    of the kinds is `"other"`, so a converter never has to drop one or force it into the wrong
+    field.
+
+    The whole section is for the referee. osrlib never reads it, no event includes it, and no rule
+    depends on it. It's in the adventure document, so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player view
+    never does. The adventure's reasons to go, its hooks, stay in
+    [`Adventure.hooks`][osrlib.crawl.adventure.Adventure.hooks].
+
+    Attributes:
+        kind: Which part of a module the section is.
+        title: The section's heading, as the module prints it.
+        text: The section's text.
+
+    Raises:
+        ValueError: If `kind` isn't one of the kinds listed for `kind`, or `text` is empty.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import RefereeSection
+
+        background = RefereeSection(
+            kind="background",
+            title="The sunken abbey",
+            text="A century ago the abbey's bell tower sank into the marsh, and the monks with it.",
+        )
+        print(background.kind, background.title)
+        # background The sunken abbey
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["background", "synopsis", "running", "approach", "aftermath", "other"] = "other"
+    """Which part of a module the section is: `"background"` for the history behind the adventure,
+    `"synopsis"` for a summary of the adventure or the site, `"running"` for notes on running it,
+    including advice on scaling it to a stronger or weaker party, `"approach"` for the journey to the
+    site, `"aftermath"` for what happens afterwards, or `"other"`, the default, for any headed
+    section that fits none of these. A client can group or order the sections by kind."""
+    title: str = ""
+    """The section's heading, as the module prints it, like `"Running the abbey"`. Empty means the
+    section has none, and a client can show its kind instead."""
+    text: str = Field(min_length=1)
+    """The section's text, for the referee to read. It can't be empty."""
+
+
+class RosterEntry(_Model):
+    """One NPC or faction in an adventure's roster, for the referee.
+
+    A printed module often lists its NPCs, its factions, or its opposing groups in one place, with
+    who each one is, what it wants, and what it knows.
+    [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster] is that list. Each entry has an
+    id that is unique in the roster, so a tool can find it.
+
+    The whole roster is for the referee. osrlib never reads it, no event includes it, and no rule
+    depends on it. Nothing else in the adventure refers to an entry. It's in the adventure document,
+    so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player view
+    never does.
+
+    Attributes:
+        id: The entry's id, unique in the roster.
+        name: The NPC's or faction's name.
+        kind: Whether the entry is an NPC or a faction.
+        referee_notes: Who the entry is, what it wants, and what it knows.
+
+    Raises:
+        ValueError: If `id` or `name` is empty, or `kind` isn't `"npc"` or `"faction"`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.adventure import RosterEntry
+
+        goblins = RosterEntry(
+            id="gnaw-tooths",
+            name="The Gnaw-Tooth goblins",
+            kind="faction",
+            referee_notes="They hold the bell tower and want the kobolds out of the drains.",
+        )
+        print(goblins.kind, goblins.name)
+        # faction The Gnaw-Tooth goblins
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The entry's id, like `"gnaw-tooths"`. It can't be empty, and it has to be unique in the roster.
+    Constructing an [`Adventure`][osrlib.crawl.adventure.Adventure] with two entries that share an id
+    raises an error."""
+    name: str = Field(min_length=1)
+    """The NPC's or faction's name, for the referee to read, like `"Brother Anselm"`. It can't be
+    empty."""
+    kind: Literal["npc", "faction"] = "npc"
+    """Whether the entry is one person, `"npc"`, the default, or a group, `"faction"`, such as a
+    tribe, a band of rivals, or a cult."""
+    referee_notes: str = ""
+    """Who the entry is, what it wants, and what it knows, for the referee to read. Empty means you
+    wrote none. Like every `referee_notes` field, it never reaches a player."""
+
+
 class Adventure(_Model):
     """An adventure: one or more dungeons, the base town, and everything they need.
 
@@ -271,6 +402,8 @@ class Adventure(_Model):
         description: Text describing the adventure.
         hooks: Reasons a party might take the adventure on.
         party: The party the adventure is written for, if it gives one.
+        referee_sections: The headed sections of text for the referee, in the author's order.
+        roster: The NPCs and factions the referee reads about.
         town: The base town.
         dungeons: The dungeons, at least one.
         monsters: Monster templates the adventure adds.
@@ -283,7 +416,8 @@ class Adventure(_Model):
         dusk_hour: The hour night begins.
 
     Raises:
-        ValueError: If two dungeons have the same `id`, or `dawn_hour` isn't earlier than `dusk_hour`.
+        ValueError: If two dungeons have the same `id`, two roster entries have the same `id`, or
+            `dawn_hour` isn't earlier than `dusk_hour`.
 
     Examples:
         ```python
@@ -319,6 +453,23 @@ class Adventure(_Model):
     party: PartySpec | None = None
     """The levels and number of characters the adventure is written for, or `None` when it
     doesn't give one. osrlib never reads it. See [`PartySpec`][osrlib.crawl.adventure.PartySpec]."""
+    referee_sections: tuple[RefereeSection, ...] = ()
+    """The adventure's headed sections of text for the referee, in the author's order: the
+    background, a synopsis, notes on running it, the approach to the site, what happens afterwards,
+    and any other section a module prints. See
+    [`RefereeSection`][osrlib.crawl.adventure.RefereeSection].
+
+    osrlib never reads them, and the player view never includes them. A client finds them in the
+    adventure document, or in the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]. Put text the players read in
+    `description` instead."""
+    roster: tuple[RosterEntry, ...] = ()
+    """The adventure's NPCs and factions, for the referee, each with an id that is unique in the
+    roster. See [`RosterEntry`][osrlib.crawl.adventure.RosterEntry].
+
+    osrlib never reads it, and the player view never includes it. A client finds it in the
+    adventure document, or in the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure]."""
     town: TownSpec
     """The base town. There is exactly one, and the session starts there. See
     [`TownSpec`][osrlib.crawl.adventure.TownSpec]."""
@@ -415,6 +566,13 @@ class Adventure(_Model):
         ids = [dungeon.id for dungeon in self.dungeons]
         if len(set(ids)) != len(ids):
             raise ValueError("dungeon ids must be unique")
+        return self
+
+    @model_validator(mode="after")
+    def _roster_ids_unique(self) -> Adventure:
+        ids = [entry.id for entry in self.roster]
+        if len(set(ids)) != len(ids):
+            raise ValueError("roster ids must be unique")
         return self
 
     @model_validator(mode="after")
