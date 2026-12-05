@@ -31,9 +31,9 @@ SECTION_TEXTS = (
     "REFEREE-section-text-running: let the goblins parley before they fight.",
 )
 ROSTER_NAMES = ("REFEREE-roster-name-anselm", "REFEREE-roster-name-gnaw-tooths")
-ROSTER_DESCRIPTIONS = (
-    "REFEREE-roster-description-anselm: the last monk, who knows where the bell lies.",
-    "REFEREE-roster-description-gnaw-tooths: goblins who want the drains for themselves.",
+ROSTER_NOTES = (
+    "REFEREE-roster-notes-anselm: the last monk, who knows where the bell lies.",
+    "REFEREE-roster-notes-gnaw-tooths: goblins who want the drains for themselves.",
 )
 
 REFEREE_MARKERS = (
@@ -46,7 +46,7 @@ REFEREE_MARKERS = (
     *SECTION_TITLES,
     *SECTION_TEXTS,
     *ROSTER_NAMES,
-    *ROSTER_DESCRIPTIONS,
+    *ROSTER_NOTES,
 )
 """Every referee-only marker. None of them may appear in a player view or an event."""
 
@@ -123,7 +123,7 @@ def build_module_text_adventure() -> Adventure:
             RefereeSection(kind="running", title=SECTION_TITLES[1], text=SECTION_TEXTS[1]),
         ),
         roster=(
-            RosterEntry(id="anselm", name=ROSTER_NAMES[0], description=ROSTER_DESCRIPTIONS[0]),
-            RosterEntry(id="gnaw-tooths", name=ROSTER_NAMES[1], kind="faction", description=ROSTER_DESCRIPTIONS[1]),
+            RosterEntry(id="anselm", name=ROSTER_NAMES[0], referee_notes=ROSTER_NOTES[0]),
+            RosterEntry(id="gnaw-tooths", name=ROSTER_NAMES[1], kind="faction", referee_notes=ROSTER_NOTES[1]),
         ),
     )

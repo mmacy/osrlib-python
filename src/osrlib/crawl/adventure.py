@@ -277,8 +277,8 @@ class RefereeSection(_Model):
     A printed module opens and closes with sections for the referee: the background, a synopsis,
     notes on running the adventure, the approach to the site, and what happens afterwards. Modules
     put them in no settled order, so
-    [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections] keeps them as a
-    list in the author's order. Two sections can have the same `kind`, and a section that fits none
+    [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections] is a list of
+    them in the author's order. Two sections can have the same `kind`, and a section that fits none
     of the kinds is `"other"`, so a converter never has to drop one or force it into the wrong
     field.
 
@@ -294,7 +294,7 @@ class RefereeSection(_Model):
         text: The section's text.
 
     Raises:
-        ValueError: If `kind` isn't one of the six kinds, or `text` is empty.
+        ValueError: If `kind` isn't one of the kinds listed for `kind`, or `text` is empty.
 
     Examples:
         ```python
@@ -330,7 +330,7 @@ class RosterEntry(_Model):
 
     A printed module often lists its NPCs, its factions, or its opposing groups in one place, with
     who each one is, what it wants, and what it knows.
-    [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster] keeps that list. Each entry has an
+    [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster] is that list. Each entry has an
     id that is unique in the roster, so a tool can find it.
 
     The whole roster is for the referee. osrlib never reads it, no event includes it, and no rule
@@ -343,7 +343,7 @@ class RosterEntry(_Model):
         id: The entry's id, unique in the roster.
         name: The NPC's or faction's name.
         kind: Whether the entry is an NPC or a faction.
-        description: Who the entry is, what it wants, and what it knows.
+        referee_notes: Who the entry is, what it wants, and what it knows.
 
     Raises:
         ValueError: If `id` or `name` is empty, or `kind` isn't `"npc"` or `"faction"`.
@@ -356,7 +356,7 @@ class RosterEntry(_Model):
             id="gnaw-tooths",
             name="The Gnaw-Tooth goblins",
             kind="faction",
-            description="They hold the bell tower and want the kobolds out of the drains.",
+            referee_notes="They hold the bell tower and want the kobolds out of the drains.",
         )
         print(goblins.kind, goblins.name)
         # faction The Gnaw-Tooth goblins
@@ -375,9 +375,9 @@ class RosterEntry(_Model):
     kind: Literal["npc", "faction"] = "npc"
     """Whether the entry is one person, `"npc"`, the default, or a group, `"faction"`, such as a
     tribe, a band of rivals, or a cult."""
-    description: str = ""
+    referee_notes: str = ""
     """Who the entry is, what it wants, and what it knows, for the referee to read. Empty means you
-    wrote none."""
+    wrote none. Like every `referee_notes` field, it never reaches a player."""
 
 
 class Adventure(_Model):

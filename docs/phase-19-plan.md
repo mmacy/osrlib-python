@@ -32,7 +32,7 @@ The consumers show the same gaps:
 ## Design rules
 
 1. **A convention gets a field when the evidence clears a bar.** The bar is a third of the 30 adventures read by hand, a third of the sampled keys, or a need that a consumer has already recorded. With 30 adventures a share can be off by 18 points, so the bar is a rule of thumb, and "Left out" below lists what fell under it.
-2. **Every text field names its reader.** `description` is text the players read as written. `referee_notes` is text only the referee reads. `guidance` stays what it is: instructions to a narrating model. A front end never has to guess.
+2. **Each text field is written for one reader.** `description` is text the players read as written. `referee_notes` is text only the referee reads. `guidance` stays what it is: instructions to a narrating model. A front end never has to guess.
 3. **Every place has the same three fields.** A dungeon, a level, an area, and the town each have a `name`, a `description`, and `referee_notes`.
 4. **The text is inert.** osrlib never reads it. No event includes it, no rule depends on it, and no draw moves. The wandering table change is the one exception, and it has its own section.
 5. **Everything is additive.** Every new field has a default, an existing document loads unchanged, and `SCHEMA_VERSION` stays 4. The release is 2.22.0.
@@ -45,7 +45,7 @@ The consumers show the same gaps:
 | Field | Reader | Holds |
 | --- | --- | --- |
 | `AreaSpec.referee_notes: str = ""` | Referee | What the key tells the referee about the room. |
-| `ContentPackEntry.referee_notes: str = ""` | Referee | The same, for a pack entry. A tool that inserts the entry copies it to the area with the entry's other content fields, because osrlib has no function that applies a pack. |
+| `ContentPackEntry.referee_notes: str = ""` | Referee | The same, for a pack entry. osrlib has no function that applies a pack, so a tool that applies one copies the field to the area with the entry's other content fields. |
 | `LevelSpec.name: str = ""` | Players | The level's name, like "The Catacombs". |
 | `LevelSpec.description: str = ""` | Players | Text to show when the party first arrives on the level. |
 | `LevelSpec.referee_notes: str = ""` | Referee | The level's introduction, and what its rooms share: walls, ceilings, doors, hazards. |
@@ -57,7 +57,7 @@ The docstring of `AreaSpec.description` changes to say that it is the room's rea
 
 ### Referee sections on the adventure
 
-A printed module opens and closes with headed sections for the referee, and the guide found no settled order for them. The document keeps them as a list in the author's order.
+A printed module opens and closes with headed sections for the referee, and the guide found no settled order for them. The document stores them as a list in the author's order.
 
 ```python
 class RefereeSection(_Model):
@@ -80,13 +80,13 @@ class RosterEntry(_Model):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     kind: Literal["npc", "faction"] = "npc"
-    description: str = ""
+    referee_notes: str = ""
 
 class Adventure(_Model):
     roster: tuple[RosterEntry, ...] = ()
 ```
 
-The whole roster is referee-only. `description` says who the entry is, what it wants, and what it knows. Entry ids are unique within the roster, and the model refuses a repeat the way `Adventure` refuses a repeated dungeon id. Nothing else in the document refers to a roster entry yet. A link from an entry to a monster template, or from a quest's speaker to an entry, can be added later without breaking a document.
+The whole roster is referee-only. `referee_notes` says who the entry is, what it wants, and what it knows. Entry ids are unique within the roster, and the model refuses a repeat the way `Adventure` refuses a repeated dungeon id. Nothing else in the document refers to a roster entry yet. A link from an entry to a monster template, or from a quest's speaker to an entry, can be added later without breaking a document.
 
 ### Wandering tables on any die
 
@@ -96,7 +96,7 @@ This is the one change that touches a rule.
 - `EncounterTableRow.roll_max: int | None = None`. The highest total the row covers. `None` means the row covers `roll` alone. The upper bound of `roll` rises from 20 to 100.
 - The table's rows have to be in order and cover every total its dice can roll, with no gap and no overlap. A table with the default dice and 20 single rows passes exactly as it does today.
 - `EncounterTable.row_for_roll(roll)` returns the row for a roll. The docstrings that say "take `rows[roll - 1]`" change to name it.
-- The session's wandering check, `stock_area`, and `stock_level` roll the table's dice on the stream they use today and look the row up with `row_for_roll`. A `1d20` table draws one `randbelow(20)`, as it does today, so no golden file changes. A test proves that with a fixed seed.
+- `roll_encounter_row(table, stream)` rolls the table's dice and returns the row with `row_for_roll`. The session's wandering check, `stock_area`, and `stock_level` call it on the stream they use today. A `1d20` table draws one `randbelow(20)`, as it does today, so no golden file changes. A test proves that with a fixed seed.
 - The built-in tables don't change.
 
 A printed table's check frequency in hours or days already converts to `interval_turns`. Checks by distance or by area entered (2 of 20) stay out.
@@ -119,7 +119,7 @@ A printed table's check frequency in hours or days already converts to `interval
 | --- | --- | --- |
 | A rumour table | 1 of 30 | Rare. `hooks` holds rumours today. |
 | A players' introduction | 8 of 30 | Under the bar. `Adventure.description` holds it. |
-| Lists of what an NPC knows | 8 of 30 | Under the bar. A roster entry's `description` holds it. |
+| Lists of what an NPC knows | 8 of 30 | Under the bar. A roster entry's `referee_notes` holds it. |
 | A printed key label, like "A1" | 78% of 205 | `AreaSpec.id` holds it. A separate label is worth a look when osr-forge moves to osrlib 2.x, because forge turns the label into the id and loses its spelling. |
 | Handouts | 10 of 30 | Most are images, and the document has no assets. A trigger's journal line gives the players a text handout today. |
 | New magic items | 8 of 30 | They need rules, not a text field. |

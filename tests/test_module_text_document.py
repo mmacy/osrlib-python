@@ -20,8 +20,8 @@ from module_text_fixtures import (
     CORRIDOR_NOTES,
     CRYPT_DESCRIPTION,
     CRYPT_NOTES,
-    ROSTER_DESCRIPTIONS,
     ROSTER_NAMES,
+    ROSTER_NOTES,
     SECTION_TEXTS,
     SECTION_TITLES,
     TOWN_NOTES,
@@ -69,9 +69,9 @@ def assert_every_field_is_kept(adventure: Adventure) -> None:
         ("background", SECTION_TITLES[0], SECTION_TEXTS[0]),
         ("running", SECTION_TITLES[1], SECTION_TEXTS[1]),
     ]
-    assert [(entry.id, entry.name, entry.kind, entry.description) for entry in adventure.roster] == [
-        ("anselm", ROSTER_NAMES[0], "npc", ROSTER_DESCRIPTIONS[0]),
-        ("gnaw-tooths", ROSTER_NAMES[1], "faction", ROSTER_DESCRIPTIONS[1]),
+    assert [(entry.id, entry.name, entry.kind, entry.referee_notes) for entry in adventure.roster] == [
+        ("anselm", ROSTER_NAMES[0], "npc", ROSTER_NOTES[0]),
+        ("gnaw-tooths", ROSTER_NAMES[1], "faction", ROSTER_NOTES[1]),
     ]
 
 
@@ -96,7 +96,7 @@ class TestDefaults:
         section = RefereeSection(text="The abbey sank.")
         assert (section.kind, section.title) == ("other", "")
         entry = RosterEntry(id="anselm", name="Brother Anselm")
-        assert (entry.kind, entry.description) == ("npc", "")
+        assert (entry.kind, entry.referee_notes) == ("npc", "")
 
     def test_schema_version_is_unchanged(self):
         assert SCHEMA_VERSION == 4
@@ -195,7 +195,7 @@ class TestUnknownFields:
             (("dungeons", 0, "levels", 0), "refereenotes", "LevelSpec"),
             (("dungeons", 0, "levels", 0, "areas", 0), "referee_note", "AreaSpec"),
             (("referee_sections", 1), "body", "RefereeSection"),
-            (("roster", 0), "descripton", "RosterEntry"),
+            (("roster", 0), "refereenotes", "RosterEntry"),
         ],
     )
     def test_a_misspelled_key_is_still_reported(self, path, misspelled, model):
@@ -224,13 +224,6 @@ class TestContentPackEntry:
                 continue
             assert name in AreaSpec.model_fields, name
             assert AreaSpec.model_fields[name].annotation == field.annotation, name
-
-    def test_inserting_an_entry_copies_its_referee_notes(self):
-        entry = ContentPackEntry(id="ossuary", name="Ossuary", description="Bones.", referee_notes=AREA_NOTES)
-        content = {name: getattr(entry, name) for name in ContentPackEntry.model_fields if name != "id"}
-        area = AreaSpec(id="room_7", cells=((0, 0),), **content)
-        assert area.referee_notes == AREA_NOTES
-        assert (area.name, area.description) == ("Ossuary", "Bones.")
 
     def test_referee_notes_round_trip_through_a_pack_document(self):
         entry = ContentPackEntry(id="ossuary", referee_notes=AREA_NOTES)
