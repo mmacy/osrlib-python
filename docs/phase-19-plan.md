@@ -92,11 +92,11 @@ The whole roster is referee-only. `description` says who the entry is, what it w
 
 This is the one change that touches a rule.
 
-- `EncounterTable.dice: str = "1d20"`. A dice expression with no modifier whose highest total is 100 or less, like `"1d6"`, `"2d6"`, or `"1d100"`.
+- `EncounterTable.dice: str = "1d20"`. A dice expression with no modifier and no multiplier whose highest total is 100 or less, like `"1d6"`, `"2d6"`, or `"1d100"`.
 - `EncounterTableRow.roll_max: int | None = None`. The highest total the row covers. `None` means the row covers `roll` alone. The upper bound of `roll` rises from 20 to 100.
 - The table's rows have to be in order and cover every total its dice can roll, with no gap and no overlap. A table with the default dice and 20 single rows passes exactly as it does today.
-- `EncounterTable.row_for(total)` returns the row for a total. The docstrings that say "take `rows[roll - 1]`" change to name it.
-- The session's wandering check, `stock_area`, and `stock_level` roll the table's dice on the stream they use today and look the row up with `row_for`. A `1d20` table draws one `randbelow(20)`, as it does today, so no golden file changes. A test proves that with a fixed seed.
+- `EncounterTable.row_for_roll(roll)` returns the row for a roll. The docstrings that say "take `rows[roll - 1]`" change to name it.
+- The session's wandering check, `stock_area`, and `stock_level` roll the table's dice on the stream they use today and look the row up with `row_for_roll`. A `1d20` table draws one `randbelow(20)`, as it does today, so no golden file changes. A test proves that with a fixed seed.
 - The built-in tables don't change.
 
 A printed table's check frequency in hours or days already converts to `interval_turns`. Checks by distance or by area entered (2 of 20) stay out.
