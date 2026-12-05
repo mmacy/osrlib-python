@@ -9,6 +9,8 @@ The layout hierarchy uses these core models:
 - [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec]: Defines a grid of 10-foot cells along with its open edges, doors, keyed areas, features, transitions, and wandering-monster settings.
 - [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]: Groups one or more grid cells into a named room or region with optional encounters, room traps, features, and area treasure.
 
+The town, each dungeon, each level, and each area have a `description` field and a `referee_notes` field. Write the text the players read in `description`, such as a room's read-aloud text, and the player view shows it once the party gets there. Write the text only the referee reads, such as the rest of a room's key, in `referee_notes`. It stays in the adventure document and never reaches the players. [Putting a module's text in an adventure](../guides/module-text.md) lists the field for each part of a printed module.
+
 ## The grid and its edges
 
 Each [`LevelSpec`][osrlib.crawl.dungeon.LevelSpec] is a `width × height` grid of 10-foot cells addressed as `(x, y)`, where `(0, 0)` is the northwest corner, `x` increases east (`0` to `width - 1`), and `y` increases south (`0` to `height - 1`). Set `entrance` on at least one level in each dungeon to specify the `(x, y)` cell where [`EnterDungeon`][osrlib.crawl.commands.EnterDungeon] places the party.
@@ -29,7 +31,7 @@ Set [`Edge.kind`][osrlib.crawl.dungeon.Edge.kind] to `EdgeKind.OPEN`, `EdgeKind.
 
 ## Keyed areas
 
-Grid cells outside every [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] are unkeyed corridors. Add an `AreaSpec` to group one or more cells into a named room and attach a `description` for your UI, an `encounter`, `features`, a room `trap`, or area `treasure`. When the party steps into any cell of an area from outside it, the session rolls `AreaSpec.treasure` (on first entry), checks any `"enter"` room trap, and opens the keyed encounter if the area isn't cleared. A step between two cells of the same area opens nothing. If two areas include the same cell, that cell belongs to whichever area appears first in `level.areas`, and every area must include at least one cell not claimed by an earlier area:
+Grid cells outside every [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] are unkeyed corridors. Add an `AreaSpec` to group one or more cells into a named room and attach a `description` for the players to read, `referee_notes` for the referee, an `encounter`, `features`, a room `trap`, or area `treasure`. When the party steps into any cell of an area from outside it, the session rolls `AreaSpec.treasure` (on first entry), checks any `"enter"` room trap, and opens the keyed encounter if the area isn't cleared. A step between two cells of the same area opens nothing. If two areas include the same cell, that cell belongs to whichever area appears first in `level.areas`, and every area must include at least one cell not claimed by an earlier area:
 
 ```{.python .no-run}
 guard_post = AreaSpec(
@@ -77,7 +79,7 @@ An `AreaSpec` also accepts features, traps, and area treasure:
 Connections between levels and wandering-monster checks belong on `LevelSpec` rather than `AreaSpec`:
 
 - [`TransitionSpec`][osrlib.crawl.dungeon.TransitionSpec]: Connects cells across levels or dungeons via `"stairs_up"`, `"stairs_down"`, `"trapdoor"`, or `"chute"` (used with [`UseStairs`][osrlib.crawl.commands.UseStairs]), or `"passage"` (crossed by walking across a walled `side` with [`MoveParty`][osrlib.crawl.commands.MoveParty], useful when two levels meet horizontally). Transitions are one-way, so add a reverse `TransitionSpec` on the destination level when you want two-way travel. Set [`hidden=True`][osrlib.crawl.dungeon.TransitionSpec.hidden] on a transition the party has to find first, such as a trapdoor under a rug.
-- [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec]: Specifies the level's wandering-monster check parameters (`chance_in_six=1` every `interval_turns=2` exploration turns by default) and an optional custom encounter `table`. Set `enabled=False` for a level that no wandering monster reaches, however much noise the party makes.
+- [`WanderingSpec`][osrlib.crawl.dungeon.WanderingSpec]: Specifies the level's wandering-monster check parameters (`chance_in_six=1` every `interval_turns=2` exploration turns by default) and an optional custom encounter `table`, which can roll the d6, 2d6, or other dice a printed module uses. Set `enabled=False` for a level that no wandering monster reaches, however much noise the party makes.
 
 A level is dark by default, so the party needs a torch to search and sees only as far as its light reaches. For a place open to the sky, such as a hillside or a ruined courtyard by day, set [`LevelSpec.light`][osrlib.crawl.dungeon.LevelSpec.light] to `"daylight"`. The party is then lit without a torch and sees as far as the walls allow.
 
@@ -108,7 +110,7 @@ adventure = Adventure(
 )
 ```
 
-`Adventure` also accepts bundled content templates on `monsters`, `items`, and `spells` (see [Authoring custom classes, spells, monsters, and items](../guides/authoring-custom-content.md)) and authored event logic on `triggers` and `quests` (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)).
+`Adventure` also accepts bundled content templates on `monsters`, `items`, and `spells` (see [Authoring custom classes, spells, monsters, and items](../guides/authoring-custom-content.md)), authored event logic on `triggers` and `quests` (see [Gates, triggers, and quests](../guides/gates-triggers-quests.md)), and the referee's headed sections and roster of NPCs and factions on `referee_sections` and `roster` (see [Putting a module's text in an adventure](../guides/module-text.md)).
 
 ## Validate before play
 
@@ -222,6 +224,7 @@ assert len(session.monsters) == 2
 ## Where next
 
 - [Gates, triggers, and quests](../guides/gates-triggers-quests.md) - gating doors and transitions, scripting triggers, and defining quests.
+- [Putting a module's text in an adventure](../guides/module-text.md) - the field for each part of a printed module, and who reads it.
 - [Generating dungeons](../guides/dungeon-generation.md) - generating a stocked adventure from a seed instead of drawing it by hand, or stocking the rooms of a level you drew.
 - [The TUI crawler](../front-ends/tui-crawler.md) - inspecting a two-level barrow with a fetch quest, custom wandering table, and bundled quest item, plus [The FastAPI pattern](../front-ends/fastapi-pattern.md), which serves the same adventure over HTTP.
 - [Sessions, commands, and events](../guides/sessions-commands-events.md) - executing commands, handling rejections, and reading the event log.
