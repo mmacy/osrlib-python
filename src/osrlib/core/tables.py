@@ -16,9 +16,10 @@ The lookups:
 - [`reaction_result`][osrlib.core.tables.reaction_result] turns a 2d6 reaction total into
   how monsters respond to the party.
 - [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level] returns the
-  wandering monster table for a dungeon level, and
-  [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] turns a
-  row of it into the monster ids that appear.
+  wandering monster table for a dungeon level,
+  [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] rolls a row of it, and
+  [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals] turns the
+  row into the monster ids that appear.
 - [`turning_column`][osrlib.core.tables.turning_column] and
   [`TurningTable.result`][osrlib.core.tables.TurningTable.result] return whether a cleric
   can turn undead.
@@ -90,6 +91,7 @@ __all__ = [
     "monster_save_band_label",
     "monster_xp",
     "reaction_result",
+    "roll_encounter_row",
     "select_encounter_individuals",
     "thac0_for_hd",
     "to_hit_ac",
@@ -621,10 +623,35 @@ def _spawn_count_dice(expression: str) -> str:
     return expression
 
 
-class EncounterTableRow(_Model):
-    """One d20 result on a wandering monster table: what appears, and how many.
+_TABLE_DICE_LIMIT = 100
+"""The highest total an encounter table's `dice` can roll, so a table has at most 100 totals to cover."""
 
-    Roll a d20 and take `rows[roll - 1]`. Roll `count_dice`, or take `count_fixed`, for how
+
+def _encounter_table_dice(expression: str) -> str:
+    """Return an encounter table's `dice` expression, or raise `ValueError` when a table can't roll on it.
+
+    The expression has no modifier and no multiplier, and its highest total is at most `_TABLE_DICE_LIMIT`. An
+    expression that doesn't parse raises [`ContentValidationError`][osrlib.errors.ContentValidationError] from
+    [`parse`][osrlib.core.dice.parse].
+    """
+    parsed = parse(expression)
+    if parsed.modifier != 0 or parsed.multiplier != 1:
+        raise ValueError(f"encounter table dice {expression!r} can't have a modifier or a multiplier")
+    highest = _highest_total(parsed)
+    if highest > _TABLE_DICE_LIMIT:
+        raise ValueError(
+            f"encounter table dice {expression!r} can roll {highest}, and a table goes up to {_TABLE_DICE_LIMIT}"
+        )
+    return expression
+
+
+class EncounterTableRow(_Model):
+    """One row of a wandering monster table: the totals it covers, what appears, and how many.
+
+    Roll the table's [`dice`][osrlib.core.tables.EncounterTable.dice] and look the total up with
+    [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll], or call
+    [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] to do both. The row covers the
+    totals from `roll` to `roll_max`. Roll `count_dice`, or take `count_fixed`, for how
     many appear. For a [`MonsterEncounterEntry`][osrlib.core.tables.MonsterEncounterEntry],
     pass the entry and the count to
     [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals]. For an
@@ -638,13 +665,23 @@ class EncounterTableRow(_Model):
     Raises:
         ContentValidationError: If `count_dice` is not a valid dice expression.
         ValueError: If both `count_dice` and `count_fixed` are given, or neither, if `count_fixed`
-            is outside 1 to 100, or if `count_dice` can roll more than 100.
+            is outside 1 to 100, if `count_dice` can roll more than 100, or if `roll_max` is below `roll`.
     """
 
     model_config = ConfigDict(frozen=True)
 
-    roll: int = Field(ge=1, le=20)
-    """The d20 result this row is for, from 1 to 20. A table's rows are in this order."""
+    roll: int = Field(ge=1, le=100)
+    """The lowest total of the table's dice that this row covers, from 1 to 100. A table's rows are in this order.
+
+    On a built-in table, which is rolled on a d20, it's the d20 result the row is for.
+    """
+
+    roll_max: int | None = Field(default=None, ge=1, le=100)
+    """The highest total this row covers, or `None` when the row covers `roll` alone. It can't be below `roll`.
+
+    A row printed as "2-3" on a 2d6 table has `roll=2` and `roll_max=3`. Every row of a built-in table covers one
+    total, so its `roll_max` is `None`.
+    """
 
     name: str = Field(min_length=1)
     """The name the SRD prints in the row, like `"Acolyte"`, for display."""
@@ -675,6 +712,8 @@ class EncounterTableRow(_Model):
     def _dice_or_fixed(self) -> EncounterTableRow:
         if (self.count_dice is None) == (self.count_fixed is None):
             raise ValueError("exactly one of count_dice or count_fixed is required")
+        if self.roll_max is not None and self.roll_max < self.roll:
+            raise ValueError(f"row {self.name!r} has roll_max {self.roll_max} below its roll {self.roll}")
         return self
 
 
@@ -682,8 +721,44 @@ class EncounterTable(_Model):
     """The wandering monster table for one dungeon level, or for a range of levels.
 
     Get the table for a level with
-    [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level], then roll a
-    d20 and read `rows[roll - 1]`. The tables for deeper levels have more dangerous monsters.
+    [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level], then roll a row with
+    [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row]. It rolls the table's `dice` and returns
+    the row that [`row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll] gives for the total. The tables
+    for deeper levels have more dangerous monsters.
+
+    Every built-in table is rolled on a d20 and has 20 rows that cover one total each, so `rows[roll - 1]`
+    is the row for a d20 roll. A table you write for
+    [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] can use another die, such as the
+    d6, 2d6, or d100 that printed adventures use, and a row can cover a range of totals.
+
+    Raises:
+        ContentValidationError: If `dice` is not a valid dice expression.
+        ValueError: If `dice` has a modifier or a multiplier or can roll more than 100, if the rows don't
+            cover every total of `dice` in order with no gap and no overlap, or if the level band is inverted.
+            The message identifies the table by its id.
+
+    Examples:
+        ```python
+        from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+
+        rows = tuple(
+            EncounterTableRow(
+                roll=low,
+                roll_max=high,
+                name=name,
+                entry=MonsterEncounterEntry(kind="monster", monster_ids=(monster_id,)),
+                count_dice="1d6",
+            )
+            for name, monster_id, low, high in [
+                ("Skeleton", "skeleton", 2, 6),
+                ("Zombie", "zombie", 7, 10),
+                ("Ghoul", "ghoul", 11, 12),
+            ]
+        )
+        crypt = EncounterTable(id="crypt", label="Crypt", min_level=1, max_level=1, dice="2d6", rows=rows)
+        print(crypt.row_for_roll(8).name)
+        # Zombie
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -700,8 +775,23 @@ class EncounterTable(_Model):
     max_level: int | None = None
     """The deepest dungeon level this table is for, or `None` on the last table, which is for every deeper level."""
 
+    dice: str = "1d20"
+    """The dice the table is rolled on, like `"1d6"`, `"2d6"`, or `"1d100"`. The default, `"1d20"`, is the die of
+    every built-in table.
+
+    The die size is one that osrlib's dice expressions accept, which
+    [`ALLOWED_SIDES`][osrlib.core.dice.ALLOWED_SIDES] lists, so `"1d7"` is refused. The expression has no modifier
+    and no multiplier, and its highest total is at most 100. The rows cover every
+    total it can roll, from the lowest, which is the number of dice, to the highest.
+    """
+
     rows: tuple[EncounterTableRow, ...]
-    """A row for each d20 result, in order, so `rows[roll - 1]` is the row for a roll."""
+    """The rows in order of `roll`, covering every total of `dice` from the lowest to the highest with no gap and no
+    overlap.
+
+    Look a total up with [`row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]. On a built-in table, each row
+    covers one d20 result, so `rows[roll - 1]` is the row for a roll.
+    """
 
     overrides_applied: tuple[str, ...] = ()
     """The fields osrlib corrected when it compiled this table from the SRD, as dotted paths. Empty when none were.
@@ -710,13 +800,103 @@ class EncounterTable(_Model):
     osrlib's data against the SRD.
     """
 
+    @field_validator("dice")
+    @classmethod
+    def _dice_must_suit_a_table(cls, value: str) -> str:
+        return _encounter_table_dice(value)
+
     @model_validator(mode="after")
-    def _rows_cover_the_d20(self) -> EncounterTable:
-        if [row.roll for row in self.rows] != list(range(1, 21)):
-            raise ValueError(f"table {self.id!r} rows must cover d20 rolls 1-20 in order")
+    def _rows_cover_the_dice(self) -> EncounterTable:
+        parsed = parse(self.dice)
+        lowest, highest = _lowest_total(parsed), _highest_total(parsed)
+        coverage = f"table {self.id!r} rows must cover {self.dice} totals {lowest}-{highest} in order"
+        expected = lowest
+        for row in self.rows:
+            if row.roll > expected:
+                raise ValueError(f"{coverage}, but no row covers {expected}")
+            if row.roll < expected:
+                where = "below the lowest total" if expected == lowest else "which an earlier row covers"
+                raise ValueError(f"{coverage}, but row {row.name!r} starts at {row.roll}, {where}")
+            expected = (row.roll if row.roll_max is None else row.roll_max) + 1
+        if expected <= highest:
+            raise ValueError(f"{coverage}, but no row covers {expected}")
+        if expected > highest + 1:
+            raise ValueError(f"{coverage}, but a row goes up to {expected - 1}")
         if self.max_level is not None and self.max_level < self.min_level:
             raise ValueError(f"table {self.id!r} level band is inverted")
         return self
+
+    def row_for_roll(self, roll: int) -> EncounterTableRow:
+        """Return the row that covers a roll of the table's dice.
+
+        Call it after you roll the table's [`dice`][osrlib.core.tables.EncounterTable.dice] yourself. To roll
+        and look up in one call, use [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row].
+
+        Args:
+            roll: A total the table's dice can roll, such as 7 on a 2d6 table.
+
+        Returns:
+            The row whose `roll` to `roll_max` range includes the roll.
+
+        Raises:
+            ValueError: If `roll` isn't an integer the table's dice can roll, such as 1 on a 2d6 table.
+
+        Examples:
+            ```python
+            from osrlib.data import load_encounter_tables
+
+            table = load_encounter_tables().for_level(1)
+            assert table.row_for_roll(1) is table.rows[0]
+            print(table.row_for_roll(20).roll)
+            # 20
+            ```
+        """
+        if isinstance(roll, int) and not isinstance(roll, bool):
+            for row in self.rows:
+                if row.roll <= roll <= (row.roll if row.roll_max is None else row.roll_max):
+                    return row
+        raise ValueError(f"table {self.id!r} is rolled on {self.dice}, which can't roll {roll!r}")
+
+
+def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTableRow:
+    """Roll a wandering monster table's dice and return the row the total selects.
+
+    The session's wandering-monster check and the dungeon stocking functions call this, so a table gives the same
+    row from the same stream position either way. Next, roll the row's `count_dice` or take its `count_fixed`, then
+    pass a monster row to [`select_encounter_individuals`][osrlib.core.tables.select_encounter_individuals].
+
+    Args:
+        table: The table to roll on, like one from
+            [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level] or a level's
+            [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table].
+        stream: The stream to draw from, like
+            `streams.get(`[`WANDERING_STREAM`][osrlib.crawl.session.WANDERING_STREAM]`)`. It advances once for
+            each die in the table's `dice`, through [`roll`][osrlib.core.dice.roll], so a table on the default
+            `"1d20"` draws one `randbelow(20)`.
+
+    Returns:
+        The row that [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll] gives for
+        the total.
+
+    Raises:
+        ValueError: If `table` isn't an [`EncounterTable`][osrlib.core.tables.EncounterTable]. The stream
+            doesn't advance.
+
+    Examples:
+        ```python
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.tables import roll_encounter_row
+        from osrlib.data import load_encounter_tables
+
+        stream = RngStreams(master_seed=5).get("wandering")
+        row = roll_encounter_row(load_encounter_tables().for_level(1), stream)
+        print(row.roll, row.name)
+        # 7 Green Slime
+        ```
+    """
+    if not isinstance(table, EncounterTable):
+        raise ValueError(f"table must be an EncounterTable, not {type(table).__name__}")
+    return table.row_for_roll(roll(table.dice, stream).total)
 
 
 def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, stream: RngStream) -> list[str]:
@@ -920,9 +1100,11 @@ class EncounterTables(_Model):
             level: The dungeon level, counting from 1 at the top.
 
         Returns:
-            The table for that level. Roll a d20 and read `rows[roll - 1]` for the
+            The table for that level. Pass it to
+            [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] for the
             [`EncounterTableRow`][osrlib.core.tables.EncounterTableRow] that appears. From the row, you get
-            how many appear and which function to call next.
+            how many appear and which function to call next. Every built-in table is rolled on a d20, so
+            `rows[roll - 1]` is also the row for a d20 roll.
 
         Raises:
             ValueError: If `level` is below 1.

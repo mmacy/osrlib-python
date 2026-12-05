@@ -901,7 +901,7 @@ The models for both are in `core/tables.py` because of layering. `osrlib/data/` 
 
 The session uses four streams of its own:
 
-- `"wandering"`: the check die, the d20, count dice, variant picks, and NPC re-rolls.
+- `"wandering"`: the check die, the encounter table's dice, count dice, variant picks, and NPC re-rolls.
 - `"encounter"`: surprise, distance, reaction, and distraction.
 - `"exploration"`: forcing doors, listening, searching, trap springs and trap resolution, tinder, and thief skills.
 - `"monster_action"`: every policy draw, so a different policy never shifts attack or damage draws.

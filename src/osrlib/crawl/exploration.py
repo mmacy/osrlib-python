@@ -115,7 +115,7 @@ from osrlib.core.combat import DamageSource, deal_damage, natural_healing
 from osrlib.core.dice import roll
 from osrlib.core.effects import EFFECTS_STREAM, Condition, EffectDefinition, ModifierSpec, has_condition
 from osrlib.core.events import Event
-from osrlib.core.tables import select_encounter_individuals
+from osrlib.core.tables import roll_encounter_row, select_encounter_individuals
 from osrlib.core.validation import Rejection
 from osrlib.crawl._arrival import _walkers
 from osrlib.crawl._doors import (
@@ -848,8 +848,12 @@ def wandering_check(session, *, resting: bool = False) -> tuple[list[Event], boo
     if not hit:
         return events, False
     table = level.wandering.table or load_encounter_tables().for_level(level.number)
-    row = table.rows[stream.randbelow(20)]
-    count = row.count_fixed if row.count_fixed is not None else roll(row.count_dice, stream).total
+    row = roll_encounter_row(table, stream)
+    if row.count_fixed is not None:
+        count = row.count_fixed
+    else:
+        assert row.count_dice is not None  # the row model guarantees exactly one of the two
+        count = roll(row.count_dice, stream).total
     count = max(1, count)
     entry = row.entry
     if entry.kind == "npc_party":
