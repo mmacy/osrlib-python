@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-04
+
 ### Added
 
 - An adventure's wandering monster table can be rolled on other dice than a d20, such as the d6, 2d6, or d100 that printed adventures use: set [`EncounterTable.dice`][osrlib.core.tables.EncounterTable.dice], and give a row a range of totals with [`roll_max`][osrlib.core.tables.EncounterTableRow.roll_max]. [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] rolls a table and returns its row ([#702](https://github.com/mmacy/osrlib-python/pull/702)).
@@ -1246,7 +1248,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.21.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.22.0...HEAD
+[2.22.0]: https://github.com/mmacy/osrlib-python/compare/v2.21.0...v2.22.0
 [2.21.0]: https://github.com/mmacy/osrlib-python/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/mmacy/osrlib-python/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/mmacy/osrlib-python/compare/v2.18.0...v2.19.0
