@@ -86,6 +86,7 @@
   ],
   "tables": [
     {
+      "dice": "1d20",
       "id": "level_1",
       "label": "Level 1",
       "max_level": 1,
@@ -103,7 +104,8 @@
             "variant_dice": null
           },
           "name": "Acolyte",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -116,7 +118,8 @@
             "variant_dice": null
           },
           "name": "Bandit",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -129,7 +132,8 @@
             "variant_dice": null
           },
           "name": "Beetle, Fire",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -142,7 +146,8 @@
             "variant_dice": null
           },
           "name": "Dwarf",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -155,7 +160,8 @@
             "variant_dice": null
           },
           "name": "Gnome",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -168,7 +174,8 @@
             "variant_dice": null
           },
           "name": "Goblin",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -181,7 +188,8 @@
             "variant_dice": null
           },
           "name": "Green Slime",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "3d6",
@@ -194,7 +202,8 @@
             "variant_dice": null
           },
           "name": "Halfling",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": "1d10",
@@ -207,7 +216,8 @@
             "variant_dice": null
           },
           "name": "Killer Bee",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "4d4",
@@ -220,7 +230,8 @@
             "variant_dice": null
           },
           "name": "Kobold",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -233,7 +244,8 @@
             "variant_dice": null
           },
           "name": "Lizard, Gecko",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -246,7 +258,8 @@
             "variant_dice": null
           },
           "name": "Orc",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": "1d10",
@@ -259,7 +272,8 @@
             "variant_dice": null
           },
           "name": "Shrew, Giant",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "3d4",
@@ -272,7 +286,8 @@
             "variant_dice": null
           },
           "name": "Skeleton",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -285,7 +300,8 @@
             "variant_dice": null
           },
           "name": "Snake, Cobra",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -298,7 +314,8 @@
             "variant_dice": null
           },
           "name": "Spider, Crab",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "3d6",
@@ -311,7 +328,8 @@
             "variant_dice": null
           },
           "name": "Sprite",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d10",
@@ -324,7 +342,8 @@
             "variant_dice": null
           },
           "name": "Stirge",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -337,7 +356,8 @@
             "variant_dice": null
           },
           "name": "Trader",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "2d6",
@@ -350,11 +370,13 @@
             "variant_dice": null
           },
           "name": "Wolf",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     },
     {
+      "dice": "1d20",
       "id": "level_2",
       "label": "Level 2",
       "max_level": 2,
@@ -372,7 +394,8 @@
             "variant_dice": null
           },
           "name": "Beetle, Oil",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -385,7 +408,8 @@
             "variant_dice": null
           },
           "name": "Berserker",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -398,7 +422,8 @@
             "variant_dice": null
           },
           "name": "Cat, Mountain Lion",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -411,7 +436,8 @@
             "variant_dice": null
           },
           "name": "Elf",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -424,7 +450,8 @@
             "variant_dice": null
           },
           "name": "Ghoul",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -437,7 +464,8 @@
             "variant_dice": null
           },
           "name": "Gnoll",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -450,7 +478,8 @@
             "variant_dice": null
           },
           "name": "Grey Ooze",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -463,7 +492,8 @@
             "variant_dice": null
           },
           "name": "Hobgoblin",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -476,7 +506,8 @@
             "variant_dice": null
           },
           "name": "Lizard, Draco",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -489,7 +520,8 @@
             "variant_dice": null
           },
           "name": "Lizard Man",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": "1d10",
@@ -502,7 +534,8 @@
             "variant_dice": null
           },
           "name": "Neanderthal",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": "2d6",
@@ -515,7 +548,8 @@
             "variant_dice": null
           },
           "name": "Noble",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -528,7 +562,8 @@
             "variant_dice": null
           },
           "name": "Pixie",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -541,7 +576,8 @@
             "variant_dice": null
           },
           "name": "Robber Fly",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": "2d6",
@@ -554,7 +590,8 @@
             "variant_dice": null
           },
           "name": "Rock Baboon",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -567,7 +604,8 @@
             "variant_dice": null
           },
           "name": "Snake, Pit Viper",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -580,7 +618,8 @@
             "variant_dice": null
           },
           "name": "Spider, Black Widow",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -593,7 +632,8 @@
             "variant_dice": null
           },
           "name": "Troglodyte",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -608,7 +648,8 @@
             "variant_dice": null
           },
           "name": "Veteran",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -621,11 +662,13 @@
             "variant_dice": null
           },
           "name": "Zombie",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     },
     {
+      "dice": "1d20",
       "id": "level_3",
       "label": "Level 3",
       "max_level": 3,
@@ -645,7 +688,8 @@
             "variant_dice": null
           },
           "name": "Ape, White",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d4+4",
@@ -655,7 +699,8 @@
             "party_kind": "basic"
           },
           "name": "Basic Adventurers",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -668,7 +713,8 @@
             "variant_dice": null
           },
           "name": "Beetle, Tiger",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -681,7 +727,8 @@
             "variant_dice": null
           },
           "name": "Bugbear",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -694,7 +741,8 @@
             "variant_dice": null
           },
           "name": "Carcass Crawler",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -707,7 +755,8 @@
             "variant_dice": null
           },
           "name": "Doppelgänger",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -720,7 +769,8 @@
             "variant_dice": null
           },
           "name": "Driver Ant",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -733,7 +783,8 @@
             "variant_dice": null
           },
           "name": "Gargoyle",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -746,7 +797,8 @@
             "variant_dice": null
           },
           "name": "Gelatinous Cube",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -759,7 +811,8 @@
             "variant_dice": null
           },
           "name": "Harpy",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -772,7 +825,8 @@
             "variant_dice": null
           },
           "name": "Living Statue, Crystal",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -785,7 +839,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Wererat",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -798,7 +853,8 @@
             "variant_dice": null
           },
           "name": "Medium",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -811,7 +867,8 @@
             "variant_dice": null
           },
           "name": "Medusa",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -824,7 +881,8 @@
             "variant_dice": null
           },
           "name": "Ochre Jelly",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -837,7 +895,8 @@
             "variant_dice": null
           },
           "name": "Ogre",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -850,7 +909,8 @@
             "variant_dice": null
           },
           "name": "Shadow",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -863,7 +923,8 @@
             "variant_dice": null
           },
           "name": "Spider, Tarantella",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -876,7 +937,8 @@
             "variant_dice": null
           },
           "name": "Thoul",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -889,11 +951,13 @@
             "variant_dice": null
           },
           "name": "Wight",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     },
     {
+      "dice": "1d20",
       "id": "level_4_5",
       "label": "Level 4–5",
       "max_level": 5,
@@ -913,7 +977,8 @@
             "variant_dice": null
           },
           "name": "Bear, Cave",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -926,7 +991,8 @@
             "variant_dice": null
           },
           "name": "Blink Dog",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -939,7 +1005,8 @@
             "variant_dice": null
           },
           "name": "Caecilia",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -952,7 +1019,8 @@
             "variant_dice": null
           },
           "name": "Cockatrice",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -965,7 +1033,8 @@
             "variant_dice": null
           },
           "name": "Doppelgänger",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "1d6+3",
@@ -975,7 +1044,8 @@
             "party_kind": "expert"
           },
           "name": "Expert Adventurers",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -988,7 +1058,8 @@
             "variant_dice": null
           },
           "name": "Grey Ooze",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -1005,7 +1076,8 @@
             "variant_dice": null
           },
           "name": "Hellhound",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1018,7 +1090,8 @@
             "variant_dice": null
           },
           "name": "Lizard, Tuatara",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1031,7 +1104,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Wereboar",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -1044,7 +1118,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Werewolf",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -1057,7 +1132,8 @@
             "variant_dice": null
           },
           "name": "Minotaur",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1070,7 +1146,8 @@
             "variant_dice": null
           },
           "name": "Ochre Jelly",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1083,7 +1160,8 @@
             "variant_dice": null
           },
           "name": "Owl Bear",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1096,7 +1174,8 @@
             "variant_dice": null
           },
           "name": "Rhagodessa",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1109,7 +1188,8 @@
             "variant_dice": null
           },
           "name": "Rust Monster",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1122,7 +1202,8 @@
             "variant_dice": null
           },
           "name": "Spectre",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -1135,7 +1216,8 @@
             "variant_dice": null
           },
           "name": "Troll",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1148,7 +1230,8 @@
             "variant_dice": null
           },
           "name": "Weasel, Giant",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1161,11 +1244,13 @@
             "variant_dice": null
           },
           "name": "Wraith",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     },
     {
+      "dice": "1d20",
       "id": "level_6_7",
       "label": "Level 6-7",
       "max_level": 7,
@@ -1185,7 +1270,8 @@
             "variant_dice": null
           },
           "name": "Basilisk",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1198,7 +1284,8 @@
             "variant_dice": null
           },
           "name": "Bear, Cave",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1211,7 +1298,8 @@
             "variant_dice": null
           },
           "name": "Black Pudding",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -1224,7 +1312,8 @@
             "variant_dice": null
           },
           "name": "Caecilia",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1237,7 +1326,8 @@
             "variant_dice": null
           },
           "name": "Dragon, White",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "1d6+3",
@@ -1247,7 +1337,8 @@
             "party_kind": "expert"
           },
           "name": "Expert Adventurers",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1260,7 +1351,8 @@
             "variant_dice": null
           },
           "name": "Gorgon",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "2d4",
@@ -1277,7 +1369,8 @@
             "variant_dice": null
           },
           "name": "Hellhound",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1293,7 +1386,8 @@
             "variant_dice": "1d4+4"
           },
           "name": "Hydra 1d4+4HD",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1306,7 +1400,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Weretiger",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -1319,7 +1414,8 @@
             "variant_dice": null
           },
           "name": "Minotaur",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1332,7 +1428,8 @@
             "variant_dice": null
           },
           "name": "Mummy",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1345,7 +1442,8 @@
             "variant_dice": null
           },
           "name": "Ochre Jelly",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1358,7 +1456,8 @@
             "variant_dice": null
           },
           "name": "Owl Bear",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1371,7 +1470,8 @@
             "variant_dice": null
           },
           "name": "Rust Monster",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d4+1",
@@ -1384,7 +1484,8 @@
             "variant_dice": null
           },
           "name": "Salamander, Flame",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "1d6",
@@ -1397,7 +1498,8 @@
             "variant_dice": null
           },
           "name": "Scorpion, Giant",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1410,7 +1512,8 @@
             "variant_dice": null
           },
           "name": "Spectre",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "1d8",
@@ -1423,7 +1526,8 @@
             "variant_dice": null
           },
           "name": "Troll",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1436,11 +1540,13 @@
             "variant_dice": null
           },
           "name": "Warp Beast",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     },
     {
+      "dice": "1d20",
       "id": "level_8_plus",
       "label": "Level 8+",
       "max_level": null,
@@ -1460,7 +1566,8 @@
             "variant_dice": null
           },
           "name": "Black Pudding",
-          "roll": 1
+          "roll": 1,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1473,7 +1580,8 @@
             "variant_dice": null
           },
           "name": "Chimera",
-          "roll": 2
+          "roll": 2,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1486,7 +1594,8 @@
             "variant_dice": null
           },
           "name": "Dragon, Black",
-          "roll": 3
+          "roll": 3,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1499,7 +1608,8 @@
             "variant_dice": null
           },
           "name": "Dragon, Blue",
-          "roll": 4
+          "roll": 4,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1512,7 +1622,8 @@
             "variant_dice": null
           },
           "name": "Dragon, Gold",
-          "roll": 5
+          "roll": 5,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1525,7 +1636,8 @@
             "variant_dice": null
           },
           "name": "Dragon, Green",
-          "roll": 6
+          "roll": 6,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1538,7 +1650,8 @@
             "variant_dice": null
           },
           "name": "Dragon, Red",
-          "roll": 7
+          "roll": 7,
+          "roll_max": null
         },
         {
           "count_dice": "1d6+3",
@@ -1548,7 +1661,8 @@
             "party_kind": "expert"
           },
           "name": "Expert Adventurers",
-          "roll": 8
+          "roll": 8,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1561,7 +1675,8 @@
             "variant_dice": null
           },
           "name": "Giant, Hill",
-          "roll": 9
+          "roll": 9,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1574,7 +1689,8 @@
             "variant_dice": null
           },
           "name": "Giant, Stone",
-          "roll": 10
+          "roll": 10,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1587,7 +1703,8 @@
             "variant_dice": null
           },
           "name": "Golem, Amber",
-          "roll": 11
+          "roll": 11,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1600,7 +1717,8 @@
             "variant_dice": null
           },
           "name": "Golem, Bone",
-          "roll": 12
+          "roll": 12,
+          "roll_max": null
         },
         {
           "count_dice": null,
@@ -1616,7 +1734,8 @@
             "variant_dice": "1d4+8"
           },
           "name": "Hydra 1d4+8HD",
-          "roll": 13
+          "roll": 13,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -1629,7 +1748,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Devil Swine",
-          "roll": 14
+          "roll": 14,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1642,7 +1762,8 @@
             "variant_dice": null
           },
           "name": "Lycanthrope, Werebear",
-          "roll": 15
+          "roll": 15,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1655,7 +1776,8 @@
             "variant_dice": null
           },
           "name": "Manticore",
-          "roll": 16
+          "roll": 16,
+          "roll_max": null
         },
         {
           "count_dice": "1d2",
@@ -1668,7 +1790,8 @@
             "variant_dice": null
           },
           "name": "Purple Worm",
-          "roll": 17
+          "roll": 17,
+          "roll_max": null
         },
         {
           "count_dice": "1d4+1",
@@ -1681,7 +1804,8 @@
             "variant_dice": null
           },
           "name": "Salamander, Flame",
-          "roll": 18
+          "roll": 18,
+          "roll_max": null
         },
         {
           "count_dice": "1d3",
@@ -1694,7 +1818,8 @@
             "variant_dice": null
           },
           "name": "Salamander, Frost",
-          "roll": 19
+          "roll": 19,
+          "roll_max": null
         },
         {
           "count_dice": "1d4",
@@ -1709,7 +1834,8 @@
             "variant_dice": null
           },
           "name": "Vampire",
-          "roll": 20
+          "roll": 20,
+          "roll_max": null
         }
       ]
     }

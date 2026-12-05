@@ -1845,6 +1845,33 @@ class WanderingSpec(_Model):
         print(empty.enabled)
         # False
         ```
+
+        A level with its own table, rolled on a d6 the way many printed adventures roll theirs:
+
+        ```python
+        from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+        from osrlib.crawl.dungeon import WanderingSpec
+
+        rows = tuple(
+            EncounterTableRow(
+                roll=low,
+                roll_max=high,
+                name=name,
+                entry=MonsterEncounterEntry(kind="monster", monster_ids=(monster_id,)),
+                count_dice="1d4",
+            )
+            for name, monster_id, low, high in [
+                ("Giant rat", "giant_rat", 1, 3),
+                ("Skeleton", "skeleton", 4, 5),
+                ("Ghoul", "ghoul", 6, None),
+            ]
+        )
+        barrow = WanderingSpec(
+            table=EncounterTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
+        )
+        print(barrow.table.row_for(5).name)
+        # Skeleton
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1861,9 +1888,15 @@ class WanderingSpec(_Model):
     table: EncounterTable | None = None
     """An encounter table of your own for this level, or `None` to use the built-in table for the
     level's number. Your table replaces the built-in one completely, so use it to give a level
-    different monsters. It has the same rows as the built-in tables from
-    [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
-    [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too."""
+    different monsters. It's the same [`EncounterTable`][osrlib.core.tables.EncounterTable] model as the
+    built-in tables from [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
+    [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too.
+
+    The built-in tables are rolled on a d20, but your table can use any die up to a d100. Set its
+    [`dice`][osrlib.core.tables.EncounterTable.dice], such as `"1d6"` or `"2d6"`, and give each row the range
+    of totals it covers with `roll` and [`roll_max`][osrlib.core.tables.EncounterTableRow.roll_max], so a
+    printed table goes in as printed. The session rolls the table's dice on the wandering stream and takes
+    the row that covers the total."""
     enabled: bool = True
     """Whether the session runs wandering-monster checks on this level. The default, `True`, is the B/X
     rule. The SRD says "The referee makes checks as applicable.", so set it to `False` for a level where

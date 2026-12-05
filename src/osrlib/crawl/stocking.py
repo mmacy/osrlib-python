@@ -35,7 +35,7 @@ encounter, so stocking a monster room gives exactly what a wandering encounter o
 
 1. The room-contents d6. Then the treasure d6, but only when the row it selected gives a chance of
    treasure. For a row with no chance, `stock_area` doesn't roll a second die.
-2. On a monster room, the d20 for the encounter table's row, then that row's count dice. For a row
+2. On a monster room, the encounter table's dice for its row, then that row's count dice. For a row
    with a fixed count, it rolls no count dice. A count below 1 counts as 1.
 3. Then, for a row whose monster depends on a die roll, like a hydra whose number of heads is
    rolled, one roll that picks the monster for the whole group. For a row that lists several
@@ -87,7 +87,7 @@ from osrlib.core.dungeon_design import RoomTrapExample
 from osrlib.core.frozen import _Model
 from osrlib.core.monsters import MonsterCatalog
 from osrlib.core.rng import RngStream
-from osrlib.core.tables import EncounterTable, select_encounter_individuals
+from osrlib.core.tables import EncounterTable, roll_encounter_row, select_encounter_individuals
 from osrlib.core.treasure import StockingTable, _check_stocking_table, roll_room_contents
 from osrlib.crawl.dungeon import (
     AreaSpec,
@@ -293,8 +293,8 @@ def _check_table_monsters(table: EncounterTable, catalog: MonsterCatalog) -> Non
 
 
 def _stock_monster_room(table: EncounterTable, stream: RngStream, treasure_present: bool) -> StockedArea:
-    """Roll a monster room's d20 encounter and build its keyed lines, the way the crawl resolves one."""
-    row = table.rows[stream.randbelow(20)]
+    """Roll a monster room's encounter on the table's dice and build its keyed lines, the way the crawl resolves one."""
+    row = roll_encounter_row(table, stream)
     if row.count_fixed is not None:
         count = row.count_fixed
     else:
