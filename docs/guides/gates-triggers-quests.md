@@ -249,7 +249,7 @@ Each beat appears on the corresponding quest event and is appended to `session.j
 
 ### Narrator guidance
 
-Set `guidance` on any `NarrativeBlock`, or on [`LevelSpec.guidance`][osrlib.crawl.dungeon.LevelSpec] for level-wide atmosphere, to supply referee-only notes for an LLM or human narrator:
+Set `guidance` on any `NarrativeBlock`, or on [`LevelSpec.guidance`][osrlib.crawl.dungeon.LevelSpec] for level-wide atmosphere, to give a narrator that uses a language model its instructions, such as the mood of a place and what never to say. Put a module's own text for the referee in a `referee_notes` field instead, as [Putting a module's text in an adventure](module-text.md) describes:
 
 ```{.python .no-run}
 --8<-- "examples/tui_crawler/content.py:level-guidance"

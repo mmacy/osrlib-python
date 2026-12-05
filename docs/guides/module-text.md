@@ -1,0 +1,320 @@
+# Putting a module's text in an adventure
+
+A printed adventure module has text for two audiences: the boxed text the referee reads aloud to the players, and the key, background, and notes that only the referee reads. An osrlib [`Adventure`][osrlib.crawl.adventure.Adventure] has a field for each, so a front end shows the players what they may read and never has to guess which text is which. Use this page when you write an adventure document by hand, convert a printed module into one, or build a front end that shows one.
+
+## Three readers, three field names
+
+Each text field in the adventure document is written for one reader, and its name says which:
+
+- **`description`** is text the players read as written: a room's boxed text, a level's first impression, the town as the party sees it. The player view shows the adventure's and the town's from the start, and a dungeon's, a level's, a room's, or a feature's once the party reaches it.
+- **`referee_notes`** is text only the referee reads: what a room's key says, what a level's rooms have in common, who an NPC is and what they want. It's in the adventure document and nowhere else. No player view and no event includes it.
+- **`guidance`** is direction for a narrator that uses a language model: the mood of a place, what to say, and what never to say. It's instructions, not content, and the player view doesn't include it either. [LLM referees](../front-ends/llm-referees.md#narrate-authored-content) explains how a narrator uses it beside the referee's text.
+
+osrlib never reads any of this text. No rule depends on it, and no random draw changes because of it.
+
+A client finds each kind of text in a different place:
+
+- **Player text** is in the [`PlayerView`][osrlib.crawl.views.PlayerView] that [`GameSession.view`][osrlib.crawl.session.GameSession.view] returns for `Visibility.PLAYER`, so a client on the far side of a network gets it without the adventure document. The table in the next section names each view field.
+- **Referee text and narrator guidance** are in the adventure document: `session.adventure` in your own process, or [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] in the referee view. A save contains the document, so the text survives a save and a load. Never send the referee view or the document to a player's client, as [Views and visibility](views-and-visibility.md#enforce-visibility-on-the-server) explains.
+
+## Where each part of a module goes
+
+| Part of a printed module | Field | Who reads it | Where a client finds it |
+| --- | --- | --- | --- |
+| The title | [`Adventure.name`][osrlib.crawl.adventure.Adventure.name] | Players | `PlayerView.adventure_name` |
+| The cover blurb, or an introduction for the players | [`Adventure.description`][osrlib.crawl.adventure.Adventure.description] | Players | `PlayerView.adventure_description` |
+| The hooks, and rumours that give the party a reason to go | [`Adventure.hooks`][osrlib.crawl.adventure.Adventure.hooks], one string each | Your front end decides | The adventure document |
+| The party the module is written for, such as "4 to 6 characters of levels 1 to 3" | [`Adventure.party`][osrlib.crawl.adventure.Adventure.party], a [`PartySpec`][osrlib.crawl.adventure.PartySpec] | Whoever picks the party | The adventure document |
+| The referee's headed sections: background, synopsis, notes on running the adventure (scaling advice included), the approach to the site, the aftermath, and any other | [`Adventure.referee_sections`][osrlib.crawl.adventure.Adventure.referee_sections], one [`RefereeSection`][osrlib.crawl.adventure.RefereeSection] each, in the author's order | Referee | The adventure document, or `RefereeView.adventure` |
+| The roster of NPCs, factions, or rival groups, with what each one wants and knows | [`Adventure.roster`][osrlib.crawl.adventure.Adventure.roster], one [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] each | Referee | The adventure document, or `RefereeView.adventure` |
+| The town as the party sees it | [`TownSpec.name`][osrlib.crawl.adventure.TownSpec.name] and [`TownSpec.description`][osrlib.crawl.adventure.TownSpec.description] | Players | `PlayerView.town_name` and `PlayerView.town_description` |
+| What the module tells the referee about the town | [`TownSpec.referee_notes`][osrlib.crawl.adventure.TownSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
+| A dungeon's name, and the text the players read when they arrive | [`DungeonSpec.name`][osrlib.crawl.dungeon.DungeonSpec.name] and [`DungeonSpec.description`][osrlib.crawl.dungeon.DungeonSpec.description] | Players | [`DungeonNameView`][osrlib.crawl.views.DungeonNameView] in `PlayerView.dungeons`, once the party has entered |
+| A dungeon's introduction for the referee, and what all its levels share | [`DungeonSpec.referee_notes`][osrlib.crawl.dungeon.DungeonSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
+| A level's name, such as "The Catacombs", and the text the players read when they first arrive | [`LevelSpec.name`][osrlib.crawl.dungeon.LevelSpec.name] and [`LevelSpec.description`][osrlib.crawl.dungeon.LevelSpec.description] | Players | [`ExploredLevelView.name`][osrlib.crawl.views.ExploredLevelView.name] and [`ExploredLevelView.description`][osrlib.crawl.views.ExploredLevelView.description] in `PlayerView.explored`, once the level is on the party's map |
+| A level's introduction for the referee, and what its rooms share: walls, ceilings, doors, light, and hazards | [`LevelSpec.referee_notes`][osrlib.crawl.dungeon.LevelSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
+| A room's key label, such as "12", and its name | [`AreaSpec.id`][osrlib.crawl.dungeon.AreaSpec.id] and [`AreaSpec.name`][osrlib.crawl.dungeon.AreaSpec.name] | Players | [`EnteredAreaView`][osrlib.crawl.views.EnteredAreaView] in `ExploredLevelView.areas`, once the party has entered |
+| A room's read-aloud text | [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description] | Players | `EnteredAreaView.description` |
+| The rest of a room's key: what the monsters are doing, what a search turns up, how a trick works | [`AreaSpec.referee_notes`][osrlib.crawl.dungeon.AreaSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
+| A fixture or a cache in a room, as the party sees it | [`FeatureSpec.description`][osrlib.crawl.dungeon.FeatureSpec.description] on a feature in `AreaSpec.features` | Players | [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description], once the feature is in view |
+| What the referee knows about that fixture or cache | [`FeatureSpec.referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes] | Referee | The adventure document, or `RefereeView.adventure` |
+| New monsters | [`Adventure.monsters`][osrlib.crawl.adventure.Adventure.monsters], one [`MonsterTemplate`][osrlib.core.monsters.MonsterTemplate] each | The rules | [Bundling custom monsters with an adventure](authoring-custom-content.md#bundling-custom-monsters-with-an-adventure) |
+| The wandering monster table, on the die the module prints | [`WanderingSpec.table`][osrlib.crawl.dungeon.WanderingSpec.table] on the level, an [`EncounterTable`][osrlib.core.tables.EncounterTable] | The rules | [A wandering table on any die](#a-wandering-table-on-any-die) |
+| How often to check for wandering monsters, such as "1 in 6 every 2 turns" | [`WanderingSpec.chance_in_six`][osrlib.crawl.dungeon.WanderingSpec.chance_in_six] and [`WanderingSpec.interval_turns`][osrlib.crawl.dungeon.WanderingSpec.interval_turns] | The rules | The adventure document |
+| A line the players read when something happens, such as an NPC speaking as a door opens | A beat on a [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock] | Players | The event for that moment, as [Gates, triggers, and quests](gates-triggers-quests.md#which-beat-goes-where) describes |
+
+A `description` stays in the player view after the party has seen it, so a client decides when to show it, such as the first time a level appears in `PlayerView.explored`. A `FeatureSpec.description` is in view before anyone opens the cache and after the party empties it, so write what the party sees from outside it. [Describe a treasure cache for the players](authoring-custom-content.md#describe-a-treasure-cache-for-the-players) shows how.
+
+A check frequency in hours converts to turns: a turn is 10 minutes, so "every hour" is `interval_turns=6`.
+
+### Parts with no field of their own
+
+Some parts of a module have no field of their own. Handle each one this way:
+
+- **A rumour table**: list each rumour in `Adventure.hooks`.
+- **What an NPC knows**: write it in the roster entry's `referee_notes`.
+- **A handout the players read**: give it to them as the `journal` beat of a trigger that fires when they find it. The document contains no images.
+- **Pregenerated characters**: the adventure document has no field for characters. A session takes its party separately, in [`GameSession.new`][osrlib.crawl.session.GameSession.new].
+- **New magic items**: an adventure can't bundle magic items. [`Adventure.items`][osrlib.crawl.adventure.Adventure.items] takes weapons, armour, gear, and ammunition, and a cache's `magic_item_ids` takes the built-in magic items.
+- **Wandering monsters by distance travelled or by room entered**: the session checks by time alone. For a check each time the party enters a room, write a repeatable trigger with an [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], a [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six], and a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] consequence.
+
+A trigger runs only while an [`Interpreter`][osrlib.crawl.interpreter.Interpreter] is registered on the session, as [Gates, triggers, and quests](gates-triggers-quests.md#scripting-the-dungeon-with-triggers) describes.
+
+## A complete example
+
+This adventure sets every text field. The party enters the dungeon and walks into the first room. The player view then shows the dungeon's, the level's, the room's, and the cache's player text, while the referee's text and the narrator's guidance are in the referee view's copy of the document and in neither the player view nor any event:
+
+```python
+from osrlib.core.alignment import Alignment
+from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.rng import RngStreams
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry
+from osrlib.crawl.adventure import Adventure, PartySpec, RefereeSection, RosterEntry, TownSpec, validate_adventure
+from osrlib.crawl.commands import EnterDungeon, MoveParty
+from osrlib.crawl.dungeon import AreaSpec, Direction, DungeonSpec, Edge, EdgeKind, FeatureSpec, LevelSpec, WanderingSpec
+from osrlib.crawl.party import Party
+from osrlib.crawl.session import GameSession
+from osrlib.data import load_equipment, load_monsters
+
+# The module's wandering table, rolled on a d6 as it prints it.
+cellar_table = EncounterTable(
+    id="mire_cellars",
+    label="The flooded cellars",
+    min_level=1,
+    max_level=1,
+    dice="1d6",
+    rows=tuple(
+        EncounterTableRow(
+            roll=low,
+            roll_max=high,
+            name=name,
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=(monster_id,)),
+            count_dice=count,
+        )
+        for low, high, name, monster_id, count in [
+            (1, 3, "Giant rats", "giant_rat", "2d4"),
+            (4, 5, "Kobolds", "kobold", "1d6"),
+            (6, None, "Goblins", "goblin", "1d4"),
+        ]
+    ),
+)
+
+# Room 1 of the key: the boxed text goes in description, and the rest of the key in referee_notes.
+bell_chamber = AreaSpec(
+    id="1",
+    name="The fallen bell",
+    description="A great bronze bell lies on its side in knee-deep water. Scratches cover its lip.",
+    referee_notes="The scratches are a kobold tally of goblins slain. The bell rope is coiled inside the bell.",
+    cells=((1, 0),),
+    features=(
+        FeatureSpec(
+            id="tribute_sack",
+            kind="treasure_cache",
+            description="A rotten sack wedged under the bell's rim.",
+            referee_notes="The kobolds' tribute to the bell, which they worship.",
+            coins=Coins(sp=80),
+        ),
+    ),
+)
+cellars = LevelSpec(
+    number=1,
+    width=2,
+    height=1,
+    entrance=(0, 0),
+    edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+    areas=(bell_chamber,),
+    wandering=WanderingSpec(table=cellar_table),
+    name="The flooded cellars",
+    description="Black water covers the flagstones, and the air smells of rust and mud.",
+    referee_notes="Every room is flooded to the knee. Movement is halved, and a dropped item is lost.",
+    guidance="Keep the cellars cold and quiet. Never say how deep the water gets past the bell.",
+)
+abbey = DungeonSpec(
+    id="abbey",
+    name="The Abbey in the Mire",
+    description="A bell tower leans out of the marsh, its door half under water.",
+    referee_notes="The abbey sank a century ago. Only the cellars stand above the mud.",
+    levels=(cellars,),
+)
+adventure = Adventure(
+    name="The Abbey in the Mire",
+    description="An abbey swallowed by the marsh, and a bell that still rings beneath it.",
+    hooks=("The village headman pays 50 gp to learn why the bell rings at night.",),
+    party=PartySpec(min_level=1, max_level=2, min_size=4, max_size=6),
+    referee_sections=(
+        RefereeSection(kind="background", title="The sinking", text="The monks rang the bell as the abbey sank."),
+        RefereeSection(kind="running", title="Running the cellars", text="Kobolds and goblins fight over the bell."),
+    ),
+    roster=(
+        RosterEntry(
+            id="mudfoots",
+            name="The Mudfoot kobolds",
+            kind="faction",
+            referee_notes="They worship the bell and ring it at night. They know the goblins' lair.",
+        ),
+    ),
+    town=TownSpec(
+        name="Marshend",
+        description="A village of stilt houses at the edge of the marsh.",
+        referee_notes="The headman rang the bell himself as a boy, and he knows the abbey's way in.",
+        travel_turns={"abbey": 3},
+    ),
+    dungeons=(abbey,),
+)
+validate_adventure(adventure, load_monsters(), load_equipment())
+
+creation = RngStreams(master_seed=3).get(CHARACTER_CREATION_STREAM)
+hero = create_character(name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=Ruleset(), stream=creation)
+session = GameSession.new(Party(members=[hero.character]), adventure, seed=3)
+events = list(session.execute(EnterDungeon(dungeon_id="abbey")).events)
+events += session.execute(MoveParty(direction=Direction.EAST)).events
+
+# The players' text for each place the party has reached.
+view = session.view(Visibility.PLAYER)
+print(view.dungeons[0].description)
+# A bell tower leans out of the marsh, its door half under water.
+level = view.explored[0]
+print(level.name, "|", level.description)
+# The flooded cellars | Black water covers the flagstones, and the air smells of rust and mud.
+print(level.areas[0].description)
+# A great bronze bell lies on its side in knee-deep water. Scratches cover its lip.
+print(level.features[0].description)
+# A rotten sack wedged under the bell's rim.
+
+# The referee's text is in the adventure document that the referee view contains.
+document = session.view(Visibility.REFEREE).adventure
+print(document.dungeons[0].levels[0].referee_notes)
+# Every room is flooded to the knee. Movement is halved, and a dropped item is lost.
+print([section.title for section in document.referee_sections])
+# ['The sinking', 'Running the cellars']
+print(document.roster[0].name)
+# The Mudfoot kobolds
+
+# None of the referee's text or the narrator's guidance is in the player view or in any event.
+referee_text = [
+    adventure.town.referee_notes,
+    abbey.referee_notes,
+    cellars.referee_notes,
+    cellars.guidance,
+    bell_chamber.referee_notes,
+    bell_chamber.features[0].referee_notes,
+    *(section.text for section in adventure.referee_sections),
+    *(entry.referee_notes for entry in adventure.roster),
+]
+player_json = view.model_dump_json()
+events_json = "".join(event.model_dump_json() for event in events)
+assert not any(text in player_json or text in events_json for text in referee_text)
+```
+
+A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] tells you which place the party has reached, by its id and name, but it never contains the place's `description` or `referee_notes`. To show a room's read-aloud text when the party walks in, read it from the player view that you build after the command.
+
+## A wandering table on any die
+
+The built-in wandering monster tables are rolled on a d20, with one row for each result. A printed module often rolls its own table on another die, such as a d6, 2d6, or d100, with rows that cover ranges like "5-9". Enter the table as printed:
+
+- Set [`EncounterTable.dice`][osrlib.core.tables.EncounterTable.dice] to the module's dice expression, such as `"2d6"`. The default is `"1d20"`.
+- Give each row the lowest total it covers in `roll` and the highest in [`EncounterTableRow.roll_max`][osrlib.core.tables.EncounterTableRow.roll_max]. Leave `roll_max` as `None` for a row that covers one total.
+
+The session's wandering check rolls the level's table on the wandering stream with [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row], which rolls the table's dice on the stream it's given and returns the row that covers the total. [`stock_area`][osrlib.crawl.stocking.stock_area] and [`stock_level`][osrlib.crawl.stocking.stock_level] roll a table the same way. To look up a total you rolled yourself, call [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]. A row covers a range, so `rows[roll - 1]` finds the row for a roll only on a table of single rows that starts at 1, like the built-in tables.
+
+```python
+from pydantic import ValidationError
+
+from osrlib.core.rng import RngStreams
+from osrlib.core.tables import EncounterTable, EncounterTableRow, MonsterEncounterEntry, roll_encounter_row
+
+
+def row(low: int, high: int | None, name: str, monster_id: str, count: str | int) -> EncounterTableRow:
+    """One printed row: the totals it covers, what appears, and how many."""
+    entry = MonsterEncounterEntry(kind="monster", monster_ids=(monster_id,))
+    if isinstance(count, int):
+        return EncounterTableRow(roll=low, roll_max=high, name=name, entry=entry, count_fixed=count)
+    return EncounterTableRow(roll=low, roll_max=high, name=name, entry=entry, count_dice=count)
+
+
+# "Wandering monsters (roll 2d6): 2-4 giant rats, 5-9 kobolds, 10-11 goblins, 12 a ghoul."
+cellar_table = EncounterTable(
+    id="cellars",
+    label="The flooded cellars",
+    min_level=1,
+    max_level=1,
+    dice="2d6",
+    rows=(
+        row(2, 4, "Giant rats", "giant_rat", "2d4"),
+        row(5, 9, "Kobolds", "kobold", "1d6"),
+        row(10, 11, "Goblins", "goblin", "1d4"),
+        row(12, None, "Ghoul", "ghoul", 1),
+    ),
+)
+
+# Look up a total you rolled yourself.
+print(cellar_table.row_for_roll(7).name, cellar_table.row_for_roll(12).name)
+# Kobolds Ghoul
+
+# Or roll the table's dice on a stream and take the row in one call.
+stream = RngStreams(master_seed=8).get("wandering")
+print([roll_encounter_row(cellar_table, stream).name for _ in range(5)])
+# ['Kobolds', 'Kobolds', 'Kobolds', 'Ghoul', 'Kobolds']
+
+# A table that leaves a total uncovered is refused when you build it.
+try:
+    EncounterTable(id="gap", label="Gap", min_level=1, dice="2d6", rows=cellar_table.rows[1:])
+except ValidationError as error:
+    refusal = error.errors()[0]["msg"]
+print(refusal)
+# Value error, table 'gap' rows must cover 2d6 totals 2-12 in order, but no row covers 2
+
+# A total the dice can't roll has no row.
+try:
+    cellar_table.row_for_roll(1)
+except ValueError as error:
+    refusal = str(error)
+print(refusal)
+# table 'cellars' is rolled on 2d6, which can't roll 1
+```
+
+The model refuses a table it can't roll:
+
+- The dice expression has no modifier and no multiplier, such as `+1` or `×10`, and its highest total is 100 or less. Each die is one of the sizes in [`ALLOWED_SIDES`][osrlib.core.dice.ALLOWED_SIDES], so `"1d7"` is refused.
+- The rows are in order of `roll` and cover every total the dice can roll exactly once, from the lowest, which is the number of dice, to the highest, with no gap and no overlap.
+- A row's `roll` and `roll_max` are from 1 to 100, and `roll_max` isn't below `roll`.
+- A row creates at most 100 monsters: its `count_fixed` is from 1 to 100, and its `count_dice` can't roll more than 100.
+
+[`validate_adventure`][osrlib.crawl.adventure.validate_adventure] also checks that every row's monster ids are in the built-in catalog or in `Adventure.monsters`.
+
+`roll_encounter_row` draws once from the stream for each die, so a 2d6 table makes two draws and a table on the default `"1d20"` makes one.
+
+## Content packs
+
+A [`ContentPackEntry`][osrlib.crawl.content_pack.ContentPackEntry] is one room's content without its cells, for moving a finished room from one adventure to another. It has the content fields of an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec], each with the same name and type: `name`, `description`, `referee_notes`, `encounter`, `trap`, `treasure`, and `features`. The room's readers are the same as on an area: the players read `description`, and only the referee reads `referee_notes`.
+
+osrlib has no function that applies a pack. A tool that applies one picks an area the target adventure already has and copies the entry's fields onto it by name, the referee's notes included:
+
+```python
+from osrlib.crawl.content_pack import ContentPackEntry
+from osrlib.crawl.dungeon import AreaSpec
+
+entry = ContentPackEntry(
+    id="fallen-bell",
+    name="The fallen bell",
+    description="A great bronze bell lies on its side in knee-deep water.",
+    referee_notes="The bell rope is coiled inside the bell.",
+)
+target = AreaSpec(id="12", cells=((4, 2), (5, 2)))
+
+# Every field the entry and the area share, except the entry's own id.
+content_fields = (ContentPackEntry.model_fields.keys() & AreaSpec.model_fields.keys()) - {"id"}
+filled = AreaSpec.model_validate({**target.model_dump(), **entry.model_dump(include=content_fields)})
+print(filled.id, filled.cells, filled.referee_notes)
+# 12 ((4, 2), (5, 2)) The bell rope is coiled inside the bell.
+```
+
+## Where next
+
+- [Building an adventure](../getting-started/building-an-adventure.md) - laying out the grid, the keyed areas, and the levels that this text belongs to.
+- [Views and visibility](views-and-visibility.md) - everything the player view shows and what it leaves out.
+- [LLM referees](../front-ends/llm-referees.md) - giving a narrator the referee's text and its guidance.
+- [Authoring custom classes, spells, monsters, and items](authoring-custom-content.md) - the new monsters and items a module brings.

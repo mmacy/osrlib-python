@@ -834,7 +834,7 @@ Item bundling has specific scope rules:
 
 ## Describe a treasure cache for the players
 
-A treasure cache has two readers, and [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] gives each one a field. The players read the cache's [`description`][osrlib.crawl.dungeon.FeatureSpec.description], which the player view shows as [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description]. The referee reads [`referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes], but the players never read it.
+A treasure cache has two readers, and [`FeatureSpec`][osrlib.crawl.dungeon.FeatureSpec] gives each one a field. The players read the cache's [`description`][osrlib.crawl.dungeon.FeatureSpec.description], which the player view shows as [`MapFeatureView.description`][osrlib.crawl.views.MapFeatureView.description]. The referee reads [`referee_notes`][osrlib.crawl.dungeon.FeatureSpec.referee_notes], but the players never read it. A room, a level, a dungeon, and the town have the same two fields, and [Putting a module's text in an adventure](module-text.md) lists them with the rest of the adventure's text.
 
 The player view shows the description as soon as the cache comes into view. A cache without a `cell` comes into view when the party enters its area. A cache on a cell comes into view when that cell is on the party's map, because the party has walked it, remembers seeing it, or lights it now. The players read the description before anyone opens the cache, and they still read it after the party empties it. So write what the party sees from outside the cache, in words that stay true once it's empty, and put everything else in the field that osrlib uses for it:
 
