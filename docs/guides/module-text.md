@@ -2,15 +2,17 @@
 
 A printed adventure module has text for two audiences: the boxed text the referee reads aloud to the players, and the key, background, and notes that only the referee reads. An osrlib [`Adventure`][osrlib.crawl.adventure.Adventure] has a field for each, so a front end shows the players what they may read and never has to guess which text is which. Use this page when you write an adventure document by hand, convert a printed module into one, or build a front end that shows one.
 
-## Three readers, three field names
+## Who reads each field
 
-Each text field in the adventure document is written for one reader, and its name says which:
+Three field names tell you who reads the text in them, wherever they appear in the adventure document:
 
-- **`description`** is text the players read as written: a room's boxed text, a level's first impression, the town as the party sees it. The player view shows the adventure's and the town's from the start, and a dungeon's, a level's, a room's, or a feature's once the party reaches it.
-- **`referee_notes`** is text only the referee reads: what a room's key says, what a level's rooms have in common, who an NPC is and what they want. It's in the adventure document and nowhere else. No player view and no event includes it.
-- **`guidance`** is direction for a narrator that uses a language model: the mood of a place, what to say, and what never to say. It's instructions, not content, and the player view doesn't include it either. [LLM referees](../front-ends/llm-referees.md#narrate-authored-content) explains how a narrator uses it beside the referee's text.
+- **`description`** is text the players read as written: a room's boxed text, a level's first impression, the town as the party sees it. The player view shows the adventure's and the town's from the start, a dungeon's once the party has entered it, a level's once it's on the party's map, a room's once the party has entered it, and a feature's once the feature is in view.
+- **`referee_notes`** is text only the referee reads: what a room's key says, what a level's rooms have in common, who an NPC is and what they want. It's in the adventure document and nowhere else. No player view and no event includes it. It can hold secrets, so the players learn a fact from it only when the party finds it out in play, such as on a search or by asking an NPC.
+- **`guidance`** is direction for a narrator that uses a language model: the mood of a place, what to say, and what never to say. It's instructions, not content, so a narrator follows it and never tells it to the players, and the player view doesn't include it either. [LLM referees](../front-ends/llm-referees.md#narrate-authored-content) explains how a narrator uses it beside the referee's text.
 
-osrlib never reads any of this text. No rule depends on it, and no random draw changes because of it.
+Other text fields don't follow this naming. The `name` of the adventure, the town, a dungeon, a level, or a room is for the players. `hooks` are for whoever your front end shows them to. A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `title` and `text` and a [`RosterEntry`][osrlib.crawl.adventure.RosterEntry]'s `name` are for the referee. A [`NarrativeBlock`][osrlib.crawl.narrative.NarrativeBlock]'s beats reach the players, except a trigger's `fired` beat, which goes on a referee-only event. The table in the next section names the reader of each.
+
+osrlib never reads `description`, `referee_notes`, or `guidance`. No rule depends on them, and no random draw changes because of them.
 
 A client finds each kind of text in a different place:
 
@@ -51,18 +53,25 @@ A check frequency in hours converts to turns: a turn is 10 minutes, so "every ho
 
 Some parts of a module have no field of their own. Handle each one this way:
 
-- **A rumour table**: list each rumour in `Adventure.hooks`.
+- **A rumour table**: list each rumour in `Adventure.hooks`. Your front end decides who reads `hooks`, so write which rumours are false in a `RefereeSection`, such as one of kind `"running"` or `"other"`.
 - **What an NPC knows**: write it in the roster entry's `referee_notes`.
 - **A handout the players read**: give it to them as the `journal` beat of a trigger that fires when they find it. The document contains no images.
 - **Pregenerated characters**: the adventure document has no field for characters. A session takes its party separately, in [`GameSession.new`][osrlib.crawl.session.GameSession.new].
-- **New magic items**: an adventure can't bundle magic items. [`Adventure.items`][osrlib.crawl.adventure.Adventure.items] takes weapons, armour, gear, and ammunition, and a cache's `magic_item_ids` takes the built-in magic items.
+- **New magic items**: an adventure can't bundle magic items. [`Adventure.items`][osrlib.crawl.adventure.Adventure.items] takes weapons, armour, gear, and ammunition, A cache's `magic_item_ids` takes built-in magic items, and its [`magic_items`][osrlib.crawl.dungeon.FeatureSpec.magic_items] takes a built-in item with details you state, such as a scroll's spells.
 - **Wandering monsters by distance travelled or by room entered**: the session checks by time alone. For a check each time the party enters a room, write a repeatable trigger with an [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern], a [`chance_in_six`][osrlib.crawl.triggers.TriggerSpec.chance_in_six], and a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] consequence.
 
 A trigger runs only while an [`Interpreter`][osrlib.crawl.interpreter.Interpreter] is registered on the session, as [Gates, triggers, and quests](gates-triggers-quests.md#scripting-the-dungeon-with-triggers) describes.
 
+### What the model refuses
+
+A converter should check two models before it builds them, because each raises `ValueError` for text it can't take:
+
+- A [`RefereeSection`][osrlib.crawl.adventure.RefereeSection]'s `kind` is one of `"background"`, `"synopsis"`, `"running"`, `"approach"`, `"aftermath"`, or `"other"`, the default. Its `text` can't be empty, but its `title` can.
+- A [`RosterEntry`][osrlib.crawl.adventure.RosterEntry] needs an `id` and a `name` that aren't empty, and its `kind` is `"npc"`, the default, or `"faction"`. The `id` has to be unique in the roster, and an `Adventure` with two entries that share an id is refused.
+
 ## A complete example
 
-This adventure sets every text field. The party enters the dungeon and walks into the first room. The player view then shows the dungeon's, the level's, the room's, and the cache's player text, while the referee's text and the narrator's guidance are in the referee view's copy of the document and in neither the player view nor any event:
+This adventure sets each `description`, `referee_notes`, and `guidance` field, the level's name, the hooks, the party, the referee's sections, the roster, and a wandering table on a d6. It sets no narrative beats, which [Gates, triggers, and quests](gates-triggers-quests.md#which-beat-goes-where) covers. The party enters the dungeon and walks into the first room. The player view then shows the dungeon's, the level's, the room's, and the cache's player text, while the referee's text and the narrator's guidance are in the referee view's copy of the document and in neither the player view nor any event:
 
 ```python
 from osrlib.core.alignment import Alignment
@@ -209,7 +218,7 @@ events_json = "".join(event.model_dump_json() for event in events)
 assert not any(text in player_json or text in events_json for text in referee_text)
 ```
 
-A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] tells you which place the party has reached, by its id and name, but it never contains the place's `description` or `referee_notes`. To show a room's read-aloud text when the party walks in, read it from the player view that you build after the command.
+A [`LocationEnteredEvent`][osrlib.crawl.events.LocationEnteredEvent] identifies the place by ids and names alone. On an area entry it has the area's id, the area's `name` in `area_name`, the level number, and the dungeon's id. On a level or dungeon entry it has the dungeon's id and the dungeon's `name` in `display_name`, with the level number, but never the level's `name`. On a town entry it has the town's `name`. It never contains a `description` or `referee_notes`. To show a room's read-aloud text when the party walks in, read it from the player view that you build after the command.
 
 ## A wandering table on any die
 
