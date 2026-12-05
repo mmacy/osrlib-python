@@ -1869,7 +1869,7 @@ class WanderingSpec(_Model):
         barrow = WanderingSpec(
             table=EncounterTable(id="barrow", label="Barrow", min_level=1, max_level=1, dice="1d6", rows=rows)
         )
-        print(barrow.table.row_for(5).name)
+        print(barrow.table.row_for_roll(5).name)
         # Skeleton
         ```
     """
@@ -1892,7 +1892,8 @@ class WanderingSpec(_Model):
     built-in tables from [`load_encounter_tables`][osrlib.data.load_encounter_tables], and
     [`stock_area`][osrlib.crawl.stocking.stock_area] can roll on it too.
 
-    The built-in tables are rolled on a d20, but your table can use any die up to a d100. Set its
+    The built-in tables are rolled on a d20, but your table can use other dice whose highest total is
+    100 or less, in any die size that osrlib's dice expressions accept. Set its
     [`dice`][osrlib.core.tables.EncounterTable.dice], such as `"1d6"` or `"2d6"`, and give each row the range
     of totals it covers with `roll` and [`roll_max`][osrlib.core.tables.EncounterTableRow.roll_max], so a
     printed table goes in as printed. The session rolls the table's dice on the wandering stream and takes

@@ -371,8 +371,8 @@ class PackFinding(_Model):
     does, so a tool can build its own sentence without parsing `message`. The keys for each code are:
 
     - `pack.encounter.unknown_monster`: `monster`, the unknown monster id.
-    - `pack.wandering.unknown_monster`: `section`, the section's id, `roll`, the d20 result of the
-      table row, and `monster`, the unknown monster id.
+    - `pack.wandering.unknown_monster`: `section`, the section's id, `roll`, the row's `roll`, which is
+      the lowest total of the table's dice that the row covers, and `monster`, the unknown monster id.
     - `pack.feature.unknown_item`: `feature`, the feature's id, and `item`, the unknown item id.
     - `pack.feature.unknown_magic_item`: `feature`, the feature's id, and `item`, the unknown magic
       item id.

@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- An adventure's wandering monster table can be rolled on any die up to a d100, such as the d6, 2d6, or d100 that printed adventures use: set [`EncounterTable.dice`][osrlib.core.tables.EncounterTable.dice], and give a row a range of totals with [`roll_max`][osrlib.core.tables.EncounterTableRow.roll_max]. [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] rolls a table and returns its row ([#702](https://github.com/mmacy/osrlib-python/pull/702)).
+- An adventure's wandering monster table can be rolled on other dice than a d20, such as the d6, 2d6, or d100 that printed adventures use: set [`EncounterTable.dice`][osrlib.core.tables.EncounterTable.dice], and give a row a range of totals with [`roll_max`][osrlib.core.tables.EncounterTableRow.roll_max]. [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] rolls a table and returns its row ([#702](https://github.com/mmacy/osrlib-python/pull/702)).
 
 ## [2.21.0] - 2026-12-03
 

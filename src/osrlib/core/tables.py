@@ -639,7 +639,9 @@ def _encounter_table_dice(expression: str) -> str:
         raise ValueError(f"encounter table dice {expression!r} can't have a modifier or a multiplier")
     highest = _highest_total(parsed)
     if highest > _TABLE_DICE_LIMIT:
-        raise ValueError(f"encounter table dice {expression!r} can roll {highest}, and a table goes up to 100")
+        raise ValueError(
+            f"encounter table dice {expression!r} can roll {highest}, and a table goes up to {_TABLE_DICE_LIMIT}"
+        )
     return expression
 
 
@@ -647,7 +649,7 @@ class EncounterTableRow(_Model):
     """One row of a wandering monster table: the totals it covers, what appears, and how many.
 
     Roll the table's [`dice`][osrlib.core.tables.EncounterTable.dice] and look the total up with
-    [`EncounterTable.row_for`][osrlib.core.tables.EncounterTable.row_for], or call
+    [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll], or call
     [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row] to do both. The row covers the
     totals from `roll` to `roll_max`. Roll `count_dice`, or take `count_fixed`, for how
     many appear. For a [`MonsterEncounterEntry`][osrlib.core.tables.MonsterEncounterEntry],
@@ -721,7 +723,7 @@ class EncounterTable(_Model):
     Get the table for a level with
     [`EncounterTables.for_level`][osrlib.core.tables.EncounterTables.for_level], then roll a row with
     [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row]. It rolls the table's `dice` and returns
-    the row that [`row_for`][osrlib.core.tables.EncounterTable.row_for] gives for the total. The tables
+    the row that [`row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll] gives for the total. The tables
     for deeper levels have more dangerous monsters.
 
     Every built-in table is rolled on a d20 and has 20 rows that cover one total each, so `rows[roll - 1]`
@@ -754,7 +756,7 @@ class EncounterTable(_Model):
             ]
         )
         crypt = EncounterTable(id="crypt", label="Crypt", min_level=1, max_level=1, dice="2d6", rows=rows)
-        print(crypt.row_for(8).name)
+        print(crypt.row_for_roll(8).name)
         # Zombie
         ```
     """
@@ -777,7 +779,9 @@ class EncounterTable(_Model):
     """The dice the table is rolled on, like `"1d6"`, `"2d6"`, or `"1d100"`. The default, `"1d20"`, is the die of
     every built-in table.
 
-    The expression has no modifier and no multiplier, and its highest total is at most 100. The rows cover every
+    The die size is one that osrlib's dice expressions accept, which
+    [`ALLOWED_SIDES`][osrlib.core.dice.ALLOWED_SIDES] lists, so `"1d7"` is refused. The expression has no modifier
+    and no multiplier, and its highest total is at most 100. The rows cover every
     total it can roll, from the lowest, which is the number of dice, to the highest.
     """
 
@@ -785,7 +789,7 @@ class EncounterTable(_Model):
     """The rows in order of `roll`, covering every total of `dice` from the lowest to the highest with no gap and no
     overlap.
 
-    Look a total up with [`row_for`][osrlib.core.tables.EncounterTable.row_for]. On a built-in table, each row
+    Look a total up with [`row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll]. On a built-in table, each row
     covers one d20 result, so `rows[roll - 1]` is the row for a roll.
     """
 
@@ -822,36 +826,36 @@ class EncounterTable(_Model):
             raise ValueError(f"table {self.id!r} level band is inverted")
         return self
 
-    def row_for(self, total: int) -> EncounterTableRow:
-        """Return the row that covers a total of the table's dice.
+    def row_for_roll(self, roll: int) -> EncounterTableRow:
+        """Return the row that covers a roll of the table's dice.
 
         Call it after you roll the table's [`dice`][osrlib.core.tables.EncounterTable.dice] yourself. To roll
         and look up in one call, use [`roll_encounter_row`][osrlib.core.tables.roll_encounter_row].
 
         Args:
-            total: A total the table's dice can roll, such as 7 on a 2d6 table.
+            roll: A total the table's dice can roll, such as 7 on a 2d6 table.
 
         Returns:
-            The row whose `roll` to `roll_max` range includes `total`.
+            The row whose `roll` to `roll_max` range includes the roll.
 
         Raises:
-            ValueError: If `total` isn't an integer the table's dice can roll, such as 1 on a 2d6 table.
+            ValueError: If `roll` isn't an integer the table's dice can roll, such as 1 on a 2d6 table.
 
         Examples:
             ```python
             from osrlib.data import load_encounter_tables
 
             table = load_encounter_tables().for_level(1)
-            assert table.row_for(1) is table.rows[0]
-            print(table.row_for(20).roll)
+            assert table.row_for_roll(1) is table.rows[0]
+            print(table.row_for_roll(20).roll)
             # 20
             ```
         """
-        if isinstance(total, int) and not isinstance(total, bool):
+        if isinstance(roll, int) and not isinstance(roll, bool):
             for row in self.rows:
-                if row.roll <= total <= (row.roll if row.roll_max is None else row.roll_max):
+                if row.roll <= roll <= (row.roll if row.roll_max is None else row.roll_max):
                     return row
-        raise ValueError(f"table {self.id!r} is rolled on {self.dice}, which can't roll {total!r}")
+        raise ValueError(f"table {self.id!r} is rolled on {self.dice}, which can't roll {roll!r}")
 
 
 def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTableRow:
@@ -871,7 +875,8 @@ def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTab
             `"1d20"` draws one `randbelow(20)`.
 
     Returns:
-        The row that [`EncounterTable.row_for`][osrlib.core.tables.EncounterTable.row_for] gives for the total.
+        The row that [`EncounterTable.row_for_roll`][osrlib.core.tables.EncounterTable.row_for_roll] gives for
+        the total.
 
     Raises:
         ValueError: If `table` isn't an [`EncounterTable`][osrlib.core.tables.EncounterTable]. The stream
@@ -891,7 +896,7 @@ def roll_encounter_row(table: EncounterTable, stream: RngStream) -> EncounterTab
     """
     if not isinstance(table, EncounterTable):
         raise ValueError(f"table must be an EncounterTable, not {type(table).__name__}")
-    return table.row_for(roll(table.dice, stream).total)
+    return table.row_for_roll(roll(table.dice, stream).total)
 
 
 def select_encounter_individuals(entry: MonsterEncounterEntry, count: int, stream: RngStream) -> list[str]:

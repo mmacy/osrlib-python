@@ -1,8 +1,8 @@
 """An authored wandering-monster table can be rolled on any die up to a d100, not only a d20.
 
 `EncounterTable.dice` names the dice, `EncounterTableRow.roll_max` lets a row cover a range of totals, and
-`roll_encounter_row` rolls the dice and looks the row up with `EncounterTable.row_for`. The session's wandering check,
-`stock_area`, and `stock_level` all roll through it. A table on the default `"1d20"` draws exactly the one
+`roll_encounter_row` rolls the dice and looks the row up with `EncounterTable.row_for_roll`. The session's wandering
+check, `stock_area`, and `stock_level` all roll through it. A table on the default `"1d20"` draws exactly the one
 `randbelow(20)` the old `rows[randbelow(20)]` drew, so every golden file stays as it was.
 """
 
@@ -75,6 +75,27 @@ def _table(dice: str, spans: list[tuple[int, int | None]], table_id: str = "auth
 
 def _d20_table() -> EncounterTable:
     return _table("1d20", [(roll, None) for roll in range(1, 21)])
+
+
+def _d20_counted_table() -> EncounterTable:
+    """A 1d20 table whose rows roll `count_dice`, so the count roll follows the table roll on the stream."""
+    rows = tuple(
+        EncounterTableRow(
+            roll=index + 1,
+            name=monster_id,
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=(monster_id,)),
+            count_dice="1d4",
+        )
+        for index, monster_id in enumerate(MONSTER_IDS)
+    )
+    return EncounterTable(id="counted", label="Counted", min_level=1, max_level=1, rows=rows)
+
+
+def _old_order(table: EncounterTable, twin: RngStream) -> tuple[EncounterTableRow, int]:
+    """Replay the old order on `twin`: `rows[randbelow(20)]`, then the row's count roll."""
+    row = table.rows[twin.randbelow(20)]
+    assert row.count_dice is not None
+    return row, roll(row.count_dice, twin).total
 
 
 def _d6_table() -> EncounterTable:
@@ -155,6 +176,57 @@ class TestDrawIdentity:
         assert row is table.rows[twin.randbelow(20)]
         assert stream.export_state() == twin.export_state()
 
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_the_wandering_check_on_a_counted_d20_table_matches_the_old_order(self, seed):
+        table = _d20_counted_table()
+        session = _session(table, seed)
+        stream = session.streams.get(WANDERING_STREAM)
+        twin = _twin(stream)
+
+        _, encountered = exploration.wandering_check(session)
+
+        twin.randbelow(6)  # the check die
+        row, count = _old_order(table, twin)
+        assert encountered
+        assert _spawned_ids(session) == {row.entry.monster_ids[0]}
+        assert len(session.monsters) == count
+        assert stream.export_state() == twin.export_state()
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_stock_area_on_a_counted_d20_table_matches_the_old_order(self, seed):
+        table = _d20_counted_table()
+        stream = RngStream.from_seed_material(seed, "stocking")
+        twin = _twin(stream)
+
+        stocked = stock_area(1, catalog=load_monsters(), stream=stream, table=table, contents_table=ALL_MONSTERS)
+
+        twin.randbelow(6)  # the room-contents die
+        row, count = _old_order(table, twin)
+        assert stocked.encounter is not None
+        assert [(line.template_id, line.count_fixed) for line in stocked.encounter.monsters] == [
+            (row.entry.monster_ids[0], count)
+        ]
+        assert stream.export_state() == twin.export_state()
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_stock_level_on_a_counted_d20_table_matches_the_old_order(self, seed):
+        table = _d20_counted_table()
+        areas = tuple(AreaSpec(id=f"room-{x}", cells=((x, 0),)) for x in range(6))
+        level = LevelSpec(number=1, width=6, height=1, entrance=(0, 0), areas=areas)
+        stream = RngStream.from_seed_material(seed, "stocking")
+        twin = _twin(stream)
+
+        stocked = stock_level(level, catalog=load_monsters(), stream=stream, table=table, contents_table=ALL_MONSTERS)
+
+        for area in stocked.level.areas:
+            twin.randbelow(6)  # the room-contents die
+            row, count = _old_order(table, twin)
+            assert area.encounter is not None
+            assert [(line.template_id, line.count_fixed) for line in area.encounter.monsters] == [
+                (row.entry.monster_ids[0], count)
+            ]
+        assert stream.export_state() == twin.export_state()
+
 
 class TestTablesOnOtherDice:
     @pytest.mark.parametrize(
@@ -166,21 +238,21 @@ class TestTablesOnOtherDice:
         ],
         ids=["1d6", "2d6", "1d100"],
     )
-    def test_row_for_returns_the_row_at_both_ends_of_each_range(self, table, lookups):
+    def test_row_for_roll_returns_the_row_at_both_ends_of_each_range(self, table, lookups):
         for total, index in lookups.items():
-            assert table.row_for(total) is table.rows[index]
+            assert table.row_for_roll(total) is table.rows[index]
 
     @pytest.mark.parametrize("total", [0, 1, 13, -1, True, 7.0, "7"])
-    def test_row_for_refuses_a_total_the_dice_cannot_roll(self, total):
+    def test_row_for_roll_refuses_a_total_the_dice_cannot_roll(self, total):
         with pytest.raises(ValueError, match="'authored' is rolled on 2d6"):
-            _2d6_table().row_for(total)
+            _2d6_table().row_for_roll(total)
 
     def test_roll_encounter_row_rolls_the_tables_dice(self):
         table = _2d6_table()
         for seed in SEEDS:
             stream = RngStream.from_seed_material(seed, "wandering")
             twin = _twin(stream)
-            assert roll_encounter_row(table, stream) is table.row_for(roll("2d6", twin).total)
+            assert roll_encounter_row(table, stream) is table.row_for_roll(roll("2d6", twin).total)
             assert stream.export_state() == twin.export_state()
 
     def test_a_session_on_a_d6_table_meets_the_monsters_its_roll_names(self):
@@ -194,7 +266,7 @@ class TestTablesOnOtherDice:
         total = twin.randbelow(6) + 1
         assert encountered
         assert session.mode in ("encounter", "battle")
-        assert _spawned_ids(session) == {table.row_for(total).entry.monster_ids[0]}
+        assert _spawned_ids(session) == {table.row_for_roll(total).entry.monster_ids[0]}
 
     def test_a_session_on_a_d6_table_meets_every_row_over_many_seeds(self):
         table = _d6_table()
@@ -213,7 +285,7 @@ class TestTablesOnOtherDice:
         stocked = stock_area(1, catalog=load_monsters(), stream=stream, table=table, contents_table=ALL_MONSTERS)
 
         twin.randbelow(6)  # the room-contents die
-        expected = table.row_for(roll("2d6", twin).total)
+        expected = table.row_for_roll(roll("2d6", twin).total)
         assert stocked.encounter is not None
         assert [line.template_id for line in stocked.encounter.monsters] == [expected.entry.monster_ids[0]]
         assert stream.export_state() == twin.export_state()
@@ -229,7 +301,7 @@ class TestTablesOnOtherDice:
 
         for area in stocked.level.areas:
             twin.randbelow(6)  # the room-contents die
-            expected = table.row_for(roll("1d100", twin).total)
+            expected = table.row_for_roll(roll("1d100", twin).total)
             assert area.encounter is not None
             assert [line.template_id for line in area.encounter.monsters] == [expected.entry.monster_ids[0]]
         assert stream.export_state() == twin.export_state()
@@ -243,7 +315,7 @@ class TestValidation:
 
     def test_a_row_that_covers_one_total_may_set_roll_max_to_its_roll(self):
         table = _table("1d6", [(1, 1), (2, 6)])
-        assert table.row_for(1) is table.rows[0]
+        assert table.row_for_roll(1) is table.rows[0]
 
     @pytest.mark.parametrize(
         ("dice", "spans", "message"),
@@ -361,4 +433,4 @@ class TestBuiltInTables:
             assert [row.roll for row in table.rows] == list(range(1, 21))
             assert all(row.roll_max is None for row in table.rows)
             for index, row in enumerate(table.rows):
-                assert table.row_for(index + 1) is row
+                assert table.row_for_roll(index + 1) is row
