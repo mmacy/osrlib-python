@@ -1753,7 +1753,8 @@ class AreaSpec(_Model):
     Attributes:
         id: The area's id, unique across its level.
         name: The room's name.
-        description: Text describing the room.
+        description: The room's read-aloud text, for the players.
+        referee_notes: What the key tells the referee about the room, and the players never read.
         cells: The cells the area covers.
         encounter: The monsters waiting here.
         features: The keyed things in the room.
@@ -1787,8 +1788,19 @@ class AreaSpec(_Model):
     name: str = ""
     """The room's name, to show the player, like `"Guard post"` or `"The abbot's cell"`."""
     description: str = ""
-    """Text to show when the party walks in. Events contain the area's id, not its text, so look the
-    text up here."""
+    """The room's read-aloud text: what the players read, as written, when the party walks in, like a
+    printed module's boxed text. Put what the key tells the referee alone in `referee_notes`. The
+    player view shows this text as
+    [`EnteredAreaView.description`][osrlib.crawl.views.EnteredAreaView.description] once the party has
+    entered the area. Events contain the area's id, not its text, so look the text up here."""
+    referee_notes: str = ""
+    """What the key tells the referee about the room, and the players never read: what the monsters
+    are doing, what a search turns up, how the room's trick works. Empty means you wrote none.
+
+    osrlib never reads it, no event includes it, and no rule depends on it. It's in the adventure
+    document, so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player
+    view never does. Write what the players may read in `description`."""
     cells: tuple[Position, ...] = Field(min_length=1)
     """The cells the area covers, at least one. They don't have to touch each other, though a room's
     cells usually do. Every cell has to be on the level's grid. The first cell is where the session
@@ -1932,6 +1944,9 @@ class LevelSpec(_Model):
         transitions: The stairs, trapdoors, chutes, and passages.
         wandering: The wandering-monster check.
         entrance: Where the party arrives from town.
+        name: The level's name, for the players.
+        description: Text for the players when the party first arrives on the level.
+        referee_notes: The level's introduction for the referee, and what its rooms share.
         guidance: Instructions for a narrator that uses a language model.
         light: Whether the level is dark, lit by daylight, or open to the sky.
 
@@ -2002,13 +2017,38 @@ class LevelSpec(_Model):
     unless the party stands on its level's entrance. One level of every dungeon needs an entrance, and
     [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports a dungeon without
     one."""
+    name: str = ""
+    """The level's name, to show the player, like `"The Catacombs"`. Empty means the level has none,
+    and a client can show its number instead.
+
+    osrlib never reads it. The player view shows it as
+    [`ExploredLevelView.name`][osrlib.crawl.views.ExploredLevelView.name] for each level on the
+    party's map."""
+    description: str = ""
+    """Text for the players, as written, when the party first arrives on the level. Empty means you
+    wrote none. Put what the referee alone reads about the level in `referee_notes`.
+
+    osrlib never reads it, and no event includes it. The player view shows it as
+    [`ExploredLevelView.description`][osrlib.crawl.views.ExploredLevelView.description] for each
+    level on the party's map, so a client decides when to show it, such as the first time the
+    level appears there."""
+    referee_notes: str = ""
+    """What the referee reads about the level, and the players never do: a printed module's
+    introduction to the level, and what its rooms share, such as the walls, the ceilings, the doors,
+    and the hazards. Empty means you wrote none.
+
+    osrlib never reads it, no event includes it, and no rule depends on it. It's in the adventure
+    document, so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player
+    view never does."""
     guidance: str = ""
     """Instructions for a narrator that uses a language model, while the party is on this level: the
-    mood of the place, what to say about it, and what never to say.
+    mood of the place, what to say about it, and what never to say. Put a module's own text about
+    the level in `referee_notes`, and keep this field for instructions to the narrator.
 
     osrlib never reads it, no event includes it, and no rule depends on it. To use it, read it from
-    the adventure document. The player view doesn't include it, so treat it like an area's
-    description, and don't show it to a player as written."""
+    the adventure document. The player view doesn't include it, so don't show it to a player as
+    written."""
     light: Literal["dark", "daylight", "open_sky"] = "dark"
     """How the level is lit: `"dark"`, the default, for a dungeon where the party sees only by the light it
     carries, `"daylight"` for a place lit by daylight at every hour, or `"open_sky"` for a place open to the sky,
@@ -2202,6 +2242,8 @@ class DungeonSpec(_Model):
     Attributes:
         id: The dungeon's id.
         name: The dungeon's name.
+        description: Text for the players when the party arrives at the dungeon.
+        referee_notes: The dungeon's introduction for the referee, and what its levels share.
         levels: Its levels, at least one.
 
     Raises:
@@ -2226,6 +2268,21 @@ class DungeonSpec(_Model):
     between dungeons, and every reference in the overlay includes it."""
     name: str = ""
     """The dungeon's name, to show the player, like `"The Old Crypt"`."""
+    description: str = ""
+    """Text for the players, as written, when the party arrives at the dungeon. Empty means you wrote
+    none. Put what the referee alone reads about the dungeon in `referee_notes`.
+
+    osrlib never reads it, and no event includes it. The player view shows it as
+    [`DungeonNameView.description`][osrlib.crawl.views.DungeonNameView.description] for each dungeon
+    the party has entered."""
+    referee_notes: str = ""
+    """What the referee reads about the dungeon, and the players never do: a printed module's
+    introduction to the site, and what its levels share. Empty means you wrote none.
+
+    osrlib never reads it, no event includes it, and no rule depends on it. It's in the adventure
+    document, so a save and the referee view's
+    [`RefereeView.adventure`][osrlib.crawl.views.RefereeView.adventure] have it, and the player
+    view never does."""
     levels: tuple[LevelSpec, ...] = Field(min_length=1)
     """The dungeon's levels, at least one, each with a unique `number`. Look a level up by its number
     with [`level`][osrlib.crawl.dungeon.DungeonSpec.level], not by its position in the tuple. Only

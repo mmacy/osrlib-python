@@ -134,10 +134,11 @@ def _rewrite_dead_treasure_triggers(payload: dict) -> None:
 class ContentPackEntry(_Model):
     """One portable room: the content of an [`AreaSpec`][osrlib.crawl.dungeon.AreaSpec] without its cells.
 
-    An entry has the content fields an area has: its name, description, encounter, trap, treasure,
-    and features. It has no cells and nothing else tied to a grid. A tool that applies a pack picks
-    an area the target adventure already has and copies these fields onto it, so the same entry can
-    fill a corridor dead end in one adventure and a vaulted hall in another.
+    An entry has the content fields an area has: its name, description, referee notes, encounter,
+    trap, treasure, and features, each with the same name and type as on an area. It has no cells
+    and nothing else tied to a grid. A tool that applies a pack picks an area the target adventure
+    already has and copies these fields onto it, so the same entry can fill a corridor dead end in
+    one adventure and a vaulted hall in another.
 
     The trap has to be a room trap, as on an `AreaSpec`. A treasure trap goes on one of the
     entry's features instead.
@@ -145,7 +146,8 @@ class ContentPackEntry(_Model):
     Attributes:
         id: The entry's id, unique across the pack.
         name: The room's name.
-        description: Text describing the room.
+        description: The room's read-aloud text, for the players.
+        referee_notes: What the key tells the referee about the room, and the players never read.
         encounter: The monsters waiting in the room.
         trap: A room trap over the whole room.
         treasure: Unguarded treasure the session rolls.
@@ -164,7 +166,12 @@ class ContentPackEntry(_Model):
     name: str = ""
     """The room's name, for a tool to list and to copy onto the target area."""
     description: str = ""
-    """Text describing the room, for a tool to copy onto the target area."""
+    """The room's read-aloud text, for a tool to copy onto the target area's
+    [`AreaSpec.description`][osrlib.crawl.dungeon.AreaSpec.description]. The players read it."""
+    referee_notes: str = ""
+    """What the key tells the referee about the room, for a tool to copy onto the target area's
+    [`AreaSpec.referee_notes`][osrlib.crawl.dungeon.AreaSpec.referee_notes] along with the other
+    content fields. The players never read it, and osrlib never reads it."""
     encounter: KeyedEncounter | None = None
     """The monsters waiting in the room, or `None`.
     [`validate_content_pack`][osrlib.crawl.content_pack.validate_content_pack] reports each monster

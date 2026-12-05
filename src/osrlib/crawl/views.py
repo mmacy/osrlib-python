@@ -1037,7 +1037,11 @@ class PileView(_Model):
 
 
 class DungeonNameView(_Model):
-    """The public identity of a dungeon the party has entered."""
+    """The public identity of a dungeon the party has entered, and its text for the players.
+
+    The dungeon's [`DungeonSpec.referee_notes`][osrlib.crawl.dungeon.DungeonSpec.referee_notes] never
+    appear in the player view.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -1045,6 +1049,12 @@ class DungeonNameView(_Model):
     """The dungeon id from the adventure."""
     name: str = ""
     """The dungeon's display name."""
+    description: str = ""
+    """The dungeon's [`DungeonSpec.description`][osrlib.crawl.dungeon.DungeonSpec.description]: text
+    the players read as written when the party arrives at the dungeon, or an empty string when the
+    author wrote none. A client decides when to show it, such as the first time the dungeon appears
+    in [`PlayerView.dungeons`][osrlib.crawl.views.PlayerView.dungeons]. A view that osrlib 2.21.0 or
+    earlier built validates with this field empty."""
 
 
 class EnteredAreaView(_Model):
@@ -1222,7 +1232,9 @@ class ExploredLevelView(_Model):
 
     You get these from [`PlayerView.explored`][osrlib.crawl.views.PlayerView.explored], one
     for each level the party knows anything about. This is the map to draw. The party knows
-    nothing outside it.
+    nothing outside it. The level's
+    [`LevelSpec.referee_notes`][osrlib.crawl.dungeon.LevelSpec.referee_notes] and
+    [`LevelSpec.guidance`][osrlib.crawl.dungeon.LevelSpec.guidance] never appear in the player view.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1231,6 +1243,17 @@ class ExploredLevelView(_Model):
     """The id of the dungeon this level belongs to."""
     level_number: int
     """The 1-based level number."""
+    name: str = ""
+    """The level's [`LevelSpec.name`][osrlib.crawl.dungeon.LevelSpec.name], like `"The Catacombs"`, or
+    an empty string when the author gave none. A view that osrlib 2.21.0 or earlier built validates
+    with this field empty."""
+    description: str = ""
+    """The level's [`LevelSpec.description`][osrlib.crawl.dungeon.LevelSpec.description]: text the
+    players read as written when the party first arrives on the level, or an empty string when the
+    author wrote none. The view shows it for every level on the party's map, so a client decides
+    when to show it, such as the first time the level appears in
+    [`PlayerView.explored`][osrlib.crawl.views.PlayerView.explored]. A view that osrlib 2.21.0 or
+    earlier built validates with this field empty."""
     cells: tuple[Position, ...]
     """The known cells as `(x, y)` pairs: the cells the party has walked, then the cells
     it remembers having seen, then the cells its light shows from where it stands right
@@ -3766,7 +3789,7 @@ def _entered_dungeons(session):
         entered_ids.add(dungeon_id)
     for dungeon in session.adventure.dungeons:
         if dungeon.id in entered_ids:
-            yield DungeonNameView(id=dungeon.id, name=dungeon.name)
+            yield DungeonNameView(id=dungeon.id, name=dungeon.name, description=dungeon.description)
 
 
 def _trap_state(session, ref: str, trapped: bool) -> Literal["found", "sprung", "removed"] | None:
@@ -4089,6 +4112,8 @@ def _explored_levels(session, attempts: _AttemptRejections = _NO_ATTEMPTS):
         yield ExploredLevelView(
             dungeon_id=dungeon_id,
             level_number=level_number,
+            name=level.name,
+            description=level.description,
             cells=tuple(visible),
             edges=edges,
             areas=tuple(areas),

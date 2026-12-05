@@ -902,7 +902,7 @@ class TestPlayerWorldKnowledge:
             "handle",
             "trap_state",
         }
-        assert views.DungeonNameView.model_fields.keys() == {"id", "name"}
+        assert views.DungeonNameView.model_fields.keys() == {"id", "name", "description"}
         assert views.TransitionView.model_fields.keys() == {"position", "kind", "side"}
         assert views.MapFeatureView.model_fields.keys() == {
             "id",
@@ -966,7 +966,7 @@ class TestPlayerWorldKnowledge:
         ]
         assert "pit_room" not in {area.id for area in level.areas}
         assert all(
-            set(entry.model_dump(mode="json")) == {"id", "name"} for entry in session.view(Visibility.PLAYER).dungeons
+            set(entry.model_dump(mode="json")) == {"id", "name", "description"} for entry in session.view(Visibility.PLAYER).dungeons
         )
 
         assert session.execute(
