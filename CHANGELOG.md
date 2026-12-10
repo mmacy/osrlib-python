@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.24.0] - 2026-12-10
+
 ### Added
 
 - The [tactical battle](https://mmacy.github.io/osrlib-python/front-ends/tactical-battle/) example is a terminal app in which a player fights a tactical battle on a drawn map, with a turn loop built from the tactical previews and the player view ([#755](https://github.com/mmacy/osrlib-python/pull/755)).
@@ -1284,7 +1286,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.23.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.24.0...HEAD
+[2.24.0]: https://github.com/mmacy/osrlib-python/compare/v2.23.0...v2.24.0
 [2.23.0]: https://github.com/mmacy/osrlib-python/compare/v2.22.0...v2.23.0
 [2.22.0]: https://github.com/mmacy/osrlib-python/compare/v2.21.0...v2.22.0
 [2.21.0]: https://github.com/mmacy/osrlib-python/compare/v2.20.0...v2.21.0
