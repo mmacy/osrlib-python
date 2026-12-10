@@ -895,24 +895,28 @@ def _monster_path(
     blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies)
-    costs = dict(_kernel.reachable(battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping))
     taken = set(present.values())
-    best: tuple[int, int, int, int, Square] | None = None
     order = [member.id for member in session.party.members]
+    # Each goal keeps the best place in marching order of the members it stands next to.
+    goals: dict[Square, int] = {}
     for member_id, square in enemies.items():
         if not _kernel.has_line_of_sight(battlefield, start, square):
             continue
+        rank = order.index(member_id)
         # A goal is a square the monster could strike from, across no wall or shut door.
         for goal in _neighbours(grid.battlefield, square):
-            if goal in taken or goal not in costs:
-                continue
-            key = (costs[goal], order.index(member_id), goal[1], goal[0], goal)
-            if best is None or key < best:
-                best = key
-    if best is None:
+            if goal not in taken and rank < goals.get(goal, rank + 1):
+                goals[goal] = rank
+    if not goals:
         return None
+    cheapest = _kernel.nearest(
+        battlefield, start, goals.keys(), blocking=blocking, pass_through=pass_through, stopping=stopping
+    )
+    if not cheapest:
+        return None
+    target = min((square for square, _ in cheapest), key=lambda goal: (goals[goal], goal[1], goal[0]))
     route = _kernel.shortest_path(
-        battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+        battlefield, start, target, blocking=blocking, pass_through=pass_through, stopping=stopping
     )
     if route is None:
         return None

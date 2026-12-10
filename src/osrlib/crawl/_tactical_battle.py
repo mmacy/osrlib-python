@@ -786,11 +786,9 @@ def _flight_gap(session, grid: TacticalBattle, group, exit_key: str) -> int:
     targets = _exit_squares(grid.battlefield, exit_key)
     best = None
     for start in starts:
-        costs = dict(_kernel.reachable(grid.battlefield, start))
         for target in targets:
-            cost = costs.get(target)
-            if cost is None:
-                cost = _kernel.distance_points(start, target)
+            found = _kernel.nearest(grid.battlefield, start, (target,))
+            cost = found[0][1] if found else _kernel.distance_points(start, target)
             if best is None or cost < best:
                 best = cost
     points = (best if best is not None else 0) + _kernel.STRAIGHT_STEP_COST

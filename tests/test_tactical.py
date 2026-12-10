@@ -29,6 +29,7 @@ from osrlib.core.tactical import (
     has_line_of_sight,
     in_rear_arc,
     movement_points,
+    nearest,
     reachable,
     shortest_path,
     visible_squares,
@@ -448,6 +449,59 @@ class TestShortestPath:
             shortest_path(field, (0, 0), (2, 2), budget=-2)
         with pytest.raises(ValueError, match="start"):
             shortest_path(field, (-1, 0), (2, 2))
+
+
+class TestNearest:
+    def test_the_cheapest_goals_ordered_by_y_then_x(self):
+        field = open_field(5, 5)
+        assert nearest(field, (2, 2), [(4, 4), (2, 0), (0, 2), (4, 2)]) == (((2, 0), 4), ((0, 2), 4), ((4, 2), 4))
+        assert nearest(field, (2, 2), [(4, 4), (2, 2)]) == (((2, 2), 0),)
+        assert nearest(field, (2, 2), []) == ()
+
+    def test_a_wall_makes_a_nearer_square_dearer(self):
+        field = Battlefield(width=5, height=4, walls=("2,0:west", "2,1:west", "2,2:west"))
+        assert nearest(field, (0, 0), [(2, 0), (4, 3)]) == (((4, 3), 13),)
+        assert nearest(field, (0, 0), [(2, 0), (4, 3)], budget=12) == ()
+
+    def test_the_rules_of_reachable(self):
+        field = open_field(4, 1)
+        assert nearest(field, (0, 0), [(1, 0), (3, 0)], pass_through=[(1, 0)]) == (((3, 0), 6),)
+        assert nearest(field, (0, 0), [(3, 0)], stopping=[(1, 0)]) == ()
+        assert nearest(field, (0, 0), [(1, 0)], stopping=[(1, 0)]) == (((1, 0), 2),)
+        assert nearest(field, (0, 0), [(2, 0)], blocking=[(1, 0)]) == ()
+        assert nearest(field, (0, 0), [(0, 0)], pass_through=[(0, 0)]) == (((0, 0), 0),)
+        blocked = Battlefield(width=3, height=1, blocked=((2, 0),))
+        assert nearest(blocked, (0, 0), [(2, 0)]) == ()
+
+    def test_any_collection_of_goals(self):
+        field = open_field(3, 3)
+        expected = (((1, 0), 2), ((0, 1), 2))
+        for goals in (
+            [(0, 1), (1, 0)],
+            ((1, 0), (0, 1)),
+            {(0, 1), (1, 0)},
+            frozenset({(1, 0), (0, 1)}),
+            [[1, 0], [0, 1]],
+        ):
+            assert nearest(field, (0, 0), goals) == expected
+
+    @pytest.mark.parametrize("goals", ["ab", {(1, 0): 1}, 7, [(3, 0)], [(-1, 0)], [(0.5, 1)], [(1, 0, 0)]])
+    def test_refuses_bad_goals(self, goals):
+        with pytest.raises(ValueError, match="goals"):
+            nearest(open_field(3, 3), (0, 0), goals)
+
+    def test_refusals(self):
+        field = Battlefield(width=3, height=3, blocked=((1, 1),))
+        with pytest.raises(ValueError, match="start"):
+            nearest(field, (1, 1), [(0, 0)])
+        with pytest.raises(ValueError, match="budget"):
+            nearest(field, (0, 0), [(2, 2)], budget=-1)
+        with pytest.raises(ValueError, match="both"):
+            nearest(field, (0, 0), [(2, 2)], blocking=[(2, 0)], pass_through=[(2, 0)])
+        with pytest.raises(ValueError, match="stopping"):
+            nearest(field, (0, 0), [(2, 2)], stopping=[(3, 0)])
+        with pytest.raises(ValueError, match="Battlefield"):
+            nearest("field", (0, 0), [(2, 2)])
 
 
 class TestAdjacency:

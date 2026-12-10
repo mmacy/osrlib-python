@@ -19,6 +19,7 @@ The functions, in the order a battle round uses them:
   spend. A straight step costs [`STRAIGHT_STEP_COST`][osrlib.core.tactical.STRAIGHT_STEP_COST] points and a diagonal
   step [`DIAGONAL_STEP_COST`][osrlib.core.tactical.DIAGONAL_STEP_COST].
 - [`reachable`][osrlib.core.tactical.reachable] lists every square a combatant can end its move in, with the cost.
+  [`nearest`][osrlib.core.tactical.nearest] finds the cheapest of some squares to reach,
   [`shortest_path`][osrlib.core.tactical.shortest_path] finds the cheapest route to one square, and
   [`check_path`][osrlib.core.tactical.check_path] and [`check_step`][osrlib.core.tactical.check_step] say why a route
   or a step isn't allowed.
@@ -63,7 +64,7 @@ print(has_line_of_sight(room, (0, 2), (5, 2)), has_line_of_sight(room, (0, 1), (
 
 import heapq
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
@@ -94,6 +95,7 @@ __all__ = [
     "has_line_of_sight",
     "in_rear_arc",
     "movement_points",
+    "nearest",
     "reachable",
     "shortest_path",
     "visible_squares",
@@ -971,7 +973,9 @@ def reachable(
     other than `start`. A `stopping` square is reachable, but nothing past it is reached through it.
 
     Use it to highlight where a combatant can move this round. Pass `dict(...)` of the result to look up one square's
-    cost.
+    cost. Its work grows with the area it reaches, which with no `budget` is everything the mover can get to. To find
+    which of a few squares is cheapest to reach, such as the squares next to an enemy, call
+    [`nearest`][osrlib.core.tactical.nearest] instead, which stops at the cheapest of them.
 
     Args:
         battlefield: The map.
@@ -1003,10 +1007,95 @@ def reachable(
     origin = _open_square(grid, start, "start")
     limit = None if budget is None else _budget(budget)
     enemies, allies, halts = _three_occupancies(grid, blocking, pass_through, stopping)
-    costs = _costs_from(grid, origin, limit, enemies, halts)
-    found = [(square, cost) for square, cost in costs.items() if square == origin or square not in allies]
+    found = [
+        (square, cost)
+        for square, cost in _settle_from(grid, origin, limit, enemies, halts)
+        if square == origin or square not in allies
+    ]
     found.sort(key=lambda item: (item[1], item[0][1], item[0][0]))
     return tuple(found)
+
+
+def nearest(
+    battlefield: Battlefield,
+    start: Square,
+    goals: Collection[Square],
+    *,
+    budget: int | None = None,
+    blocking: Collection[Square] = (),
+    pass_through: Collection[Square] = (),
+    stopping: Collection[Square] = (),
+) -> tuple[tuple[Square, int], ...]:
+    """Return the squares of `goals` that a combatant at `start` can end its move in for the fewest points.
+
+    The squares and their costs are the ones [`reachable`][osrlib.core.tactical.reachable] gives, under the same rules:
+    `start` costs 0, a `pass_through` square other than `start` is never returned, and a `stopping` square is
+    reachable, but nothing past it is reached through it. Of the goals among them, the result keeps those with the
+    lowest cost, so every pair in it has the same cost. A blocked square in `goals`, or one no allowed path reaches, is
+    never returned.
+
+    Use it to pick where a combatant heads, such as a free square next to an enemy or a square beside an exit, and
+    then call [`shortest_path`][osrlib.core.tactical.shortest_path] for the route to the square you pick. The search
+    stops once it has found the cheapest goals, so its work grows with the distance to them, whereas `reachable` with
+    no `budget` searches everything the mover can get to. When no goal can be reached, it searches everything the mover
+    can get to within `budget`, as `reachable` does.
+
+    Args:
+        battlefield: The map.
+        start: The mover's square. A combatant can stand on it.
+        goals: The squares to choose from, in any order. A square in it that's on the map but blocked is never
+            returned.
+        budget: The most points the move may cost, or `None` for no limit.
+        blocking: The squares the mover can't enter, such as its enemies' squares.
+        pass_through: The squares the mover can cross but not end in, such as its allies' squares.
+        stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
+
+    Returns:
+        `(square, cost)` pairs for the goals that cost the fewest points, all with the same cost, ordered by `y`, then
+        by `x`. Empty when `goals` is empty or no goal can be reached within `budget`.
+
+    Raises:
+        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `goals` isn't a
+            collection of squares or a square in it is off the map, if `budget` isn't `None` or a whole number of 0 or
+            more, if a square in `blocking`, `pass_through`, or `stopping` is off the map, or if a square is in both
+            `blocking` and `pass_through`.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield, nearest
+
+        # A wall runs between columns 1 and 2, with a gap in the bottom row.
+        room = Battlefield(width=5, height=4, walls=("2,0:west", "2,1:west", "2,2:west"))
+        print(nearest(room, (0, 0), [(2, 0), (4, 3)]))
+        # (((4, 3), 13),)
+        print(nearest(room, (0, 0), [(2, 0), (4, 3)], budget=12))
+        # ()
+        print(nearest(room, (0, 0), [(1, 0), (0, 1), (4, 3)]))
+        # (((1, 0), 2), ((0, 1), 2))
+        ```
+    """
+    grid = _grid(battlefield)
+    origin = _open_square(grid, start, "start")
+    wanted = _occupancy(grid, goals, "goals")
+    limit = None if budget is None else _budget(budget)
+    enemies, allies, halts = _three_occupancies(grid, blocking, pass_through, stopping)
+    targets = {
+        square
+        for square in wanted
+        if square == origin or not (square in allies or square in enemies or square in grid.blocked)
+    }
+    if not targets:
+        return ()
+    found: list[Square] = []
+    best = 0
+    for square, cost in _settle_from(grid, origin, limit, enemies, halts):
+        if found and (cost > best or len(found) == len(targets)):
+            break
+        if square in targets:
+            best = cost
+            found.append(square)
+    found.sort(key=lambda square: (square[1], square[0]))
+    return tuple((square, best) for square in found)
 
 
 def shortest_path(
@@ -1026,7 +1115,11 @@ def shortest_path(
     always returns the same path. The path's cost is the cost that [`reachable`][osrlib.core.tactical.reachable]
     gives `goal`.
 
-    Use it to move a combatant to a square the player clicks, or to plan a monster's move toward a target.
+    Use it to move a combatant to a square the player clicks, or to plan a monster's move toward a target. To choose
+    the target first from several squares, call [`nearest`][osrlib.core.tactical.nearest]. The search stops once it
+    knows every cheapest path, so its work depends on the path's cost and the walls in the way, not on the size of
+    the map. When `goal` can't be reached, it searches everything that can reach `goal`, within `budget` when one is
+    given.
 
     Args:
         battlefield: The map.
@@ -1069,10 +1162,17 @@ def shortest_path(
         return (origin,)
     if target in grid.blocked or target in enemies or target in allies:
         return None
-    remaining = _costs_to(grid, origin, target, enemies, halts)
+    remaining = _costs_to(grid, origin, target, limit, enemies, halts)
     total = remaining.get(origin)
     if total is None or (limit is not None and total > limit):
         return None
+    # `remaining` has the final cost to the goal of the origin and of every square on a cheapest path. It can also have
+    # a tentative cost, never less than the final one, for a square the search reached but didn't settle. The walk
+    # still takes exactly the steps it would take with every square's final cost. For a step from `here` into `there`
+    # that the mover may take, the final cost of `here` is at most the step's cost plus the final cost of `there`. So
+    # when `left + facing.step_cost == remaining[here]`, `left` is at most the final cost of `there`, which a tentative
+    # cost never is, so `left` is final. And a `there` that passes the test with its final cost is on a cheapest path,
+    # so the search settled it and `left` is there to test.
     path = [origin]
     here = origin
     while here != target:
@@ -1356,7 +1456,8 @@ def exits_from(battlefield: Battlefield, square: Square) -> tuple[str, ...]:
     """Return the battlefield's exits on the four sides of `square`, the edges a combatant there can leave by.
 
     Use it to offer a combatant the way out of the battle when it stands beside an exit. To bring a combatant to an
-    exit, find the squares beside one with this function, then move to one with
+    exit, find the squares beside one with this function, pick the cheapest to reach with
+    [`nearest`][osrlib.core.tactical.nearest], then move there with
     [`shortest_path`][osrlib.core.tactical.shortest_path].
 
     Args:
@@ -1661,21 +1762,25 @@ def _facing_of_step(a: Square, b: Square) -> Facing | None:
     return _FACING_OF_VECTOR.get((b[0] - a[0], b[1] - a[1]))
 
 
-def _costs_from(
+def _settle_from(
     grid: _Grid, origin: Square, budget: int | None, enemies: frozenset[Square], halts: frozenset[Square]
-) -> dict[Square, int]:
-    """Return the fewest points to each square reachable from `origin`, within `budget` when one is given.
+) -> Iterator[tuple[Square, int]]:
+    """Yield each square reachable from `origin`, within `budget` when one is given, with the fewest points to it.
 
-    A square in `halts` is entered but not left, unless it's the origin. The heap orders by cost, then `y`, then `x`,
-    and neighbours are tried in clockwise order, so the work is the same on every run, although the costs don't depend
-    on it.
+    The squares come cheapest first, then by `y`, then by `x`, and each cost is final when it's yielded, so a caller
+    that needs only the cheapest squares stops early. A square in `halts` is entered but not left, unless it's the
+    origin. The heap orders by cost, then `y`, then `x`, and neighbours are tried in clockwise order, so the work is
+    the same on every run, although the costs don't depend on it.
     """
     costs = {origin: 0}
     heap = [(0, origin[1], origin[0])]
     while heap:
         cost, y, x = heapq.heappop(heap)
         here = (x, y)
-        if cost > costs[here] or (here != origin and here in halts):
+        if cost > costs[here]:
+            continue
+        yield here, cost
+        if here != origin and here in halts:
             continue
         for facing in _CLOCKWISE:
             there = _next(here, facing)
@@ -1685,34 +1790,62 @@ def _costs_from(
             if (budget is None or total <= budget) and total < costs.get(there, total + 1):
                 costs[there] = total
                 heapq.heappush(heap, (total, there[1], there[0]))
-    return costs
 
 
 def _costs_to(
-    grid: _Grid, origin: Square, goal: Square, enemies: frozenset[Square], halts: frozenset[Square]
+    grid: _Grid,
+    origin: Square,
+    goal: Square,
+    budget: int | None,
+    enemies: frozenset[Square],
+    halts: frozenset[Square],
 ) -> dict[Square, int]:
-    """Return the fewest points from each square to `goal`, for the squares a mover from `origin` could leave.
+    """Return the fewest points from squares to `goal`: final for the origin and every square on a cheapest path.
 
-    A square other than the origin is left only when it isn't in `halts` and the mover could enter it, so it's not in
-    `enemies`. A step's terrain check is the same in both directions.
+    The search runs backward from `goal` over the squares a mover from `origin` could leave. A square other than the
+    origin is left only when it isn't in `halts` and the mover could enter it, so it's not in `enemies`. A step's
+    terrain check is the same in both directions.
+
+    It's an A* search. The heap orders a square by its cost to `goal` plus its distance from `origin` on an empty map,
+    as [`distance_points`][osrlib.core.tactical.distance_points] measures it. That distance is never more than the cost
+    of a real path from `origin` to the square, and it changes by no more than a step's cost across a step, so a
+    square's cost is final when the square leaves the heap. The search stops when the smallest estimate left is more
+    than the origin's final cost. By then every square whose estimate is that cost or less is settled, and every square
+    on a cheapest path is among them. A square whose estimate is more than `budget` can't be on a path within it and
+    isn't searched. The returned costs can include tentative ones, never less than the final ones, for squares the
+    search reached but didn't settle.
     """
+    ox, oy = origin
+
+    def estimate(square: Square) -> int:
+        dx, dy = abs(square[0] - ox), abs(square[1] - oy)
+        return min(dx, dy) * DIAGONAL_STEP_COST + abs(dx - dy) * STRAIGHT_STEP_COST
+
     costs = {goal: 0}
-    heap = [(0, goal[1], goal[0])]
+    heap = [(estimate(goal), 0, goal[1], goal[0])]
+    total: int | None = None
     while heap:
-        cost, y, x = heapq.heappop(heap)
+        bound, cost, y, x = heapq.heappop(heap)
+        if total is not None and bound > total:
+            break
         there = (x, y)
         if cost > costs[there]:
             continue
+        if there == origin:
+            total = cost
         for facing in _CLOCKWISE:
             here = _next(there, facing.opposite)
             if not grid.open(here) or (here != origin and (here in halts or here in enemies)):
                 continue
             if grid.step_problem(here, facing) is not None:
                 continue
-            total = cost + facing.step_cost
-            if total < costs.get(here, total + 1):
-                costs[here] = total
-                heapq.heappush(heap, (total, here[1], here[0]))
+            through = cost + facing.step_cost
+            if through < costs.get(here, through + 1):
+                guess = through + estimate(here)
+                if budget is not None and guess > budget:
+                    continue
+                costs[here] = through
+                heapq.heappush(heap, (guess, through, here[1], here[0]))
     return costs
 
 
