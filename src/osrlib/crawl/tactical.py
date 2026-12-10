@@ -108,6 +108,7 @@ _WINDOW_CELLS = _kernel.MAX_BATTLEFIELD_SIDE // 2
 _OPEN, _OPEN_DOOR, _CLOSED_DOOR, _WALL = range(4)
 _LEVEL_EDGE_KEY = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
 _CLOCKWISE = tuple(Facing)
+_DIRECTIONS = tuple(Direction)
 _SIDE = {
     Direction.NORTH: Facing.NORTH,
     Direction.EAST: Facing.EAST,
@@ -149,6 +150,27 @@ class FieldExit(_Model):
         print(way_out.cell, way_out.direction.value, way_out.square_edges, way_out.door_ref)
         # (3, 0) east ('8,0:west', '8,1:west') None
         ```
+
+        An exit through an open door closes with
+        [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door], and becomes a door exit:
+
+        ```python
+        from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import derive_field
+
+        # The same corridor, with an open door 2 cells east of the party where the flood stops.
+        edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 9)}
+        edges["4,0:west"] = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+        corridor = LevelSpec(number=1, width=9, height=1, edges=edges)
+        field = derive_field(corridor, "crypt", (0, 0), distance_feet=0, open_doors=("4,0:west",))
+        (way_out,) = field.exits
+        print(way_out.door_ref, field.door_is_open(way_out.door_ref))
+        # crypt:1:4,0:west True
+
+        closed = field.close_door(way_out.door_ref)
+        print(closed.exits, [door.edge_ref for door in closed.door_exits], closed.battlefield.exits)
+        # () ['crypt:1:4,0:west'] ()
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -162,26 +184,32 @@ class FieldExit(_Model):
     in the battlefield's edge order."""
     door_ref: str | None = None
     """The [`edge_ref`][osrlib.crawl.dungeon.edge_ref] of the open door the exit crosses, or `None` for an exit across
-    open floor. A battle that closes the door takes the exit's edges out of the battlefield's `exits`, as a door exit
-    that closes does (see [`FieldDoor`][osrlib.crawl.tactical.FieldDoor])."""
+    open floor. [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] with this reference takes
+    the exit's edges out of the battlefield's `exits` and turns the exit back into a door exit (see
+    [`FieldDoor`][osrlib.crawl.tactical.FieldDoor])."""
 
 
 class FieldDoor(_Model):
-    """A door on a derived battlefield, recorded so that a later change to the field can open or close it.
+    """A door on a derived battlefield, recorded so that the field can open or close it.
 
+    Call [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door] and
+    [`DerivedField.close_door`][osrlib.crawl.tactical.DerivedField.close_door] with the door's `edge_ref` for a copy
+    of the field with the door changed. [`DerivedField.door_on`][osrlib.crawl.tactical.DerivedField.door_on] names
+    the door on a side of a square, and
+    [`DerivedField.door_squares`][osrlib.crawl.tactical.DerivedField.door_squares] lists the squares that touch it.
     How a door opens and closes on the battlefield depends on where it stands:
 
     - A door with field cells on both sides, in
       [`DerivedField.closed_doors`][osrlib.crawl.tactical.DerivedField.closed_doors] or
       [`DerivedField.open_doors`][osrlib.crawl.tactical.DerivedField.open_doors], is a wall while it's closed and open
-      floor while it's open. It opens by removing both of its square edges from the battlefield's walls with
-      [`Battlefield.without_wall`][osrlib.core.tactical.Battlefield.without_wall], and closes by adding them back with
-      [`Battlefield.with_wall`][osrlib.core.tactical.Battlefield.with_wall].
+      floor while it's open. Opening it removes both of its square edges from the battlefield's walls, and closing it
+      adds them back.
     - A door exit, in [`DerivedField.door_exits`][osrlib.crawl.tactical.DerivedField.door_exits], has the field on one
-      side only, and the squares beyond it are blocked or off the map. It opens by becoming an exit: both of its square
-      edges join the battlefield's `exits`, and they stay walls where the kernel needs a listed wall under an exit,
-      which is every edge not on the battlefield's boundary. It closes by leaving `exits`. Removing its walls would open
-      it onto blocked squares, and an edge on the boundary has no wall to remove.
+      side only, and the squares beyond it are blocked or off the map. Opening it makes it an exit, a
+      [`FieldExit`][osrlib.crawl.tactical.FieldExit] whose `door_ref` names the door: both of its square edges join the
+      battlefield's `exits`, and they stay walls where the kernel needs a listed wall under an exit, which is every
+      edge not on the battlefield's boundary. Closing it takes them out of `exits`. Removing its walls would open it
+      onto blocked squares, and an edge on the boundary has no wall to remove.
 
     Attributes:
         edge_ref: The door's reference in the session's door records.
@@ -196,9 +224,15 @@ class FieldDoor(_Model):
 
         # Two cells with a closed door between them, and the party in the west one.
         level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec())})
-        (door,) = derive_field(level, "crypt", (0, 0), distance_feet=0).door_exits
+        field = derive_field(level, "crypt", (0, 0), distance_feet=0)
+        (door,) = field.door_exits
         print(door.edge_ref, door.cell, door.direction.value, door.square_edges)
         # crypt:1:1,0:west (0, 0) east ('2,0:west', '2,1:west')
+
+        # Opened, the door exit becomes an exit that a combatant can leave the battle by.
+        opened = field.open_door(door.edge_ref)
+        print(opened.door_exits, opened.exits[0].door_ref, opened.battlefield.exits)
+        # () crypt:1:1,0:west ('2,0:west', '2,1:west')
         ```
     """
 
@@ -423,6 +457,284 @@ class DerivedField(_Model):
         if not self.battlefield.in_bounds((2 * x, 2 * y)):
             raise ValueError(f"the cell {(x, y)} is outside the field")
         return _cell_squares(x, y)
+
+    def door_on(self, square: Square, side: Facing | str) -> str | None:
+        """Return the door on one side of a square, so a combatant standing beside a door can name it.
+
+        The door can be any of the four kinds the field records: a closed or open door between two field cells, a door
+        exit, or an exit through an open door. Pass the result to
+        [`open_door`][osrlib.crawl.tactical.DerivedField.open_door],
+        [`close_door`][osrlib.crawl.tactical.DerivedField.close_door], or
+        [`door_is_open`][osrlib.crawl.tactical.DerivedField.door_is_open].
+
+        Args:
+            square: A square on the battlefield, blocked or not.
+            side: The side of the square: `north`, `east`, `south`, or `west`, as a
+                [`Facing`][osrlib.core.tactical.Facing] or its value.
+
+        Returns:
+            The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], or `None` when no door of the field is on that
+                side, such as across open floor, a wall, an exit with no door, or a secret door the party hasn't found.
+
+        Raises:
+            ValueError: If `square` isn't a pair of whole numbers or is off the battlefield, or `side` isn't one of the
+                four sides.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            # Two cells with a closed door between them, and the party in the west one.
+            door = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+            level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": door})
+            field = derive_field(level, "crypt", (0, 0), distance_feet=0)
+            print(field.door_on((1, 1), "east"), field.door_on((0, 1), "east"))
+            # crypt:1:1,0:west None
+            ```
+        """
+        x, y = _square_on(self.battlefield, square, "square")
+        try:
+            facing = Facing(side)
+        except ValueError:
+            facing = None
+        if facing is None or facing.is_diagonal:
+            raise ValueError(f"side has to be north, east, south, or west, got {side!r}")
+        key = _kernel.edge_key((x, y), facing)
+        for _, record in self._door_records():
+            if key in record.square_edges:
+                return _reference(record)
+        return None
+
+    def door_is_open(self, door_ref: str) -> bool:
+        """Return whether a door of the field stands open.
+
+        An open door between two field cells and an exit through an open door are open. A closed door between two
+        field cells and a door exit are closed.
+
+        Args:
+            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], such as from
+                [`door_on`][osrlib.crawl.tactical.DerivedField.door_on].
+
+        Returns:
+            True when the door is open.
+
+        Raises:
+            ValueError: If `door_ref` names no door of the field.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            door = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+            level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": door})
+            field = derive_field(level, "crypt", (0, 0), distance_feet=0)
+            opened = field.open_door("crypt:1:1,0:west")
+            print(field.door_is_open("crypt:1:1,0:west"), opened.door_is_open("crypt:1:1,0:west"))
+            # False True
+            ```
+        """
+        kind, _ = self._door(door_ref)
+        return kind in ("open", "exit")
+
+    def door_squares(self, door_ref: str) -> tuple[Square, ...]:
+        """Return the squares on the field that touch a door, from which a combatant can reach it.
+
+        They're the two squares of the door's cell along the door. For a door with field cells on both sides, they're
+        also the two squares across it. A door exit or an exit through an open door has the field on one side only,
+        so it has two.
+
+        Args:
+            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref].
+
+        Returns:
+            The squares, ordered by `y`, then by `x`. None of them is blocked.
+
+        Raises:
+            ValueError: If `door_ref` names no door of the field.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            # A closed door between the party's cell and the cell to its east, with open floor around it.
+            edges = {"1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec()), "1,1:west": Edge(kind=EdgeKind.OPEN)}
+            edges |= {"0,1:north": Edge(kind=EdgeKind.OPEN), "1,1:north": Edge(kind=EdgeKind.OPEN)}
+            level = LevelSpec(number=1, width=2, height=2, entrance=(0, 0), edges=edges)
+            field = derive_field(level, "crypt", (0, 0), distance_feet=0)
+            print(field.door_squares("crypt:1:1,0:west"))
+            # ((1, 0), (2, 0), (1, 1), (2, 1))
+            ```
+        """
+        _, record = self._door(door_ref)
+        dx, dy = record.direction.vector
+        blocked = frozenset(self.battlefield.blocked)
+        inside = tuple(
+            square
+            for square in _cell_squares(*record.cell)
+            if _kernel.edge_key(square, _SIDE[record.direction]) in record.square_edges
+        )
+        beyond = tuple((x + dx, y + dy) for x, y in inside)
+        squares = [
+            square for square in (*inside, *beyond) if self.battlefield.in_bounds(square) and square not in blocked
+        ]
+        return tuple(sorted(squares, key=lambda square: (square[1], square[0])))
+
+    def open_door(self, door_ref: str) -> Self:
+        """Return a copy of the field with one of its closed doors open.
+
+        - A closed door between two field cells becomes open floor: both of its square edges leave the battlefield's
+          walls, and its record moves from `closed_doors` to `open_doors`.
+        - A door exit becomes an exit through an open door: both of its square edges join the battlefield's `exits`,
+          and the ones inside the battlefield stay walls, as the kernel requires of an exit inside the map. Its record
+          leaves `door_exits` and joins `exits` as a [`FieldExit`][osrlib.crawl.tactical.FieldExit] whose `door_ref`
+          names the door. The ground beyond the door doesn't join the field.
+
+        [`close_door`][osrlib.crawl.tactical.DerivedField.close_door] undoes it: opening a door and closing it again
+        gives back a field equal to this one, and it dumps the same JSON. Nothing else on the field changes.
+
+        Args:
+            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], from `closed_doors` or `door_exits`.
+
+        Returns:
+            The changed copy. This field doesn't change.
+
+        Raises:
+            ValueError: If `door_ref` names no door of the field, or the door is already open.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            # The door between the party's cell and the next is on the field's edge, since the flood stops at it.
+            door = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+            level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": door})
+            field = derive_field(level, "crypt", (0, 0), distance_feet=0)
+            opened = field.open_door("crypt:1:1,0:west")
+            print(opened.battlefield.exits, [(way.door_ref, way.direction.value) for way in opened.exits])
+            # ('2,0:west', '2,1:west') [('crypt:1:1,0:west', 'east')]
+            print(opened.close_door("crypt:1:1,0:west") == field)
+            # True
+            ```
+        """
+        kind, record = self._door(door_ref)
+        battlefield = self.battlefield
+        if kind == "closed":
+            assert isinstance(record, FieldDoor)
+            for key in record.square_edges:
+                battlefield = battlefield.without_wall(key)
+            return self.model_copy(
+                update={
+                    "battlefield": battlefield,
+                    "closed_doors": _without(self.closed_doors, record),
+                    "open_doors": _in_order((*self.open_doors, record)),
+                }
+            )
+        if kind == "door exit":
+            assert isinstance(record, FieldDoor)
+            for key in record.square_edges:
+                battlefield = battlefield.with_exit(key)
+            way_out = FieldExit(
+                cell=record.cell, direction=record.direction, square_edges=record.square_edges, door_ref=record.edge_ref
+            )
+            return self.model_copy(
+                update={
+                    "battlefield": battlefield,
+                    "door_exits": _without(self.door_exits, record),
+                    "exits": _in_order((*self.exits, way_out)),
+                }
+            )
+        raise ValueError(f"the door {door_ref!r} is already open")
+
+    def close_door(self, door_ref: str) -> Self:
+        """Return a copy of the field with one of its open doors closed.
+
+        - An open door between two field cells becomes a wall on both of its square edges, and its record moves from
+          `open_doors` to `closed_doors`.
+        - An exit through an open door becomes a door exit: both of its square edges leave the battlefield's `exits`,
+          and the ones inside the battlefield stay walls. Its record leaves `exits` and joins `door_exits` as a
+          [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] whose `edge_ref` is the exit's `door_ref`.
+
+        [`open_door`][osrlib.crawl.tactical.DerivedField.open_door] undoes it: closing a door and opening it again
+        gives back a field equal to this one, and it dumps the same JSON. Nothing else on the field changes.
+
+        Args:
+            door_ref: The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], from `open_doors` or the `door_ref` of
+                one of `exits`.
+
+        Returns:
+            The changed copy. This field doesn't change.
+
+        Raises:
+            ValueError: If `door_ref` names no door of the field, or the door is already closed.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            # Two cells with an open door between them, and the party in the west one.
+            door = Edge(kind=EdgeKind.DOOR, door=DoorSpec())
+            level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": door})
+            field = derive_field(level, "crypt", (0, 0), distance_feet=0, open_doors=("1,0:west",))
+            closed = field.close_door("crypt:1:1,0:west")
+            print(closed.battlefield.walls, [door.edge_ref for door in closed.closed_doors])
+            # ('2,0:west', '2,1:west') ['crypt:1:1,0:west']
+            print(closed.open_door("crypt:1:1,0:west") == field)
+            # True
+            ```
+        """
+        kind, record = self._door(door_ref)
+        battlefield = self.battlefield
+        if kind == "open":
+            assert isinstance(record, FieldDoor)
+            for key in record.square_edges:
+                battlefield = battlefield.with_wall(key)
+            return self.model_copy(
+                update={
+                    "battlefield": battlefield,
+                    "open_doors": _without(self.open_doors, record),
+                    "closed_doors": _in_order((*self.closed_doors, record)),
+                }
+            )
+        if kind == "exit":
+            assert isinstance(record, FieldExit) and record.door_ref is not None
+            for key in record.square_edges:
+                battlefield = battlefield.without_exit(key)
+            door = FieldDoor(
+                edge_ref=record.door_ref, cell=record.cell, direction=record.direction, square_edges=record.square_edges
+            )
+            return self.model_copy(
+                update={
+                    "battlefield": battlefield,
+                    "exits": _without(self.exits, record),
+                    "door_exits": _in_order((*self.door_exits, door)),
+                }
+            )
+        raise ValueError(f"the door {door_ref!r} is already closed")
+
+    def _door_records(self) -> Iterable[tuple[str, FieldDoor | FieldExit]]:
+        """Yield every door record of the field with its kind: closed, open, door exit, or exit."""
+        for record in self.closed_doors:
+            yield "closed", record
+        for record in self.open_doors:
+            yield "open", record
+        for record in self.door_exits:
+            yield "door exit", record
+        for record in self.exits:
+            if record.door_ref is not None:
+                yield "exit", record
+
+    def _door(self, door_ref: object) -> tuple[str, FieldDoor | FieldExit]:
+        if not isinstance(door_ref, str):
+            raise ValueError(f"door_ref has to be a door reference string, got {door_ref!r}")
+        for kind, record in self._door_records():
+            if _reference(record) == door_ref:
+                return kind, record
+        raise ValueError(f"the door {door_ref!r} isn't on the field")
 
 
 class PlacedCombatant(_Model):
@@ -1074,6 +1386,22 @@ def _side_edges(rx: int, ry: int, direction: Direction) -> tuple[str, str]:
         pair = ((column, ry), (column, ry + 1))
     side = _SIDE[direction]
     return (_kernel.edge_key(pair[0], side), _kernel.edge_key(pair[1], side))
+
+
+def _reference(record: FieldDoor | FieldExit) -> str | None:
+    """Return the door reference of a door record, or of an exit through an open door."""
+    return record.door_ref if isinstance(record, FieldExit) else record.edge_ref
+
+
+def _without[R: FieldDoor | FieldExit](records: tuple[R, ...], record: R) -> tuple[R, ...]:
+    return tuple(other for other in records if other is not record)
+
+
+def _in_order[R: FieldDoor | FieldExit](records: Iterable[R]) -> tuple[R, ...]:
+    """Return records in the field's order: by cell, `y` then `x`, then by direction, north, east, south, west."""
+    return tuple(
+        sorted(records, key=lambda record: (record.cell[1], record.cell[0], _DIRECTIONS.index(record.direction)))
+    )
 
 
 def _cell_squares(x: int, y: int) -> tuple[Square, Square, Square, Square]:
