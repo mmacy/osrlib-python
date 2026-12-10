@@ -541,7 +541,9 @@ def _walk(session, grid: TacticalBattle, mover_id: str, path: list[Square]) -> t
     """The part of a checked path the mover walks, and the square of an unseen creature that stopped it, if any.
 
     A creature the mover's side can't see doesn't show in the check, so the walk stops on the square before the
-    first one that holds it, then backs off any square a fellow combatant stands on, where nobody stops.
+    first one that holds it. A walk cut short, by that stop or by the caller's budget, as a fleeing monster's run is,
+    then backs off any square a fellow combatant stands on, where nobody stops (#735). A member's path was checked
+    not to end on one, so the back-off leaves a whole member's move as it is.
     """
     present = _present(session, grid)
     seen = _side_sees(session, grid, mover_id)
@@ -554,10 +556,9 @@ def _walk(session, grid: TacticalBattle, mover_id: str, path: list[Square]) -> t
             blocked = square
             break
         walked.append(square)
-    if blocked is not None:
-        taken = set(allies.values())
-        while len(walked) > 1 and walked[-1] in taken:
-            walked.pop()
+    taken = set(allies.values())
+    while len(walked) > 1 and walked[-1] in taken:
+        walked.pop()
     return walked, blocked
 
 
