@@ -41,7 +41,9 @@ from osrlib.crawl.commands import (
     SetBattlefield,
     SetFlag,
     SetMemberCondition,
+    TacticalAction,
     TacticalDeclaration,
+    TakeTacticalAction,
 )
 from osrlib.crawl.dungeon import Direction, PartyLocation, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
@@ -410,6 +412,17 @@ def command_strategy(*, include_pending: bool = False):
             )
             samples.append(st.builds(command_class, declarations=st.lists(declaration, max_size=2).map(tuple)))
             continue
+        if name == "TakeTacticalAction":
+            action = st.builds(
+                TacticalAction,
+                character_id=st.sampled_from(CHARACTER_IDS),
+                action=st.sampled_from(["attack", "hide", "hold"]),
+                target_id=st.sampled_from([None, "monster-0001", "monster-0002"]),
+                weapon_id=st.sampled_from([None, "sword", "short_bow"]),
+                back_stab=st.booleans(),
+            )
+            samples.append(st.builds(command_class, action=action))
+            continue
         if name == "EndTacticalTurn":
             samples.append(
                 st.builds(
@@ -732,6 +745,7 @@ TACTICAL_VIEW_KEYS = {
     "width",
     "height",
     "origin",
+    "phase",
     "seen",
     "blocked",
     "walls",
@@ -1136,12 +1150,28 @@ _STEPS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 
 def tactical_command(draw, session: GameSession):
     """A tactical command or a referee command, built from where the combatants stand now."""
     member = draw(st.sampled_from([*MEMBER_IDS, "monster-0001", "character-0099"]))
-    kind = draw(st.sampled_from(["declare", "move", "move", "move", "end", "end", "damage", "sleep"]))
+    kind = draw(
+        st.sampled_from(["declare", "move", "move", "move", "act", "act", "act", "end", "end", "damage", "sleep"])
+    )
+    if session.battle.grid.round is None and draw(st.integers(0, 3)):
+        kind = "declare"  # most draws between rounds open one, so the actions get played
     if kind == "declare":
         moves = draw(st.lists(st.sampled_from(MEMBER_IDS), max_size=2, unique=True))
         move = draw(st.sampled_from(["fighting_withdrawal", "retreat", None]))
+        weapon = draw(st.sampled_from([None, None, None, "sword", "two_handed_sword"]))
         return DeclareTacticalRound(
-            declarations=tuple(TacticalDeclaration(character_id=mover, move=move) for mover in moves)
+            declarations=tuple(TacticalDeclaration(character_id=mover, move=move, weapon_id=weapon) for mover in moves)
+        )
+    if kind == "act":
+        monsters = [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
+        return TakeTacticalAction(
+            action=TacticalAction(
+                character_id=member,
+                action=draw(st.sampled_from(["attack", "attack", "attack", "hide", "hold"])),
+                target_id=draw(st.sampled_from([None, "monster-9999", *monsters])),
+                weapon_id=draw(st.sampled_from([None, None, "sword", "dagger", "short_bow", "two_handed_sword"])),
+                back_stab=draw(st.booleans()),
+            )
         )
     if kind == "end":
         return EndTacticalTurn(character_id=draw(st.sampled_from([None, member])), delay=draw(st.booleans()))

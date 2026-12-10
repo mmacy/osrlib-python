@@ -765,6 +765,9 @@ _allow(
     "CombatantLeftEvent.group_id",
     "CombatantBlockedEvent.combatant_id",
     "CombatantBlockedEvent.group_id",
+    "CombatantFacedEvent.combatant_id",
+    "CombatantFacedEvent.group_id",
+    "CombatantFacedEvent.toward_id",
 )
 _allow(
     "an edge key of the battlefield, built from square coordinates and a side, which the player view's battlefield"
@@ -828,6 +831,7 @@ _allow(
     "CombatantMovedEvent.move",
     "CombatantMovedEvent.facing",
     "CombatantPlacedEvent.facing",
+    "CombatantFacedEvent.facing",
     "MonsterDefeatedEvent.outcome",
     "HealingPurchasedEvent.service",
     "GameOverEvent.reason",
@@ -930,6 +934,7 @@ _allow(
     "CombatantPlacedEvent.label",
     "CombatantLeftEvent.label",
     "CombatantBlockedEvent.label",
+    "CombatantFacedEvent.label",
     "MonsterDefeatedEvent.group_label",
     "MonsterDefeatedEvent.group_label_plural",
     "DeclarationFizzledEvent.group_label",

@@ -513,8 +513,9 @@ def _open_state_problems(session: GameSession) -> list[str]:
 def _grid_problems(session: GameSession, encounter: EncounterState, grid: TacticalBattle) -> list[str]:
     """Return a message for each way a tactical battle's grid disagrees with the rest of the save.
 
-    Every id the grid holds must be a party member or a monster of the open encounter, every square a combatant
-    stands on must be on the field and not blocked, and no two living combatants may share a square. The round may
+    Every id the grid holds must be a party member or a monster of the open encounter, and every group id a group of
+    it. Every square a combatant stands on, or a monster remembers as blocked, must be on the field, the first not
+    blocked, and no two living combatants may share a square. The round may
     only name combatants, its acting member must be in its order with a turn not yet over, no movement it records
     may be below zero, and an open round must be waiting on a party member who can act now, because the session
     settles the order after every command and never saves a round that is waiting on nobody.
@@ -547,6 +548,15 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
     unknown("positions", grid.positions)
     unknown("waiting", grid.waiting)
     unknown("left", [left.id for left in grid.left])
+    unknown("struck_at", grid.struck_at)
+    for attackers in grid.struck_at.values():
+        unknown("struck_at attackers", attackers)
+    unknown("turned", grid.turned)
+    unknown("blocked_memory", grid.blocked_memory)
+    for squares in grid.blocked_memory.values():
+        for square in squares:
+            if not battlefield.in_bounds(square):
+                problems.append(f"battle grid blocked_memory holds {square}, which is off the field")
     blocked = set(battlefield.blocked)
     for combatant_id, where in grid.positions.items():
         if not battlefield.in_bounds(where.square) or where.square in blocked:
@@ -566,6 +576,11 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         unknown("round delayed", round_.delayed)
         unknown("round movement", round_.movement_spent)
         unknown("round declarations", round_.declarations)
+        unknown("round fired", round_.fired)
+        group_ids = {group.id for group in encounter.groups}
+        for group_id in (*round_.fire_damaged, *round_.groups_attacked):
+            if group_id not in group_ids:
+                problems.append(f"battle grid round names group {group_id!r}, which is no group of the battle")
         if round_.acting is not None and (round_.acting not in member_ids or round_.acting not in round_.order):
             problems.append(f"battle grid round has {round_.acting!r} acting, which is no member in its order")
         unknown("round disengaging", round_.disengaging)

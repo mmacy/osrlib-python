@@ -118,6 +118,7 @@ __all__ = [
     "CombatantLeftEvent",
     "CombatantMovedEvent",
     "CombatantBlockedEvent",
+    "CombatantFacedEvent",
     "CombatantPlacedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
@@ -4245,6 +4246,45 @@ class CombatantBlockedEvent(Event):
     """The square the mover couldn't enter, `(x, y)` on the battlefield."""
 
 
+class CombatantFacedEvent(Event):
+    """A combatant turned to face another, without moving, in a tactical battle.
+
+    Emitted by [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and in the monsters' turns, when an
+    attacker turns to face its target, and when a melee attack turns its target to face the attacker. A turn that is
+    part of a move shows in the move's [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] instead.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import CombatantFacedEvent
+        from osrlib.messages import format_message
+
+        turned = CombatantFacedEvent(combatant_id="character-0001", facing="north", toward_id="monster-0001")
+        print(format_message(turned))
+        # character-0001 turns to face north.
+        ```
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.faced"})
+    """The only message code this event uses."""
+
+    event_type: Literal["combatant_faced"] = "combatant_faced"
+    """The event type, `combatant_faced`, which identifies this class in serialized form."""
+    code: str = "tactical.combatant.faced"
+    """The message code, always `tactical.combatant.faced`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see. Referee visibility otherwise."""
+    combatant_id: str
+    """The id of the party member or monster that turned."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`. Empty for a party member."""
+    facing: str
+    """The way the combatant faces now, a [`Facing`][osrlib.core.tactical.Facing] value such as `"north"`."""
+    toward_id: str
+    """The id of the combatant it turned toward."""
+
+
 class TacticalInitiativeRolledEvent(InitiativeRolledEvent):
     """The initiative roll of a round of a tactical battle.
 
@@ -4350,6 +4390,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     TacticalTurnEvent,
     TacticalInitiativeRolledEvent,
     CombatantBlockedEvent,
+    CombatantFacedEvent,
     CombatantMovedEvent,
     CombatantPlacedEvent,
     CombatantLeftEvent,

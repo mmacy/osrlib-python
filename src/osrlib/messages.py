@@ -892,6 +892,7 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         f"{_capital(_combatant(event))} joins the fight at {_square(event.square)}, facing {event.facing}."
     ),
     "tactical.combatant.left": lambda event: f"{_capital(_combatant(event))} leaves the battle.",
+    "tactical.combatant.faced": lambda event: f"{_capital(_combatant(event))} turns to face {event.facing}.",
     "tactical.combatant.blocked": lambda event: (
         f"{_capital(_combatant(event))} is stopped by something unseen at {_square(event.square)}."
     ),

@@ -1572,13 +1572,16 @@ def _shoots_rather_than_closes(session, monster, group, placement: _Placement, a
     return max(_average_damage(routine) for routine in ranged) >= best_melee
 
 
-def _monster_shot(session, monster, group, first_row: list, stream) -> MonsterAction | None:
+def _monster_shot(
+    session, monster, group, first_row: list, stream, geometry: _Geometry | None = None
+) -> MonsterAction | None:
     """Return the default policy's `shoot` for a monster with a ranged routine, or None when it makes no shot.
 
     The routines it can shoot are the ones `_ranged_routine` accepts that aren't `SPECIAL`, whatever their `use`.
     The target is a member of `first_row` at whom one of them passes `_shot_rejected`, picked with equal chance, and
     then the routine is one of those that reach that member, with equal chance when there's more than one. A monster
-    with no ranged routine returns None before any check, so it draws nothing here.
+    with no ranged routine returns None before any check, so it draws nothing here. `geometry` measures the shots,
+    and defaults to the range track's.
     """
     routines = [
         index
@@ -1587,7 +1590,7 @@ def _monster_shot(session, monster, group, first_row: list, stream) -> MonsterAc
     ]
     if not routines:
         return None
-    placement = _placement(session)
+    placement = geometry if geometry is not None else _placement(session)
     reaching = {
         member.id: [
             index for index in routines if not _shot_rejected(session, monster, member, group, placement, index)
@@ -2383,6 +2386,14 @@ class _Geometry(Protocol):
         """Whether the member stands where they can fight the group hand to hand, once within 5' of it."""
         ...
 
+    def reaches(self, session, member_id: str, creature, group) -> bool:
+        """Whether a melee blow from the member reaches this living creature of the group."""
+        ...
+
+    def front_rows(self, session) -> frozenset[str]:
+        """The ids of the members who stand where they can't hide."""
+        ...
+
 
 class _Placement(NamedTuple):
     """Where each party member stands on the range track, for the rules that measure distance, rank, and reach.
@@ -2428,6 +2439,18 @@ class _Placement(NamedTuple):
         That's the row `_reachable_front_rank` gives, the only members who fight the group hand to hand.
         """
         return member_id in _reachable_front_rank(group, self)
+
+    def reaches(self, session, member_id: str, creature, group) -> bool:
+        """Whether a melee blow reaches the creature: on the range track, when it stands in its group's front rank.
+
+        A member's blow on the group reaches only that rank (see `_in_front_rank`), wherever the member stands in the
+        party's own front row.
+        """
+        return _in_front_rank(session, creature, group)
+
+    def front_rows(self, session) -> frozenset[str]:
+        """The members in the first row of the party's ranks toward any group still in the fight (see `_front_rows`)."""
+        return _front_rows(session, self)
 
 
 def _reach_rejection(geometry: _Geometry, member_id: str, other_id: str) -> Rejection | None:
@@ -2855,7 +2878,7 @@ def _front_rows(session, placement: _Placement) -> frozenset[str]:
     return frozenset(rows)
 
 
-def _hide_rejection(session, member, placement: _Placement) -> Rejection | None:
+def _hide_rejection(session, member, placement: _Geometry) -> Rejection | None:
     """Return why a member can't declare `hide` where `placement` puts them, or None when they can.
 
     A member whose class has no thief skills gets `battle.declaration.hide_not_a_thief`. A member weakened by *raise
@@ -2868,7 +2891,7 @@ def _hide_rejection(session, member, placement: _Placement) -> Rejection | None:
     weakened = _party_members._weakened_rejection(member)
     if weakened is not None:
         return weakened
-    if member.id in _front_rows(session, placement):
+    if member.id in placement.front_rows(session):
         return Rejection(code="battle.declaration.hide_in_front_rank", params={"character": member.id})
     return None
 
@@ -3990,6 +4013,8 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
 
 
 def _all_routed(session, group) -> bool:
+    if session.battle is not None and session.battle.grid is not None:
+        return False  # on the grid a routed group is gone only once it crosses an exit
     living = _living_monsters(session, group)
     return (
         bool(living)
@@ -4027,7 +4052,7 @@ def _find_wielded(session, member, weapon_id: str | None):
     return None
 
 
-def _with_default_weapon(session, declaration: BattleDeclaration, member, placement: _Placement) -> BattleDeclaration:
+def _with_default_weapon(session, declaration: BattleDeclaration, member, placement: _Geometry) -> BattleDeclaration:
     """Fill in the weapon of an `attack` that has none, by the rules `BattleDeclaration.weapon_id` gives.
 
     An improvised weapon here is a mundane gear item whose stats come from its `combat` facet, like a
@@ -4322,7 +4347,7 @@ def _plan_trades(
     return rejections, trades
 
 
-def _back_stab_rejection(session, declaration: BattleDeclaration, member) -> Rejection | None:
+def _back_stab_rejection(session, declaration: BattleDeclaration, member, *, unaware: bool = False) -> Rejection | None:
     """Return the first back-stab check a declaration fails before its action's own checks, or `None`.
 
     A declaration without `back_stab` passes. Otherwise the checks run in this order, and each
@@ -4339,6 +4364,9 @@ def _back_stab_rejection(session, declaration: BattleDeclaration, member) -> Rej
     back-stab accepted in the free round stays a back-stab for every attack roll of that round. The check
     reads only whether the member is hiding, never how the hide in shadows roll went, so a refusal
     reveals nothing the referee keeps from the players.
+
+    A tactical battle passes `unaware` when the grid makes the target unaware another way, which skips the third
+    check (see `_tactical_actions`).
     """
     if not declaration.back_stab:
         return None
@@ -4347,7 +4375,7 @@ def _back_stab_rejection(session, declaration: BattleDeclaration, member) -> Rej
         return Rejection(code="battle.declaration.back_stab_not_attack", params=params)
     if not any(ability.tag == "back_stab" for ability in member.definition.abilities):
         return Rejection(code="battle.declaration.back_stab_no_ability", params=params)
-    if session.battle.monsters_hold_rounds <= 0 and member.id not in session.battle.hiding:
+    if not unaware and session.battle.monsters_hold_rounds <= 0 and member.id not in session.battle.hiding:
         return Rejection(code="battle.declaration.back_stab_target_aware", params=params)
     return None
 
@@ -4537,17 +4565,28 @@ def _check_declaration(
     The second item is the pre-phase's decision between a missile and a melee attack (see `_check_attack`), or
     None when the checks refuse the declaration before they make it, or when the declaration isn't an `attack`.
     """
-    refused = (
-        _afraid_rejection(declaration, member)
-        or _back_stab_rejection(session, declaration, member)
-        or _ammunition_action_rejection(declaration, member)
-        or _combination_rejection(declaration)
-    )
+    refused = _declaration_rejection(session, declaration, member)
     if refused is not None:
         return [refused], None
     if declaration.action == "attack":
         return _check_attack(session, declaration, member, placement or _placement(session))
     return _check_action(session, declaration, member, placement), None
+
+
+def _declaration_rejection(
+    session, declaration: BattleDeclaration, member, *, unaware: bool = False
+) -> Rejection | None:
+    """The first of the checks every declaration takes before its action's own checks, or `None` when it passes them.
+
+    They're `_afraid_rejection`, `_back_stab_rejection`, `_ammunition_action_rejection`, and `_combination_rejection`,
+    in that order. `unaware` passes to `_back_stab_rejection`. The call reads state and takes no draw.
+    """
+    return (
+        _afraid_rejection(declaration, member)
+        or _back_stab_rejection(session, declaration, member, unaware=unaware)
+        or _ammunition_action_rejection(declaration, member)
+        or _combination_rejection(declaration)
+    )
 
 
 def _afraid_rejection(declaration: BattleDeclaration, member) -> Rejection | None:
@@ -4571,7 +4610,7 @@ def _afraid_rejection(declaration: BattleDeclaration, member) -> Rejection | Non
 
 
 def _check_attack(
-    session, declaration: BattleDeclaration, member, placement: _Placement
+    session, declaration: BattleDeclaration, member, placement: _Geometry
 ) -> tuple[list[Rejection], bool | None]:
     """Run an `attack`'s own checks against `placement`, and say whether it's a missile attack.
 
@@ -4619,7 +4658,7 @@ def _check_attack(
         if out_of_place is not None:
             return [out_of_place], missile
     if declaration.targets and not has_condition(defender, Condition.DEAD):
-        refused = _living_target_rejection(session, member, defender, group, missile=missile)
+        refused = _living_target_rejection(session, member, defender, group, missile=missile, geometry=placement)
         if refused is not None:
             return [refused], missile
     context = AttackContext(
@@ -4678,7 +4717,9 @@ def _named_target(session, declaration: BattleDeclaration, member, group) -> tup
     return creature, None
 
 
-def _living_target_rejection(session, member, creature, group, *, missile: bool) -> Rejection | None:
+def _living_target_rejection(
+    session, member, creature, group, *, missile: bool, geometry: _Geometry | None = None
+) -> Rejection | None:
     """Why a member can't strike the living creature their declaration names, or None when they can.
 
     The member has to see the creature, and a melee blow has to reach it: the creature must stand in its group's front
@@ -4690,12 +4731,18 @@ def _living_target_rejection(session, member, creature, group, *, missile: bool)
     id as `character`, the creature's id as `target`, and the reason `"out_of_reach"`. The player view shows that a
     group a member can see has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal
     names which one, as a spell's refusal of an invisible target does. The front rank follows the order of the view's
-    `members`. The call reads state and takes no draw.
+    `members`. With `geometry`, the melee blow's reach is its `reaches`, which on the range track is the same front
+    rank. The call reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
     if _invisible_to_party(session, creature, group):
         return Rejection(code="battle.declaration.invisible_target", params={"target": creature.id})
-    if not missile and not _in_front_rank(session, creature, group):
+    reached = (
+        geometry.reaches(session, member.id, creature, group)
+        if geometry is not None
+        else _in_front_rank(session, creature, group)
+    )
+    if not missile and not reached:
         return Rejection(code="battle.declaration.unknown_target", params={**params, "reason": "out_of_reach"})
     return None
 
@@ -8997,11 +9044,23 @@ def _declarable(session, group, action: MonsterAction) -> bool:
     return not _npc_cast_rejections(session, ready.actor, group, ready.spell, ready.mode, ready.target)
 
 
-def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreating: bool) -> list[Event]:
+def _resolve_npc_attack(
+    session,
+    npc,
+    target,
+    group,
+    *,
+    missile: bool,
+    retreating: bool,
+    ally_ac_bonus: int | None = None,
+    behind_target: bool = False,
+) -> list[Event]:
     """An NPC adventurer's weapon attack, resolved through the kernel path the party uses.
 
     A missile attack resolves at the target member's own distance to the NPC's group, which sets its range band.
-    A melee attack resolves at 5'.
+    A melee attack resolves at 5'. A tactical battle passes the ring bonus it measures on the grid in `ally_ac_bonus`,
+    and `behind_target` for a blow from the target's rear arc. Without `ally_ac_bonus`, the range track's ranks give
+    it (see `_ally_protection_bonus`).
     """
     distance = _member_distance(session, target.id, group) if missile else MELEE_RANGE_FEET
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None, session=session)
@@ -9009,7 +9068,10 @@ def _resolve_npc_attack(session, npc, target, group, *, missile: bool, retreatin
     context = AttackContext(
         distance_feet=distance,
         defender_retreating=retreating,
-        defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
+        defender_ally_ac_bonus=(
+            _ally_protection_bonus(session, target, group) if ally_ac_bonus is None else ally_ac_bonus
+        ),
+        behind_target=behind_target,
     )
     stack = _npc_ammunition(npc, weapon, context)
     if stack is not None:
@@ -10021,6 +10083,7 @@ def _resolve_routine(
     sun_penalty: int,
     ally_ac_bonus: int,
     retarget: Callable[[Any], tuple[Any, bool, int] | None] | None = None,
+    behind_target: bool = False,
 ) -> list[Event]:
     """Resolve each attack of one routine at `distance_feet`, with what each hit does.
 
@@ -10033,7 +10096,8 @@ def _resolve_routine(
     no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
     `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a
     `supply` spends one missile for each attack it makes, an attack on a mirror image included, and makes no more
-    once the supply is out. The attacks stop when their target dies.
+    once the supply is out. The attacks stop when their target dies. `behind_target` says the attacks come from
+    behind, so the target's shield doesn't count, as a tactical battle's rear arc gives it.
     """
     events: list[Event] = []
     first = True
@@ -10072,6 +10136,7 @@ def _resolve_routine(
                 defender_ally_ac_bonus=ally_ac_bonus,
                 monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
                 attacker_large=_template_large(monster),
+                behind_target=behind_target,
             )
             result = resolve_attack(
                 monster,

@@ -1940,6 +1940,11 @@ class TacticalView(_Model):
     movement_left: dict[str, int] = {}
     """The movement points each member on the field has left this round, keyed by member id, or their whole
     budget between rounds. A straight step costs 2 and a diagonal step 3."""
+    phase: str | None = None
+    """Under side initiative with the ruleset's
+    [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] of `"phases"`, the phase the party's turn
+    has reached: `"movement"`, `"missiles"`, or `"melee"`. A move or a hide is allowed only in `"movement"`, and a
+    missile attack only before `"melee"`. `None` under any other ordering and between rounds."""
 
 
 class ObjectiveView(_Model):
@@ -4544,6 +4549,7 @@ def _tactical_view(session) -> TacticalView | None:
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
         round_open=grid.round is not None,
         acting=_acting_members(session, grid),
+        phase=grid.round.phase if grid.round is not None else None,
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
     )
 

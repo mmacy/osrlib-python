@@ -308,8 +308,10 @@ __all__ = [
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
+    "TacticalAction",
     "TacticalDeclaration",
     "TakeItems",
+    "TakeTacticalAction",
     "TakeTreasure",
     "TravelToTown",
     "TurnParty",
@@ -4666,7 +4668,16 @@ class TacticalDeclaration(_Model):
 
     Both are held to the enemies the member stood next to at their first move of the round, as
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] says. A member who declares neither and stands next to an
-    able enemy can't move this round."""
+    able enemy can't move this round. A member who retreats can't attack this round, and every attack on them this
+    round gets the retreat's +2 and ignores their shield."""
+    weapon_id: str | None = None
+    """The instance id of the weapon the member means to attack with this round, or `None` to declare none.
+
+    The weapon decides whether the member is slow. The SRD's Combat page says "Combatants attacking with two-handed
+    melee weapons (and some missile weapons—as indicated in the equipment description) always act last in the
+    round, as if they had lost initiative." A member who declares a slow weapon, such as a two-handed sword or a
+    crossbow, takes their whole turn after everyone who isn't slow. A member who declares no slow weapon can't
+    attack with one this round. The weapon has to be one the member wields."""
 
 
 class DeclareTacticalRound(Command):
@@ -4951,6 +4962,122 @@ class EndTacticalTurn(Command):
     """The id of the party member whose turn ends, or `None` to end the turn of every member who may act now."""
     delay: bool = False
     """Whether to move the member to the end of the round's order instead of ending their turn."""
+
+
+class TacticalAction(_Model):
+    """One party member's action on their turn in a tactical battle: an attack, a hide, or no action.
+
+    Send one in a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]. The fields have the names and the
+    meanings of [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]'s, and the session judges the action
+    with the same checks, measured on the grid. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction
+
+        swing = TacticalAction(character_id="character-0001", action="attack", target_id="monster-0001")
+        print(swing.action, swing.target_id, swing.back_stab)
+        # attack monster-0001 False
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    character_id: str = Field(min_length=1)
+    """The id of the party member who acts."""
+    action: Literal["attack", "hide", "hold"]
+    """What the member does:
+
+    - `"attack"`: attack the creature in `target_id` with a weapon, in melee or with a missile. A melee attack needs
+      the target on one of the eight squares next to the member, with no wall between them and no corner cut. A
+      missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
+      sight.
+    - `"hide"`: hide in shadows, for a member whose class has thief skills and who stands next to no able enemy the
+      party can see.
+    - `"hold"`: take no action, and end the turn."""
+    target_id: str | None = None
+    """The id of the monster an `attack` strikes, one the party can see. A fallen monster's body can be struck."""
+    weapon_id: str | None = None
+    """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
+    suits the target's distance."""
+    ammunition_id: str | None = None
+    """The instance id of the ammunition a missile `attack` fires, or `None` for the member's plain ammunition."""
+    back_stab: bool = False
+    """Whether an `attack` is a thief's back-stab. The session accepts one in three cases: in the free round after
+    the party surprised the monsters, from hiding, and on a target that another combatant has attacked in melee
+    since the target's last turn, from the target's rear arc, while the ruleset's
+    [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe] is on."""
+
+
+class TakeTacticalAction(Command):
+    """Take a party member's action in a tactical battle: attack, hide, or take no action. The action ends the turn.
+
+    A member's turn is a move with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], then one action. The session
+    judges the action with the range track's checks for a
+    [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration], measured on the grid, and then resolves it at
+    once:
+
+    - A melee attack reaches the eight squares next to the member, across no wall and no cut corner. It comes from
+      behind when the member stands in the target's rear arc (see [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]),
+      which negates the target's shield. The attacker turns to face the target, and the target turns to face the
+      attacker, unless the attack came from its rear arc or it has turned to face another attacker since its last
+      turn.
+    - A missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
+      sight. Range bands, ammunition, and reloading work as in a range-track battle.
+    - A back-stab doubles the damage and adds +4 to hit, as the thief's class page says.
+    - A hide rolls hide in shadows, as a range-track `hide` declaration does.
+
+    Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
+    of `"phases"`, the party's turn moves forward through movement, missiles, and melee. A missile attack moves it to
+    missiles, and a melee attack to melee. After that, a move or a hide is refused, and after a melee attack a
+    missile attack is refused too. [`TacticalView.phase`][osrlib.crawl.views.TacticalView.phase] shows the phase.
+
+    Modes:
+        `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no tactical battle is underway.
+        - `tactical.round.not_open` - no round is open.
+        - The actor and turn codes that [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] lists.
+        - `tactical.phase.passed` - under `"phases"`, the party's turn has moved past the phase the action belongs to.
+        - `tactical.action.retreating` - the member declared a retreat this round, so they can't attack.
+        - `tactical.action.no_target` - an `attack` names no target.
+        - `tactical.target.unknown` - `target_id` names no monster on the field that the party can see.
+        - `tactical.action.not_adjacent` - a melee attack names a target that isn't next to the member.
+        - `tactical.action.missile_adjacent` - a missile attack names a target next to the member.
+        - `tactical.action.out_of_sight` - a missile attack names a target the member has no line of sight to.
+        - `tactical.action.slow_weapon_undeclared` - the weapon is slow and the member didn't declare it in
+          [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id].
+        - Every code a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] of the same action can get,
+          such as `battle.declaration.weapon_not_wielded`, `battle.declaration.back_stab_target_aware`,
+          `combat.attack.out_of_range`, and `battle.declaration.hide_in_front_rank`, which on the grid means the
+          member stands next to an able enemy the party can see.
+
+    Events:
+        A [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for each combatant the attack turns, then
+        the attack's events, as a range-track attack has them: each
+        [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death. A hide gives a
+        [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. Then the
+        [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] that ends the turn, and the turns that follow,
+        the monsters' included, up to the next member's turn, the round's end, or the battle's end.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction, TakeTacticalAction
+
+        shot = TakeTacticalAction(
+            action=TacticalAction(character_id="character-0002", action="attack", target_id="monster-0003")
+        )
+        print(shot.action.action, shot.action.target_id)
+        # attack monster-0003
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+
+    command_type: Literal["take_tactical_action"] = "take_tactical_action"
+    action: TacticalAction
+    """The member's action."""
 
 
 class SetBattlefield(Command):
@@ -7388,6 +7515,7 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     MoveCombatant,
     EndTacticalTurn,
     SetBattlefield,
+    TakeTacticalAction,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

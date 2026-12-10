@@ -1,14 +1,15 @@
 """The commands that play a tactical battle: the round, the turn order, movement, and the monsters' turns.
 
 `DeclareTacticalRound` opens a round and rolls initiative, `MoveCombatant` moves a member along a path, and
-`EndTacticalTurn` ends a member's turn or delays it. Whenever a command leaves the order at a monster, the monsters'
-turns run inside it, through the default tactical policy below, until a member's turn comes up or the round ends.
+`EndTacticalTurn` ends a member's turn or delays it, and `_tactical_actions` handles `TakeTacticalAction`. Whenever a
+command leaves the order at a monster, the monsters' turns run inside it, through the default tactical policy in
+`_tactical_actions`, until a member's turn comes up or the round ends.
 After every other accepted command, the session calls `_carry_on`, so a referee command that takes out the combatant
 whose turn it is never leaves the round stuck.
 
 Each handler checks the command in a pure pre-phase first: a refused command takes no draw and changes nothing.
-The only draws are the initiative roll's, on the combat stream. The monster policy takes none, because nothing in its
-rules calls for a die.
+The draws here are the initiative roll's, on the combat stream. The monsters' moves take none, and their attacks draw
+as `_tactical_actions` says.
 """
 
 from osrlib.core import tactical as _kernel
@@ -35,14 +36,12 @@ from osrlib.crawl._tactical_battle import (
     _handle_set_battlefield,
     _is_member,
     _members_by_id,
-    _members_seeing,
     _naming,
     _neighbours,
     _party_fled,
     _present,
     _remember,
     _seen_monsters,
-    _seen_squares,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -156,6 +155,11 @@ def _start(session, grid: TacticalBattle, combatant_id: str) -> list[Event]:
     if combatant_id in round_.started:
         return []
     round_.started = [*round_.started, combatant_id]
+    # What lasts until a combatant's own turn ends when it starts: who struck at it, and its turn toward an attacker.
+    if combatant_id in grid.struck_at:
+        grid.struck_at = {key: value for key, value in grid.struck_at.items() if key != combatant_id}
+    if combatant_id in grid.turned:
+        grid.turned = [other for other in grid.turned if other != combatant_id]
     return [_turn_event(session, grid, "tactical.turn.started", combatant_id)]
 
 
@@ -210,15 +214,18 @@ def _advance(session) -> list[Event]:
                 events.extend(_finish(session, grid, combatant_id))
             continue
         if _side_of(session, block[0]) == "monsters":
-            for monster_id in block:
-                events.extend(_monster_turn(session, grid, monster_id))
-                end = _settle(session)
-                if end is not None:
-                    events.extend(end)
-                    return events
+            from osrlib.crawl._tactical_actions import _monster_run
+
+            ran, ended = _monster_run(session, grid, block)
+            events.extend(ran)
+            if ended:
+                return events
             continue
-        # The party's part of the order. Under "phases" every member of the run starts together.
+        # The party's part of the order. Under "phases" every member of the run starts together, at the movement
+        # phase.
         if _by_phases(session):
+            if not all(member_id in round_.started for member_id in block):
+                round_.phase = "movement"
             for member_id in block:
                 events.extend(_start(session, grid, member_id))
         elif _individual(session):
@@ -241,10 +248,20 @@ def _carry_on(session) -> list[Event]:
 
 def _end_round(session) -> list[Event]:
     """End the round: the clock's round, the round's end, and the battle's end if the round brought one."""
-    from osrlib.crawl.battle import _round_passes
+    from osrlib.crawl.battle import _by_table, _note_damage, _round_passes, _stop_hiding
 
     state = session.battle
-    events = _round_passes(session)
+    if state.grid is not None and state.grid.round is not None:
+        state.fired_last_round = list(state.grid.round.fired)
+    tail_events = _round_passes(session)
+    events = tail_events
+    if session.battle is not None:
+        _note_damage(session, tail_events)
+        # A member who can't act, or is confused, at the end of the round stops hiding, as on the range track.
+        for member_id in list(state.hiding):
+            hider = session.member(member_id)
+            if incapacitated(hider) or _by_table(session, hider):
+                _stop_hiding(session, member_id)
     if session.battle is not None and state.grid is not None:
         state.grid.round = None
         events.append(TacticalRoundEvent(code="tactical.round.ended", round=state.round))
@@ -292,6 +309,8 @@ def _turn_rejection(session, grid: TacticalBattle, member_id: str) -> Rejection 
 
 
 def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacticalRound) -> list[Rejection]:
+    from osrlib.crawl.battle import _find_wielded
+
     present = _present(session, grid)
     rejections: list[Rejection] = []
     seen: set[str] = set()
@@ -305,6 +324,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         if member_id not in members or member_id not in present:
             rejections.append(Rejection(code="tactical.declaration.unknown_member", params={"character": member_id}))
             continue
+        weapon_id = declaration.weapon_id
+        if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
+            rejections.append(Rejection(code="battle.declaration.weapon_not_wielded", params={"item": weapon_id}))
+            continue
         if declaration.move is None:
             continue
         if cannot_move(members[member_id]):
@@ -314,20 +337,31 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
     return rejections
 
 
-def _participants(session, grid: TacticalBattle) -> list[Participant]:
+def _participants(session, grid: TacticalBattle, declarations: dict | None = None) -> list[Participant]:
     """Everyone who rolls for the round.
 
     They're the able members on the field in marching order, then the able monsters on the field group by group,
-    each with its group's fixed place and modifier. A sleeping or paralysed combatant doesn't roll.
+    each with its group's fixed place and modifier. A sleeping or paralysed combatant doesn't roll. A member whose
+    declaration in `declarations` names a slow weapon is slow, so their turn comes after everyone who isn't.
     """
-    from osrlib.crawl.battle import _group_initiative
+    from osrlib.crawl._tactical_actions import _slow
+    from osrlib.crawl.battle import _find_wielded, _group_initiative
 
     present = _present(session, grid)
-    participants = [
-        Participant(key=member.id, side="party", modifier=participant_modifier(member))
-        for member in session.party.living_members()
-        if member.id in present and _able(session, member.id)
-    ]
+    declarations = declarations or {}
+    participants = []
+    for member in session.party.living_members():
+        if member.id not in present or not _able(session, member.id):
+            continue
+        declared = declarations.get(member.id)
+        weapon = (
+            _find_wielded(session, member, declared.weapon_id)
+            if declared is not None and declared.weapon_id is not None
+            else None
+        )
+        participants.append(
+            Participant(key=member.id, side="party", modifier=participant_modifier(member), slow=_slow(weapon))
+        )
     for group in session.encounter.groups:
         if group.fled:
             continue
@@ -359,7 +393,7 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     if held:
         state.monsters_hold_rounds -= 1
     initiative = roll_initiative(
-        _participants(session, grid), ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM)
+        _participants(session, grid, declarations), ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM)
     )
     seen = _seen_monsters(session, grid)
     unseen = tuple(key for key in initiative.order if not _is_member(session, key) and key not in seen)
@@ -419,6 +453,9 @@ def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> l
     refused = _actor_rejection(session, grid, member_id) or _turn_rejection(session, grid, member_id)
     if refused is None and cannot_move(_members_by_id(session)[member_id]):
         refused = Rejection(code="tactical.move.cannot_move", params={"character": member_id})
+    phase = _round(grid).phase if refused is None else None
+    if phase is not None and phase != "movement" and _by_phases(session):
+        refused = Rejection(code="tactical.phase.passed", params={"character": member_id, "phase": phase})
     if refused is not None:
         return [refused]
     round_ = _round(grid)
@@ -677,8 +714,9 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
     The monster stays put when it can't move, stands next to an able member it sees already, sees no member, or has
     no way to reach one. A member it sees is one who isn't invisible and to whom it has line of sight. It stops when
     it steps next to an able member it sees, and it walks no farther than its budget, stopping short of a fellow
-    monster's square. Ties go to the member first in marching order, then to the goal square with the smaller `y`,
-    then `x`, and the kernel's `shortest_path` breaks ties between paths. No draw is taken.
+    monster's square. A square in the monster's `TacticalBattle.blocked_memory` blocks its way. Ties go to the
+    member first in marching order, then to the goal square with the smaller `y`, then `x`, and the kernel's
+    `shortest_path` breaks ties between paths. No draw is taken.
     """
     present = _present(session, grid)
     monster = session.combatant(monster_id)
@@ -687,7 +725,8 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
         return None
     allies, _ = _sides(session, present, monster_id)
     enemies = _visible_enemies(session, grid, monster_id, present)
-    blocking = frozenset(enemies.values())
+    # A square where something unseen stopped the monster stays blocked in its plans (#724).
+    blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies)
     costs = dict(
@@ -723,39 +762,6 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
     while len(walked) > 1 and walked[-1] in pass_through:
         walked.pop()
     return walked if len(walked) > 1 else None
-
-
-def _monster_turn(session, grid: TacticalBattle, monster_id: str) -> list[Event]:
-    """Run one monster's turn by the default policy and return the events. An NPC adventurer moves the same way."""
-    seen_before = bool(_members_seeing(session, grid, monster_id))
-    events = _start(session, grid, monster_id)
-    path = _monster_path(session, grid, monster_id)
-    if path is not None:
-        walked, blocked = _walk(session, grid, monster_id, path)
-        if len(walked) > 1:
-            facing = _relocate(grid, monster_id, walked)
-            _spend(grid, monster_id, _path_cost(walked))
-            seen = _seen_squares(session, grid)
-            shown = (
-                None
-                if seen is None or all(square in seen for square in walked)
-                else tuple(square for square in walked if square in seen)
-            )
-            events.append(
-                CombatantMovedEvent(
-                    combatant_id=monster_id,
-                    path=tuple(walked),
-                    player_path=shown,
-                    facing=facing.value,
-                    cost=_path_cost(walked),
-                    visibility=_visibility(session, grid, monster_id, seen_before=seen_before),
-                    **_naming(session, monster_id),
-                )
-            )
-        if blocked is not None:
-            events.append(_blocked_event(session, grid, monster_id, blocked))
-    events.extend(_finish(session, grid, monster_id, announce=True))
-    return events
 
 
 _HANDLERS = {
