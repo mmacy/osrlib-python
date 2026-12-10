@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-10
+
 ### Added
 
 - [`osrlib.core.tactical`][osrlib.core.tactical] is the geometry of a battle map of 5-foot squares: movement costs, reachable squares and shortest paths, range, melee adjacency, line of sight, facing and the rear arc, and the squares an area of effect covers ([#716](https://github.com/mmacy/osrlib-python/pull/716)).
@@ -1268,7 +1270,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.22.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.23.0...HEAD
+[2.23.0]: https://github.com/mmacy/osrlib-python/compare/v2.22.0...v2.23.0
 [2.22.0]: https://github.com/mmacy/osrlib-python/compare/v2.21.0...v2.22.0
 [2.21.0]: https://github.com/mmacy/osrlib-python/compare/v2.20.0...v2.21.0
 [2.20.0]: https://github.com/mmacy/osrlib-python/compare/v2.19.0...v2.20.0
