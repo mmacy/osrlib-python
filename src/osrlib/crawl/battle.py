@@ -1,14 +1,34 @@
-"""Run a fight round by round on the range track, with a replaceable policy choosing what the monsters do.
+"""Run a battle: the state and rules both combat modes share, and the range-track round.
 
 A battle follows an encounter from [`osrlib.crawl.encounter`][osrlib.crawl.encounter] when a fight
 starts. The session opens it for you: when the monsters attack, when pursuing monsters catch the
 party, and when the party executes [`EngageBattle`][osrlib.crawl.commands.EngageBattle]. Don't call
 [`start_battle`][osrlib.crawl.battle.start_battle] in normal play. To start a fight, execute
-`EngageBattle`. The session is then in `battle` mode
-([`SessionMode.BATTLE`][osrlib.crawl.commands.SessionMode.BATTLE]), and `session.battle` contains a
-[`BattleState`][osrlib.crawl.battle.BattleState].
+`EngageBattle`. In either combat mode, `session.battle` then contains a
+[`BattleState`][osrlib.crawl.battle.BattleState], and the rules here resolve every blow, saving
+throw, spell, morale check, and ending.
 
-Each round is one [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, with
+The ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] decides how the battle is
+fought:
+
+- `"range_track"`, the default, fights it on the range track this module describes. The session is
+  in `battle` mode ([`SessionMode.BATTLE`][osrlib.crawl.commands.SessionMode.BATTLE]), and a
+  registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] can choose what the monsters do.
+- `"tactical"` fights a battle in a dungeon on a grid of 5-foot squares. The session is in
+  `tactical` mode, [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] contains the
+  [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], and the commands
+  [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+  [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
+  [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
+  [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it. Its state models, battlefield,
+  and previews are in [`osrlib.crawl.tactical`][osrlib.crawl.tactical], its command handlers and its
+  monsters' policy are in the private `_tactical_*` modules, and they call the rules here for each
+  action. A registered `ActionPolicy` doesn't drive the monsters on the grid.
+  [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the
+  mode.
+
+The rest of this description is the range track's. Each range-track round is one
+[`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, with
 one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each living party member who
 can act. A declaration's
 [`action`][osrlib.crawl.commands.BattleDeclaration.action] is `attack`, `cast`, `turn_undead`,
@@ -74,14 +94,16 @@ Several of these rules are adaptations, places where osrlib commits to one readi
 OSE SRD leaves open. The range track is one. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
-There's no command to end a battle. A round ends it in one of three ways:
+There's no command to end a battle. A round on the range track, or any command in a tactical
+battle, ends it in one of three ways:
 
 - Every party member is dead or turned to stone. The battle and the encounter close, and the
   session moves to `game_over`.
 - Every monster group is dead or has fled out of the fight. The battle ends in victory, and
   [`end_encounter`][osrlib.crawl.encounter.end_encounter] closes the encounter.
-- The whole party retreats. If no monster group can pursue the party, the encounter closes.
-  Otherwise the session goes back to `encounter` mode with a pursuit.
+- The whole party retreats, or in a tactical battle every member who can move has left by an
+  exit. If no monster group can pursue the party, the encounter closes. Otherwise the session goes
+  back to `encounter` mode with a pursuit.
 
 You follow the battle through events from [`osrlib.crawl.events`][osrlib.crawl.events]:
 
@@ -221,7 +243,10 @@ During a round, the session also applies these rules without a command for them:
   attack or a cast: a spell read from a scroll, a protection scroll's circle, or a rod's, staff's, or
   wand's power, whether the session resolves it or leaves it to the referee. A use where nothing happens,
   a treasure map, a cursed scroll, a potion, and a sword's light leave it.
-  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts.
+  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts. A monster's or an NPC
+  adventurer's invisibility ends the same way, when it attacks, breathes, joins a curse, or casts. An
+  attack ends it once the whole action has resolved, so every swing, routine, and shot of the action is
+  made unseen, for a member as for a monster.
 - Each attack on a target protected by *mirror image* removes one image instead, and no attack
   roll is made.
 - A scroll of protection keeps some monsters from attacking the party in melee. Its protection

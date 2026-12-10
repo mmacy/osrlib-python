@@ -4884,8 +4884,9 @@ class MoveCombatant(Command):
       records the square the member stands on and the able enemies the party can see next to it. For the rest of the
       round, no step of the member's comes nearer, in movement points, to any of those enemies' current squares than
       the step before, and every move ends out of their reach, on a square next to none of them. A member who can't
-      end out of reach has no clear path, as the SRD's "There must be a clear path for this movement" requires, and
-      the move is refused. A fighting withdrawal spends half the member's rate, and a retreat the full rate.
+      end out of reach has no clear space to move into, which the SRD's "There must be clear space behind the
+      combatant." requires, and the move is refused. A fighting withdrawal spends half the member's rate, and a
+      retreat the full rate.
     - An enemy the party can't see, such as an invisible one, doesn't count in these rules. When the path steps onto
       its square, the member stops on the last square before it where nobody stands, spends the movement up to
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
@@ -5113,7 +5114,10 @@ class TacticalAction(_Model):
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
     ammunition_id: str | None = None
-    """The instance id of the ammunition a missile `attack` fires, or `None` for the member's plain ammunition."""
+    """The ammunition a missile `attack` fires: an enchanted stack's instance id, or the catalog id of plain
+    ammunition the member carries, such as `"silver_tipped_arrow"`. `None` fires plain ammunition.
+    [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id] gives the value
+    for each stack the weapon can fire."""
     back_stab: bool = False
     """Whether an `attack` is a thief's back-stab. The session accepts one in three cases: in the free round after
     the party surprised the monsters, from hiding, and on a target that another combatant has attacked in melee
@@ -5142,12 +5146,12 @@ class TacticalAction(_Model):
 
     An area that goes off at a point, such as *fire ball*'s sphere or *web*'s cube, is centred on this square, which
     has to be open, within the usage's range, and in the user's line of sight. A cone from a wand, such as a wand of
-    cold's, starts at the user's square and points toward this square, which can be any square of the field other
-    than the user's own. An area centred on its caster, such as *protection from evil 10' radius*'s, takes no aim. A
-    *confusion* or a *haste* takes its creatures from the sphere centred here."""
+    cold's, starts at the user's square and points toward this square, which can be any square other than the user's
+    own, on the field or off it. An area centred on its caster, such as *protection from evil 10' radius*'s, takes no
+    aim. A *confusion* or a *haste* takes its creatures from the sphere centred here."""
     toward: _TacticalSquare | None = None
     """For a line that goes off at a point, such as *lightning bolt*'s, the square it runs toward from `aim`. Any square
-    of the field other than `aim` works. Every other usage ignores it."""
+    other than `aim` works, on the field or off it. Every other usage ignores it."""
 
 
 class TakeTacticalAction(Command):
@@ -5752,6 +5756,12 @@ class DamageMember(Command):
     damage leaves nobody standing, a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code
     `battle.ended.defeat` comes before the [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
 
+    In a tactical battle with a round open, the session settles the turn order after this command, as it does
+    after every accepted command. When the damage kills the member whose turn it is, the turn passes on, and the
+    monsters' turns that follow run inside this command. When nobody left in the round can act, the round ends
+    inside this command: the clock advances a round, and the end-of-round rules run. The events of those turns
+    and of the round's end follow the command's own.
+
     The command takes no time. It draws nothing, except that `amount_dice` draws its dice from
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], and that when a destructive source kills a
     member who carries magic items and the ruleset's
@@ -5999,6 +6009,13 @@ class SetMemberCondition(Command):
     member whom a ghoul already paralysed emits a `ConditionGainedEvent` for the referee's effect, and the member
     stays paralysed when either effect ends. The events don't say whether the member still has the condition, so
     read that from the member's `conditions` in the view after the command.
+
+    In a tactical battle with a round open, the session settles the turn order after this command, as it does
+    after every accepted command. When the condition leaves the member whose turn it is unable to act, as
+    `paralysed`, `asleep`, and `petrified` do, the turn passes on, and the monsters' turns that follow run inside
+    this command. When nobody left in the round can act, the round ends inside this command: the clock advances a
+    round, and the end-of-round rules run. The events of those turns and of the round's end follow the command's
+    own.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`

@@ -1711,7 +1711,8 @@ class TacticalRound(_Model):
     """One round of a tactical battle in progress: the order, whose turns are over, and what each member has spent.
 
     A round spans many commands. [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens it,
-    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, and the round ends when every turn in
     `order` is over. A save can fall between any two of those commands, so this model holds everything the round
     carries from one command to the next, and the session saves it with the battle. Read it to show the round. To
@@ -1849,7 +1850,11 @@ class TacticalBattle(_Model):
     """Where each combatant on the field stands, keyed by its id, in the order they came onto the field: at the
     battle's opening the members in marching order and then the monsters group by group, and after them each
     combatant that entered later, in the order it entered. A combatant that leaves by an exit loses its entry. A
-    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square."""
+    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square. A dead
+    monster's entry is where its body lies, which
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] shows and a member next to it can strike. A
+    monster that regenerates gets up on that square when it's free, on the nearest free square otherwise, and off
+    the field, to enter a later round, when the field has none."""
     waiting: list[str] = []
     """The ids of the combatants waiting off the field, in the order they enter.
 
@@ -1881,8 +1886,23 @@ class TacticalBattle(_Model):
 class TacticalMoveOption(_Model):
     """A square a member can move to this turn.
 
-    You get these from [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves]. The model is
+    You get these from [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves]. To move the
+    member there, send [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] with the path that
+    [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] gives for `square`. The model is
     frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import MoveCombatant
+        from osrlib.crawl.tactical import TacticalMoveOption, TacticalTurnPreview
+
+        step = TacticalMoveOption(square=(5, 2), via=(4, 2), cost=2, movement_left=10, ends_move=True)
+        preview = TacticalTurnPreview(character_id="character-0001", moves=(step,))
+        option = preview.moves[0]
+        command = MoveCombatant(character_id=preview.character_id, path=preview.path(option.square))
+        print(command.path, option.ends_move)
+        # ((4, 2), (5, 2)) True
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1912,8 +1932,23 @@ class TacticalMoveOption(_Model):
 class TacticalExitOption(_Model):
     """An exit a member can leave the battle by this turn.
 
-    You get these from [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits]. The model is
-    frozen.
+    You get these from [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits]. To leave by
+    it, send [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] with `exit` and the path that
+    [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] gives for `square` and `exit`. The
+    model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import MoveCombatant
+        from osrlib.crawl.tactical import TacticalExitOption, TacticalTurnPreview
+
+        leave = TacticalExitOption(exit="0,1:west", square=(0, 1), cost=2, movement_left=10)
+        preview = TacticalTurnPreview(character_id="character-0001", exits=(leave,))
+        path = preview.path(leave.square, exit=leave.exit)
+        command = MoveCombatant(character_id=preview.character_id, path=path, exit=leave.exit)
+        print(command.path, command.exit)
+        # ((0, 1),) 0,1:west
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1937,6 +1972,25 @@ class TacticalAttackOption(_Model):
     [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
     `weapon_id`, `ammunition_id`, and `back_stab=True` for a back-stab where `back_stab` isn't `None`. The model is
     frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction, TakeTacticalAction
+        from osrlib.crawl.tactical import TacticalAttackOption
+
+        option = TacticalAttackOption(target_id="monster-0001", weapon_id="dagger", kind="melee", back_stab="engaged")
+        action = TacticalAction(
+            character_id="character-0002",
+            action="attack",
+            targets=(option.target_id,),
+            weapon_id=option.weapon_id,
+            ammunition_id=option.ammunition_id,
+            back_stab=option.back_stab is not None,
+        )
+        command = TakeTacticalAction(action=action)
+        print(command.action.targets, command.action.back_stab)
+        # ('monster-0001',) True
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2006,6 +2060,18 @@ class TacticalDoorOption(_Model):
 
     You get these from [`TacticalTurnPreview.doors`][osrlib.crawl.tactical.TacticalTurnPreview.doors]. Send it as a
     [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action` and `door_side`. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction, TakeTacticalAction
+        from osrlib.crawl.dungeon import Direction
+        from osrlib.crawl.tactical import TacticalDoorOption
+
+        option = TacticalDoorOption(door_side=Direction.EAST, action="open_door")
+        action = TacticalAction(character_id="character-0001", action=option.action, door_side=option.door_side)
+        print(TakeTacticalAction(action=action).action.door_side)
+        # east
+        ```
     """
 
     model_config = ConfigDict(frozen=True)
@@ -2274,8 +2340,22 @@ class TacticalDeclarationOption(_Model):
     """What one member may declare for the next round.
 
     You get these from
-    [`TacticalDeclarationPreview.members`][osrlib.crawl.tactical.TacticalDeclarationPreview.members]. The model is
-    frozen.
+    [`TacticalDeclarationPreview.members`][osrlib.crawl.tactical.TacticalDeclarationPreview.members]. Build a
+    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] from its choices for
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound]. A member who declares nothing needs no
+    declaration. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import DeclareTacticalRound, TacticalDeclaration
+        from osrlib.crawl.tactical import TacticalDeclarationOption
+
+        option = TacticalDeclarationOption(character_id="character-0001", moves=("fighting_withdrawal", "retreat"))
+        declaration = TacticalDeclaration(character_id=option.character_id, move=option.moves[0])
+        command = DeclareTacticalRound(declarations=(declaration,))
+        print(command.declarations[0].move)
+        # fighting_withdrawal
+        ```
     """
 
     model_config = ConfigDict(frozen=True)

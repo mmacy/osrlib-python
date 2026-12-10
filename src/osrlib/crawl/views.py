@@ -2002,7 +2002,9 @@ class TacticalView(_Model):
     You get one from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in
     `tactical` mode. Draw the squares in `seen`, put each combatant on its square, and offer the members in `acting`
     the tactical commands. A monster no member can see isn't listed, as the range-track view withholds a group no
-    member can see.
+    member can see. The view holds no list of legal choices. For those, call
+    [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
+    [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for a member in `acting`.
 
     On a battlefield the session built from the dungeon map, the view shows only the squares of cells in the party's
     map memory, the cells it has walked into or its light has shown it, so the battle never gives away the map beyond
