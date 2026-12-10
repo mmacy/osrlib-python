@@ -147,6 +147,7 @@ __all__ = [
     "migrate_1_to_2",
     "migrate_2_to_3",
     "migrate_3_to_4",
+    "migrate_4_to_5",
     "replay_game",
     "save_game",
     "session_state",
@@ -267,15 +268,42 @@ def migrate_3_to_4(payload: dict) -> dict:
     return payload
 
 
+def migrate_4_to_5(payload: dict) -> dict:
+    """Migrate a schema 4 payload to schema 5 by renaming the ruleset's `combat_mode` value `"range_track"`.
+
+    Schema 5 renames the default value of
+    [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] from `"range_track"` to `"abstract"`, so a
+    ruleset that still has the old value no longer parses. The migration rewrites it to `"abstract"`, the same mode
+    under its new name, so the game plays on as it did. A `"tactical"` value stays as it is, and a save written
+    before `combat_mode` existed has no value to rewrite and loads with the default. The ruleset is the only part
+    of a save with a `combat_mode` in it.
+
+    [`load_game`][osrlib.persistence.load_game] runs this step for you through
+    [`MIGRATIONS`][osrlib.persistence.MIGRATIONS].
+
+    Args:
+        payload: The `payload` of a save document stamped with schema version 4. It isn't changed.
+
+    Returns:
+        A new payload in the schema 5 format.
+    """
+    payload = copy.deepcopy(payload)
+    # The step passes over a value of the wrong JSON type and leaves it as it is, for load_game to refuse.
+    ruleset = payload.get("ruleset")
+    if isinstance(ruleset, dict) and ruleset.get("combat_mode") == "range_track":
+        ruleset["combat_mode"] = "abstract"
+    return payload
+
+
 MIGRATIONS: Mapping[int, Callable[[dict], dict]] = MappingProxyType(
-    {1: migrate_1_to_2, 2: migrate_2_to_3, 3: migrate_3_to_4}
+    {1: migrate_1_to_2, 2: migrate_2_to_3, 3: migrate_3_to_4, 4: migrate_4_to_5}
 )
 """The steps that upgrade an old save payload, one schema version at a time.
 
 Each key is a schema version `n`, and its value is a function that takes a payload written
 at version `n` and returns a new payload in the format of version `n + 1`. A step doesn't
 change the payload you pass it. Each step is a function of this module too, like
-[`migrate_3_to_4`][osrlib.persistence.migrate_3_to_4], and its entry says what the step changes.
+[`migrate_4_to_5`][osrlib.persistence.migrate_4_to_5], and its entry says what the step changes.
 [`load_game`][osrlib.persistence.load_game] runs the steps for you, from the version the
 document was stamped with up to [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION], so a
 save from an older release loads without any code from you.

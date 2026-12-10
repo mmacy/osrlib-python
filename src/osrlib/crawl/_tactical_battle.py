@@ -649,7 +649,7 @@ def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Eve
     tactical = session.mode is SessionMode.TACTICAL
     grid = _grid(session)
     if not tactical and session.ruleset.combat_mode != "tactical":
-        return [Rejection(code="tactical.field.range_track")], []
+        return [Rejection(code="tactical.field.abstract")], []
     if tactical and (grid is None or grid.round is not None or session.battle.round > 0):
         return [Rejection(code="tactical.field.round_declared")], []
     party_anchor, monster_anchor = tuple(command.party_anchor), tuple(command.monster_anchor)

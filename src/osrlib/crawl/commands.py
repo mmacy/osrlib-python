@@ -5324,7 +5324,7 @@ class SetBattlefield(Command):
 
     Rejections:
         - `session.command.wrong_mode` - no encounter or tactical battle is open.
-        - `tactical.field.range_track` - in `encounter`, the ruleset's `combat_mode` isn't `"tactical"`.
+        - `tactical.field.abstract` - in `encounter`, the ruleset's `combat_mode` isn't `"tactical"`.
         - `tactical.field.round_declared` - in `tactical`, a round has been declared, or the monsters had a free
           round.
         - `tactical.field.bad_anchor` - an anchor is off the battlefield or on a blocked square. The `anchor` param
