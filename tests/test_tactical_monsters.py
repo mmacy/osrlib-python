@@ -1926,6 +1926,21 @@ class TestTheViewAfterAReload:
         assert view.encounter.tactical.delayed == (acting[0],)
         assert load_game(json.loads(json.dumps(save_game(session)))).view(Visibility.PLAYER) == view
 
+    @pytest.mark.parametrize(
+        ("seen", "problem"),
+        [
+            (["npc-0001", "npc-0001"], "names an NPC adventurer twice"),
+            (["npc-0002"], "who declared no spell"),
+        ],
+        ids=["twice", "no_cast"],
+    )
+    def test_a_save_with_a_bad_npc_casts_seen_is_refused(self, seen, problem):
+        session = declared_round()
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["battle"]["grid"]["round"]["npc_casts_seen"] = seen
+        with pytest.raises(ContentValidationError, match=problem):
+            load_game(document)
+
     def test_the_partys_free_round_shows_while_it_is_open(self):
         session = npc_session()
         session.battle.monsters_hold_rounds = 1

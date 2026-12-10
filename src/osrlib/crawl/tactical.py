@@ -1900,7 +1900,9 @@ class TacticalMoveOption(_Model):
     ends_move: bool
     """Whether a move that reaches the square is forced to end there, so no planned path goes on past it: a square
     next to an able enemy the party sees, as the SRD's melee movement rule ends the move, or one in a *web* the party
-    sees, which catches whoever walks into it. Every square in `moves` is one the member may stop on either way."""
+    sees, which catches whoever walks into it. Every square in `moves` is one the member may stop on either way. A
+    further move from such a square is a move in melee, which only a member who declared a fighting withdrawal or a
+    retreat can make, so one of them may still be offered moves from it."""
     hazards: tuple[Literal["web", "burning_oil_pool"], ...] = ()
     """The kinds of the effects the party sees in the cells the planned path enters, in the order the walker meets
     them: a `web` entangles the walker, and a `burning_oil_pool` burns them for 1d8. The plan takes a path that meets
@@ -1989,8 +1991,8 @@ class TacticalBodyAttackOption(_Model):
     target_id: str
     """The id of the fallen monster or NPC adventurer whose body the blow strikes."""
     weapon_id: str | None
-    """The weapon the blow uses, a template id or a magic item's instance id, or `None` for a member who fights with
-    no weapon."""
+    """The weapon the blow or the shot uses, a template id or a magic item's instance id, or `None` for a member who
+    fights with no weapon."""
     ammunition_id: str | None = None
     """For a shot from a weapon that fires ammunition, the stack it fires, as in
     [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id]. `None` for any
@@ -2061,7 +2063,8 @@ class TacticalTurnPreview(_Model):
     the member wields."""
     body_attacks: tuple[TacticalBodyAttackOption, ...] = ()
     """The blows and shots the member can make at the bodies of fallen creatures on squares the party sees, for each
-    body in the order of the battle's positions and each weapon the member wields."""
+    body in the order of the battle's positions and each weapon the member wields. A weapon that fires ammunition is
+    listed once for each stack it can fire, by the stack's `ammunition_id`."""
     can_hide: bool = False
     """Whether the member can hide in shadows now."""
     doors: tuple[TacticalDoorOption, ...] = ()

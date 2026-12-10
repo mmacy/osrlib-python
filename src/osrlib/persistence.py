@@ -517,7 +517,8 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
     turn is still to come and whose spell wasn't disrupted has to hold the memorized copy or carry the scroll, and the
     others spent theirs. Each id in `disrupted` names a member who declared a spell from memory or an NPC adventurer
     who declared a spell (see `_npc_cast_problems`), each id in `averting` names a member who declared `avert_eyes`
-    and has the `averted_eyes` condition, the monsters' free round holds no declarations, and the round has a phase
+    and has the `averted_eyes` condition, each id in `npc_casts_seen` names, once, an NPC adventurer in `npc_casts`,
+    the monsters' free round holds no declarations, and the round has a phase
     only under the ruleset's `tactical_side_turns` of `"phases"` with side initiative.
     """
     from osrlib.crawl import _tactical_magic
@@ -550,6 +551,8 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
             problems.append(f"battle grid round has {member_id!r} averting, who declared no avert_eyes")
         elif not has_condition(member, Condition.AVERTED_EYES):
             problems.append(f"battle grid round has {member_id!r} averting, who has no averted_eyes condition")
+    if len(set(round_.npc_casts_seen)) != len(round_.npc_casts_seen):
+        problems.append("battle grid round npc_casts_seen names an NPC adventurer twice")
     for npc_id in round_.npc_casts_seen:
         if npc_id not in round_.npc_casts:
             problems.append(f"battle grid round npc_casts_seen names {npc_id!r}, who declared no spell")
