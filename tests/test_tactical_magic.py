@@ -1453,6 +1453,41 @@ class TestMonstersAndCells:
         burns = [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == goblin]
         assert burns
 
+    def fleeing(self, effect_kind: str, cell_square):
+        """A goblin of a fleeing group on (25, 0), running east for the corridor's end, past a cell with an effect."""
+        session = corridor_session("goblin")
+        goblin = monster_ids(session)[0]
+        toughen(session.combatant(goblin), 50)
+        stand(session, goblin, (25, 0))
+        session.encounter.groups[0].fleeing = True
+        enchant(
+            session,
+            _cell_ref(session, session.battle.grid.field.cell_of(cell_square)),
+            EffectDefinition(kind=effect_kind),
+        )
+        session.battle.monsters_hold_rounds = 0
+        events = []
+        for _ in range(8):
+            if session.mode is not SessionMode.TACTICAL or session.battle.grid.round is None and events:
+                break
+            if session.battle.grid.round is None:
+                events.extend(open_round(session))
+            else:
+                result = session.execute(EndTacticalTurn())
+                assert result.accepted, result.rejections
+                events.extend(result.events)
+        return session, goblin, events
+
+    def test_a_fleeing_monster_that_runs_into_a_webbed_cell_stops_and_is_caught(self):
+        session, goblin, _ = self.fleeing("web", (28, 0))
+        assert session.ledger.active_on(goblin, "web")
+        assert where(session, goblin) == (28, 0)
+
+    def test_a_fleeing_monster_that_runs_through_burning_oil_takes_its_damage(self):
+        session, goblin, events = self.fleeing("burning_oil_pool", (28, 0))
+        burns = [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == goblin]
+        assert burns
+
 
 class TestSummonedAndRemoved:
     def test_a_conjured_elemental_waits_off_the_field_and_enters_when_a_round_opens(self):

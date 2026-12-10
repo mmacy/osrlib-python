@@ -621,11 +621,11 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     if declared is not None and member_id not in round_.disengaging:
         record, _ = _holding(session, grid, member_id, _present(session, grid))
         round_.disengaging = {**round_.disengaging, member_id: record}
-    walked, blocked = _walk(session, grid, member_id, _squares(command.path))
-    caught = _tactical_magic._web_stop(session, grid, walked)
-    if len(caught) < len(walked):
-        walked, blocked = caught, None
-    leaving = command.exit is not None and blocked is None and len(caught) == len(_squares(command.path))
+    # A web stops the walk on its first square, and `_walk` then backs a walk cut short off an ally's square.
+    path = _squares(command.path)
+    caught = _tactical_magic._web_stop(session, grid, path)
+    walked, blocked = _walk(session, grid, member_id, caught)
+    leaving = command.exit is not None and blocked is None and len(caught) == len(path)
     spent = _spend(grid, member_id, _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0))
     if len(walked) > 1:
         facing = _relocate(grid, member_id, walked)

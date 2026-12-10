@@ -655,8 +655,9 @@ def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], b
     """Move a fleeing monster toward its exit and across it when its budget allows.
 
     A monster whose way out is through a door it can open walks to the door and opens it as its action when it gets
-    there, and goes on in its next turn (see `_tactical_doors._monster_flight`). Returns the events and whether it
-    ran: `False` when it has no exit to reach and stands its ground.
+    there, and goes on in its next turn (see `_tactical_doors._monster_flight`). A *web* stops the run on the first
+    square of its cell, and the cells the run enters burn or entangle the monster, as on a monster's other walks.
+    Returns the events and whether it ran: `False` when it has no exit to reach and stands its ground.
     """
     way = _tactical_doors._monster_flight(session, grid, monster_id)
     if way is None:
@@ -670,8 +671,11 @@ def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], b
         if spent > budget:
             break
         walked.append(square)
-    walked, blocked = _walk(session, grid, monster_id, walked)
+    from osrlib.crawl import _tactical_magic
+
+    walked, blocked = _walk(session, grid, monster_id, _tactical_magic._web_stop(session, grid, walked))
     events = _moved(session, grid, monster_id, walked, blocked)
+    events.extend(_cell_effects(session, grid, monster_id, walked))
     if door is not None:
         if blocked is None and walked[-1] == path[-1]:
             events.extend(_tactical_doors._monster_opens(session, grid, monster_id, door))
@@ -683,6 +687,14 @@ def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], b
         if group is not None:
             events.extend(_gone(session, grid, group))
     return events, True
+
+
+def _cell_effects(session, grid: TacticalBattle, monster_id: str, walked: list[Square]) -> list[Event]:
+    """The burns and entanglements of the cells a monster's walk entered, the referee's alone when nobody sees it."""
+    from osrlib.crawl import _tactical_magic
+
+    entered = _tactical_magic._entered(session, grid, monster_id, walked)
+    return _tactical_magic._withhold(entered, _tactical_magic._unseen_now(session, grid))
 
 
 def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square], blocked: Square | None) -> list[Event]:
@@ -788,13 +800,9 @@ def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[
     if path is not None:
         from osrlib.crawl import _tactical_magic
 
-        walked, blocked = _walk(session, grid, monster_id, path)
-        caught = _tactical_magic._web_stop(session, grid, walked)
-        if len(caught) < len(walked):
-            walked, blocked = caught, None
+        walked, blocked = _walk(session, grid, monster_id, _tactical_magic._web_stop(session, grid, path))
         events = _moved(session, grid, monster_id, walked, blocked)
-        entered = _tactical_magic._entered(session, grid, monster_id, walked)
-        events.extend(_tactical_magic._withhold(entered, _tactical_magic._unseen_now(session, grid)))
+        events.extend(_cell_effects(session, grid, monster_id, walked))
         arrived = blocked is None and walked[-1] == path[-1]
     if door is not None and arrived and not _melee_targets(session, grid, monster):
         events.extend(_tactical_doors._monster_opens(session, grid, monster_id, door))
