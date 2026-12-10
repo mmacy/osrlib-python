@@ -16,7 +16,7 @@ from osrlib.core import tactical as kernel
 from osrlib.core.combat import TargetingMode, burning_oil_pool_definition
 from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import SavingThrowRolledEvent, SpellCastEvent, TargetsSelectedEvent, Visibility
-from osrlib.core.items import MagicItemCategory, magic_item_template
+from osrlib.core.items import MagicItemCategory, MagicItemInstance, magic_item_template
 from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl._tactical_actions import _moved
 from osrlib.crawl._tactical_battle import _present, _seen_monsters, _seen_squares, _sides, _visible_enemies
@@ -50,6 +50,7 @@ from test_tactical_battle import (
     MAGIC_USER,
     PHASES,
     THIEF,
+    afflict,
     monster_ids,
     put,
     where,
@@ -101,6 +102,7 @@ def check_agreement(session, data) -> None:
             for weapon_id in option.weapons:
                 declaration = TacticalDeclaration(character_id=option.character_id, weapon_id=weapon_id)
                 assert accepted(session, DeclareTacticalRound(declarations=(declaration,)))
+        check_gaze_defenses(session)
         return
     seen_squares = _seen_squares(session, grid)
     seen_monsters = _seen_monsters(session, grid)
@@ -137,11 +139,62 @@ def check_agreement(session, data) -> None:
         for monster_id in sorted(seen_monsters & set(_present(session, grid))):
             if not any(target == monster_id for target, _ in offered):
                 assert not accepted(session, act(member_id, "attack", targets=(monster_id,)))
+        check_body_attacks(session, member_id, data)
         assert accepted(session, act(member_id, "hide")) is preview.can_hide
         doors = {(option.door_side, option.action) for option in preview.doors}
         for side in Direction:
             for kind in ("open_door", "close_door"):
                 assert accepted(session, act(member_id, kind, door_side=side)) is ((side.value, kind) in doors)
+
+
+def check_gaze_defenses(session) -> None:
+    """Each guard against a gaze the declaration preview offers is accepted, and each it leaves out is refused.
+
+    A member the preview leaves out, such as one who can't act, is offered no guard, so both are refused for them.
+    """
+    offered = {option.character_id: option.gaze_defenses for option in preview_tactical_declaration(session).members}
+    for member in session.party.members:
+        for defense in ("avert_eyes", "mirror"):
+            declaration = TacticalDeclaration(character_id=member.id, gaze_defense=defense)
+            expected = defense in offered.get(member.id, ())
+            assert accepted(session, DeclareTacticalRound(declarations=(declaration,))) is expected, declaration
+
+
+def check_body_attacks(session, member_id: str, data) -> None:
+    """Every blow at a body the turn preview offers is accepted, and a sample of the blows it leaves out is refused.
+
+    A body on a square no member sees is never offered, and a blow at it is refused.
+    """
+    from osrlib.crawl import _tactical_monsters
+
+    grid = session.battle.grid
+    preview = preview_tactical_turn(session, member_id)
+    seen_bodies = _tactical_monsters._seen_bodies(session, grid)
+    viewed = {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
+    assert set(seen_bodies) == viewed
+    assert {option.target_id for option in preview.body_attacks} <= set(seen_bodies)
+    for option in preview.body_attacks:
+        command = act(member_id, "attack", targets=(option.target_id,), weapon_id=option.weapon_id)
+        assert accepted(session, command), option
+    offered = {(option.target_id, option.weapon_id) for option in preview.body_attacks}
+    member = session.member(member_id)
+    weapons = [None, "torch"] + [
+        instance.instance_id if isinstance(instance, MagicItemInstance) else instance.template.id
+        for instance in member.inventory.wielded
+    ]
+    left_out = [
+        (body_id, weapon_id)
+        for body_id in _tactical_monsters._bodies(session, grid)
+        for weapon_id in weapons
+        if (body_id, weapon_id) not in offered
+        # A blow that names no weapon strikes with the one the member would choose, which may be offered.
+        and not (weapon_id is None and any(target == body_id for target, _ in offered))
+    ]
+    for body_id, weapon_id in (
+        data.draw(st.lists(st.sampled_from(left_out), max_size=2, unique=True)) if left_out else ()
+    ):
+        command = act(member_id, "attack", targets=(body_id,), weapon_id=weapon_id)
+        assert not accepted(session, command), (body_id, weapon_id)
 
 
 def check_unoffered_move(session, member_id: str, preview, data) -> None:
@@ -727,7 +780,7 @@ def check_magic(session, member_id: str, data) -> None:
 def magic_battle(data):
     """A tactical battle with full spell memories, magic items, and the combatants on drawn squares."""
     ruleset = data.draw(st.sampled_from(ALL_RULESETS))
-    template = data.draw(st.sampled_from(["goblin", "skeleton"]))
+    template = data.draw(st.sampled_from(["goblin", "skeleton", "basilisk", "troll"]))
     count = data.draw(st.integers(1, 3))
     field = data.draw(st.sampled_from([MAGIC_ROOM, WALLED]))
     session = magic_session(ruleset, template=template, count=count, field=field, seed=data.draw(st.integers(0, 99)))
@@ -773,6 +826,30 @@ def magic_battle(data):
             *monster.conditions,
             ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
         )
+    if data.draw(st.booleans()):
+        assert session.execute(GrantItem(character_id=data.draw(st.sampled_from(MEMBERS)), item_id="mirror")).accepted
+    # Some of the monsters fall, and their bodies lie where they stood, seen or not. One stays up, so the battle runs.
+    for index, monster_id in enumerate(monster_ids(session)[1:]):
+        if data.draw(st.booleans()):
+            body = session.combatant(monster_id)
+            body.current_hp = 0
+            body.conditions = (
+                *body.conditions,
+                ActiveCondition(condition=Condition.DEAD, effect_id=f"effect-92{index:02}"),
+            )
+            if data.draw(st.booleans()):
+                # The body lies next to a member, where a blow can reach it.
+                taken = {where.square for where in session.battle.grid.positions.values()}
+                beside = data.draw(st.sampled_from([m for m in MEMBERS if m in session.battle.grid.positions]))
+                bx, by = session.battle.grid.positions[beside].square
+                free = [
+                    (bx + dx, by + dy)
+                    for dx in (-1, 0, 1)
+                    for dy in (-1, 0, 1)
+                    if (bx + dx, by + dy) in open_squares and (bx + dx, by + dy) not in taken
+                ]
+                if free:
+                    put(session, **{monster_id.replace("-", "_"): data.draw(st.sampled_from(free))})
     return session
 
 
@@ -782,7 +859,6 @@ def check_unoffered_declarations(session, data) -> None:
     A member the preview leaves out, such as one who is asleep, paralysed, dead, or off the field, is offered nothing,
     so each of their declarations is in the sample's pool.
     """
-    from osrlib.core.items import MagicItemInstance
 
     offered = {option.character_id: option for option in preview_tactical_declaration(session).members}
     for member in session.party.members:
@@ -797,6 +873,9 @@ def check_unoffered_declarations(session, data) -> None:
         for item in member.inventory.items:
             if isinstance(item, MagicItemInstance) and (option is None or item.instance_id not in option.scrolls):
                 pool.append({"item_id": item.instance_id})
+        for defense in ("avert_eyes", "mirror"):
+            if option is None or defense not in option.gaze_defenses:
+                pool.append({"gaze_defense": defense})
         for instance in member.inventory.wielded:
             weapon_id = instance.instance_id if isinstance(instance, MagicItemInstance) else instance.template.id
             if option is None or weapon_id not in option.weapons:
@@ -821,6 +900,7 @@ def declare_magic(session, data) -> None:
         choices = [
             *({"spell_id": spell.spell_id, "reversed": spell.reversed} for spell in option.spells),
             *({"item_id": item_id} for item_id in option.scrolls),
+            *({"gaze_defense": defense} for defense in option.gaze_defenses),
         ]
         choice = data.draw(st.sampled_from([None, *choices]))
         if choice is not None:
@@ -841,11 +921,13 @@ def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
             preview_tactical_declaration(session)
             assert frozen(session) == before
             check_unoffered_declarations(session, data)
+            check_gaze_defenses(session)
             declare_magic(session, data)
             continue
         acting = session.view(Visibility.PLAYER).encounter.tactical.acting
         for member_id in acting:
             check_magic(session, member_id, data)
+            check_body_attacks(session, member_id, data)
         assert frozen(session) == before
         if acting and data.draw(st.booleans()):
             member_id = data.draw(st.sampled_from(acting))
@@ -1291,3 +1373,63 @@ class TestThePlayersCopyOfAMonstersCost:
         (moved,) = _moved(session, session.battle.grid, goblin, [(7, 0), (8, 0), (9, 0)], None)
         assert moved.visibility is Visibility.REFEREE
         assert player_copy(moved) is None
+
+
+class TestTheMonsterPreviews:
+    """The previews offer the guards against a gaze and the blows at a fallen creature's body."""
+
+    def test_avert_eyes_is_offered_with_no_gazer_on_the_field_and_a_mirror_only_to_its_carrier(self):
+        # The goblins have no gaze, and the guards are offered all the same, so the list tells nothing of gazers.
+        session = magic_session()
+        assert session.execute(GrantItem(character_id=THIEF, item_id="mirror")).accepted
+        options = {
+            option.character_id: option.gaze_defenses for option in preview_tactical_declaration(session).members
+        }
+        assert options[THIEF] == ("avert_eyes", "mirror")
+        assert options[FIGHTER] == ("avert_eyes",)
+
+    def test_a_member_who_cannot_act_is_offered_no_guard(self):
+        session = magic_session()
+        enchant(session, FIGHTER, EffectDefinition(kind="sleep", condition=Condition.ASLEEP))
+        members = {option.character_id for option in preview_tactical_declaration(session).members}
+        assert FIGHTER not in members
+        declaration = TacticalDeclaration(character_id=FIGHTER, gaze_defense="avert_eyes")
+        assert not accepted(session, DeclareTacticalRound(declarations=(declaration,)))
+
+    def test_a_body_next_to_the_member_is_offered_with_each_weapon(self):
+        from test_tactical_monsters import fell, troll_session
+
+        session = troll_session()
+        near, far = monster_ids(session)
+        fell(session, near)
+        session.battle.monsters_hold_rounds = 1
+        open_round(session)
+        until_acting(session, FIGHTER)
+        preview = preview_tactical_turn(session, FIGHTER)
+        assert [(option.target_id, option.weapon_id) for option in preview.body_attacks] == [
+            (near, "sword"),
+            (near, "torch"),
+        ]
+        assert near not in {option.target_id for option in preview.attacks}
+        for option in preview.body_attacks:
+            command = act(FIGHTER, "attack", targets=(near,), weapon_id=option.weapon_id)
+            assert accepted(session, command)
+
+    def test_a_body_out_of_reach_or_out_of_sight_is_not_offered(self):
+        walled = kernel.Battlefield(
+            width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4))
+        )
+        session = magic_session(PHASES, template="troll", count=2, field=walled, hold=True)
+        near, far = monster_ids(session)
+        stand(session, near, (5, 0))
+        stand(session, far, (11, 0))
+        put(session, fighter=(4, 0), thief=(2, 3))
+        afflict(session.combatant(near), Condition.DEAD)
+        afflict(session.combatant(far), Condition.DEAD)
+        put(session, magic_user=(10, 0))
+        # The far body lies next to the magic-user, beyond the wall that keeps the light of the torch from it.
+        assert {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies} == {near}
+        open_round(session)
+        assert {option.target_id for option in preview_tactical_turn(session, FIGHTER).body_attacks} == {near}
+        assert preview_tactical_turn(session, THIEF).body_attacks == ()
+        assert preview_tactical_turn(session, MAGIC_USER).body_attacks == ()

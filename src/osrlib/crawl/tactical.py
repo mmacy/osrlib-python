@@ -101,6 +101,7 @@ __all__ = [
     "TacticalAimRule",
     "TacticalAreaPreview",
     "TacticalAttackOption",
+    "TacticalBodyAttackOption",
     "TacticalBattle",
     "TacticalDeclarationOption",
     "TacticalDeclarationPreview",
@@ -1953,6 +1954,39 @@ class TacticalAttackOption(_Model):
     when the member can't back-stab the target."""
 
 
+class TacticalBodyAttackOption(_Model):
+    """A blow a member can strike this turn at a fallen creature's body.
+
+    You get these from [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks].
+    A body lies on a square next to the member that the party sees, as
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists it. The blow makes no attack roll, so it has
+    no range band and no back-stab, and it's always a blow in melee, such as a burning torch put to a fallen troll.
+    Send it as a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to
+    `(target_id,)`, and `weapon_id`. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction
+        from osrlib.crawl.tactical import TacticalBodyAttackOption
+
+        option = TacticalBodyAttackOption(target_id="monster-0001", weapon_id="torch")
+        action = TacticalAction(
+            character_id="character-0001", action="attack", targets=(option.target_id,), weapon_id=option.weapon_id
+        )
+        print(action.targets, action.weapon_id)
+        # ('monster-0001',) torch
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    target_id: str
+    """The id of the fallen monster or NPC adventurer whose body the blow strikes."""
+    weapon_id: str | None
+    """The weapon the blow uses, a template id or a magic item's instance id, or `None` for a member who fights with
+    no weapon."""
+
+
 class TacticalDoorOption(_Model):
     """A door a member can open or close this turn.
 
@@ -2013,6 +2047,9 @@ class TacticalTurnPreview(_Model):
     attacks: tuple[TacticalAttackOption, ...] = ()
     """The attacks the member can make, for each monster the party sees, in the encounter's order, and each weapon
     the member wields."""
+    body_attacks: tuple[TacticalBodyAttackOption, ...] = ()
+    """The blows the member can strike at the bodies of fallen creatures on squares next to them that the party sees,
+    for each body in the order of the battle's positions and each weapon the member wields."""
     can_hide: bool = False
     """Whether the member can hide in shadows now."""
     doors: tuple[TacticalDoorOption, ...] = ()
@@ -2250,6 +2287,11 @@ class TacticalDeclarationOption(_Model):
     """The instance ids of the spell scrolls the member may declare to read, in
     [`TacticalDeclaration.item_id`][osrlib.crawl.commands.TacticalDeclaration.item_id], in the order they carry
     them."""
+    gaze_defenses: tuple[Literal["avert_eyes", "mirror"], ...] = ()
+    """The guards against a petrifying gaze the member may declare in
+    [`TacticalDeclaration.gaze_defense`][osrlib.crawl.commands.TacticalDeclaration.gaze_defense]: `avert_eyes`
+    always, and `mirror` when they carry a mirror. They're offered whether or not a gazer is on the field, as the
+    declaration accepts them, so the list never tells the players that a gazer is near."""
 
 
 class TacticalDeclarationPreview(_Model):
