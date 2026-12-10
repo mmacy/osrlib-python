@@ -2,7 +2,7 @@
 
 import json
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from crawl_fixtures import (
@@ -968,6 +968,8 @@ def test_weights_match_the_closed_form_with_valuables_and_magic_items_aboard(
     seed=st.integers(min_value=0, max_value=2**32),
     ops=st.lists(st.tuples(st.sampled_from(["grant", "drop"]), st.integers(min_value=0, max_value=300)), max_size=8),
 )
+# The falsifying example from issue 718: six grants that, all on one member, passed the 1,600-coin maximum load.
+@example(seed=0, ops=[("grant", 1), ("grant", 300), ("grant", 300), ("grant", 300), ("grant", 300), ("grant", 300)])
 def test_the_valuation_delta_never_awards_negative(seed, ops):
     """Whatever gets granted and abandoned, the award clamps at zero and XP never falls."""
     from osrlib.crawl.commands import DropItems, GrantCoins, TravelToTown
@@ -978,9 +980,15 @@ def test_the_valuation_delta_never_awards_negative(seed, ops):
     session.execute(GrantCoins(character_id=member.id, coins=Coins(gp=100)))
     session.execute(EnterDungeon(dungeon_id="delve"))
     before = [m.xp for m in session.party.members]
+    # Grants go to the party in turn, so no one carries enough to be overloaded (the most coins any member holds
+    # here is far under the 1,600-coin maximum load) and `TravelToTown` stays acceptable. Drops come out of the
+    # first member's purse, the one with the pre-departure gold, so the party still ends below its snapshot.
+    grants = 0
     for op, amount in ops:
         if op == "grant":
-            session.execute(GrantCoins(character_id=member.id, coins=Coins(gp=amount)))
+            recipient = session.party.members[grants % len(session.party.members)]
+            grants += 1
+            session.execute(GrantCoins(character_id=recipient.id, coins=Coins(gp=amount)))
         else:
             session.execute(DropItems(character_id=member.id, item_ids=(), coins=Coins(gp=amount)))
     result = session.execute(TravelToTown())
