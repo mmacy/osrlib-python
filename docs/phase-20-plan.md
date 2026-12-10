@@ -40,7 +40,7 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 | There are no attacks of opportunity and no guarding. | Combat | The SRD has neither. The "In Melee" movement rule above is what keeps a front line in place. |
 | Monsters are placed at the rolled encounter distance. | Encounters | "Dungeon: 2d6 × 10 feet." |
 | A group that fails morale runs for the nearest exit. | Morale (Optional Rule) | "Higher than morale score: The monster will surrender or attempt to flee." |
-| A fleeing monster opens plain and stuck doors as it moves. | Dungeon Adventuring | "Monsters that live in the dungeon can usually open doors (even stuck doors), unless they are blocked, magically closed, or wedged shut with spikes." |
+| A monster opens doors, stuck ones included, unless they are wedged or held by magic it can't pass. | Dungeon Adventuring | "Monsters that live in the dungeon can usually open doors (even stuck doors), unless they are blocked, magically closed, or wedged shut with spikes." |
 | *Sleep* takes the aimed group's creatures in range and sight. | Sleep | "Range: 240’". The page gives a Hit Dice budget and no area, so which creatures it can reach is osrlib's ruling. |
 | *Confusion* and *haste* fill their count nearest the centre first, with ties in spawn order. | Confusion, Haste | "3d6 creatures within a 30’ radius area" and "Up to 24 creatures in a 30’ radius area". The order of filling is osrlib's ruling. |
 | An area spell's centre is any square in range and sight. | Fire Ball | "Flame streaks towards a point within range and detonates in a 20’ radius sphere." |
@@ -73,9 +73,10 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 
 - A square is 5 feet on a side, so a 10-foot cell is two by two squares.
 - Walls are thin edges between squares, as in the dungeon model, and a door is an edge too. A square can also be blocked.
-- **The derived field.** The session floods from the party's cell through open edges and open doors. It takes whole rooms and cuts only at corridors and doors, and it stops at a cell cap large enough to include the encounter distance. An edge where the flood was cut is an *exit*, a way off the field. A closed door on the boundary is a *door exit*.
+- **The derived field.** The session floods from the party's cell through open edges and open doors. It takes a keyed room whole, follows a corridor for the encounter distance plus 30 feet, and spans at most 64 cells each way. An edge where the flood stopped at open floor or an open door is an *exit*, a way off the field. A closed door on the boundary is a *door exit*, a wall until it opens. A secret door the party hasn't found is a wall.
+- **The numbering.** The squares of a derived field are numbered on the dungeon level, two to a cell, so cell `(x, y)` holds the squares from `(2x, 2y)` to `(2x + 1, 2y + 1)`. A front end draws the battle over its map without an offset, and no square's numbers tell the players how far the field runs into ground they haven't seen.
 - **The explicit field.** A referee command hands the open encounter a `Battlefield`, which replaces derivation for that fight. An authored battlefield on `KeyedEncounter` is deferred (see "Left out").
-- **Placement takes no draws.** The party forms ranks in marching order from an anchor in its cell, back from the monsters and never ahead of its front rank, as many abreast as `Party.columns` allows, facing the monsters. The monsters fill squares by walking cost from an anchor at the rolled encounter distance in the party's sight. Each side keeps to the squares nearer its own anchor by walking cost, so nobody starts across a wall from their side. For a keyed encounter the session limits the monsters to the area's squares.
+- **Placement takes no draws.** The party forms ranks in marching order from an anchor in its cell, back from the monsters and never ahead of its front rank, as many abreast as `Party.columns` and the space allow, facing the monsters. The monsters fill squares by walking cost from an anchor at the rolled encounter distance in the party's sight. Each side keeps to the squares nearer its own anchor by walking cost, so nobody starts across a wall from their side. For a keyed encounter the session limits the monsters to the area's squares. A combatant that finds no room waits off the field and enters when a later round opens, and so does a group that joins the battle later.
 
 ## The round
 
@@ -84,7 +85,7 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 3. Under side initiative, each side acts as a block, and `Ruleset.tactical_side_turns` chooses how the block is ordered. The maintainer chose this on 2026-12-09.
     - `"phases"` (the default) follows the SRD's order. The player sends commands for any member, and the side's phase only moves forward, through movement, missiles, spells, and melee. So no member moves after another member has attacked, and a command that would move the phase back is refused at no cost.
     - `"combatants"` gives each member a whole turn, movement and then one action, before the next member starts, in the order the player chooses. Side initiative decides only which side goes first.
-4. Under individual initiative, every member and every monster is a participant and takes a whole turn in the rolled order, under either value of `tactical_side_turns`. `EndTacticalTurn(delay=True)` moves the actor to the end of the round's order.
+4. Under individual initiative, every member and every monster is a participant and takes a whole turn in the rolled order, under either value of `tactical_side_turns`. `EndTacticalTurn(delay=True)` moves the actor to the end of the round's order, once a round and before the actor has moved or acted.
 5. Slow weapons and fixed first or last places keep their meaning. A slow actor's whole turn comes last, and a monster group with a fixed place takes its turns first or last as it does today.
 6. Monster turns run inside the player's commands. When a command ends the party's part of the order, the session runs the monsters' turns that follow through a private tactical policy, which draws its choices only from the monster-action stream, until a party member's turn comes up or the round ends. The round ends with the existing end-of-round helper.
 
@@ -105,7 +106,9 @@ The commands are these:
 - A combatant next to an able enemy is in melee. It moves only by a declared fighting withdrawal, at half rate and never nearer an enemy it started next to, or a declared retreat, at full rate with no action, which gives attackers the existing +2 and lets them ignore its shield that round.
 - A mover who steps next to an enemy stops there.
 - There are no attacks of opportunity and no guarding, because the SRD has neither. The SRD's melee movement rule keeps the front line in place.
-- A combatant next to a closed door can open it as its action, and the refusals come in the order `OpenDoor` uses. A fleeing monster opens plain and stuck doors as it moves.
+- A member on a square that touches a door opens or closes it as the turn's action, on a field built from the map, with the refusals in the order `OpenDoor` and `CloseDoor` use. The member at the door turns its key and passes its *wizard lock*, and nobody forces a stuck door in a battle. Opening a door springs its open-trigger room traps that hit one creature, on the member who opened it.
+- A monster opens a door by the test the chase applies to a pursuer, as its action, planning its path as if every door it can open stood open. A fleeing monster counts a door exit it can open as an exit.
+- The battlefield follows the dungeon's door states after every command, so a door a referee or a spell opens or shuts changes the field.
 
 ## Facing and the back-stab
 
@@ -119,7 +122,7 @@ The commands are these:
 
 - Single-target and up-to-N spells check range and line of sight between squares.
 - Areas map to squares by geometry. `Ruleset.aoe_friendly_fire` keeps its meaning: with it on, an area covers every creature on its squares that the spell's page scope names, friends included, and with it off, an area aimed at the other side never catches a creature of the caster's side.
-- A declared caster doesn't move, and loses the spell when hit by an attack or failing a saving throw before the cast.
+- A declared caster doesn't move and takes no other action. A caster who takes no action keeps the spell. A declared caster loses the spell the moment an attack hits them or they fail a saving throw before the cast.
 - *Sleep* takes the aimed group's creatures that are in range and in sight, weakest first within its Hit Dice budget.
 - *Confusion* and *haste* fill their count with the creatures nearest the centre first, with ties in spawn order.
 - A cone or a line can be aimed at any square.
@@ -129,7 +132,7 @@ The commands are these:
 - *Bless* reads "not in melee" as "not next to an enemy".
 - An area anchored on its caster is centred on the caster's square.
 - *Lightning bolt* doesn't bounce, as today.
-- An effect anchored to a 10-foot cell, such as a *web*, covers that cell's four squares.
+- An effect anchored to a 10-foot cell, such as a *web*, covers that cell's four squares. A *web* or a burning-oil pool stays on its cell, and catches or burns a member or a monster who steps into the cell, and a *web* stops the walker on its first square.
 
 ## Ending
 
@@ -140,8 +143,9 @@ The commands are these:
 
 ## Views and previews
 
-- `EncounterView.tactical` shows the field squares the party has seen, each visible combatant's square and facing, whose turn it is, the movement budget left, and each actor's legality, drawn from the same checks the commands run. It is `None` in a range-track battle.
-- A pure preview function in `osrlib.crawl.tactical` returns the squares an actor can reach with their costs, and the targets that an attack or a spell can reach from a square. It reads the session and changes nothing.
+- `EncounterView.tactical` shows the field squares the party has seen, with the walls, exits, doors, and effects that touch them, each visible combatant's square and facing, whose turn it is, the phase, and the movement budget left. It is `None` in a range-track battle.
+- Three pure preview functions in `osrlib.crawl.tactical` give the choices the session accepts, from the checks the commands run: `preview_tactical_declaration` for the declarations, `preview_tactical_turn` for a member's moves with their costs and paths, exits, attacks, doors, and magic, and `preview_tactical_area` for the squares and creatures of an aimed area. Each reads the session and changes nothing.
+- `GameSession.preview` returns the rejections any command would get, by running it on a copy of the session.
 - No player view shows a combatant the party can't see, a square the party hasn't seen, or a monster's hit points.
 
 ## Persistence
@@ -169,8 +173,8 @@ The tactical battle calls the range-track battle's existing rules helpers for bl
 | Guarding | The SRD has no guard action. |
 | Attacks of opportunity | The SRD has none, and its melee movement rule already keeps a front line in place. |
 | Player-side automatic combat | It is a front-end convenience that needs the public policy protocol first. |
-| Forcing a door in battle | Forcing adds a STR roll and a failure case to the door action, and the phase opens only doors that open without a roll. |
-| Web and burning oil as square-bound areas | They are location-bound effects on cells today, and moving them to squares changes the effects engine. |
+| Forcing a door or picking a lock in battle | Forcing adds a STR roll and a failure case to the door action, and the phase opens only doors that open without a roll. |
+| Web and burning oil as square-bound areas | They stay location-bound effects on cells, and moving them to squares changes the effects engine. The grid reads a cell's effect for each square in it. |
 | *Lightning bolt*'s bounce | osrlib doesn't bounce the bolt on the range track either, and the grid keeps that reading. |
 | Wilderness battlefields | osrlib has no wilderness adventuring yet. |
 
@@ -190,7 +194,7 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-20-magic` | Cast, turn undead, use and give an item, and wake, with shape placement and line-of-sight targeting. | Next |
 | `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, and shaken splits. | Next |
 | `phase-20-doors` | The open-door action, door exits, monsters opening doors, and the pursuit's door check for open edges. | Next |
-| `phase-20-preview` | The preview function and the complete tactical view. | Next |
+| `phase-20-preview` | The three preview functions, `GameSession.preview`, and the complete tactical view. | Next |
 | `phase-20-docs` | A guide page, the register sweep, and edits to the guides and front-end pages that describe battles. | Last |
 
 ## Verification
