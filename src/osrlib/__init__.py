@@ -37,6 +37,7 @@ Kernel modules never import from `osrlib.crawl`, so you can use them without it.
 | [`osrlib.core.npc`][] | Generate a party of non-player characters (NPCs). |
 | [`osrlib.core.creature`][] | The attributes rules functions read, so they accept a character or a monster. |
 | [`osrlib.core.combat`][] | Roll initiative, attacks, damage, saving throws, and morale. |
+| [`osrlib.core.tactical`][] | Measure moves, range, sight, and areas of effect on a battle map of 5-foot squares. |
 | [`osrlib.core.effects`][] | Run a timed effect, like a *sleep* spell, against the clock and end it on time. |
 | [`osrlib.core.treasure`][] | Roll treasure from a treasure type: coins, gems, jewellery, and magic items. |
 | [`osrlib.core.dungeon_design`][] | Read the dungeon setting table and the example room traps that stocking uses. |
