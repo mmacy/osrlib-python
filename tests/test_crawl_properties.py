@@ -759,6 +759,8 @@ TACTICAL_VIEW_KEYS = {
     "round_open",
     "acting",
     "movement_left",
+    "casting",
+    "disrupted",
 }
 
 

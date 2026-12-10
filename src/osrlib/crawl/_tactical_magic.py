@@ -14,6 +14,7 @@ strike on the combat stream, and a burning-oil pool's damage on the exploration 
 it.
 """
 
+import math
 from typing import Any
 
 from osrlib.core import tactical as _kernel
@@ -191,22 +192,33 @@ def _helps(mode) -> bool:
     return effect is not None and mode.save is None and effect.kind == "attach_only" and _area_scope(mode) != "enemies"
 
 
-def _aim_rejection(grid: TacticalBattle, user_id: str, square: Square | None, *, point: bool) -> Rejection | None:
+def _aim_rejection(
+    session, grid: TacticalBattle, user_id: str, square: Square | None, *, point: bool
+) -> Rejection | None:
     """Why an area can't be aimed at `square`, or `None` when it can.
 
-    A point an area goes off at, `point`, has to be open and in the user's line of sight. A direction a cone points in
-    can be any square of the field other than the user's own.
+    A point an area goes off at, `point`, has to be a square the user sees. One the party hasn't seen, on a field
+    derived from the map, gets `tactical.aim.out_of_sight` before any other check, whatever lies there, so a sweep of
+    refusals never maps unseen ground. A square the party has seen then gets `tactical.aim.off_field` off the field,
+    `tactical.aim.blocked` on a blocked square, and `tactical.aim.out_of_sight` out of the user's line of sight. A
+    supplied field is the party's to see whole, so its edges and blocked squares answer as seen. A direction a cone
+    points in can be any square other than the user's own, on the field or off it.
     """
+    from osrlib.crawl._tactical_battle import _seen_squares
+
     params: dict[str, int | str | tuple[int | str, ...]] = {"character": user_id}
     if square is None:
         return Rejection(code="tactical.aim.missing", params=params)
     params = {**params, "square": square}
-    battlefield = grid.battlefield
-    if not battlefield.in_bounds(square):
-        return Rejection(code="tactical.aim.off_field", params=params)
     here = _square(grid, user_id)
     if not point:
         return Rejection(code="tactical.aim.no_direction", params=params) if square == here else None
+    battlefield = grid.battlefield
+    known = _seen_squares(session, grid)
+    if known is not None and (not battlefield.in_bounds(square) or square not in known):
+        return Rejection(code="tactical.aim.out_of_sight", params=params)
+    if not battlefield.in_bounds(square):
+        return Rejection(code="tactical.aim.off_field", params=params)
     if square in set(battlefield.blocked):
         return Rejection(code="tactical.aim.blocked", params=params)
     if here is None or not _in_sight(grid, here, square):
@@ -214,13 +226,54 @@ def _aim_rejection(grid: TacticalBattle, user_id: str, square: Square | None, *,
     return None
 
 
-def _toward_rejection(grid: TacticalBattle, user_id: str, origin: Square, toward: Square | None) -> Rejection | None:
-    params: dict[str, int | str | tuple[int | str, ...]] = {"character": user_id}
+def _toward_rejection(user_id: str, origin: Square, toward: Square | None) -> Rejection | None:
+    """`tactical.aim.no_direction` when a line from `origin` has no `toward` square, or it's `origin`, else `None`.
+
+    Any other square gives the line its direction, on the field or off it, with no bounds check.
+    """
     if toward is None or toward == origin:
-        return Rejection(code="tactical.aim.no_direction", params=params)
-    if not grid.battlefield.in_bounds(toward):
-        return Rejection(code="tactical.aim.off_field", params={**params, "square": toward})
+        return Rejection(code="tactical.aim.no_direction", params={"character": user_id})
     return None
+
+
+def _onto_field(grid: TacticalBattle, origin: Square, toward: Square) -> Square:
+    """A square of the field that lies from `origin` in the direction of `toward`, which can be off the field.
+
+    `area_squares` takes only squares of the field, and a line or a cone reads its aim only for the direction, so an
+    aim off the field is moved back along the direction onto it. The farthest square of the field in exactly that
+    direction is used when there is one, and otherwise the square nearest the direction, at the field's edge.
+    """
+    battlefield = grid.battlefield
+    if battlefield.in_bounds(toward):
+        return toward
+    dx, dy = toward[0] - origin[0], toward[1] - origin[1]
+    step = math.gcd(dx, dy)
+    unit = (dx // step, dy // step)
+    best = None
+    k = 1
+    while battlefield.in_bounds((origin[0] + unit[0] * k, origin[1] + unit[1] * k)):
+        best = (origin[0] + unit[0] * k, origin[1] + unit[1] * k)
+        k += 1
+    if best is not None:
+        return best
+    ox, oy = battlefield.origin
+    room = []
+    for delta, low, high, at in (
+        (dx, ox, ox + battlefield.width - 1, origin[0]),
+        (dy, oy, oy + battlefield.height - 1, origin[1]),
+    ):
+        if delta > 0:
+            room.append((high - at) / delta)
+        elif delta < 0:
+            room.append((low - at) / delta)
+    scale = min(room) if room else 0
+    square = (origin[0] + round(dx * scale), origin[1] + round(dy * scale))
+    if square == origin:
+        square = (
+            origin[0] + (0 if abs(dx) < abs(dy) else (1 if dx > 0 else -1)),
+            origin[1] + (0 if abs(dy) < abs(dx) else (1 if dy > 0 else -1)),
+        )
+    return square
 
 
 def _cell_block(grid: TacticalBattle, shape: str, dimensions, origin: Square) -> tuple[Square, ...] | None:
@@ -237,7 +290,15 @@ def _cell_block(grid: TacticalBattle, shape: str, dimensions, origin: Square) ->
 
 
 def _area_place(
-    grid: TacticalBattle, user_id: str, shape: str, dimensions, aim: Square | None, toward: Square | None, *, centred
+    session,
+    grid: TacticalBattle,
+    user_id: str,
+    shape: str,
+    dimensions,
+    aim: Square | None,
+    toward: Square | None,
+    *,
+    centred,
 ) -> tuple[tuple[Square, ...], int, Rejection | None]:
     """The squares an area covers, the distance its range is checked against, and any refusal of its aim.
 
@@ -254,20 +315,24 @@ def _area_place(
     if centred:
         return _kernel.area_squares(grid.battlefield, shape, dimensions, here), 0, None
     if shape == _CONE:
-        refused = _aim_rejection(grid, user_id, aim, point=False)
+        refused = _aim_rejection(session, grid, user_id, aim, point=False)
         if refused is not None or aim is None:
             return (), 0, refused
-        cone = _kernel.area_squares(grid.battlefield, shape, dimensions, here, aim)
+        cone = _kernel.area_squares(grid.battlefield, shape, dimensions, here, _onto_field(grid, here, aim))
         return tuple(square for square in cone if square != here), 0, None
-    refused = _aim_rejection(grid, user_id, aim, point=True)
+    refused = _aim_rejection(session, grid, user_id, aim, point=True)
     if refused is not None or aim is None:
         return (), 0, refused
     distance = _kernel.distance_feet(here, aim) if aim != here else 0
     if shape == _LINE:
-        refused = _toward_rejection(grid, user_id, aim, toward)
+        refused = _toward_rejection(user_id, aim, toward)
         if refused is not None or toward is None:
             return (), 0, refused
-        return _kernel.area_squares(grid.battlefield, shape, dimensions, aim, toward), distance, None
+        return (
+            _kernel.area_squares(grid.battlefield, shape, dimensions, aim, _onto_field(grid, aim, toward)),
+            distance,
+            None,
+        )
     block = _cell_block(grid, shape, dimensions, aim)
     if block is not None:
         return block, distance, None
@@ -352,6 +417,7 @@ def _area_targets(session, geometry: _GridGeometry, declaration: BattleDeclarati
     targeting = mode.targeting
     params = mode.effect.params if mode.effect is not None else {}
     squares, distance, refused = _area_place(
+        session,
         grid,
         declaration.character_id,
         str(targeting.shape),
@@ -363,14 +429,20 @@ def _area_targets(session, geometry: _GridGeometry, declaration: BattleDeclarati
     if refused is not None:
         return [], None, [refused]
     element = _damage_element(mode) if targeting.mode is TargetingMode.AREA else None
-    creatures = _by_scope(
-        session,
-        grid,
-        _standing_on(session, grid, squares, element=element),
-        _area_scope(mode),
-        helps=_helps(mode),
-        excludes_in_melee=_flag_param(params, "excludes_in_melee"),
-    )
+    standing = _standing_on(session, grid, squares, element=element)
+    if mode.effect is not None and mode.effect.kind == "dispel":
+        # *Dispel magic* ends the spells on every creature in its area, friend or foe, whatever the flag, as on the
+        # range track, where a dispel names the creatures it reaches.
+        creatures = standing
+    else:
+        creatures = _by_scope(
+            session,
+            grid,
+            standing,
+            _area_scope(mode),
+            helps=_helps(mode),
+            excludes_in_melee=_flag_param(params, "excludes_in_melee"),
+        )
     if targeting.mode is TargetingMode.AREA:
         return creatures, distance, []
     if not _seen_among(session, grid, creatures):
@@ -458,7 +530,7 @@ def _grid_device_area(session, geometry: _GridGeometry, member, template):
     effect = template.effect
     shape = str(effect.shape)
     squares, distance, refused = _area_place(
-        grid, member.id, shape, dict(effect.dimensions), geometry.aim, geometry.toward, centred=False
+        session, grid, member.id, shape, dict(effect.dimensions), geometry.aim, geometry.toward, centred=False
     )
     if refused is not None:
         return [], [refused]
@@ -505,11 +577,15 @@ def _casts_from_memory(declaration: TacticalDeclaration | None) -> bool:
     return declaration is not None and declaration.spell_id is not None and declaration.item_id is None
 
 
-def _declaration_rejections(session, member, declaration: TacticalDeclaration) -> list[Rejection]:
+def _declaration_rejections(
+    session, member, declaration: TacticalDeclaration, *, holdings: bool = True
+) -> list[Rejection]:
     """The refusals of a declared spell or scroll read, judged when the round is declared. The call takes no draw.
 
     The checks are the ones a cast or a read takes that don't depend on where anyone stands: no melee movement and no
-    weapon with it, a spell the catalog knows in the form named, a memorized copy, and a scroll the member carries.
+    weapon with it, a spell the catalog knows in the form named, a member who casts spells, a memorized copy, and a
+    scroll the member carries. With `holdings` off, as when a save is loaded after the member cast, read, or lost the
+    spell, the memorized copy and the scroll aren't checked, because they're spent.
     """
     from osrlib.core.spells import _memorized_index, caster_profile
 
@@ -521,6 +597,8 @@ def _declaration_rejections(session, member, declaration: TacticalDeclaration) -
     if declaration.weapon_id is not None:
         return [Rejection(code="tactical.declaration.cast_with_weapon", params=params)]
     if declaration.item_id is not None:
+        if not holdings:
+            return []
         instance = member.inventory.magic_item(declaration.item_id)
         if instance is None or magic_item_template(instance).category is not MagicItemCategory.SCROLL:
             return [Rejection(code="tactical.declaration.not_a_scroll", params={**params, "item": declaration.item_id})]
@@ -533,7 +611,7 @@ def _declaration_rejections(session, member, declaration: TacticalDeclaration) -
     if declaration.reversed and spell.reversed_form is None:
         return [Rejection(code="magic.cast.not_reversible", params={"spell": spell.id})]
     profile = caster_profile(member.definition)
-    if profile is None or _memorized_index(member, spell, declaration.reversed, profile) is None:
+    if profile is None or (holdings and _memorized_index(member, spell, declaration.reversed, profile) is None):
         return [
             Rejection(code="magic.cast.not_memorized", params={"spell": spell.id, "reversed": declaration.reversed})
         ]
@@ -609,6 +687,66 @@ def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[s
             added.extend(_disrupted_cast(member, str(declaration.spell_id), reversed=declaration.reversed))
             added.extend(_release_concentration(session, member_id, session.battle))
     return added
+
+
+# ---------------------------------------------------------------------- what the players learn
+
+
+def _unseen_now(session, grid: TacticalBattle) -> frozenset[str]:
+    """The living monsters of the encounter that no member sees now.
+
+    They're those on the field out of every member's sight, the invisible ones, and those waiting off the field. A
+    body on the field isn't among them, because the party saw the creature fall or sees the body where it lies.
+    """
+    seen = _seen_monsters(session, grid)
+    present = _present(session, grid)
+    return frozenset(
+        monster_id
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if monster_id not in seen
+        and (monster_id in present or monster_id not in grid.positions)
+        and not has_condition(session.combatant(monster_id), Condition.DEAD)
+    )
+
+
+def _names(event: Event, ids: frozenset[str]) -> bool:
+    """Whether a field of the event holds one of `ids`, alone or in a tuple."""
+    for name in type(event).model_fields:
+        value = getattr(event, name)
+        if isinstance(value, str) and value in ids:
+            return True
+        if isinstance(value, tuple) and any(isinstance(item, str) and item in ids for item in value):
+            return True
+    return False
+
+
+def _withhold(events: list[Event], unseen: frozenset[str]) -> list[Event]:
+    """Give the referee alone every event of a magic action about a creature in `unseen`.
+
+    A save, damage, a hit-point report, a condition, a death, and a defeat that name such a creature get referee
+    visibility. A [`SpellCastEvent`][osrlib.core.events.SpellCastEvent] that lists one among its targets lists only the
+    others, and a referee [`TargetsSelectedEvent`][osrlib.core.events.TargetsSelectedEvent] with the whole list follows
+    it, unless the action's events have one already, so the players' copy names only the targets the party sees and
+    the log still names them all. The call takes no draw.
+    """
+    from osrlib.core.events import SpellCastEvent, TargetsSelectedEvent, Visibility
+
+    if not unseen:
+        return events
+    selected = any(isinstance(event, TargetsSelectedEvent) for event in events)
+    kept: list[Event] = []
+    for event in events:
+        if event.visibility is not Visibility.PLAYER or not _names(event, unseen):
+            kept.append(event)
+        elif isinstance(event, SpellCastEvent):
+            shown = tuple(target for target in event.target_ids if target not in unseen)
+            kept.append(event.model_copy(update={"target_ids": shown}))
+            if not selected:
+                kept.append(TargetsSelectedEvent(mode="area", target_ids=event.target_ids))
+        else:
+            kept.append(event.model_copy(update={"visibility": Visibility.REFEREE}))
+    return kept
 
 
 # ---------------------------------------------------------------------- the actions
@@ -708,6 +846,7 @@ def _use_plan(session, grid: TacticalBattle, member, action: TacticalAction):
             declared is None
             or declared.item_id != item_id
             or (declared.spell_id is not None and spell_id != declared.spell_id)
+            or declared.reversed != action.reversed
         ):
             return [Rejection(code="tactical.cast.undeclared", params={**params, "item": item_id})], None
         declaration = base.model_copy(
@@ -763,11 +902,13 @@ def _magic_plan(session, grid: TacticalBattle, member, action: TacticalAction) -
         if use is None:
             return rejections, None
         plan = use
-    else:
+    elif action.action in ("turn_undead", "give_item", "wake"):
         declaration = BattleDeclaration(
             character_id=member.id, action=action.action, item_id=action.item_id, targets=action.targets
         )
         plan = _Magic(declaration, _Cast(session, grid), "spells", "magic")
+    else:
+        raise ValueError(f"not a magic action: {action.action}")
     refused = _phase_rejection(session, grid, member.id, plan.phase)
     if refused is not None:
         return [refused], None
@@ -893,10 +1034,11 @@ def _web_stop(session, grid: TacticalBattle, walked: list[Square]) -> list[Squar
 
 
 def _entered(session, grid: TacticalBattle, member_id: str, walked: list[Square]) -> list[Event]:
-    """Run the effects of each cell a member's walk enters: a burning-oil pool's 1d8, and a *web*'s entanglement.
+    """Run the effects of each cell a walk enters: a burning-oil pool's 1d8, and a *web*'s entanglement.
 
     They're the effects a member who walks into the cell meets when the party explores, from `_arrival._enter_hooks`,
-    in the cell's attachment order, with the pool's damage on the exploration stream.
+    in the cell's attachment order, with the pool's damage on the exploration stream. A monster's walk meets them by
+    the same rule, so `member_id` can name a monster.
     """
     from osrlib.core.combat import DamageSource, deal_damage
     from osrlib.core.dice import roll
@@ -904,8 +1046,10 @@ def _entered(session, grid: TacticalBattle, member_id: str, walked: list[Square]
     from osrlib.crawl._party_location import _cell_ref
     from osrlib.crawl.session import EFFECTS_STREAM, EXPLORATION_STREAM
 
-    member = _members_by_id(session)[member_id]
+    member = _members_by_id(session).get(member_id) or session.combatant(member_id)
     events: list[Event] = []
+    if member is None:
+        return events
     for cell in _cells(grid, walked):
         for effect in list(session.ledger.active_on(_cell_ref(session, cell))):
             if has_condition(member, Condition.DEAD):

@@ -18,6 +18,7 @@ from osrlib.core.events import (
     SavingThrowRolledEvent,
     SpellCastEvent,
     SpellDisruptedEvent,
+    TargetsSelectedEvent,
     Visibility,
 )
 from osrlib.core.items import MagicItemInstance
@@ -47,12 +48,15 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.events import SpellDeclaredEvent, player_copy
+from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
 from test_tactical_attacks import toughen
 from test_tactical_battle import (
     ALL_RULESETS,
     CLERIC,
+    COMBATANTS,
     FIGHTER,
+    INDIVIDUAL,
     MAGIC_USER,
     PHASES,
     RULESET_IDS,
@@ -380,19 +384,28 @@ class TestDisruption:
         assert not any(isinstance(event, SpellDisruptedEvent) for event in later)
         assert copies(session, MAGIC_USER, "fire_ball") == 1
 
-    def test_a_caster_who_fails_a_save_before_casting_loses_the_spell(self):
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_caster_who_fails_a_save_before_casting_loses_the_spell(self, ruleset):
         # A wand is a magic-user's device, so the magic-user's wand of cold catches the cleric, who declared a cure.
         def wand_session(seed):
-            session = magic_session(PHASES, count=1, seed=seed)
+            session = magic_session(ruleset, count=1, seed=seed)
             give(session, MAGIC_USER, "wand_of_cold", charges_remaining=5)
             stand(session, CLERIC, (5, 1))
             stand(session, monster_ids(session)[0], (6, 1))
             toughen(session.member(CLERIC), 200)
+            toughen(session.combatant(monster_ids(session)[0]), 200)
             open_round(session, casting(CLERIC, "cure_light_wounds"))
+            if CLERIC not in session.view(Visibility.PLAYER).encounter.tactical.casting:
+                return session, None
+            until_acting(session, MAGIC_USER)
+            if CLERIC not in session.view(Visibility.PLAYER).encounter.tactical.casting:
+                return session, None
             return session, act(session, MAGIC_USER, "use_item", item_id="magic-item-9001", aim=(6, 1))
 
         for seed in range(100):
             session, result = wand_session(seed)
+            if result is None:
+                continue  # the cleric's turn came before the magic-user's
             assert result.accepted, result.rejections
             failed = [
                 event
@@ -408,6 +421,55 @@ class TestDisruption:
         lost = [event for event in result.events if isinstance(event, SpellDisruptedEvent)]
         assert [event.caster_id for event in lost] == [CLERIC]
         assert copies(session, CLERIC, "cure_light_wounds") == 1
+        tactical = session.view(Visibility.PLAYER).encounter.tactical
+        assert tactical.disrupted == (CLERIC,) and CLERIC not in tactical.casting
+
+    def test_another_members_area_disrupts_a_declared_caster_before_their_turn(self):
+        for seed in range(100):
+            session = magic_session(PHASES, count=1, seed=seed)
+            stand(session, CLERIC, (6, 1))
+            stand(session, monster_ids(session)[0], (7, 1))
+            toughen(session.member(CLERIC), 200)
+            open_round(session, casting(CLERIC, "cure_light_wounds"), casting(MAGIC_USER, "fire_ball"))
+            result = cast(session, "fire_ball", "damage", aim=(7, 1))
+            assert result.accepted, result.rejections
+            if any(isinstance(event, SpellDisruptedEvent) for event in result.events):
+                break
+        else:
+            raise AssertionError("the fire ball never disrupted the cleric")
+        lost = [event.caster_id for event in result.events if isinstance(event, SpellDisruptedEvent)]
+        assert lost == [CLERIC]
+        refuse(session, CLERIC, "cast", "tactical.cast.disrupted", spell_id="cure_light_wounds", targets=(CLERIC,))
+
+    def test_the_casters_own_area_doesnt_disrupt_the_spell_it_casts(self):
+        for seed in range(100):
+            session = magic_session(PHASES, count=1, seed=seed)
+            stand(session, monster_ids(session)[0], (4, 3))
+            toughen(session.member(MAGIC_USER), 200)
+            open_round(session, casting())
+            result = cast(session, "fire_ball", "damage", aim=(3, 3))
+            assert result.accepted, result.rejections
+            if any(
+                isinstance(event, (DamageDealtEvent, SavingThrowRolledEvent)) and event.target_id == MAGIC_USER
+                for event in result.events
+            ):
+                break
+        else:
+            raise AssertionError("the fire ball never caught its caster")
+        assert not any(isinstance(event, SpellDisruptedEvent) for event in result.events)
+        assert copies(session, MAGIC_USER, "fire_ball") == 1
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_move_releases_the_spell_the_member_concentrates_on(self, ruleset):
+        session = magic_session(ruleset, count=1)
+        enchant(session, FIGHTER, EffectDefinition(kind="held_by_thief", condition=Condition.PARALYSED))
+        effect_id = session.ledger.effects[-1].effect_id
+        session.battle.concentration[THIEF] = [effect_id]
+        open_round(session)
+        until_acting(session, THIEF)
+        assert session.execute(MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1)))).accepted
+        assert all(effect.effect_id != effect_id for effect in session.ledger.effects)
+        assert THIEF not in session.battle.concentration
 
 
 # ---------------------------------------------------------------------- targeting
@@ -1265,3 +1327,279 @@ class TestASpellBattle:
             for entry in log[index:]:
                 assert restored.execute(entry).accepted, (index, entry.command_type)
             assert session_state(restored) == session_state(slept), index
+
+
+class TestAimsOnUnseenGround:
+    def unseen_ground(self):
+        """A corridor battle in which the party remembers only the cells west of the twelfth."""
+        session = corridor_session("goblin")
+        session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="fire_ball")] * 2 + [
+            MemorizedSpell(spell_id="lightning_bolt")
+        ]
+        stand(session, monster_ids(session)[0], (24, 0))
+        open_round(session, casting(spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        for source in (session.dungeon_state.seen, session.dungeon_state.explored):
+            for key in source:
+                source[key] = [cell for cell in source[key] if cell[0] <= 12]
+        return session
+
+    @pytest.mark.parametrize("aim", [(30, 1), (40, 0), (30, 5), (-3, 0)])
+    def test_an_aim_at_ground_the_party_hasnt_seen_is_out_of_sight_on_or_off_the_field(self, aim):
+        session = self.unseen_ground()
+        rejection = refuse(
+            session, MAGIC_USER, "cast", "tactical.aim.out_of_sight", spell_id="fire_ball", spell_mode="damage", aim=aim
+        )
+        assert rejection.params == {"character": MAGIC_USER, "square": aim}
+
+    def test_a_supplied_field_answers_off_field_because_the_party_knows_its_size(self):
+        session = magic_session()
+        ready(session, "fire_ball")
+        refuse(
+            session,
+            MAGIC_USER,
+            "cast",
+            "tactical.aim.off_field",
+            spell_id="fire_ball",
+            spell_mode="damage",
+            aim=(40, 1),
+        )
+
+    @pytest.mark.parametrize("toward", [(23, 1), (400, 1), (23, -50)])
+    def test_a_lines_direction_takes_any_square_and_the_bolt_is_clipped_to_the_field(self, toward):
+        session = corridor_session("goblin")
+        session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="lightning_bolt")]
+        target = monster_ids(session)[0]
+        toughen(session.combatant(target), 200)
+        stand(session, target, (24, 1))
+        ready(session, "lightning_bolt")
+        result = cast(session, "lightning_bolt", "damage", aim=(22, 1), toward=toward)
+        assert result.accepted, result.rejections
+        if toward[1] == 1:
+            assert target in hit_ids(result)
+
+    def test_a_cones_direction_takes_a_square_off_the_field(self):
+        session = magic_session(count=1, field=HALL)
+        target = monster_ids(session)[0]
+        toughen(session.combatant(target), 200)
+        stand(session, MAGIC_USER, (2, 1))
+        stand(session, target, (8, 1))
+        give(session, MAGIC_USER, "wand_of_cold", charges_remaining=5)
+        open_round(session)
+        until_acting(session, MAGIC_USER)
+        result = act(session, MAGIC_USER, "use_item", item_id="magic-item-9001", aim=(1000, 1))
+        assert result.accepted, result.rejections
+        assert target in hit_ids(result)
+
+
+class TestDispel:
+    @pytest.mark.parametrize("friendly_fire", [True, False])
+    def test_dispel_magic_frees_a_held_member_whatever_the_friendly_fire(self, friendly_fire):
+        ruleset = PHASES.model_copy(update={"aoe_friendly_fire": friendly_fire})
+        session = magic_session(ruleset, count=1)
+        enchant(
+            session,
+            FIGHTER,
+            EffectDefinition(kind="hold_person_mu", condition=Condition.PARALYSED, dispellable=True),
+        )
+        assert any(held.condition is Condition.PARALYSED for held in session.member(FIGHTER).conditions)
+        ready(session, "dispel_magic")
+        result = cast(session, "dispel_magic", "dispel", aim=(2, 1))
+        assert result.accepted, result.rejections
+        assert not any(held.condition is Condition.PARALYSED for held in session.member(FIGHTER).conditions)
+
+
+class TestMonstersAndCells:
+    def test_a_monster_that_walks_into_a_webbed_cell_stops_and_is_caught(self):
+        session = corridor_session("goblin")
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (29, 0))
+        enchant(session, _cell_ref(session, session.battle.grid.field.cell_of((26, 0))), EffectDefinition(kind="web"))
+        session.battle.monsters_hold_rounds = 0
+        events = []
+        for _ in range(8):
+            if session.battle.grid.round is None:
+                events.extend(open_round(session))
+            elif session.ledger.active_on(goblin, "web"):
+                break
+            else:
+                result = session.execute(EndTacticalTurn())
+                assert result.accepted, result.rejections
+                events.extend(result.events)
+        assert session.ledger.active_on(goblin, "web")
+        assert where(session, goblin) == (27, 0)
+
+    def test_a_monster_that_walks_into_burning_oil_takes_its_damage(self):
+        session = corridor_session("goblin")
+        goblin = monster_ids(session)[0]
+        toughen(session.combatant(goblin), 50)
+        stand(session, goblin, (29, 0))
+        enchant(
+            session,
+            _cell_ref(session, session.battle.grid.field.cell_of((27, 0))),
+            EffectDefinition(kind="burning_oil_pool"),
+        )
+        session.battle.monsters_hold_rounds = 0
+        events = []
+        for _ in range(8):
+            if session.battle.grid.round is None:
+                events.extend(open_round(session))
+            elif where(session, goblin)[0] <= 27:
+                break
+            else:
+                result = session.execute(EndTacticalTurn())
+                assert result.accepted, result.rejections
+                events.extend(result.events)
+        burns = [event for event in events if isinstance(event, DamageDealtEvent) and event.target_id == goblin]
+        assert burns
+
+
+class TestSummonedAndRemoved:
+    def test_a_conjured_elemental_waits_off_the_field_and_enters_when_a_round_opens(self):
+        # *Conjure elemental* is cast as a manual spell, and the referee brings the elemental in with SpawnMonsters.
+        session = magic_session(count=1)
+        result = session.execute(SpawnMonsters(template_id="air_elemental_greater", count_fixed=1, distance_feet=30))
+        assert result.accepted, result.rejections
+        elemental = session.encounter.groups[-1].monster_ids[0]
+        assert elemental not in session.battle.grid.positions and elemental in session.battle.grid.waiting
+        open_round(session)
+        assert elemental in session.battle.grid.positions
+
+    def test_a_disintegrated_monster_leaves_its_square(self):
+        from osrlib.crawl._tactical_battle import _present
+
+        for seed in range(60):
+            session = magic_session(count=2, seed=seed)
+            session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="disintegrate")]
+            session.member(MAGIC_USER).level = 12
+            target = monster_ids(session)[0]
+            stand(session, target, (6, 3))
+            ready(session, "disintegrate")
+            result = cast(session, "disintegrate", "kill", targets=(target,))
+            assert result.accepted, result.rejections
+            if any(held.condition is Condition.DEAD for held in session.combatant(target).conditions):
+                break
+        else:
+            raise AssertionError("the goblin always saved")
+        assert target not in _present(session, session.battle.grid)
+        assert target not in {
+            combatant.id for combatant in session.view(Visibility.PLAYER).encounter.tactical.combatants
+        }
+
+
+class TestScrollForm:
+    def test_a_scroll_read_in_the_other_form_than_declared_is_refused(self):
+        session = magic_session()
+        scroll = give(
+            session, CLERIC, "spell_scroll_1", state={"spell_list": "cleric", "spells": ("cure_light_wounds",)}
+        )
+        open_round(session, TacticalDeclaration(character_id=CLERIC, item_id=scroll.instance_id))
+        until_acting(session, CLERIC)
+        refuse(
+            session,
+            CLERIC,
+            "use_item",
+            "tactical.cast.undeclared",
+            item_id=scroll.instance_id,
+            spell_id="cure_light_wounds",
+            spell_mode="heal",
+            reversed=True,
+            targets=(CLERIC,),
+        )
+
+
+def stored(session) -> dict:
+    return json.loads(json.dumps(save_game(session)))
+
+
+class TestLoadChecks:
+    @pytest.mark.parametrize(
+        ("edit", "ruleset", "message"),
+        [
+            (lambda grid: grid["round"].update({"disrupted": [FIGHTER]}), PHASES, "declared no spell"),
+            (lambda grid: grid["round"].update({"phase": "spells"}), COMBATANTS, "phase"),
+            (lambda grid: grid["round"].update({"phase": "spells"}), INDIVIDUAL, "phase"),
+            (
+                lambda grid: grid["round"]["declarations"].update(
+                    {FIGHTER: {"character_id": FIGHTER, "spell_id": "fire_ball"}}
+                ),
+                PHASES,
+                "not_memorized",
+            ),
+            (
+                lambda grid: grid["round"]["declarations"][MAGIC_USER].update({"move": "retreat"}),
+                PHASES,
+                "cast_cannot_move",
+            ),
+            (
+                lambda grid: grid["round"]["declarations"][MAGIC_USER].update({"spell_id": "magic_missile"}),
+                PHASES,
+                "not_memorized",
+            ),
+        ],
+    )
+    def test_a_save_with_a_bad_record_of_the_casts_is_refused(self, edit, ruleset, message):
+        session = magic_session(ruleset)
+        open_round(session, casting(spell_id="sleep"))
+        document = stored(session)
+        edit(document["payload"]["battle"]["grid"])
+        with pytest.raises(ContentValidationError, match=message):
+            load_game(document)
+
+    def test_a_round_with_a_cast_spent_and_a_spell_disrupted_loads(self):
+        session = magic_session(PHASES)
+        open_round(session, casting(spell_id="sleep"), casting(CLERIC, "cure_light_wounds"))
+        session.member(MAGIC_USER).memorized_spells = []
+        session.member(CLERIC).memorized_spells = []
+        session.battle.grid.round.finished = [*session.battle.grid.round.finished, MAGIC_USER]
+        session.battle.grid.round.disrupted = [CLERIC]
+        restored = load_game(stored(session))
+        assert session_state(restored) == session_state(session)
+
+
+class TestTheView:
+    def test_the_view_lists_who_still_casts_and_whose_spell_was_lost(self):
+        session = magic_session(PHASES)
+        open_round(session, casting(spell_id="sleep"), casting(CLERIC, "cure_light_wounds"))
+        tactical = session.view(Visibility.PLAYER).encounter.tactical
+        order = session.battle.grid.round.order
+        assert tactical.casting == tuple(member for member in order if member in (CLERIC, MAGIC_USER))
+        assert tactical.disrupted == ()
+        assert cast(session, "sleep", "hd_budget", targets=(monster_ids(session)[0],)).accepted
+        assert session.view(Visibility.PLAYER).encounter.tactical.casting == (CLERIC,)
+
+
+class TestUnseenInTheEvents:
+    PILLAR = Battlefield(width=12, height=4, blocked=((4, 0), (4, 1), (4, 2)), exits=("0,1:west",))
+
+    def test_a_fire_ball_tells_the_players_nothing_of_a_monster_behind_a_pillar(self):
+        session = magic_session(count=2, field=self.PILLAR, seed=2)
+        seen, hidden = monster_ids(session)
+        stand(session, seen, (7, 3))
+        stand(session, hidden, (5, 0))
+        toughen(session.combatant(hidden), 1)
+        assert hidden not in _seen_monsters(session, session.battle.grid)
+        ready(session, "fire_ball")
+        result = cast(session, "fire_ball", "damage", aim=(7, 3))
+        assert result.accepted, result.rejections
+        assert hidden in hit_ids(result)
+        shown = [player_copy(event) for event in result.events]
+        assert not [event for event in shown if event is not None and hidden in event.model_dump_json()]
+        selected = [event for event in result.events if isinstance(event, TargetsSelectedEvent)]
+        assert selected and hidden in selected[0].target_ids
+
+    def test_an_invisible_monster_in_a_confusion_is_left_out_of_the_cast_the_players_see(self):
+        session = magic_session(count=2)
+        seen, hidden = monster_ids(session)
+        unseen(session, hidden)
+        stand(session, seen, (7, 2))
+        stand(session, hidden, (7, 3))
+        ready(session, "confusion")
+        result = cast(session, "confusion", "confuse", aim=(7, 2))
+        assert result.accepted, result.rejections
+        cast_event = next(event for event in result.events if isinstance(event, SpellCastEvent))
+        assert hidden in cast_event.target_ids or any(
+            isinstance(event, TargetsSelectedEvent) and hidden in event.target_ids for event in result.events
+        )
+        shown = [player_copy(event) for event in result.events]
+        assert not [event for event in shown if event is not None and hidden in event.model_dump_json()]

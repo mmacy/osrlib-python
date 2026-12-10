@@ -355,6 +355,7 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     plan = None
     door = None
     magic = None
+    hidden: tuple[int, frozenset[str]] | None = None
     if action.action == "attack":
         rejections, plan = _attack_rejections(session, grid, member, action)
     elif action.action in _tactical_doors._ACTIONS:
@@ -387,6 +388,7 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
         events.extend(_release_concentration(session, member_id, session.battle))
     elif magic is not None:
         tail = len(events)
+        hidden = (tail, _tactical_magic._unseen_now(session, grid))
         events.extend(_tactical_magic._resolve(session, grid, member, magic))
         _note_damage(session, events[tail:])
         events.extend(_split_off_shaken(session))
@@ -395,6 +397,9 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     end = _settle(session)
     if end is not None:
         events.extend(end)
+    if hidden is not None:
+        events[hidden[0] :] = _tactical_magic._withhold(events[hidden[0] :], hidden[1])
+    if end is not None:
         return [], events
     events.extend(_advance(session))
     return [], events
@@ -758,7 +763,9 @@ def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[
     """A monster's move: a run for an exit, a stand to shoot, or the default walk toward the nearest member.
 
     A monster whose way to the nearest member is through a door it can open walks to the door, and opens it as its
-    action when it gets there with no member next to it to strike (see `_tactical_doors._monster_route`).
+    action when it gets there with no member next to it to strike (see `_tactical_doors._monster_route`). A walk into
+    a cell a *web* fills stops on the web's first square, and the cells it enters burn or entangle the monster as they
+    do a member (see `_tactical_magic._entered`). A monster doesn't plan around them.
 
     Returns the events and whether the monster may still attack this turn. A monster that ran for an exit, or
     opened a door, may not.
@@ -779,8 +786,15 @@ def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[
     events: list[Event] = []
     arrived = True
     if path is not None:
+        from osrlib.crawl import _tactical_magic
+
         walked, blocked = _walk(session, grid, monster_id, path)
+        caught = _tactical_magic._web_stop(session, grid, walked)
+        if len(caught) < len(walked):
+            walked, blocked = caught, None
         events = _moved(session, grid, monster_id, walked, blocked)
+        entered = _tactical_magic._entered(session, grid, monster_id, walked)
+        events.extend(_tactical_magic._withhold(entered, _tactical_magic._unseen_now(session, grid)))
         arrived = blocked is None and walked[-1] == path[-1]
     if door is not None and arrived and not _melee_targets(session, grid, monster):
         events.extend(_tactical_doors._monster_opens(session, grid, monster_id, door))

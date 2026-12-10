@@ -1945,8 +1945,17 @@ class TacticalView(_Model):
     [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] of `"phases"`, the phase the party's turn
     has reached: `"movement"`, `"missiles"`, `"spells"`, or `"melee"`. An action is allowed only while the phase hasn't
     passed the action's own, as [`TacticalRound.phase`][osrlib.crawl.tactical.TacticalRound.phase] lists them, so a
-    move, a hide, or a door action is allowed only in `"movement"`, and a missile attack only before `"spells"`. `None` under any
-    other ordering and between rounds."""
+    move, a hide, or a door action is allowed only in `"movement"`, and a missile attack only before `"spells"`.
+    `None` under any other ordering and between rounds."""
+    casting: tuple[str, ...] = ()
+    """The members who declared a spell or a scroll read this round in
+    [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] and haven't had their turn, in the round's
+    order, leaving out those whose spell was disrupted. Each still has the cast or the read to take with
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and the session refuses their moves and any
+    other action. Empty between rounds."""
+    disrupted: tuple[str, ...] = ()
+    """The members whose declared spell a hit or a failed saving throw disrupted this round, in the order it happened.
+    The spell is gone from memory, and the session refuses their cast and their moves. Empty between rounds."""
 
 
 class ObjectiveView(_Model):
@@ -4552,7 +4561,24 @@ def _tactical_view(session) -> TacticalView | None:
         round_open=grid.round is not None,
         acting=_acting_members(session, grid),
         phase=grid.round.phase if grid.round is not None else None,
+        casting=_casting_members(grid),
+        disrupted=tuple(grid.round.disrupted) if grid.round is not None else (),
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
+    )
+
+
+def _casting_members(grid) -> tuple[str, ...]:
+    """The members with a declared spell or scroll read still to take this round, in the round's order."""
+    round_ = grid.round
+    if round_ is None:
+        return ()
+    return tuple(
+        member_id
+        for member_id in round_.order
+        if member_id in round_.declarations
+        and (round_.declarations[member_id].spell_id is not None or round_.declarations[member_id].item_id is not None)
+        and member_id not in round_.finished
+        and member_id not in round_.disrupted
     )
 
 
