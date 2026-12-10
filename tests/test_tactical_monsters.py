@@ -931,6 +931,69 @@ class TestTheInventory:
         thrown = [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == giant]
         assert thrown and where(session, giant) == (14, 1)
 
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_zombie_always_acts_last(self, ruleset):
+        session = magic_session(ruleset, template="zombie", count=2, hold=False)
+        toughen(session)
+        open_round(session)
+        order = session.battle.grid.round.order
+        assert set(order[-2:]) == set(monster_ids(session))
+
+    def test_a_vampire_in_daylight_saves_against_the_sun_as_the_grids_round_ends(self):
+        from test_tactical_battle import corridor_session
+
+        session = corridor_session("vampire_7")
+        toughen(session)
+        events = monsters_turn(session)
+        assert "death" in {
+            event.category
+            for event in events
+            if isinstance(event, SavingThrowRolledEvent) and event.target_id == monster_ids(session)[0]
+        }
+
+    def test_a_gazer_gains_its_bonus_against_a_member_averting_their_eyes(self):
+        modifiers = {}
+        for guard in (None, "avert_eyes"):
+            session = gaze_session()
+            put(session, fighter=(2, 0), thief=(9, 3), cleric=(10, 3), magic_user=(11, 3))
+            rolled = []
+            for _ in range(6):
+                events = monsters_turn(session, TacticalDeclaration(character_id=FIGHTER, gaze_defense=guard))
+                rolled.extend(e for e in events if isinstance(e, AttackRolledEvent) and e.defender_id == FIGHTER)
+                if rolled:
+                    break
+            modifiers[guard] = {event.modifier for event in rolled}
+        assert modifiers == {None: {0}, "avert_eyes": {2}}
+
+    def test_burning_oil_does_nothing_to_a_monster_that_uses_fire(self):
+        session = magic_session(PHASES, template="chimera", count=1, field=HALL, hold=True)
+        chimera = monster_ids(session)[0]
+        stand(session, chimera, (5, 1))  # within the torch's light, and not next to the thief
+        assert session.execute(GrantItem(character_id=THIEF, item_id="oil_flask", quantity=10)).accepted
+        for _ in range(20):
+            session.battle.monsters_hold_rounds = 1
+            open_round(session)
+            until_acting(session, THIEF)
+            result = act(session, THIEF, "use_item", item_id="oil_flask", targets=(chimera,))
+            assert result.accepted, result.rejections
+            finish_round(session)
+            if any(event.code == "combat.damage.absorbed" for event in result.events):
+                break
+        else:
+            pytest.fail("no flask landed")
+        assert not any(isinstance(event, DamageDealtEvent) for event in result.events)
+
+    def test_a_flammable_monster_saves_at_2_against_fire(self):
+        session = magic_session(PHASES, template="wood_golem", count=1, field=HALL, hold=True)
+        golem = monster_ids(session)[0]
+        stand(session, golem, (12, 1))
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        result = act(session, MAGIC_USER, "cast", spell_id="fire_ball", spell_mode="damage", aim=(12, 1))
+        assert result.accepted, result.rejections
+        (save,) = [event for event in result.events if isinstance(event, SavingThrowRolledEvent)]
+        assert save.target_id == golem and save.modifier == -2
+
 
 # ---------------------------------------------------------------------- morale and specials
 
