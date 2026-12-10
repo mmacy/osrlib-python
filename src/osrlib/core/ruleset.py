@@ -330,3 +330,38 @@ class Ruleset(_Model):
     [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the
     reasoning.
     """
+
+    combat_mode: Literal["range_track", "tactical"] = "range_track"
+    """How a battle in a dungeon is fought: on the range track, or on a grid of 5-foot squares. An adaptation.
+
+    `"range_track"`, the default, fights every battle on the one-dimensional range track that
+    [`osrlib.crawl.battle`][osrlib.crawl.battle] describes, one
+    [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] a round. `"tactical"` fights a battle in a
+    dungeon on a grid built from the dungeon map, in the style of SSI's Gold Box games: each combatant has a square
+    and a facing, moves by a path of squares, and acts on its own turn. The session is then in
+    [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`, and the battle takes
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] instead of `ResolveBattleRound`.
+
+    A battle the party fights outside a dungeon is fought on the range track whatever this says, because osrlib
+    builds a grid only from a dungeon level. The SRD's combat rules are the same in both modes: the grid measures on
+    a map what the range track measures along one line.
+    [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    """
+
+    tactical_side_turns: Literal["phases", "combatants"] = "phases"
+    """How a side's members share its turn in a tactical battle under side initiative. An adaptation.
+
+    It matters only when `combat_mode` is `"tactical"` and `individual_initiative` is off. Side initiative decides
+    which side acts first, and this decides how the side's members take the side's turn:
+
+    - `"phases"`, the default, starts the turns of all the side's members together, and any member who hasn't
+      finished may act, in any order.
+    - `"combatants"` gives each member a whole turn before the next member starts, in the order the player chooses.
+      A member's first command starts their turn, and nobody else on the side may act until
+      [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] ends it.
+
+    Under individual initiative every combatant takes a whole turn in the rolled order, whatever this says.
+    [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    """

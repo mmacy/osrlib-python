@@ -504,6 +504,7 @@ from osrlib.crawl.events import (
     SpellDeclaredEvent,
 )
 from osrlib.crawl.party import _anyone_standing, _stands
+from osrlib.crawl.tactical import TacticalBattle
 from osrlib.data import load_equipment
 
 __all__ = [
@@ -702,6 +703,16 @@ class BattleState(_Model):
     such a member can still back-stab if the move silently roll passes. Both rolls draw from the
     [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. The field starts empty with each battle, and a
     save from before it existed loads with nobody hiding."""
+    grid: TacticalBattle | None = None
+    """The grid of a tactical battle, or `None` for a battle on the range track.
+
+    The session fights a battle on a grid of 5-foot squares when the ruleset's
+    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and the party is in a dungeon, and the
+    session is then in `tactical` mode. The [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle] holds the
+    battlefield, each combatant's square and facing, who has left the field, who waits to enter it, and the round in
+    progress. The rest of this model holds the bookkeeping both kinds of battle share, such as `morale` and
+    `hiding`, and in a tactical battle `advance_feet` and `arrived_round` stay empty. A save from before tactical
+    battles existed loads with it `None`."""
 
 
 class MonsterAction(_Model):
@@ -2946,6 +2957,10 @@ def _unseen_creatures(session, geometry: _Geometry) -> frozenset[str]:
     """
     if session.battle is None or session.encounter is None:
         return frozenset()
+    if session.battle.grid is not None:
+        from osrlib.crawl import _tactical_battle
+
+        return _tactical_battle._unseen_creatures(session, session.battle.grid)
     return frozenset(
         monster_id
         for group in session.encounter.groups
@@ -3868,9 +3883,12 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
         raise ValueError("no encounter is open on the session")
     if session.battle is not None:
         raise ValueError("a battle is already open on the session")
+    from osrlib.crawl import _tactical_battle
+
     state = BattleState(started_round=session.clock.rounds, monsters_hold_rounds=1 if party_free_round else 0)
     session.battle = state
-    session.mode = SessionMode.BATTLE
+    tactical = _tactical_battle._fights_on_grid(session)
+    session.mode = SessionMode.TACTICAL if tactical else SessionMode.BATTLE
     living = session.party.living_members()
     groups = session.encounter.groups
     events: list[Event] = [
@@ -3880,17 +3898,26 @@ def start_battle(session, *, party_free_round: bool = False, monsters_free_round
             group_member_ids={group.id: tuple(group.monster_ids) for group in groups},
         )
     ]
-    # Nothing about the ranks is stated yet, so the check states them right after the battle starts.
-    session._ranks_stated = (None, None)
-    events.extend(_ranks_check(session))
+    if tactical:
+        # A battle on the grid has squares instead of ranks, so it states where everyone stands instead.
+        events.extend(_tactical_battle._open_field(session))
+    else:
+        # Nothing about the ranks is stated yet, so the check states them right after the battle starts.
+        session._ranks_stated = (None, None)
+        events.extend(_ranks_check(session))
     for group in session.encounter.groups:
         events.extend(_flee_if_unwilling(session, group))
     events.extend(_split_off_shaken(session))
-    events.extend(_ranks_check(session))
+    if not tactical:
+        events.extend(_ranks_check(session))
     end_events = _check_ends(session, party_retreating=False)
     if end_events is not None:
         return [*events, *end_events]
-    if monsters_free_round:
+    if monsters_free_round and tactical:
+        from osrlib.crawl import _tactical_turns
+
+        events.extend(_tactical_turns._free_round(session))
+    elif monsters_free_round:
         events.extend(_confusion_saves(session, party=False))
         events.extend(_monster_block(session, free_round=True))
         session._free_will = frozenset()

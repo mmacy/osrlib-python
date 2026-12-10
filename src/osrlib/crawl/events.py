@@ -90,6 +90,7 @@ from osrlib.core.events import (
     ConditionGainedEvent,
     ConditionRemovedEvent,
     Event,
+    InitiativeRolledEvent,
     LevelDrainedEvent,
     MagicDispelledEvent,
     UndeadTurnedEvent,
@@ -109,10 +110,15 @@ __all__ = [
     "BattleEndedEvent",
     "BattleRoundEvent",
     "BattleStartedEvent",
+    "BattlefieldSetEvent",
     "CRAWL_EVENT_CLASSES",
     "CarryingTreasureSetEvent",
     "CharacterLeveledUpEvent",
     "CoinsExchangedEvent",
+    "CombatantLeftEvent",
+    "CombatantMovedEvent",
+    "CombatantBlockedEvent",
+    "CombatantPlacedEvent",
     "CurseRevealedEvent",
     "DawnDuskEvent",
     "DetectionRolledEvent",
@@ -180,6 +186,9 @@ __all__ = [
     "SpellDeclaredEvent",
     "StanceChangedEvent",
     "SurpriseRolledEvent",
+    "TacticalRoundEvent",
+    "TacticalInitiativeRolledEvent",
+    "TacticalTurnEvent",
     "TimeAdvancedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
@@ -3993,6 +4002,266 @@ class DawnDuskEvent(Event):
         return self
 
 
+_TACTICAL_SQUARE = tuple[int, int]
+
+
+class TacticalRoundEvent(Event):
+    """A round of a tactical battle opened or ended.
+
+    A tactical battle is a battle the session fights on a grid of 5-foot squares, when the ruleset's
+    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Emitted with
+    `tactical.round.opened` first by every [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+    with the round's number and the moves the party declared, before the initiative roll. Emitted with
+    `tactical.round.ended` by the command in which the round's last turn ends, after the clock's round. In a
+    transcript, group the round's events between the two.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.round.opened", "tactical.round.ended"})
+    """The message codes: `tactical.round.opened` and `tactical.round.ended`."""
+
+    event_type: Literal["tactical_round"] = "tactical_round"
+    """The event type, `tactical_round`, which identifies this class in serialized form."""
+    code: str = "tactical.round.opened"
+    """The message code: `tactical.round.opened` when the round opens, or `tactical.round.ended` when it ends."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: everyone knows which round it is."""
+    round: int
+    """Which round of the battle opened or ended, counting from one. A free round after a surprise counts."""
+    moves: Annotated[Mapping[str, str], FrozenMap] = FrozenMap()
+    """The melee movement each member declared for the round, keyed by member id: `fighting_withdrawal` or
+    `retreat`. Empty when the round ends, and when nobody declared one."""
+
+
+class TacticalTurnEvent(Event):
+    """A combatant's turn in a tactical battle started, ended, or was put off to the end of the round.
+
+    Emitted by every tactical command that moves the round along:
+
+    - `tactical.turn.started` when a combatant may act. Under side initiative with the ruleset's
+      [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] of `"phases"`, every member of the
+      party's run starts together. Under `"combatants"`, a member's turn starts with their first command. Under
+      individual initiative, and for each monster, a turn starts when the combatant's place in the order comes up.
+    - `tactical.turn.ended` when the turn is over, by
+      [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], by leaving the field, or, for a monster, once its
+      turn has run.
+    - `tactical.turn.delayed` when [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] with `delay` moves a
+      member to the end of the round's order, under individual initiative.
+
+    A combatant who can't act when its place comes up, such as one asleep, has no turn and no event. An event about a
+    monster the party can't see has referee visibility.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"tactical.turn.started", "tactical.turn.ended", "tactical.turn.delayed"}
+    )
+    """The message codes: `tactical.turn.started`, `tactical.turn.ended`, and `tactical.turn.delayed`."""
+
+    event_type: Literal["tactical_turn"] = "tactical_turn"
+    """The event type, `tactical_turn`, which identifies this class in serialized form."""
+    code: str = "tactical.turn.started"
+    """The message code, for a turn that starts, ends, or is delayed."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see. Referee visibility for a monster the
+    party can't see."""
+    combatant_id: str
+    """The id of the party member or monster whose turn it is."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`, as
+    [`EncounterGroupView.label`][osrlib.crawl.views.EncounterGroupView.label] shows its group. Empty for a party
+    member."""
+
+
+class CombatantMovedEvent(Event):
+    """A combatant moved along a path of squares in a tactical battle.
+
+    Emitted by [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] for a party member, and for each monster that
+    moves in the monsters' turns, which any tactical command can run. The path starts with the square the combatant
+    left and ends with the square it stands on, so a battle screen can animate each step. The combatant faces the
+    way of its last step. A move that ends by crossing an exit is followed by a
+    [`CombatantLeftEvent`][osrlib.crawl.events.CombatantLeftEvent], and a move that an unseen creature cut short is
+    followed by a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent].
+
+    In the players' copy from [`player_copy`][osrlib.crawl.events.player_copy], a monster's `path` lists only the
+    squares of it the party sees, the squares that the player view's
+    [`TacticalView.seen`][osrlib.crawl.views.TacticalView.seen] lists, in the order the monster crossed them.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.moved"})
+    """The only message code this event uses."""
+
+    event_type: Literal["combatant_moved"] = "combatant_moved"
+    """The event type, `combatant_moved`, which identifies this class in serialized form."""
+    code: str = "tactical.combatant.moved"
+    """The message code, always `tactical.combatant.moved`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see before or after the move. Referee
+    visibility for a monster the party can see at neither end."""
+    combatant_id: str
+    """The id of the party member or monster that moved."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`. Empty for a party member."""
+    path: tuple[_TACTICAL_SQUARE, ...]
+    """The squares of the move, `(x, y)` on the battlefield, from the square the combatant left to the one it stands
+    on."""
+    player_path: tuple[_TACTICAL_SQUARE, ...] | None = None
+    """The squares of `path` the party saw, for the players' copy, or `None` when the party saw them all. The
+    players' copy puts these in `path` and sets this to `None`."""
+    facing: str
+    """The way the combatant faces after the move, as a [`Facing`][osrlib.core.tactical.Facing] value such as
+    `"east"`."""
+    cost: int
+    """The movement points the move spent: 2 for each straight step and 3 for each diagonal one."""
+    movement_left: int | None = None
+    """The movement points the member has left this round, or `None` for a monster."""
+    move: str | None = None
+    """`fighting_withdrawal` or `retreat` when the member moved by the melee movement they declared, or `None`."""
+
+
+class CombatantPlacedEvent(Event):
+    """A combatant took its place on the battlefield of a tactical battle.
+
+    Emitted with `tactical.combatant.placed` for each combatant placed as the battle opens, and for each combatant
+    placed again when a [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] replaces the battlefield. Emitted
+    with `tactical.combatant.entered` by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] for a
+    combatant that was waiting off the field and enters it at the start of the round. An event about a monster the
+    party can't see on its square has referee visibility.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.placed", "tactical.combatant.entered"})
+    """The message codes: `tactical.combatant.placed` and `tactical.combatant.entered`."""
+
+    event_type: Literal["combatant_placed"] = "combatant_placed"
+    """The event type, `combatant_placed`, which identifies this class in serialized form."""
+    code: str = "tactical.combatant.placed"
+    """The message code: `tactical.combatant.placed` as the battle opens, or `tactical.combatant.entered` for a
+    combatant that enters later."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see. Referee visibility otherwise."""
+    combatant_id: str
+    """The id of the party member or monster."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`. Empty for a party member."""
+    square: _TACTICAL_SQUARE
+    """The combatant's square, `(x, y)` on the battlefield."""
+    facing: str
+    """The way the combatant faces, as a [`Facing`][osrlib.core.tactical.Facing] value."""
+
+
+class CombatantLeftEvent(Event):
+    """A combatant left a tactical battle by crossing an exit of the battlefield.
+
+    Emitted by [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] after the move's
+    [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent]. A member who left takes no further part in the
+    battle. When every member who can still move has left, the party flees, and a
+    [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with `battle.ended.fled` follows.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.left"})
+    """The only message code this event uses."""
+
+    event_type: Literal["combatant_left"] = "combatant_left"
+    """The event type, `combatant_left`, which identifies this class in serialized form."""
+    code: str = "tactical.combatant.left"
+    """The message code, always `tactical.combatant.left`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see. Referee visibility otherwise."""
+    combatant_id: str
+    """The id of the party member or monster that left."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`. Empty for a party member."""
+    exit: str
+    """The exit it crossed, as a key from [`edge_key`][osrlib.core.tactical.edge_key]."""
+
+
+class BattlefieldSetEvent(Event):
+    """A tactical battle's battlefield was built or supplied.
+
+    The codes:
+
+    - `tactical.field.derived` when a tactical battle opens on a battlefield the session built from the dungeon map.
+    - `tactical.field.supplied` when a tactical battle opens on a battlefield a referee supplied, and when a
+      [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] replaces the battlefield of a battle that hasn't
+      declared its first round.
+    - `tactical.field.stored` when a `SetBattlefield` in `encounter` stores a battlefield for the battle that follows.
+
+    The battlefield itself, and where everyone stands, are in the player view's
+    [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical]. In the players' copy from
+    [`player_copy`][osrlib.crawl.events.player_copy] of a `tactical.field.derived` event, `width` and `height` are
+    `None`, because the size of a field built from the map would tell the players how far the map runs beyond what
+    they have seen.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset(
+        {"tactical.field.derived", "tactical.field.supplied", "tactical.field.stored"}
+    )
+    """The message codes: `tactical.field.derived`, `tactical.field.supplied`, and `tactical.field.stored`."""
+
+    event_type: Literal["battlefield_set"] = "battlefield_set"
+    """The event type, `battlefield_set`, which identifies this class in serialized form."""
+    code: str = "tactical.field.derived"
+    """The message code, for a battlefield built, supplied, or stored."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party sees the ground it fights on."""
+    width: int | None
+    """How many squares the battlefield has from west to east, or `None` in the players' copy of a derived field."""
+    height: int | None
+    """How many squares the battlefield has from north to south, or `None` in the players' copy of a derived
+    field."""
+
+
+class CombatantBlockedEvent(Event):
+    """A creature the mover's side couldn't see stood in the way, and the move stopped short of it.
+
+    Emitted by [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and in the monsters' turns, when a path
+    steps onto the square of a creature the mover's side can't see, such as an invisible monster. The mover stops on
+    the square before it, spends the movement up to there, and doesn't cross any exit the move named. The
+    [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] for the part it walked, if any, comes first.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.blocked"})
+    """The only message code this event uses."""
+
+    event_type: Literal["combatant_blocked"] = "combatant_blocked"
+    """The event type, `combatant_blocked`, which identifies this class in serialized form."""
+    code: str = "tactical.combatant.blocked"
+    """The message code, always `tactical.combatant.blocked`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility for a member, and for a monster the party can see. Referee visibility otherwise."""
+    combatant_id: str
+    """The id of the party member or monster whose move stopped."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    label: str = ""
+    """What to call the monster, such as `"goblin"`. Empty for a party member."""
+    square: _TACTICAL_SQUARE
+    """The square the mover couldn't enter, `(x, y)` on the battlefield."""
+
+
+class TacticalInitiativeRolledEvent(InitiativeRolledEvent):
+    """The initiative roll of a round of a tactical battle.
+
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] emits this in place of the
+    [`InitiativeRolledEvent`][osrlib.core.events.InitiativeRolledEvent] a range-track round emits, with the same code
+    and fields, and the ids of the combatants the party couldn't see when it was rolled. In the players' copy from
+    [`player_copy`][osrlib.crawl.events.player_copy], `entries`, `order`, and `fixed` leave those combatants out and
+    `unseen` is empty, so the roll never tells the players about a monster they can't see.
+    """
+
+    event_type: Literal["tactical_initiative_rolled"] = "tactical_initiative_rolled"  # type: ignore[assignment]
+    """The event type, `tactical_initiative_rolled`, which identifies this class in serialized form."""
+    unseen: tuple[str, ...] = ()
+    """The ids of the monsters in the roll that the party couldn't see, in the order of `order`. Empty in the
+    players' copy."""
+
+
 CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     PartyMovedEvent,
     PartyReorderedEvent,
@@ -4077,6 +4346,14 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     SleeperWokenEvent,
     MonsterRevealedEvent,
     DawnDuskEvent,
+    TacticalRoundEvent,
+    TacticalTurnEvent,
+    TacticalInitiativeRolledEvent,
+    CombatantBlockedEvent,
+    CombatantMovedEvent,
+    CombatantPlacedEvent,
+    CombatantLeftEvent,
+    BattlefieldSetEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 
@@ -4200,6 +4477,38 @@ Each entry maps a field the players read to the field that holds the players' id
 ids into the field the players read and empties the player id field. An event that no session gave player ids keeps
 its effect ids."""
 
+
+def _trim_initiative(data: dict) -> None:
+    unseen = set(data["unseen"])
+    data["entries"] = tuple(entry for entry in data["entries"] if entry["key"] not in unseen)
+    data["order"] = tuple(key for key in data["order"] if key not in unseen)
+    data["fixed"] = tuple(entry for entry in data["fixed"] if entry["key"] not in unseen)
+    data["unseen"] = ()
+
+
+def _trim_path(data: dict) -> None:
+    if data["player_path"] is not None:
+        data["path"] = data["player_path"]
+        data["player_path"] = None
+
+
+def _hide_field_size(data: dict) -> None:
+    if data["code"] == "tactical.field.derived":
+        data["width"] = None
+        data["height"] = None
+
+
+_PLAYER_REWRITES: dict[type[Event], Any] = {
+    TacticalInitiativeRolledEvent: _trim_initiative,
+    CombatantMovedEvent: _trim_path,
+    BattlefieldSetEvent: _hide_field_size,
+}
+"""The functions that `player_copy` runs on the fields of a player event of a tactical battle, by event class.
+
+Each one leaves out what the party couldn't see when the event happened: an unseen monster's place in the initiative
+roll, the squares of a monster's path the party didn't see, and the size of a battlefield built from the map. The
+event itself records what to leave out, so the copy reads no session."""
+
 _RECORD_FIELDS = ("event_type", "code", "visibility")
 """The fields that `player_copy` keeps in a player-visibility record that osrlib has no class for."""
 
@@ -4280,6 +4589,15 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
     An event without player ids, such as one from a log that an earlier osrlib wrote, keeps its effect ids. Read
     `effect_id` in the copy to tie together the events about one effect.
 
+    In a tactical battle, the copy leaves out what the party couldn't see when the event happened:
+
+    - [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent] leaves the combatants in
+      its `unseen` out of `entries`, `order`, and `fixed`, and empties `unseen`.
+    - [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] has its `player_path` in `path`, when it has
+      one, and `player_path` is `None`.
+    - [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] with `tactical.field.derived` has `width` and
+      `height` of `None`.
+
     The copy is the same class as the event, with the same `code` and `visibility`, and it validates against that
     class and against [`AnyEvent`][osrlib.crawl.events.AnyEvent]. Pass it to
     [`format_message`][osrlib.messages.format_message] for a line that leaves the blanked fields out. An event that
@@ -4333,12 +4651,15 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
             return None
         withheld = _withheld_fields(type(event))
         player_ids = _player_effect_ids(event)
-        if withheld is None and not player_ids:
+        rewrite = next((_PLAYER_REWRITES[base] for base in type(event).__mro__ if base in _PLAYER_REWRITES), None)
+        if withheld is None and not player_ids and rewrite is None:
             return event
         data = event.model_dump()
         for path, value in (withheld or {}).items():
             _blank(data, path, value)
         data.update(player_ids)
+        if rewrite is not None:
+            rewrite(data)
         return type(event).model_validate(data)
     if isinstance(event, Mapping):
         if event.get("visibility") != Visibility.PLAYER.value:

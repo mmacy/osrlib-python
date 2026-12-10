@@ -668,6 +668,10 @@ _allow(
     "InitiativeRolledEvent.entries.key",
     "InitiativeRolledEvent.order",
     "InitiativeRolledEvent.fixed.key",
+    "TacticalInitiativeRolledEvent.entries.key",
+    "TacticalInitiativeRolledEvent.order",
+    "TacticalInitiativeRolledEvent.fixed.key",
+    "TacticalInitiativeRolledEvent.unseen",
     "AttackRolledEvent.attacker_id",
     "AttackRolledEvent.defender_id",
     "DamageDealtEvent.target_id",
@@ -748,6 +752,26 @@ _allow(
     "MemberRemovedEvent.given_to",
 )
 _allow(
+    "a combatant's id, which is a party member's id or a monster id the session's allocator mints, or its group's id,"
+    " on the grid of a tactical battle, never authored, or a map from party members' ids to the move each declared",
+    "TacticalRoundEvent.moves",
+    "TacticalTurnEvent.combatant_id",
+    "TacticalTurnEvent.group_id",
+    "CombatantMovedEvent.combatant_id",
+    "CombatantMovedEvent.group_id",
+    "CombatantPlacedEvent.combatant_id",
+    "CombatantPlacedEvent.group_id",
+    "CombatantLeftEvent.combatant_id",
+    "CombatantLeftEvent.group_id",
+    "CombatantBlockedEvent.combatant_id",
+    "CombatantBlockedEvent.group_id",
+)
+_allow(
+    "an edge key of the battlefield, built from square coordinates and a side, which the player view's battlefield"
+    " lists among its exits",
+    "CombatantLeftEvent.exit",
+)
+_allow(
     "party member ids, group ids, and monster ids that the session's allocator mints, or a party member's id, as keys,"
     " values, or rows of the battle's positions and ranks, never authored",
     "BattleStartedEvent.advance_feet",
@@ -801,6 +825,9 @@ _allow(
     "StanceChangedEvent.stance",
     "EncounterEndedEvent.outcome",
     "MemberMovedEvent.move",
+    "CombatantMovedEvent.move",
+    "CombatantMovedEvent.facing",
+    "CombatantPlacedEvent.facing",
     "MonsterDefeatedEvent.outcome",
     "HealingPurchasedEvent.service",
     "GameOverEvent.reason",
@@ -898,6 +925,11 @@ _allow(
     "JointSpellEvent.label_plural",
     "MonstersLeftBehindEvent.label",
     "MonstersLeftBehindEvent.label_plural",
+    "TacticalTurnEvent.label",
+    "CombatantMovedEvent.label",
+    "CombatantPlacedEvent.label",
+    "CombatantLeftEvent.label",
+    "CombatantBlockedEvent.label",
     "MonsterDefeatedEvent.group_label",
     "MonsterDefeatedEvent.group_label_plural",
     "DeclarationFizzledEvent.group_label",

@@ -20,6 +20,7 @@ import pytest
 from generate_phase20_goldens import THEMES, final_party, golden_path
 from osrlib.core.character import party_to_document
 from osrlib.core.events import Event
+from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import BattleDeclaration, parse_command
 from osrlib.crawl.session import GameSession
@@ -89,7 +90,8 @@ class TestScenario:
     def test_the_seed_ruleset_and_adventure_are_the_scenarios(self, case):
         recorded, scenario = golden(case), SCENARIOS[case]
         assert recorded["master_seed"] == scenario.seed
-        assert recorded["ruleset"] == scenario.ruleset.model_dump(mode="json")
+        # The golden records the ruleset as it was written, so a flag added later reads back at its default.
+        assert Ruleset.model_validate(recorded["ruleset"]) == scenario.ruleset
         assert recorded["adventure"] == scenario.adventure.__name__
 
     def test_the_golden_reaches_every_beat(self, case):

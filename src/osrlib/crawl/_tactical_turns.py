@@ -1,0 +1,767 @@
+"""The commands that play a tactical battle: the round, the turn order, movement, and the monsters' turns.
+
+`DeclareTacticalRound` opens a round and rolls initiative, `MoveCombatant` moves a member along a path, and
+`EndTacticalTurn` ends a member's turn or delays it. Whenever a command leaves the order at a monster, the monsters'
+turns run inside it, through the default tactical policy below, until a member's turn comes up or the round ends.
+After every other accepted command, the session calls `_carry_on`, so a referee command that takes out the combatant
+whose turn it is never leaves the round stuck.
+
+Each handler checks the command in a pure pre-phase first: a refused command takes no draw and changes nothing.
+The only draws are the initiative roll's, on the combat stream. The monster policy takes none, because nothing in its
+rules calls for a die.
+"""
+
+from osrlib.core import tactical as _kernel
+from osrlib.core.combat import (
+    COMBAT_STREAM,
+    Participant,
+    cannot_move,
+    incapacitated,
+    participant_modifier,
+    roll_initiative,
+)
+from osrlib.core.events import Event
+from osrlib.core.tactical import Facing, MoveProblem, Square
+from osrlib.core.validation import Rejection
+from osrlib.crawl._tactical_battle import (
+    _able,
+    _budget,
+    _declared_move,
+    _engaged_with,
+    _enter_waiting,
+    _flee,
+    _grid,
+    _group_of,
+    _handle_set_battlefield,
+    _is_member,
+    _members_by_id,
+    _members_seeing,
+    _naming,
+    _neighbours,
+    _party_fled,
+    _present,
+    _remember,
+    _seen_monsters,
+    _seen_squares,
+    _side_sees,
+    _sides,
+    _stopping_squares,
+    _visibility,
+    _visible_enemies,
+)
+from osrlib.crawl.commands import (
+    DeclareTacticalRound,
+    EndTacticalTurn,
+    MoveCombatant,
+    SetBattlefield,
+)
+from osrlib.crawl.events import (
+    CombatantBlockedEvent,
+    CombatantLeftEvent,
+    CombatantMovedEvent,
+    TacticalInitiativeRolledEvent,
+    TacticalRoundEvent,
+    TacticalTurnEvent,
+)
+from osrlib.crawl.tactical import CombatantSquare, Disengagement, LeftField, TacticalBattle, TacticalRound
+
+# ---------------------------------------------------------------------- whose turn it is
+
+
+def _side_of(session, combatant_id: str) -> str:
+    return "party" if _is_member(session, combatant_id) else "monsters"
+
+
+def _individual(session) -> bool:
+    return session.ruleset.individual_initiative
+
+
+def _by_phases(session) -> bool:
+    """Whether the party's members share its run in any order (side initiative with `"phases"`)."""
+    return not _individual(session) and session.ruleset.tactical_side_turns == "phases"
+
+
+def _by_combatants(session) -> bool:
+    """Whether each member takes a whole turn in the side's run (side initiative with `"combatants"`)."""
+    return not _individual(session) and session.ruleset.tactical_side_turns == "combatants"
+
+
+def _round(grid: TacticalBattle) -> TacticalRound:
+    """The open round of a grid. Every caller runs only after a check that a round is open."""
+    round_ = grid.round
+    if round_ is None:  # unreachable: each handler refuses a command with no round open before it gets here
+        raise ValueError("no round is open")
+    return round_
+
+
+def _pending(round_: TacticalRound) -> list[str]:
+    finished = set(round_.finished)
+    return [combatant_id for combatant_id in round_.order if combatant_id not in finished]
+
+
+def _block(session, round_: TacticalRound) -> list[str]:
+    """The combatants who may act now: the leader alone under individual initiative, or the leader's side's run.
+
+    The leader is the first combatant in the order whose turn isn't over. Under side initiative the run is every
+    combatant of the leader's side that comes after it in the order before the first of the other side.
+    """
+    pending = _pending(round_)
+    if not pending:
+        return []
+    if _individual(session):
+        return pending[:1]
+    side = _side_of(session, pending[0])
+    block = []
+    for combatant_id in pending:
+        if _side_of(session, combatant_id) != side:
+            break
+        block.append(combatant_id)
+    return block
+
+
+def _can_act(session, grid: TacticalBattle, combatant_id: str) -> bool:
+    """Whether the combatant can take a turn: on the field, able, and not a monster held by the party's surprise."""
+    round_ = grid.round
+    if combatant_id not in _present(session, grid) or not _able(session, combatant_id):
+        return False
+    return not (round_ is not None and round_.monsters_held and not _is_member(session, combatant_id))
+
+
+def _acting_members(session, grid: TacticalBattle) -> tuple[str, ...]:
+    """The party members who may act now, in the order of the round. The view lists them."""
+    round_ = grid.round
+    if round_ is None:
+        return ()
+    block = [
+        combatant_id
+        for combatant_id in _block(session, round_)
+        if _is_member(session, combatant_id) and _can_act(session, grid, combatant_id)
+    ]
+    if _by_combatants(session) and round_.acting is not None:
+        return (round_.acting,) if round_.acting in block else ()
+    return tuple(block)
+
+
+def _turn_event(session, grid: TacticalBattle, code: str, combatant_id: str) -> TacticalTurnEvent:
+    return TacticalTurnEvent(
+        code=code,
+        combatant_id=combatant_id,
+        visibility=_visibility(session, grid, combatant_id),
+        **_naming(session, combatant_id),
+    )
+
+
+def _start(session, grid: TacticalBattle, combatant_id: str) -> list[Event]:
+    round_ = _round(grid)
+    if combatant_id in round_.started:
+        return []
+    round_.started = [*round_.started, combatant_id]
+    return [_turn_event(session, grid, "tactical.turn.started", combatant_id)]
+
+
+def _finish(session, grid: TacticalBattle, combatant_id: str, *, announce: bool = False) -> list[Event]:
+    """End a combatant's turn. A turn that never started ends with no event, unless `announce` asks for one."""
+    round_ = _round(grid)
+    if combatant_id in round_.finished:
+        return []
+    round_.finished = [*round_.finished, combatant_id]
+    if round_.acting == combatant_id:
+        round_.acting = None
+    if announce or combatant_id in round_.started:
+        return [_turn_event(session, grid, "tactical.turn.ended", combatant_id)]
+    return []
+
+
+def _settle(session) -> list[Event] | None:
+    """The battle's end, when the last command or turn brought one: victory, defeat, or the party's flight."""
+    from osrlib.crawl.battle import _check_ends
+
+    if session.battle is None:
+        return []
+    end = _check_ends(session, party_retreating=False)
+    if end is not None:
+        return end
+    grid = _grid(session)
+    if grid is not None and _party_fled(session, grid):
+        return _flee(session, grid)
+    return None
+
+
+def _advance(session) -> list[Event]:
+    """Carry the round on from where the last command left it, and return the events.
+
+    Combatants who can't act lose their turns, the monsters whose turns come next take them, and the round ends when
+    every turn is over. The call stops when a party member may act, or when the battle ends. When a member may act
+    already, it changes nothing, so calling it twice is the same as calling it once.
+    """
+    events: list[Event] = []
+    while True:
+        grid = _grid(session)
+        if grid is None or grid.round is None:
+            return events
+        round_ = grid.round
+        block = _block(session, round_)
+        if not block:
+            events.extend(_end_round(session))
+            return events
+        idle = [combatant_id for combatant_id in block if not _can_act(session, grid, combatant_id)]
+        if idle:
+            for combatant_id in idle:
+                events.extend(_finish(session, grid, combatant_id))
+            continue
+        if _side_of(session, block[0]) == "monsters":
+            for monster_id in block:
+                events.extend(_monster_turn(session, grid, monster_id))
+                end = _settle(session)
+                if end is not None:
+                    events.extend(end)
+                    return events
+            continue
+        # The party's part of the order. Under "phases" every member of the run starts together.
+        if _by_phases(session):
+            for member_id in block:
+                events.extend(_start(session, grid, member_id))
+        elif _individual(session):
+            events.extend(_start(session, grid, block[0]))
+        return events
+
+
+def _carry_on(session) -> list[Event]:
+    """Settle the order after an accepted command, referee commands included, and return the events.
+
+    A referee command can kill, put to sleep, or remove the combatant whose turn it is. The call skips every
+    combatant who can't act and runs the monsters' turns up to the next member who can act or the round's end. It
+    does nothing between rounds.
+    """
+    grid = _grid(session)
+    if grid is None or grid.round is None:
+        return []
+    return _advance(session)
+
+
+def _end_round(session) -> list[Event]:
+    """End the round: the clock's round, the round's end, and the battle's end if the round brought one."""
+    from osrlib.crawl.battle import _round_passes
+
+    state = session.battle
+    events = _round_passes(session)
+    if session.battle is not None and state.grid is not None:
+        state.grid.round = None
+        events.append(TacticalRoundEvent(code="tactical.round.ended", round=state.round))
+    end = _settle(session)
+    if end is not None:
+        events.extend(end)
+    return events
+
+
+def _actor_rejection(session, grid: TacticalBattle, character_id: str) -> Rejection | None:
+    """Why a tactical command can't name this id as the member who acts, or `None` when it can.
+
+    The codes tell apart an id that names nobody, a monster's id, a member who can't act, a member who has left the
+    field, and a member waiting to enter it.
+    """
+    params: dict[str, int | str | tuple[int | str, ...]] = {"character": character_id}
+    members = _members_by_id(session)
+    member = members.get(character_id)
+    if member is None:
+        if _group_of(session, character_id) is not None or session.combatant(character_id) is not None:
+            return Rejection(code="tactical.actor.monster", params=params)
+        return Rejection(code="tactical.actor.unknown", params=params)
+    if incapacitated(member):
+        return Rejection(code="tactical.actor.cannot_act", params=params)
+    if character_id in grid.positions:
+        return None
+    if any(left.id == character_id for left in grid.left):
+        return Rejection(code="tactical.actor.left_field", params=params)
+    if character_id in grid.waiting:
+        return Rejection(code="tactical.actor.waiting", params=params)
+    return Rejection(code="tactical.actor.not_on_field", params=params)
+
+
+def _turn_rejection(session, grid: TacticalBattle, member_id: str) -> Rejection | None:
+    """Why the member can't act now, or `None` when they may."""
+    round_ = _round(grid)
+    if member_id in round_.finished:
+        return Rejection(code="tactical.turn.finished", params={"character": member_id})
+    if member_id not in _block(session, round_) or (_by_combatants(session) and round_.acting not in (None, member_id)):
+        return Rejection(code="tactical.turn.not_yours", params={"character": member_id})
+    return None
+
+
+# ---------------------------------------------------------------------- declaring a round
+
+
+def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacticalRound) -> list[Rejection]:
+    present = _present(session, grid)
+    rejections: list[Rejection] = []
+    seen: set[str] = set()
+    members = _members_by_id(session)
+    for declaration in command.declarations:
+        member_id = declaration.character_id
+        if member_id in seen:
+            rejections.append(Rejection(code="tactical.declaration.duplicate", params={"character": member_id}))
+            continue
+        seen.add(member_id)
+        if member_id not in members or member_id not in present:
+            rejections.append(Rejection(code="tactical.declaration.unknown_member", params={"character": member_id}))
+            continue
+        if declaration.move is None:
+            continue
+        if cannot_move(members[member_id]):
+            rejections.append(Rejection(code="tactical.declaration.cannot_move", params={"character": member_id}))
+        elif not _engaged_with(session, grid, member_id, present):
+            rejections.append(Rejection(code="tactical.declaration.not_in_melee", params={"character": member_id}))
+    return rejections
+
+
+def _participants(session, grid: TacticalBattle) -> list[Participant]:
+    """Everyone who rolls for the round.
+
+    They're the able members on the field in marching order, then the able monsters on the field group by group,
+    each with its group's fixed place and modifier. A sleeping or paralysed combatant doesn't roll.
+    """
+    from osrlib.crawl.battle import _group_initiative
+
+    present = _present(session, grid)
+    participants = [
+        Participant(key=member.id, side="party", modifier=participant_modifier(member))
+        for member in session.party.living_members()
+        if member.id in present and _able(session, member.id)
+    ]
+    for group in session.encounter.groups:
+        if group.fled:
+            continue
+        place, modifier = _group_initiative(session, group)
+        participants.extend(
+            Participant(key=monster_id, side="monsters", modifier=modifier, fixed=place)
+            for monster_id in group.monster_ids
+            if monster_id in present and _able(session, monster_id)
+        )
+    return participants
+
+
+def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Rejection], list[Event]]:
+    grid = _grid(session)
+    if grid is None or session.encounter is None:
+        return [Rejection(code="battle.none_active")], []
+    if grid.round is not None:
+        return [Rejection(code="tactical.round.already_open")], []
+    rejections = _declaration_rejections(session, grid, command)
+    if rejections:
+        return rejections, []
+    state = session.battle
+    state.round += 1
+    declarations = {declaration.character_id: declaration for declaration in command.declarations}
+    moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
+    events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves)]
+    events.extend(_enter_waiting(session, grid))
+    held = state.monsters_hold_rounds > 0
+    if held:
+        state.monsters_hold_rounds -= 1
+    initiative = roll_initiative(
+        _participants(session, grid), ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM)
+    )
+    seen = _seen_monsters(session, grid)
+    unseen = tuple(key for key in initiative.order if not _is_member(session, key) and key not in seen)
+    for event in initiative.events:
+        events.append(
+            TacticalInitiativeRolledEvent(**event.model_dump(exclude={"event_type"}), unseen=unseen)
+            if event.code == "combat.initiative.rolled"
+            else event
+        )
+    grid.round = TacticalRound(order=list(initiative.order), declarations=declarations, monsters_held=held)
+    events.extend(_advance(session))
+    return [], events
+
+
+def _free_round(session) -> list[Event]:
+    """Play the monsters' free round after they surprised the party, inside `start_battle`, and return the events.
+
+    Every monster on the field takes a turn in the encounter's order, group by group, and the party takes none, as
+    the SRD's Encounters page says: "The surprised side cannot act that round." Nobody rolls initiative.
+    """
+    state = session.battle
+    grid = state.grid
+    state.round += 1
+    present = _present(session, grid)
+    order = [
+        monster_id
+        for group in session.encounter.groups
+        if not group.fled
+        for monster_id in group.monster_ids
+        if monster_id in present
+    ]
+    grid.round = TacticalRound(order=order)
+    return [TacticalRoundEvent(code="tactical.round.opened", round=state.round), *_advance(session)]
+
+
+# ---------------------------------------------------------------------- moving
+
+
+def _holding(session, grid: TacticalBattle, member_id: str, present: dict[str, Square]) -> tuple[Disengagement, list]:
+    """The member's disengagement this round, recorded or as their first move would record it, and its enemies.
+
+    The enemies are the recorded ones still present, able, and seen by the party, in the record's order.
+    """
+    round_ = _round(grid)
+    record = round_.disengaging.get(member_id)
+    if record is None:
+        record = Disengagement(
+            square=present[member_id], enemies=tuple(_engaged_with(session, grid, member_id, present))
+        )
+    seen = _side_sees(session, grid, member_id)
+    holding = [enemy for enemy in record.enemies if enemy in present and enemy in seen and _able(session, enemy)]
+    return record, holding
+
+
+def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> list[Rejection]:
+    member_id = command.character_id
+    refused = _actor_rejection(session, grid, member_id) or _turn_rejection(session, grid, member_id)
+    if refused is None and cannot_move(_members_by_id(session)[member_id]):
+        refused = Rejection(code="tactical.move.cannot_move", params={"character": member_id})
+    if refused is not None:
+        return [refused]
+    round_ = _round(grid)
+    present = _present(session, grid)
+    start = present[member_id]
+    path = _squares(command.path)
+    declared = _declared_move(grid, member_id)
+    engaged = _engaged_with(session, grid, member_id, present)
+    if engaged and declared is None:
+        return [Rejection(code="tactical.move.in_melee", params={"character": member_id, "enemy": engaged[0]})]
+    if path[0] != start:
+        return [Rejection(code="tactical.move.wrong_start", params={"character": member_id})]
+    if len(path) == 1 and command.exit is None:
+        return [Rejection(code="tactical.move.no_steps", params={"character": member_id})]
+    holding = _holding(session, grid, member_id, present)[1] if declared is not None else []
+    allies, _ = _sides(session, present, member_id)
+    enemies = _visible_enemies(session, grid, member_id, present)
+    stopping = _stopping_squares(session, grid, enemies, holding)
+    check = _kernel.check_path(
+        grid.battlefield,
+        path,
+        blocking=frozenset(enemies.values()),
+        pass_through=frozenset(allies.values()),
+        stopping=stopping,
+    )
+    leaving = command.exit is not None
+    if not check.allowed and not (leaving and check.problem is MoveProblem.CANNOT_STOP):
+        return [_step_refusal(member_id, check.step, check.problem)]
+    if leaving and len(path) > 1 and path[-1] in stopping:
+        return [_step_refusal(member_id, len(path), MoveProblem.STOPPED)]
+    if leaving and command.exit not in _kernel.exits_from(grid.battlefield, path[-1]):
+        return [Rejection(code="tactical.move.no_exit", params={"character": member_id, "exit": command.exit or ""})]
+    left = _budget(session, member_id, declared) - round_.movement_spent.get(member_id, 0)
+    spent = 0
+    for index in range(1, len(path) + (1 if leaving else 0)):
+        spent += (
+            _kernel.STRAIGHT_STEP_COST if index == len(path) else _kernel.distance_points(path[index - 1], path[index])
+        )
+        if spent > left:
+            return [
+                Rejection(
+                    code="tactical.move.over_budget",
+                    params={"character": member_id, "step": index, "left": max(left, 0)},
+                )
+            ]
+    for index in range(1, len(path)):
+        for enemy in holding:
+            there = present[enemy]
+            if _kernel.distance_points(path[index], there) < _kernel.distance_points(path[index - 1], there):
+                return [
+                    Rejection(
+                        code="tactical.move.nearer_enemy",
+                        params={"character": member_id, "step": index, "enemy": enemy},
+                    )
+                ]
+    if not leaving:
+        for enemy in holding:
+            if _kernel.adjacent(grid.battlefield, path[-1], present[enemy]):
+                return [Rejection(code="tactical.move.no_clear_path", params={"character": member_id, "enemy": enemy})]
+    return []
+
+
+def _squares(path) -> list[Square]:
+    return [(square[0], square[1]) for square in path]
+
+
+def _step_refusal(member_id: str, step: int | None, problem: MoveProblem | None) -> Rejection:
+    return Rejection(
+        code="tactical.move.illegal_step",
+        params={
+            "character": member_id,
+            "step": step if step is not None else 0,
+            "problem": problem.value if problem is not None else "",
+        },
+    )
+
+
+def _path_cost(path: list[Square]) -> int:
+    return sum(_kernel.distance_points(path[index - 1], path[index]) for index in range(1, len(path)))
+
+
+def _walk(session, grid: TacticalBattle, mover_id: str, path: list[Square]) -> tuple[list[Square], Square | None]:
+    """The part of a checked path the mover walks, and the square of an unseen creature that stopped it, if any.
+
+    A creature the mover's side can't see doesn't show in the check, so the walk stops on the square before the
+    first one that holds it, then backs off any square a fellow combatant stands on, where nobody stops.
+    """
+    present = _present(session, grid)
+    seen = _side_sees(session, grid, mover_id)
+    allies, enemies = _sides(session, present, mover_id)
+    unseen = {square for enemy, square in enemies.items() if enemy not in seen}
+    walked = [path[0]]
+    blocked: Square | None = None
+    for square in path[1:]:
+        if square in unseen:
+            blocked = square
+            break
+        walked.append(square)
+    if blocked is not None:
+        taken = set(allies.values())
+        while len(walked) > 1 and walked[-1] in taken:
+            walked.pop()
+    return walked, blocked
+
+
+def _relocate(grid: TacticalBattle, combatant_id: str, path: list[Square]) -> Facing:
+    """Put the combatant on the path's last square, facing the way of its last step, and return the facing."""
+    where = grid.positions[combatant_id]
+    facing = _kernel.facing_toward(path[-2], path[-1]) if len(path) > 1 else where.facing
+    positions = dict(grid.positions)
+    positions[combatant_id] = CombatantSquare(square=path[-1], facing=facing)
+    grid.positions = positions
+    return facing
+
+
+def _spend(grid: TacticalBattle, combatant_id: str, cost: int) -> int:
+    round_ = _round(grid)
+    spent = dict(round_.movement_spent)
+    spent[combatant_id] = spent.get(combatant_id, 0) + cost
+    round_.movement_spent = spent
+    return spent[combatant_id]
+
+
+def _blocked_event(session, grid: TacticalBattle, combatant_id: str, square: Square) -> CombatantBlockedEvent:
+    return CombatantBlockedEvent(
+        combatant_id=combatant_id,
+        square=square,
+        visibility=_visibility(session, grid, combatant_id),
+        **_naming(session, combatant_id),
+    )
+
+
+def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list[Event]]:
+    grid = _grid(session)
+    if grid is None or grid.round is None:
+        return [Rejection(code="tactical.round.not_open")], []
+    rejections = _move_rejections(session, grid, command)
+    if rejections:
+        return rejections, []
+    member_id = command.character_id
+    round_ = _round(grid)
+    events: list[Event] = []
+    if _by_combatants(session) and round_.acting is None:
+        round_.acting = member_id
+        events.extend(_start(session, grid, member_id))
+    declared = _declared_move(grid, member_id)
+    if declared is not None and member_id not in round_.disengaging:
+        record, _ = _holding(session, grid, member_id, _present(session, grid))
+        round_.disengaging = {**round_.disengaging, member_id: record}
+    walked, blocked = _walk(session, grid, member_id, _squares(command.path))
+    leaving = command.exit is not None and blocked is None
+    spent = _spend(grid, member_id, _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0))
+    if len(walked) > 1:
+        facing = _relocate(grid, member_id, walked)
+        _remember(session, grid, walked)
+        events.append(
+            CombatantMovedEvent(
+                combatant_id=member_id,
+                path=tuple(walked),
+                facing=facing.value,
+                cost=_path_cost(walked),
+                movement_left=max(0, _budget(session, member_id, declared) - spent),
+                move=declared,
+            )
+        )
+    if blocked is not None:
+        events.append(_blocked_event(session, grid, member_id, blocked))
+    if leaving and command.exit is not None:
+        events.extend(_leave(session, grid, member_id, command.exit))
+        end = _settle(session)
+        if end is not None:
+            events.extend(end)
+            return [], events
+    events.extend(_advance(session))
+    return [], events
+
+
+def _leave(session, grid: TacticalBattle, combatant_id: str, exit_key: str) -> list[Event]:
+    """Take a combatant off the field across an exit, ending its turn, and return the events."""
+    visibility = _visibility(session, grid, combatant_id)
+    positions = dict(grid.positions)
+    positions.pop(combatant_id, None)
+    grid.positions = positions
+    grid.left = [*grid.left, LeftField(id=combatant_id, exit=exit_key)]
+    events: list[Event] = [
+        CombatantLeftEvent(
+            combatant_id=combatant_id, exit=exit_key, visibility=visibility, **_naming(session, combatant_id)
+        )
+    ]
+    if grid.round is not None:
+        events.extend(_finish(session, grid, combatant_id, announce=True))
+    return events
+
+
+# ---------------------------------------------------------------------- ending a turn
+
+
+def _end_turn_rejections(session, grid: TacticalBattle, command: EndTacticalTurn) -> list[Rejection]:
+    member_id = command.character_id
+    if command.delay and not _individual(session):
+        return [Rejection(code="tactical.turn.delay_side_initiative")]
+    if member_id is None:
+        if command.delay:
+            return [Rejection(code="tactical.turn.delay_needs_actor")]
+        if not _acting_members(session, grid):
+            return [Rejection(code="tactical.turn.nobody_acting")]
+        return []
+    refused = _actor_rejection(session, grid, member_id) or _turn_rejection(session, grid, member_id)
+    if refused is not None:
+        return [refused]
+    round_ = _round(grid)
+    if command.delay:
+        if member_id in round_.delayed:
+            return [Rejection(code="tactical.turn.already_delayed", params={"character": member_id})]
+        if round_.movement_spent.get(member_id, 0) > 0:
+            return [Rejection(code="tactical.turn.already_acting", params={"character": member_id})]
+    return []
+
+
+def _handle_end_turn(session, command: EndTacticalTurn) -> tuple[list[Rejection], list[Event]]:
+    grid = _grid(session)
+    if grid is None or grid.round is None:
+        return [Rejection(code="tactical.round.not_open")], []
+    rejections = _end_turn_rejections(session, grid, command)
+    if rejections:
+        return rejections, []
+    round_ = _round(grid)
+    events: list[Event] = []
+    member_id = command.character_id
+    if command.delay and member_id is not None:
+        round_.order = [*(other for other in round_.order if other != member_id), member_id]
+        round_.delayed = [*round_.delayed, member_id]
+        round_.started = [other for other in round_.started if other != member_id]
+        events.append(_turn_event(session, grid, "tactical.turn.delayed", member_id))
+    else:
+        ending = [member_id] if member_id is not None else list(_acting_members(session, grid))
+        if member_id is None and _by_combatants(session):
+            # With no actor, the whole party's run passes, including members whose turns haven't started.
+            ending = [
+                other
+                for other in _block(session, round_)
+                if _is_member(session, other) and _can_act(session, grid, other)
+            ]
+        for other in ending:
+            events.extend(_finish(session, grid, other, announce=True))
+    events.extend(_advance(session))
+    return [], events
+
+
+# ---------------------------------------------------------------------- the monsters' turns
+
+
+def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square] | None:
+    """The default policy's move: the cheapest walk to a square next to the nearest member the monster can see.
+
+    The monster stays put when it can't move, stands next to an able member it sees already, sees no member, or has
+    no way to reach one. A member it sees is one who isn't invisible and to whom it has line of sight. It stops when
+    it steps next to an able member it sees, and it walks no farther than its budget, stopping short of a fellow
+    monster's square. Ties go to the member first in marching order, then to the goal square with the smaller `y`,
+    then `x`, and the kernel's `shortest_path` breaks ties between paths. No draw is taken.
+    """
+    present = _present(session, grid)
+    monster = session.combatant(monster_id)
+    start = present[monster_id]
+    if monster is None or cannot_move(monster) or _engaged_with(session, grid, monster_id, present):
+        return None
+    allies, _ = _sides(session, present, monster_id)
+    enemies = _visible_enemies(session, grid, monster_id, present)
+    blocking = frozenset(enemies.values())
+    pass_through = frozenset(allies.values())
+    stopping = _stopping_squares(session, grid, enemies)
+    costs = dict(
+        _kernel.reachable(grid.battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping)
+    )
+    taken = set(present.values())
+    best: tuple[int, int, int, int, Square] | None = None
+    order = [member.id for member in session.party.members]
+    for member_id, square in enemies.items():
+        if not _kernel.has_line_of_sight(grid.battlefield, start, square):
+            continue
+        for goal in _neighbours(grid.battlefield, square):
+            if goal in taken or goal not in costs:
+                continue
+            key = (costs[goal], order.index(member_id), goal[1], goal[0], goal)
+            if best is None or key < best:
+                best = key
+    if best is None:
+        return None
+    route = _kernel.shortest_path(
+        grid.battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+    )
+    if route is None:
+        return None
+    budget = _budget(session, monster_id, None)
+    walked = [route[0]]
+    spent = 0
+    for square in route[1:]:
+        spent += _kernel.distance_points(walked[-1], square)
+        if spent > budget:
+            break
+        walked.append(square)
+    while len(walked) > 1 and walked[-1] in pass_through:
+        walked.pop()
+    return walked if len(walked) > 1 else None
+
+
+def _monster_turn(session, grid: TacticalBattle, monster_id: str) -> list[Event]:
+    """Run one monster's turn by the default policy and return the events. An NPC adventurer moves the same way."""
+    seen_before = bool(_members_seeing(session, grid, monster_id))
+    events = _start(session, grid, monster_id)
+    path = _monster_path(session, grid, monster_id)
+    if path is not None:
+        walked, blocked = _walk(session, grid, monster_id, path)
+        if len(walked) > 1:
+            facing = _relocate(grid, monster_id, walked)
+            _spend(grid, monster_id, _path_cost(walked))
+            seen = _seen_squares(session, grid)
+            shown = (
+                None
+                if seen is None or all(square in seen for square in walked)
+                else tuple(square for square in walked if square in seen)
+            )
+            events.append(
+                CombatantMovedEvent(
+                    combatant_id=monster_id,
+                    path=tuple(walked),
+                    player_path=shown,
+                    facing=facing.value,
+                    cost=_path_cost(walked),
+                    visibility=_visibility(session, grid, monster_id, seen_before=seen_before),
+                    **_naming(session, monster_id),
+                )
+            )
+        if blocked is not None:
+            events.append(_blocked_event(session, grid, monster_id, blocked))
+    events.extend(_finish(session, grid, monster_id, announce=True))
+    return events
+
+
+_HANDLERS = {
+    DeclareTacticalRound: _handle_declare,
+    MoveCombatant: _handle_move,
+    EndTacticalTurn: _handle_end_turn,
+    SetBattlefield: _handle_set_battlefield,
+}
+"""The tactical battle's commands, keyed by command class, which the session merges into its handler table."""

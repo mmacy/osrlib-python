@@ -17,17 +17,31 @@ from crawl_fixtures import (
 )
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
+from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import ReactionResult
+from osrlib.core.tactical import Battlefield
+from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     ActivateQuest,
     BattleDeclaration,
+    DamageMember,
+    DeclareTacticalRound,
+    EndTacticalTurn,
+    EngageBattle,
     EnterDungeon,
     GrantItem,
     LightSource,
+    MoveCombatant,
     MoveParty,
+    SessionMode,
+    SetBattlefield,
     SetFlag,
+    SetMemberCondition,
+    TacticalDeclaration,
 )
 from osrlib.crawl.dungeon import Direction, PartyLocation, edge_key
 from osrlib.crawl.narrative import NarrativeBlock
@@ -377,6 +391,52 @@ def command_strategy(*, include_pending: bool = False):
                 )
             )
             continue
+        if name == "MoveCombatant":
+            square = st.tuples(st.integers(min_value=-1, max_value=12), st.integers(min_value=-1, max_value=4))
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from(CHARACTER_IDS),
+                    path=st.lists(square, min_size=1, max_size=6).map(tuple),
+                    exit=st.sampled_from([None, "0,0:west", "0,1:west", "nowhere"]),
+                )
+            )
+            continue
+        if name == "DeclareTacticalRound":
+            declaration = st.builds(
+                TacticalDeclaration,
+                character_id=st.sampled_from(CHARACTER_IDS),
+                move=st.sampled_from([None, "fighting_withdrawal", "retreat"]),
+            )
+            samples.append(st.builds(command_class, declarations=st.lists(declaration, max_size=2).map(tuple)))
+            continue
+        if name == "EndTacticalTurn":
+            samples.append(
+                st.builds(
+                    command_class,
+                    character_id=st.sampled_from([None, *CHARACTER_IDS]),
+                    delay=st.booleans(),
+                )
+            )
+            continue
+        if name == "SetBattlefield":
+            samples.append(
+                st.builds(
+                    command_class,
+                    battlefield=st.builds(
+                        Battlefield,
+                        width=st.integers(min_value=2, max_value=8),
+                        height=st.integers(min_value=1, max_value=3),
+                    ),
+                    party_anchor=st.tuples(
+                        st.integers(min_value=0, max_value=8), st.integers(min_value=0, max_value=3)
+                    ),
+                    monster_anchor=st.tuples(
+                        st.integers(min_value=0, max_value=8), st.integers(min_value=0, max_value=3)
+                    ),
+                )
+            )
+            continue
         if name == "ResolveBattleRound":
             declaration = st.builds(
                 BattleDeclaration,
@@ -508,14 +568,24 @@ def command_strategy(*, include_pending: bool = False):
     return st.one_of(samples)
 
 
+FUZZ_RULESETS = (
+    Ruleset(),
+    Ruleset(combat_mode="tactical"),
+    Ruleset(combat_mode="tactical", tactical_side_turns="combatants"),
+    Ruleset(combat_mode="tactical", individual_initiative=True),
+)
+"""The rulesets the fuzz draws from: the range track, and the grid under each turn ordering."""
+
+
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
     commands=st.lists(command_strategy(), min_size=1, max_size=25),
+    ruleset=st.sampled_from(FUZZ_RULESETS),
 )
-def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, commands):
-    """The spec's fuzz contract: schema-valid commands reject, never throw."""
-    session = GameSession.new(build_party(), build_adventure(), seed=seed)
+def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, commands, ruleset):
+    """The spec's fuzz contract: schema-valid commands reject, never throw, on the range track and on the grid."""
+    session = GameSession.new(build_party(), build_adventure(), seed=seed, ruleset=ruleset)
     plant_magic_items(session)
     last_rounds = session.clock.rounds
     for command in commands:
@@ -592,11 +662,12 @@ def test_triggered_content_never_raises_and_never_leaks_its_wiring(seed, command
 @given(
     seed=st.integers(min_value=0, max_value=2**32),
     commands=st.lists(command_strategy(), min_size=1, max_size=12),
+    ruleset=st.sampled_from(FUZZ_RULESETS),
 )
-def test_randomly_driven_sessions_save_and_load_round_trip(seed, commands):
+def test_randomly_driven_sessions_save_and_load_round_trip(seed, commands, ruleset):
     from osrlib.persistence import load_game, save_game, session_state
 
-    session = GameSession.new(build_party(), build_adventure(), seed=seed)
+    session = GameSession.new(build_party(), build_adventure(), seed=seed, ruleset=ruleset)
     for command in commands:
         session.execute(command)
     restored = load_game(json.loads(json.dumps(save_game(session))))
@@ -656,6 +727,22 @@ MAP_FEATURE_VIEW_KEYS = {
     "remove_trap_rejections",
 }
 """Every key a map feature may have in the player view. A new key is a decision about what the players see."""
+
+TACTICAL_VIEW_KEYS = {
+    "width",
+    "height",
+    "seen",
+    "blocked",
+    "walls",
+    "exits",
+    "combatants",
+    "waiting",
+    "left",
+    "round_open",
+    "acting",
+    "movement_left",
+}
+
 
 PLAYER_VIEW_KEYS = {
     "adventure_name",
@@ -723,10 +810,11 @@ def test_the_edge_feature_and_player_views_have_exactly_the_reviewed_keys():
 @given(
     seed=st.integers(min_value=10**12, max_value=2**64),
     commands=st.lists(command_strategy(), min_size=1, max_size=15),
+    ruleset=st.sampled_from(FUZZ_RULESETS),
 )
-def test_the_player_view_never_leaks(seed, commands):
+def test_the_player_view_never_leaks(seed, commands, ruleset):
     """The leak property test: fuzzed sessions, not one fixture (pinned)."""
-    session = GameSession.new(build_party(), leaky_quest_adventure(), seed=seed)
+    session = GameSession.new(build_party(), leaky_quest_adventure(), seed=seed, ruleset=ruleset)
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     # The fetch quest is activated up front so a quest projection is certainly in the
@@ -787,6 +875,8 @@ def test_the_player_view_never_leaks(seed, commands):
         for group in parsed["encounter"]["groups"]:
             assert set(group) == GROUP_VIEW_KEYS
             assert all(set(member) == {"id", "status", "helpless"} for member in group["members"])
+        # The fuzzed commands here almost never open a tactical battle, so the property below checks its view.
+        assert parsed["encounter"]["tactical"] is None or session.mode.value == "tactical"
     # Referee-visibility outcomes never appear (views carry no events at all).
     assert "exploration.detection.rolled" not in blob
     # Gate wiring is content wiring, and content wiring is the game's secret: the
@@ -999,3 +1089,137 @@ def test_the_valuation_delta_never_awards_negative(seed, ops):
             assert event.monster_xp >= 0
             assert event.share >= 0
     assert all(m.xp >= b for m, b in zip(session.party.members, before, strict=True))
+
+
+TACTICAL_FIELD = Battlefield(width=12, height=4, blocked=((6, 0), (6, 1)), exits=("0,1:west", "0,2:west"))
+"""A room 60' by 20' with a pillar in its middle and a way out on its west side."""
+
+MEMBER_IDS = tuple(f"character-000{number}" for number in range(1, 5))
+
+
+def tactical_battle_session(seed: int, ruleset: Ruleset, supplied: bool, invisible: bool) -> GameSession:
+    """A lit party in a tactical battle with two goblins, on a supplied field or one built from the map."""
+    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    session.execute(EnterDungeon(dungeon_id="delve"))
+    session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
+    session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
+    for _ in range(20):
+        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
+        if any(event.code == "exploration.light.lit" for event in lit.events):
+            break
+    goblins = session.spawn("goblin", 2)
+    if invisible:
+        goblins[0].conditions = (
+            *goblins[0].conditions,
+            ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
+        )
+    encounter_module.start_encounter(
+        session,
+        groups=[("goblin", goblins)],
+        kind="spawned",
+        distance_feet=40,
+        monsters_roll_surprise=False,
+        party_aware=True,
+        pinned_stance=ReactionResult.HOSTILE,
+    )
+    if supplied:
+        session.execute(SetBattlefield(battlefield=TACTICAL_FIELD, party_anchor=(2, 1), monster_anchor=(9, 2)))
+    session.execute(EngageBattle())
+    return session
+
+
+_STEPS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)]
+
+
+@st.composite
+def tactical_command(draw, session: GameSession):
+    """A tactical command or a referee command, built from where the combatants stand now."""
+    member = draw(st.sampled_from([*MEMBER_IDS, "monster-0001", "character-0099"]))
+    kind = draw(st.sampled_from(["declare", "move", "move", "move", "end", "end", "damage", "sleep"]))
+    if kind == "declare":
+        moves = draw(st.lists(st.sampled_from(MEMBER_IDS), max_size=2, unique=True))
+        move = draw(st.sampled_from(["fighting_withdrawal", "retreat", None]))
+        return DeclareTacticalRound(
+            declarations=tuple(TacticalDeclaration(character_id=mover, move=move) for mover in moves)
+        )
+    if kind == "end":
+        return EndTacticalTurn(character_id=draw(st.sampled_from([None, member])), delay=draw(st.booleans()))
+    if kind == "damage":
+        return DamageMember(character_id=draw(st.sampled_from(MEMBER_IDS)), amount=draw(st.integers(1, 4)))
+    if kind == "sleep":
+        return SetMemberCondition(character_id=draw(st.sampled_from(MEMBER_IDS)), condition=Condition.ASLEEP)
+    grid = session.battle.grid
+    where = grid.positions.get(member)
+    square = where.square if where is not None else (0, 0)
+    path = [square]
+    for _ in range(draw(st.integers(0, 5))):
+        dx, dy = draw(st.sampled_from(_STEPS))
+        path.append((path[-1][0] + dx, path[-1][1] + dy))
+    exit_key = draw(st.sampled_from([None, None, None, *grid.battlefield.exits]))
+    return MoveCombatant(character_id=member, path=tuple(path), exit=exit_key)
+
+
+def check_tactical_view(session: GameSession) -> None:
+    """The player view of a tactical battle has the reviewed keys and shows no monster the party can't see."""
+    from osrlib.crawl._tactical_battle import _seen_monsters
+
+    parsed = json.loads(session.view(Visibility.PLAYER).model_dump_json())
+    tactical = parsed["encounter"]["tactical"]
+    assert tactical is not None
+    assert set(tactical) == TACTICAL_VIEW_KEYS
+    grid = session.battle.grid
+    invisible = {
+        monster_id
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if any(held.condition is Condition.INVISIBLE for held in session.combatant(monster_id).conditions)
+    }
+    seen = _seen_monsters(session, grid)
+    for combatant in tactical["combatants"]:
+        assert set(combatant) == {"id", "group_id", "square", "facing"}
+        if combatant["group_id"] is not None:
+            # A monster is listed only while a member can see it, and an invisible one never.
+            assert combatant["id"] in seen and combatant["id"] not in invisible
+    if tactical["seen"] is None:
+        assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
+    else:
+        # A derived battlefield gives no size and shows only squares of cells in the party's map memory, and the
+        # squares of the combatants it lists.
+        assert tactical["width"] is None and tactical["height"] is None
+        location = session.dungeon_state.location
+        key = f"{location.dungeon_id}:{location.level_number}"
+        memory = {
+            tuple(cell)
+            for source in (session.dungeon_state.explored, session.dungeon_state.seen)
+            for cell in source.get(key, ())
+        }
+        shown = {tuple(combatant["square"]) for combatant in tactical["combatants"]}
+        for square in map(tuple, tactical["seen"]):
+            assert grid.field.cell_of(square) in memory or square in shown
+        squares = {tuple(square) for square in tactical["seen"]}
+        assert {tuple(square) for square in tactical["blocked"]} <= squares
+
+
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    seed=st.integers(min_value=0, max_value=2**32),
+    ruleset=st.sampled_from(FUZZ_RULESETS[1:]),
+    supplied=st.booleans(),
+    invisible=st.booleans(),
+    data=st.data(),
+)
+def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, ruleset, supplied, invisible, data):
+    """Fuzzed tactical and referee commands never raise, and after each one the battle's player view keeps its keys.
+
+    The fuzz above rarely opens a tactical battle, because a battle needs a dungeon, monsters, and an engagement in
+    that order, so this starts one from a fixture and fuzzes the battle itself.
+    """
+    session = tactical_battle_session(seed, ruleset, supplied, invisible)
+    assert session.mode is SessionMode.TACTICAL
+    for _ in range(data.draw(st.integers(1, 25))):
+        if session.mode is not SessionMode.TACTICAL:
+            break
+        check_tactical_view(session)
+        session.execute(data.draw(tactical_command(session)))  # must never raise
+    if session.mode is SessionMode.TACTICAL:
+        check_tactical_view(session)

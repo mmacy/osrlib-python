@@ -2591,9 +2591,93 @@ The SRD says where an encounter starts only as a distance, and it leaves the par
 
 Locked by `test_tactical_field.py::TestAnchors`, `test_tactical_field.py::TestPlacement`, and `test_tactical_field_properties.py::test_placement_keeps_each_side_to_its_ground_in_path_order`.
 
+### The tactical battle: whose turn it is
+
+The Combat page's combat sequence has the side that wins initiative act first, through monster morale, movement, missile attacks, spell casting, and melee attacks, and then the other sides act "In initiative order." It doesn't say how the members of one side split the side's turn when each is moved on its own, and a battle on the grid moves them one at a time. osrlib's rulings:
+
+- [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] rolls [`roll_initiative`][osrlib.core.combat.roll_initiative] once for the round, for every party member and every monster on the field, on the combat stream. A monster group's fixed place and modifier apply as on the range track, so a zombie's "Always lose (no roll)." puts its turns last.
+- Under side initiative, the side whose turn it is acts as one block, and the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] says how the party's members share it. With `"phases"`, every member of the party's run starts their turn together, and any member whose turn isn't over may act, in any order. With `"combatants"`, the first command for a member starts their turn, and every other member is refused with `tactical.turn.not_yours` until [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] ends it.
+- Under individual initiative, each combatant takes a whole turn in the rolled order, whatever `tactical_side_turns` says. The SRD has no delayed action, so `EndTacticalTurn` with `delay` set is osrlib's: it moves the member to the end of the round's order, once a round, and only before the member has moved. Under side initiative it's refused with `tactical.turn.delay_side_initiative`, because the members of a run already act in any order.
+- `EndTacticalTurn` with no member ends the turn of every member who may act now, which passes the party's part of the order. With no member able to act, it's refused with `tactical.turn.nobody_acting`.
+- A combatant who can't act when its turn comes, such as one who is dead, asleep, paralysed, or off the field, loses the turn with no event. A combatant asleep or paralysed when the round opens doesn't roll initiative.
+- After every accepted command while a round is open, a referee's command included, the session settles the order: it skips each combatant who can't act and runs the monsters' turns up to the next member who can act or the round's end. A referee command that kills or puts to sleep the member whose turn it is therefore hands the turn on, and never leaves the round waiting for a command nobody can send. A turn command for a member who can't act is refused with `tactical.actor.cannot_act`.
+- The monsters' turns run inside the command that hands the order to them, so the player never sends a command for a monster. When the party surprised the monsters, they take no turn in the first round, as the Encounters page says: "The surprised side cannot act that round." When the monsters surprised the party, their free round runs as soon as the battle opens, with no initiative roll, every monster on the field acting in the encounter's order.
+- A round ends when every turn in it is over, with the clock's round and the end-of-round rules the range-track battle runs.
+
+Every command names the member it moves or ends the turn of, and a command for a member whose turn it isn't is refused at no cost. Locked by `test_tactical_battle.py::TestDeclaringARound`, `test_tactical_battle.py::TestFixedPlaces`, `test_tactical_battle.py::TestPhases`, `test_tactical_battle.py::TestCombatants`, `test_tactical_battle.py::TestIndividual`, `test_tactical_battle.py::TestSettlingTheOrder`, and `test_tactical_battle.py::TestSurprise`.
+
+### The tactical battle: moving, and moving in melee
+
+The Combat page's "In Melee" section says "When in melee with a foe, only the following forms of movement are possible", and names two: "Fighting withdrawal: The combatant moves backwards at up to half their encounter movement rate. There must be clear space behind the combatant." and "Retreat: The combatant turns and flees from melee, moving up to their full encounter movement rate." [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] moves a member along a path of squares, and osrlib reads the section on the grid this way:
+
+- A member's budget for a round is [`movement_points`][osrlib.core.tactical.movement_points] of their encounter rate, which encumbrance sets, doubled under *haste*, and the member can spend it over several moves in their turn. Crossing an exit costs a straight step.
+- A member can cross a living ally's square but can't stop in it. An enemy's square blocks the way. A diagonal step can't cut a corner, as in the kernel.
+- A combatant who stands next to an able enemy, one who isn't dead, paralysed, turned to stone, or asleep, is in melee. A member in melee moves only by the fighting withdrawal or the retreat they declared for the round in `DeclareTacticalRound`, and a move without one is refused with `tactical.move.in_melee`. A declaration needs an able enemy beside the member when the round opens.
+- At a declarer's first move of the round, the session records the square the member stands on and the able enemies next to it, in [`TacticalRound.disengaging`][osrlib.crawl.tactical.TacticalRound.disengaging]. For the rest of the round, no step of the member's brings it nearer, in movement points, to any recorded enemy's current square than the step before, and every move must end out of their reach, on a square next to none of them. A step nearer is refused with `tactical.move.nearer_enemy`. A member who can't end a move out of reach has no clear path, which is the SRD's "There must be a clear path for this movement", and the move is refused with `tactical.move.no_clear_path`. The record holds across the member's moves, so a member can't break off and come straight back in the same round, nor circle round an enemy. "Moves backwards" and "clear space behind" become these tests, which the grid can check exactly.
+- The rules above hold for a fighting withdrawal and a retreat alike. A fighting withdrawal's budget is half the member's rate, and a retreat spends the full rate.
+- A move ends when the member steps next to an able enemy, because the member is then in melee. A move that goes on past such a square is refused with `tactical.move.illegal_step` and the problem `stopped`. A recorded enemy doesn't stop a withdrawal or a retreat, because the move is how the member leaves that melee.
+- The member ends the move facing the way of their last step.
+
+The session checks the whole path before anyone moves, so a refused move changes nothing and draws nothing, and its rejection names the step that failed and why. Locked by `test_tactical_battle.py::TestMovement` and `test_tactical_battle.py::TestInMelee`.
+
+### The tactical battle: creatures a side can't see
+
+The SRD's *invisibility* says only that the subject "Is not visible", and it leaves to the referee what happens when someone walks into a creature they can't see. osrlib's rulings for a battle on the grid:
+
+- Each rule of movement counts only the enemies the mover's side can see. The party sees a monster when a member does, by the same test as the range track's for an unseen creature, measured on the grid with line of sight and the light. The monsters see every member who isn't invisible.
+- An enemy the mover's side can't see doesn't put the mover in melee, doesn't stop a move beside it, and doesn't count toward a fighting withdrawal or a retreat.
+- A path that steps onto the square of a creature the mover's side can't see stops on the last square before it that no other combatant holds. The mover spends movement only to there and crosses no exit the move named, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says the way was blocked. A monster that walks into a member it can't see stops the same way.
+- No rejection names a creature the party can't see, so a refusal never tells the players where one stands.
+- The players' copies of the events leave out what the party couldn't see: an unseen monster's place in the initiative roll, the squares of a monster's path outside the party's sight, and the size of a battlefield built from the map.
+
+Locked by `test_tactical_battle.py::TestUnseen`.
+
+### The tactical battle: the map the party walks
+
+A battle on a battlefield built from the dungeon map moves the members across the dungeon's cells, and the SRD's mapping is the players' own, so what the party remembers is osrlib's ruling. A cell a member stands on during the battle, from placement, entry, or a move, joins the party's map memory when the member enters it, as a cell the party walks into does. Walking the battlefield sets off no trap, enters no keyed area, and starts no keyed encounter: those are the steps of the party's own move from cell to cell, and the party doesn't make one in a battle. When the party flees by an exit, it stands on the cell inside the exit, which a member has already walked into, and that cell runs nothing more, as the cell a party evades from runs nothing. The cell beyond the exit gets everything a step into a cell does when the flight ends, as after an `Evade`. Locked by `test_tactical_battle.py::TestMapMemory`.
+
+### The tactical battle: a combatant with no square waits to enter
+
+[`place_combatants`][osrlib.crawl.tactical.place_combatants] leaves a combatant unplaced when its side runs out of ground, as a party of four does in a narrow dead end. The SRD has no battle map, so what happens to such a combatant is osrlib's ruling. It waits off the field, in [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting], and takes no turn. Each time a round opens, every waiting combatant in turn takes the first free square of its side's anchor and the squares one step from the anchor, clockwise from the direction of the other side's anchor, facing that anchor, or waits on when none is free. A monster group that joins the battle, such as one a referee spawns, waits the same way and enters when the next round opens. A waiting combatant who dies, or whose group flees, leaves the queue. Locked by `test_tactical_battle.py::TestEntering`.
+
+### The tactical battle: the monsters' default moves
+
+A monster takes its turn through a default policy inside the session. The SRD leaves a monster's tactics to the referee, so the policy is osrlib's:
+
+- A monster that can't move, or that already stands next to an able member, stays where it is.
+- Otherwise it walks the cheapest path to a free square next to the nearest member it can see, which is a member who isn't invisible and to whom it has line of sight. It stops when it steps next to an able member it can see, as a member does, and it walks no farther than its budget. It can cross a fellow monster's square but doesn't stop on one. Ties go to the member first in marching order, then to the goal square with the smaller `y`, then `x`, and [`shortest_path`][osrlib.core.tactical.shortest_path] breaks ties between paths.
+- A monster that sees no member, or has no way to reach one, stays where it is.
+- An NPC adventurer of an encounter group moves the same way.
+
+The policy takes no draw, because nothing in it calls for a die, so a battle on the grid draws from the monster-action stream only where a rule needs it. A registered action policy doesn't drive a monster on the grid. Locked by `test_tactical_battle.py::TestMonsters`.
+
+### The tactical battle: leaving by an exit
+
+The Encounters page's evasion rules apply to a party that runs from a battle, and the battlefield has exits where it was cut from the dungeon map. osrlib's rulings for a battle on the grid:
+
+- A member leaves the battle by ending a move across an exit beside the last square of the path, with `exit` set on `MoveCombatant`. The member's turn ends, and the member isn't on the field for the rest of the battle.
+- When no member who can still move is on the field and at least one has left, the party flees through the exit the last member crossed. The members still on the field can't move, so they're carried, as an `Evade` carries a helpless member, and nothing is dropped.
+- On a battlefield built from the dungeon map, the party moves to the cell inside that exit, facing out, and the exit's direction is the way it fled, as `fled_through` records it. Each monster group's gap is the walking distance from its nearest monster on the field to the exit, plus the step across it. From there the range-track battle's flight runs unchanged: the party evades the groups that are slower, and a group that keeps pace opens a pursuit.
+- A battlefield a referee supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells under it, so the party stays on its cell and flees in no direction.
+- When the battle ends any other way while some members have left, such as in victory, the members who left are with the party again, because positions end with the battle.
+
+Locked by `test_tactical_battle.py::TestLeaving` and `test_tactical_battle.py::TestAScriptedBattle`.
+
+### The tactical battle: a battlefield the referee supplies
+
+[`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] hands a battle a map of the referee's own, with the square the party forms up on and the square the monsters gather round. Sent in `encounter`, it's stored on the encounter for the battle that follows. Sent in `tactical` before any round, including the monsters' free round, it replaces the battlefield and places everyone again with [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Once anyone has acted on the field it's refused, because a new map would undo moves already made. Locked by `test_tactical_battle.py::TestTheExplicitField`.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.
+
+### `combat_mode` (default `range_track`)
+
+With `"tactical"`, a battle in a dungeon is fought on a grid of 5-foot squares built from the dungeon map, in the style of SSI's Gold Box games, instead of on the range track. The SRD writes its combat procedure for a table with miniatures or a map but prints no grid, so the grid itself is an adaptation, and the entries for [the tactical grid](#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3) and [the tactical battle](#the-tactical-battle-whose-turn-it-is) above give its rules. The choice is made in `start_battle`, so every way a battle opens follows it. The session is then in the `tactical` mode, which refuses `ResolveBattleRound` with `session.command.wrong_mode`, as the `battle` mode refuses the tactical commands. A battle outside a dungeon is fought on the range track whatever the flag says, because osrlib builds a grid only from a dungeon level. Locked by `test_tactical_battle.py::TestTheModeSwitch`.
+
+### `tactical_side_turns` (default `phases`)
+
+Under side initiative on the grid, `"phases"` starts the turns of every member of the party's run together and lets them act in any order, and `"combatants"` gives each member a whole turn before the next starts. Individual initiative ignores it. [The tactical battle: whose turn it is](#the-tactical-battle-whose-turn-it-is) has the details. Locked by `test_tactical_battle.py::TestPhases` and `test_tactical_battle.py::TestCombatants`.
 
 ### `deprivation_penalties` (default off)
 

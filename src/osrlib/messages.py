@@ -536,6 +536,24 @@ def _member_moved(event: Any) -> str:
     return f"{event.character_id} {verb} to {event.distance_feet}' from {_group(event, 'group_')[0]}."
 
 
+def _combatant(event: Any) -> str:
+    """A tactical event's combatant, like `"the goblin monster-0003"`, or a member's id alone."""
+    return f"the {event.label} {event.combatant_id}" if event.label else event.combatant_id
+
+
+def _square(square: Any) -> str:
+    """A square of the battlefield, like `"(3, 1)"`."""
+    return f"({square[0]}, {square[1]})"
+
+
+def _combatant_moved(event: Any) -> str:
+    """The line for a move on the grid, like `"character-0001 moves to (3, 1), facing east."`."""
+    verb = {"fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move or "", "moves")
+    if not event.path:
+        return f"{_capital(_combatant(event))} {verb} out of sight."
+    return f"{_capital(_combatant(event))} {verb} to {_square(event.path[-1])}, facing {event.facing}."
+
+
 def _fallen_struck(event: Any) -> str:
     body = f"{event.group_label} {event.target_id}" if event.group_label else event.target_id
     return (
@@ -860,6 +878,31 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
         event.monster_id
         + (f" ({name})" if (name := event.template_id or event.family_id) else "")
         + f" is {event.outcome}."
+    ),
+    "tactical.round.opened": lambda event: f"Round {event.round} begins on the battlefield.",
+    "tactical.round.ended": lambda event: f"Round {event.round} ends.",
+    "tactical.turn.started": lambda event: f"{_capital(_combatant(event))} may act.",
+    "tactical.turn.ended": lambda event: f"{_capital(_combatant(event))} is done for the round.",
+    "tactical.turn.delayed": lambda event: f"{_capital(_combatant(event))} waits until the end of the round.",
+    "tactical.combatant.moved": _combatant_moved,
+    "tactical.combatant.placed": lambda event: (
+        f"{_capital(_combatant(event))} stands at {_square(event.square)}, facing {event.facing}."
+    ),
+    "tactical.combatant.entered": lambda event: (
+        f"{_capital(_combatant(event))} joins the fight at {_square(event.square)}, facing {event.facing}."
+    ),
+    "tactical.combatant.left": lambda event: f"{_capital(_combatant(event))} leaves the battle.",
+    "tactical.combatant.blocked": lambda event: (
+        f"{_capital(_combatant(event))} is stopped by something unseen at {_square(event.square)}."
+    ),
+    "tactical.field.derived": lambda event: (
+        f"The fight spreads across {event.width} by {event.height} squares."
+        if event.width is not None
+        else "The fight spreads across the ground around the party."
+    ),
+    "tactical.field.supplied": lambda event: f"The fight takes place on a {event.width} by {event.height} map.",
+    "tactical.field.stored": lambda event: (
+        f"The coming fight will take place on a {event.width} by {event.height} map."
     ),
     "battle.ended.victory": lambda event: "The battle is won.",
     "battle.ended.fled": lambda event: "The party flees the battle.",
