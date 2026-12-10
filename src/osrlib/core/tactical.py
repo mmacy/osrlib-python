@@ -22,7 +22,8 @@ The functions, in the order a battle round uses them:
   or a step isn't allowed.
 - [`adjacent`][osrlib.core.tactical.adjacent] returns whether two squares are within 5 feet for a melee attack, and
   [`distance_feet`][osrlib.core.tactical.distance_feet] measures the range of a missile or a spell.
-- [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] returns whether one square sees another past the walls.
+- [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] returns whether one square sees another past the walls,
+  and [`visible_squares`][osrlib.core.tactical.visible_squares] lists every square one square sees.
 - [`facing_toward`][osrlib.core.tactical.facing_toward] turns a combatant toward a square, and
   [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] returns whether an attacker stands behind its target.
 - [`area_squares`][osrlib.core.tactical.area_squares] lists the squares that a spell's, a breath weapon's, or a magic
@@ -49,7 +50,7 @@ budget = movement_points(40)  # a 120' character's 40' encounter rate
 print(budget)
 # 16
 
-squares = dict(reachable(room, (0, 0), budget))
+squares = dict(reachable(room, (0, 0), budget=budget))
 print(squares[(5, 0)], squares[(5, 3)])
 # 12 13
 
@@ -63,10 +64,9 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from typing import Annotated, Any
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from osrlib.core._descriptions import _StrEnum
-from osrlib.core._params import _whole_number_param
 from osrlib.core.frozen import _Model
 
 __all__ = [
@@ -94,6 +94,7 @@ __all__ = [
     "movement_points",
     "reachable",
     "shortest_path",
+    "visible_squares",
 ]
 
 SQUARE_FEET = 5
@@ -251,8 +252,8 @@ def edge_key(square: Square, side: Facing) -> str:
         The edge's key. It isn't checked against any battlefield.
 
     Raises:
-        ValueError: If `square` isn't a pair of whole numbers, if `side` is a diagonal direction, which names a
-            corner and not an edge, or if the key would name a negative square.
+        ValueError: If `square` isn't a pair of whole numbers, if either of its coordinates is negative, or if `side`
+            is a diagonal direction, which names a corner and not an edge.
 
     Examples:
         ```python
@@ -265,13 +266,12 @@ def edge_key(square: Square, side: Facing) -> str:
         ```
     """
     x, y = _square(square, "square")
+    if x < 0 or y < 0:
+        raise ValueError(f"square {(x, y)} has a negative coordinate, so it's off every map")
     side = _facing(side, "side")
     if side.is_diagonal:
         raise ValueError(f"side has to be north, east, south, or west, got {side.value!r}, which names a corner")
-    key = _key(_side_edge((x, y), side))
-    if _EDGE_KEY.fullmatch(key) is None:
-        raise ValueError(f"the {side.value} edge of {(x, y)} has no key, because it's off the map's northwest side")
-    return key
+    return _key(_side_edge((x, y), side))
 
 
 def _side_edge(square: Square, side: Facing) -> _Edge:
@@ -359,22 +359,28 @@ class Battlefield(_Model):
     blocked: tuple[Square, ...] = ()
     """The squares nobody can stand in, move through, or see through, like a pillar or solid rock.
 
-    Each is on the map and listed once. A blocked square is a wall on all four sides, and an area never covers one.
+    Each is on the map and listed once, and each coordinate is an `int`. A blocked square is a wall on all four sides,
+    and an area never covers one. The model stores them ordered by `y`, then by `x`, whatever order you give them in,
+    so two maps with the same squares are equal and dump the same JSON.
     """
 
     walls: tuple[str, ...] = ()
     """The edges that block movement and sight, as keys from [`edge_key`][osrlib.core.tactical.edge_key].
 
     Each is an edge inside the map, listed once. The boundary is a wall without being listed. A closed door is a wall
-    until it opens.
+    until it opens. The model stores them ordered by the `y` in the key, then by its `x`, with `north` before `west`,
+    whatever order you give them in, so a door that opens and closes again leaves a map equal to the one before.
     """
 
     exits: tuple[str, ...] = ()
     """The edges a combatant leaves the battle by crossing, as keys from [`edge_key`][osrlib.core.tactical.edge_key].
 
     Each is listed once, and is on the boundary or is one of `walls`, so no move inside the battle crosses it. At
-    least one of its two sides is a square on the map that isn't blocked, where a combatant stands to leave.
+    least one of its two sides is a square on the map that isn't blocked, where a combatant stands to leave. The model
+    stores them in the same order as `walls`.
     """
+
+    _cache: _GridCache = PrivateAttr(default_factory=lambda: _GridCache())
 
     @field_validator("blocked", mode="before")
     @classmethod
@@ -382,9 +388,21 @@ class Battlefield(_Model):
         if isinstance(value, Iterable) and not isinstance(value, str | bytes | Mapping):
             value = tuple(value)
             for square in value:
-                if isinstance(square, list | tuple) and any(isinstance(part, bool) for part in square):
+                if not (
+                    isinstance(square, list | tuple) and len(square) == 2 and all(type(part) is int for part in square)
+                ):
                     raise ValueError(f"a blocked square has to be a pair of whole numbers, got {square!r}")
         return value
+
+    @field_validator("blocked", mode="after")
+    @classmethod
+    def _blocked_in_order(cls, value: tuple[Square, ...]) -> tuple[Square, ...]:
+        return tuple(sorted(value, key=lambda square: (square[1], square[0])))
+
+    @field_validator("walls", "exits", mode="after")
+    @classmethod
+    def _edges_in_order(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(sorted(value, key=_edge_order))
 
     @model_validator(mode="after")
     def _everything_is_on_the_map(self) -> Battlefield:
@@ -433,6 +451,25 @@ class Battlefield(_Model):
     def _on_boundary(self, edge: _Edge) -> bool:
         x, y, side = edge
         return x in (0, self.width) if side == "west" else y in (0, self.height)
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Battlefield:
+        """Return a copy of the map, with the fields in `update` changed and validated as building the map does.
+
+        Args:
+            update: The fields to change, by name, with their new values. Leave it out for a copy with the same fields.
+            deep: Whether to copy the values of the fields too, as `copy.deepcopy` does.
+
+        Returns:
+            The copy. The map you copied doesn't change.
+
+        Raises:
+            pydantic.ValidationError: If building a map with the copy's fields would raise it.
+        """
+        copied = super().model_copy(update=update, deep=deep)
+        if update:
+            # The copy's fields differ, so it parses its own walls and blocked squares when a function first reads them.
+            copied.__pydantic_private__["_cache"] = _GridCache()  # pyright: ignore[reportOptionalSubscript]
+        return copied
 
     def in_bounds(self, square: Square) -> bool:
         """Return whether `square` is on the map, blocked or not.
@@ -512,14 +549,60 @@ class Battlefield(_Model):
         return self.model_copy(update={"walls": tuple(wall for wall in self.walls if wall != key)})
 
 
+def _grid(battlefield: object) -> _Grid:
+    """Return a battlefield's parsed walls and blocked squares, which the battlefield keeps after the first call.
+
+    Raises:
+        ValueError: If `battlefield` isn't a `Battlefield`.
+    """
+    if not isinstance(battlefield, Battlefield):
+        raise ValueError(f"battlefield has to be a Battlefield, got {type(battlefield).__name__}")
+    private = battlefield.__pydantic_private__
+    cache = private.get("_cache") if private is not None else None
+    if cache is None:
+        return _Grid(battlefield)
+    if cache.grid is None:
+        cache.grid = _Grid(battlefield)
+    return cache.grid
+
+
+class _GridCache:
+    """The parsed form of a battlefield, built when a function first reads it.
+
+    Every cache compares equal to every other and pickles empty, so it never changes whether two maps are equal, and
+    a copied or loaded map parses its own fields.
+    """
+
+    __slots__ = ("grid",)
+
+    def __init__(self) -> None:
+        self.grid: _Grid | None = None
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _GridCache)
+
+    def __hash__(self) -> int:
+        return 0
+
+    def __reduce__(self) -> tuple[type[_GridCache], tuple[()]]:
+        return (_GridCache, ())
+
+
+def _edge_order(key: str) -> tuple[int, int, int, str]:
+    """Return where an edge key sorts: by `y`, then `x`, then `north` before `west`. A malformed key sorts last."""
+    try:
+        x, y, side = _parse_edge(key)
+    except ValueError:
+        return (1, 0, 0, str(key))
+    return (0, y, x, side)
+
+
 class _Grid:
-    """A battlefield's blocked squares and walls as sets, built once for each call to a public function."""
+    """A battlefield's blocked squares and walls as sets."""
 
     __slots__ = ("blocked", "height", "walls", "width")
 
     def __init__(self, battlefield: Battlefield) -> None:
-        if not isinstance(battlefield, Battlefield):
-            raise ValueError(f"battlefield has to be a Battlefield, got {type(battlefield).__name__}")
         self.width = battlefield.width
         self.height = battlefield.height
         self.blocked = frozenset(battlefield.blocked)
@@ -679,8 +762,8 @@ def check_step(
         `OCCUPIED`, the first of these that applies.
 
     Raises:
-        ValueError: If `square` is off the map or blocked, if `facing` isn't a `Facing`, or if a square in `blocking`
-            isn't a square on the map.
+        ValueError: If `battlefield` isn't a `Battlefield`, if `square` is off the map or blocked, if `facing` isn't
+            a `Facing`, or if a square in `blocking` isn't a square on the map.
 
     Examples:
         ```python
@@ -693,7 +776,7 @@ def check_step(
         # occupied
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     start = _open_square(grid, square, "square")
     facing = _facing(facing, "facing")
     enemies = _occupancy(grid, blocking, "blocking")
@@ -735,9 +818,9 @@ def check_path(
         The cost and, when the path isn't allowed, the first problem and where it is.
 
     Raises:
-        ValueError: If `path` is empty, if a square in it isn't a pair of whole numbers, if the first square is off the
-            map or blocked, if a square in `blocking`, `pass_through`, or `stopping` is off the map, or if a square is
-            in both `blocking` and `pass_through`.
+        ValueError: If `battlefield` isn't a `Battlefield`, if `path` is empty, if a square in it isn't a pair of
+            whole numbers, if the first square is off the map or blocked, if a square in `blocking`, `pass_through`,
+            or `stopping` is off the map, or if a square is in both `blocking` and `pass_through`.
 
     Examples:
         ```python
@@ -750,7 +833,7 @@ def check_path(
         # stopped
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     squares = [_square(square, "a square of path") for square in _iterable(path, "path")]
     if not squares:
         raise ValueError("path has to start with the mover's square")
@@ -778,8 +861,8 @@ def check_path(
 def reachable(
     battlefield: Battlefield,
     start: Square,
-    budget: int,
     *,
+    budget: int | None = None,
     blocking: Collection[Square] = (),
     pass_through: Collection[Square] = (),
     stopping: Collection[Square] = (),
@@ -787,7 +870,9 @@ def reachable(
     """Return every square a combatant at `start` can end its move in, with the fewest points it costs to get there.
 
     A square is reachable when some path from `start` to it that [`check_path`][osrlib.core.tactical.check_path]
-    allows costs `budget` points or fewer. The result includes `start` at cost 0, and never a `pass_through` square
+    allows costs `budget` points or fewer, or when any allowed path reaches it if `budget` is `None`. Use `None` for
+    the cost of every square a combatant could reach in any number of rounds, such as the distance to the nearest exit.
+    The result includes `start` at cost 0, and never a `pass_through` square
     other than `start`. A `stopping` square is reachable, but nothing past it is reached through it.
 
     Use it to highlight where a combatant can move this round. Pass `dict(...)` of the result to look up one square's
@@ -796,7 +881,8 @@ def reachable(
     Args:
         battlefield: The map.
         start: The mover's square. A combatant can stand on it.
-        budget: The points to spend, usually from [`movement_points`][osrlib.core.tactical.movement_points].
+        budget: The points to spend, usually from [`movement_points`][osrlib.core.tactical.movement_points], or `None`
+            for no limit.
         blocking: The squares the mover can't enter, such as its enemies' squares.
         pass_through: The squares the mover can cross but not end in, such as its allies' squares.
         stopping: The squares where the move ends as the mover enters them, such as the squares next to an enemy.
@@ -805,24 +891,24 @@ def reachable(
         `(square, cost)` pairs, ordered by cost, then by `y`, then by `x`.
 
     Raises:
-        ValueError: If `start` is off the map or blocked, if `budget` isn't a whole number of 0 or more, if a square in
-            `blocking`, `pass_through`, or `stopping` is off the map, or if a square is in both `blocking` and
-            `pass_through`.
+        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `budget` isn't
+            `None` or a whole number of 0 or more, if a square in `blocking`, `pass_through`, or `stopping` is off the
+            map, or if a square is in both `blocking` and `pass_through`.
 
     Examples:
         ```python
         from osrlib.core.tactical import Battlefield, reachable
 
         corridor = Battlefield(width=4, height=1)
-        print(reachable(corridor, (0, 0), 5, pass_through=[(1, 0)]))
+        print(reachable(corridor, (0, 0), budget=5, pass_through=[(1, 0)]))
         # (((0, 0), 0), ((2, 0), 4))
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     origin = _open_square(grid, start, "start")
-    budget = _budget(budget)
+    limit = None if budget is None else _budget(budget)
     enemies, allies, halts = _three_occupancies(grid, blocking, pass_through, stopping)
-    costs = _costs_from(grid, origin, budget, enemies, halts)
+    costs = _costs_from(grid, origin, limit, enemies, halts)
     found = [(square, cost) for square, cost in costs.items() if square == origin or square not in allies]
     found.sort(key=lambda item: (item[1], item[0][1], item[0][0]))
     return tuple(found)
@@ -861,7 +947,8 @@ def shortest_path(
         When `goal` is `start`, the path is `(start,)`.
 
     Raises:
-        ValueError: If `start` is off the map or blocked, if `goal` is off the map, if `budget` isn't `None` or a whole
+        ValueError: If `battlefield` isn't a `Battlefield`, if `start` is off the map or blocked, if `goal` is off the
+            map, if `budget` isn't `None` or a whole
             number of 0 or more, if a square in `blocking`, `pass_through`, or `stopping` is off the map, or if a
             square is in both `blocking` and `pass_through`.
 
@@ -876,7 +963,7 @@ def shortest_path(
         # None
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     origin = _open_square(grid, start, "start")
     target = _square(goal, "goal")
     if not grid.inside(target):
@@ -988,7 +1075,7 @@ def adjacent(battlefield: Battlefield, a: Square, b: Square) -> bool:
         True when the squares are neighbours with nothing between them.
 
     Raises:
-        ValueError: If either square is off the map.
+        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
 
     Examples:
         ```python
@@ -999,7 +1086,7 @@ def adjacent(battlefield: Battlefield, a: Square, b: Square) -> bool:
         # True False False
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     first = _on_map(grid, a, "a")
     second = _on_map(grid, b, "b")
     facing = _facing_of_step(first, second)
@@ -1034,7 +1121,7 @@ def has_line_of_sight(battlefield: Battlefield, a: Square, b: Square) -> bool:
         True when nothing on the map blocks the line.
 
     Raises:
-        ValueError: If either square is off the map.
+        ValueError: If `battlefield` isn't a `Battlefield`, or if either square is off the map.
 
     Examples:
         ```python
@@ -1047,8 +1134,42 @@ def has_line_of_sight(battlefield: Battlefield, a: Square, b: Square) -> bool:
         # True
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     return _sees(grid, _on_map(grid, a, "a"), _on_map(grid, b, "b"))
+
+
+def visible_squares(battlefield: Battlefield, origin: Square) -> tuple[Square, ...]:
+    """Return every square that `origin` sees past the map's walls and blocked squares.
+
+    Each square is judged by the rule of [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight]. Use it to draw
+    what a combatant can see, or to list the targets a spell or a missile can reach before you check range. The result
+    includes `origin`. It's empty for a blocked square, which sees nothing. Creatures don't block sight, and light and
+    darkness are the caller's to apply.
+
+    Args:
+        battlefield: The map.
+        origin: The square to look from.
+
+    Returns:
+        The squares, ordered by `y`, then by `x`.
+
+    Raises:
+        ValueError: If `battlefield` isn't a `Battlefield`, or if `origin` is off the map.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield, visible_squares
+
+        corridor = Battlefield(width=4, height=2, walls=("2,0:west",))
+        print(visible_squares(corridor, (0, 0)))
+        # ((0, 0), (1, 0), (0, 1), (1, 1), (2, 1))
+        ```
+    """
+    grid = _grid(battlefield)
+    here = _on_map(grid, origin, "origin")
+    if here in grid.blocked:
+        return ()
+    return tuple((x, y) for y in range(grid.height) for x in range(grid.width) if _sees(grid, here, (x, y)))
 
 
 def facing_toward(a: Square, b: Square) -> Facing:
@@ -1149,7 +1270,7 @@ def exits_from(battlefield: Battlefield, square: Square) -> tuple[str, ...]:
         The exit keys on the square's north, east, south, and west sides, in that order. Empty for a blocked square.
 
     Raises:
-        ValueError: If `square` is off the map.
+        ValueError: If `battlefield` isn't a `Battlefield`, or if `square` is off the map.
 
     Examples:
         ```python
@@ -1160,7 +1281,7 @@ def exits_from(battlefield: Battlefield, square: Square) -> tuple[str, ...]:
         # ('3,0:west',) ()
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     here = _on_map(grid, square, "square")
     if here in grid.blocked:
         return ()
@@ -1206,8 +1327,8 @@ def area_squares(
     Pass the `shape` and the dimensions the way the catalog has them: a spell mode's
     [`TargetingSpec`][osrlib.core.spells.TargetingSpec] `shape` and `dimensions`, a magic item's effect `shape` and
     `dimensions`, or a breath weapon's `shape` and its `params`, which contain its dimensions with its other numbers.
-    Keys the shape doesn't read are ignored. Each dimension is a whole number of feet, as
-    [`MonsterAbility`][osrlib.core.monsters.MonsterAbility] checks a breath's params.
+    Keys the shape doesn't read are ignored. Each dimension is a whole number of feet: an `int`, or a `float` with no
+    fraction, such as `20.0`. A string, a boolean, or a fraction such as `7.5` is refused.
 
     A square is covered when its centre lies inside the shape, measured from the centre of the origin square:
 
@@ -1224,18 +1345,21 @@ def area_squares(
       strip along a row is exactly 2 squares wide. A cloud's `height_feet` is ignored, because the map is flat.
     - A `cone` is the same strip, but it widens evenly from `mouth_width_feet` at the origin, 0 when it's absent, to
       `end_width_feet` at the far end. A cone that lists only `width_feet`, like a magic item's, has that width at the
-      far end. A dragon's cone is 2 feet wide at the mouth, narrower than a square, so near the origin it covers only
-      the squares whose centres lie on its axis.
+      far end.
+    - No strip is narrower or shorter than one square, 5 feet. Where a line or a cone is narrower than that, such as
+      near a dragon's 2-foot mouth, it covers what a strip 5 feet wide along its axis covers. So the squares a strip
+      covers always connect to the origin, whatever square it aims at.
 
-    The origin square is always covered. A wall stops an area: a square is covered only when the origin has line of
-    sight to it, as [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] decides, so a *fire ball* doesn't
-    burn through a wall and a line ends at the first wall it meets. A blocked square is never covered.
+    The origin square is always covered. A wall stops an area: a square is covered only when the origin sees it, as
+    [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] decides, so a *fire ball* doesn't burn through a
+    wall. The test is made for each square on its own, so a pillar that hides part of a wide strip leaves the squares
+    behind it uncovered while the strip goes on past it on either side. A blocked square is never covered.
 
     The caller chooses the origin. For a breath weapon or a cone from a wand, it's the square of the creature that
     breathes or the wand's wielder, whose own square the result includes. For a spell that goes off at a point, like
     *fire ball* or *lightning bolt*, it's the square the caster picks within range. Who an area affects, such as
     whether a caster in a *fire ball* is burned, is up to the caller. *Lightning bolt*'s bounce off a barrier back
-    toward the caster isn't covered: the line stops at the wall.
+    toward the caster isn't covered.
 
     Args:
         battlefield: The map.
@@ -1249,8 +1373,9 @@ def area_squares(
         The covered squares, ordered by `y`, then by `x`.
 
     Raises:
-        ValueError: If `shape` isn't an `AreaShape` value, if `dimensions` isn't a mapping or lacks a dimension the
-            shape needs, if a dimension isn't a whole number or is below 1, or a `mouth_width_feet` below 0, if a cone
+        ValueError: If `battlefield` isn't a `Battlefield`, if `shape` isn't an `AreaShape` value, if `dimensions` isn't
+            a mapping or lacks a dimension the shape needs, if a dimension isn't a whole number of feet or is below 1,
+            or a `mouth_width_feet` below 0, if a cone
             has both `end_width_feet` and `width_feet` or a cloud has both `diameter_feet` and `length_feet`, if
             `origin` is off the map or blocked, or if a shape that points somewhere has no `aim`, or an aim off the map
             or on the origin.
@@ -1270,7 +1395,7 @@ def area_squares(
         # ((0, 0), (1, 1), (2, 2))
         ```
     """
-    grid = _Grid(battlefield)
+    grid = _grid(battlefield)
     try:
         kind = AreaShape(shape)
     except ValueError:
@@ -1316,9 +1441,7 @@ def _area_test(
         if "end_width_feet" not in dimensions and "width_feet" not in dimensions:
             raise ValueError("the cone area needs an end_width_feet or a width_feet for its far end")
         end = _feet(dimensions, "end_width_feet" if "end_width_feet" in dimensions else "width_feet", kind)
-        mouth = _whole_number_param(dimensions, "mouth_width_feet") if "mouth_width_feet" in dimensions else 0
-        if mouth < 0:
-            raise ValueError(f"the cone's mouth_width_feet has to be 0 or more, got {mouth}")
+        mouth = _feet(dimensions, "mouth_width_feet", kind, minimum=0) if "mouth_width_feet" in dimensions else 0
     else:
         end = mouth = _feet(dimensions, "width_feet", kind)
     target = _aim(grid, centre, aim, kind)
@@ -1336,13 +1459,22 @@ def _strip(length: int, mouth: int, end: int, direction: tuple[int, int]) -> _In
 
     With `d` the direction and `p` a square's offset, both in feet, `t = p·d / |d|` is how far along the strip the
     centre is and `s = (d × p) / |d|` how far to the side, negative on the left looking along `d` in a y-down grid. The
-    half width at `t` is `mouth / 2 + (end − mouth) t / (2 length)`. A centre is inside when `0 ≤ t < length` and
-    `−half ≤ s < half`. Multiplying through by `2 length |d|` leaves `|d| = √D` as the one irrational, which each test
-    squares away.
+    half width at `t` is `mouth / 2 + (end − mouth) t / (2 length)`, and never less than half a square, and the length
+    is never less than one square. A centre is
+    inside when `0 ≤ t < length` and `−half ≤ s < half`. Both widths are centred on the axis, so the floor is the
+    union of the strip's own test and the test of a strip one square wide. Multiplying through by `2 length |d|`
+    leaves `|d| = √D` as the one irrational, which each test squares away.
     """
     ux, uy = direction[0] * SQUARE_FEET, direction[1] * SQUARE_FEET
     norm = ux * ux + uy * uy
-    widening = end - mouth
+    length = max(length, SQUARE_FEET)
+
+    def within(side: int, along: int, start: int, finish: int) -> bool:
+        widening = finish - start
+        right = 2 * length * side - widening * along
+        left = -2 * length * side - widening * along
+        bound = (start * length) ** 2 * norm
+        return (right < 0 or right * right < bound) and (left <= 0 or left * left <= bound)
 
     def inside(dx: int, dy: int) -> bool:
         px, py = dx * SQUARE_FEET, dy * SQUARE_FEET
@@ -1350,21 +1482,22 @@ def _strip(length: int, mouth: int, end: int, direction: tuple[int, int]) -> _In
         if along < 0 or along * along >= length * length * norm:
             return False
         side = ux * py - uy * px
-        right = 2 * length * side - widening * along
-        left = -2 * length * side - widening * along
-        bound = (mouth * length) ** 2 * norm
-        return (right < 0 or right * right < bound) and (left <= 0 or left * left <= bound)
+        return within(side, along, SQUARE_FEET, SQUARE_FEET) or within(side, along, mouth, end)
 
-    return ((length + max(mouth, end)) // SQUARE_FEET + 1, inside)
+    return ((length + max(mouth, end, SQUARE_FEET)) // SQUARE_FEET + 1, inside)
 
 
-def _feet(dimensions: Mapping[str, Any], key: str, kind: AreaShape) -> int:
-    """Return a dimension the shape needs, a whole number of feet of 1 or more."""
+def _feet(dimensions: Mapping[str, Any], key: str, kind: AreaShape, minimum: int = 1) -> int:
+    """Return a dimension the shape needs: an `int`, or a `float` with no fraction, of `minimum` feet or more."""
     if key not in dimensions:
         raise ValueError(f"the {kind.value} area needs a {key}")
-    value = _whole_number_param(dimensions, key)
-    if value < 1:
-        raise ValueError(f"the {kind.value} area's {key} has to be 1 or more, got {value}")
+    value = dimensions[key]
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if type(value) is not int:
+        raise ValueError(f"the {kind.value} area's {key} has to be a whole number of feet, got {value!r}")
+    if value < minimum:
+        raise ValueError(f"the {kind.value} area's {key} has to be {minimum} or more, got {value}")
     return value
 
 

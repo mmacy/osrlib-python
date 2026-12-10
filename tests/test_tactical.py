@@ -31,6 +31,7 @@ from osrlib.core.tactical import (
     movement_points,
     reachable,
     shortest_path,
+    visible_squares,
 )
 
 DATA = Path(__file__).resolve().parent.parent / "src" / "osrlib" / "data"
@@ -86,9 +87,12 @@ class TestEdgeKey:
         with pytest.raises(ValueError):
             edge_key(square, side)
 
-    def test_refuses_an_edge_with_no_key(self):
-        with pytest.raises(ValueError, match="northwest side"):
-            edge_key((-1, 0), Facing.NORTH)
+    @pytest.mark.parametrize("side", [Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST])
+    def test_refuses_a_negative_square(self, side):
+        with pytest.raises(ValueError, match="negative"):
+            edge_key((-1, 0), side)
+        with pytest.raises(ValueError, match="negative"):
+            edge_key((0, -1), side)
 
 
 class TestBattlefield:
@@ -117,6 +121,48 @@ class TestBattlefield:
         with pytest.raises(ValueError, match="neither on the map's boundary"):
             field.without_wall("2,1:west")
 
+    def test_one_order_whatever_order_the_fields_come_in(self):
+        field = Battlefield(
+            width=6,
+            height=4,
+            blocked=((4, 1), (2, 2), (5, 0)),
+            walls=("3,2:west", "1,2:north", "2,1:west", "2,1:north"),
+        )
+        assert field.blocked == ((5, 0), (4, 1), (2, 2))
+        assert field.walls == ("2,1:north", "2,1:west", "1,2:north", "3,2:west")
+        for key in field.walls:
+            again = field.without_wall(key).with_wall(key)
+            assert again == field
+            assert again.model_dump_json() == field.model_dump_json()
+        shuffled = Battlefield(width=6, height=4, blocked=field.blocked[::-1], walls=field.walls[::-1])
+        assert shuffled == field
+
+    def test_a_copy_never_reads_a_stale_parse_of_the_walls(self):
+        field = Battlefield(width=3, height=1, walls=("1,0:west",))
+        assert not has_line_of_sight(field, (0, 0), (2, 0))
+        opened = field.without_wall("1,0:west")
+        assert has_line_of_sight(opened, (0, 0), (2, 0))
+        assert check_step(opened, (0, 0), Facing.EAST) is None
+        closed = opened.with_wall("1,0:west")
+        assert not has_line_of_sight(closed, (0, 0), (2, 0))
+        assert has_line_of_sight(opened.model_copy(update={"blocked": ()}), (0, 0), (2, 0))
+        assert not has_line_of_sight(field.model_copy(update={"walls": ("2,0:west",)}), (1, 0), (2, 0))
+        assert has_line_of_sight(field.model_copy(update={"walls": ("2,0:west",)}), (0, 0), (1, 0))
+
+    def test_the_parse_takes_no_part_in_equality_or_the_dump(self):
+        import copy
+        import pickle
+
+        field = Battlefield(width=3, height=3, walls=("1,0:west",))
+        fresh = Battlefield(width=3, height=3, walls=("1,0:west",))
+        visible_squares(field, (0, 0))
+        assert field == fresh
+        assert hash(field) == hash(fresh)
+        assert field.model_dump() == fresh.model_dump()
+        for clone in (copy.deepcopy(field), pickle.loads(pickle.dumps(field)), field.model_copy()):
+            assert clone == field
+            assert visible_squares(clone, (0, 0)) == visible_squares(fresh, (0, 0))
+
     def test_model_copy_validates(self):
         with pytest.raises(ValidationError):
             open_field().model_copy(update={"blocked": ((99, 0),)})
@@ -136,6 +182,9 @@ class TestBattlefield:
             {"width": 3, "height": 3, "blocked": [[3, 0]]},
             {"width": 3, "height": 3, "blocked": [[1, 1], [1, 1]]},
             {"width": 3, "height": 3, "blocked": [[True, 1]]},
+            {"width": 3, "height": 3, "blocked": [["1", "1"]]},
+            {"width": 3, "height": 3, "blocked": [[1.0, 2]]},
+            {"width": 3, "height": 3, "blocked": [[1, 2, 0]]},
             {"width": 3, "height": 3, "walls": ["1,1:east"]},
             {"width": 3, "height": 3, "walls": ["01,1:west"]},
             {"width": 3, "height": 3, "walls": ["4,1:west"]},
@@ -174,7 +223,7 @@ class TestMovementCosts:
     def test_a_slow_creature_still_takes_one_straight_step(self, rate):
         assert movement_points(rate) == STRAIGHT_STEP_COST
         field = open_field(3, 3)
-        assert dict(reachable(field, (1, 1), movement_points(rate))) == {
+        assert dict(reachable(field, (1, 1), budget=movement_points(rate))) == {
             (1, 1): 0,
             (1, 0): 2,
             (2, 1): 2,
@@ -189,8 +238,8 @@ class TestMovementCosts:
 
     def test_forty_feet_is_eight_straight_steps(self):
         field = open_field(12, 1)
-        assert dict(reachable(field, (0, 0), movement_points(40)))[(8, 0)] == 16
-        assert (9, 0) not in dict(reachable(field, (0, 0), movement_points(40)))
+        assert dict(reachable(field, (0, 0), budget=movement_points(40)))[(8, 0)] == 16
+        assert (9, 0) not in dict(reachable(field, (0, 0), budget=movement_points(40)))
 
     def test_path_costs(self):
         field = open_field()
@@ -301,7 +350,7 @@ class TestPaths:
 
 class TestReachable:
     def test_order_is_cost_then_y_then_x(self):
-        result = reachable(open_field(3, 3), (1, 1), 3)
+        result = reachable(open_field(3, 3), (1, 1), budget=3)
         assert result == (
             ((1, 1), 0),
             ((1, 0), 2),
@@ -316,33 +365,33 @@ class TestReachable:
 
     def test_allies_are_crossed_but_not_ended_in(self):
         field = open_field(4, 1)
-        assert reachable(field, (0, 0), 6, pass_through=[(1, 0)]) == (((0, 0), 0), ((2, 0), 4), ((3, 0), 6))
+        assert reachable(field, (0, 0), budget=6, pass_through=[(1, 0)]) == (((0, 0), 0), ((2, 0), 4), ((3, 0), 6))
 
     def test_a_stopping_square_ends_the_move(self):
         field = open_field(4, 1)
-        assert reachable(field, (0, 0), 6, stopping=[(1, 0)]) == (((0, 0), 0), ((1, 0), 2))
+        assert reachable(field, (0, 0), budget=6, stopping=[(1, 0)]) == (((0, 0), 0), ((1, 0), 2))
 
     def test_the_start_is_left_even_when_it_is_a_stopping_square(self):
         field = open_field(3, 1)
-        assert dict(reachable(field, (1, 0), 2, stopping=[(1, 0), (0, 0)])) == {(1, 0): 0, (0, 0): 2, (2, 0): 2}
+        assert dict(reachable(field, (1, 0), budget=2, stopping=[(1, 0), (0, 0)])) == {(1, 0): 0, (0, 0): 2, (2, 0): 2}
 
     def test_walls_and_enemies(self):
         field = Battlefield(width=3, height=2, walls=("1,0:west", "1,1:west"))
-        assert dict(reachable(field, (0, 0), 20)) == {(0, 0): 0, (0, 1): 2}
+        assert dict(reachable(field, (0, 0), budget=20)) == {(0, 0): 0, (0, 1): 2}
         field = open_field(3, 1)
-        assert dict(reachable(field, (0, 0), 20, blocking=[(1, 0)])) == {(0, 0): 0}
+        assert dict(reachable(field, (0, 0), budget=20, blocking=[(1, 0)])) == {(0, 0): 0}
 
-    @pytest.mark.parametrize("budget", [-1, True, None, 1.0])
+    @pytest.mark.parametrize("budget", [-1, True, 1.0, "4"])
     def test_refuses_a_bad_budget(self, budget):
         with pytest.raises(ValueError, match="budget"):
-            reachable(open_field(), (0, 0), budget)
+            reachable(open_field(), (0, 0), budget=budget)
 
     def test_refuses_a_bad_start(self):
         field = Battlefield(width=3, height=3, blocked=((1, 1),))
         with pytest.raises(ValueError):
-            reachable(field, (1, 1), 4)
+            reachable(field, (1, 1), budget=4)
         with pytest.raises(ValueError):
-            reachable(field, (3, 1), 4)
+            reachable(field, (3, 1), budget=4)
 
 
 class TestShortestPath:
@@ -455,6 +504,24 @@ class TestLineOfSight:
             has_line_of_sight(open_field(3, 3), (0, 0), (0, 3))
 
 
+class TestVisibleSquares:
+    def test_every_square_the_origin_sees_in_order(self):
+        field = Battlefield(width=5, height=4, blocked=((2, 1),), walls=("3,3:west",))
+        seen = visible_squares(field, (0, 1))
+        assert seen == tuple((x, y) for y in range(4) for x in range(5) if has_line_of_sight(field, (0, 1), (x, y)))
+        assert (0, 1) in seen
+        assert (3, 1) not in seen
+
+    def test_a_blocked_square_sees_nothing(self):
+        assert visible_squares(Battlefield(width=2, height=1, blocked=((0, 0),)), (0, 0)) == ()
+
+    def test_refusals(self):
+        with pytest.raises(ValueError, match="off the"):
+            visible_squares(open_field(3, 3), (3, 0))
+        with pytest.raises(ValueError, match="Battlefield"):
+            visible_squares(None, (0, 0))
+
+
 class TestFacingToward:
     @pytest.mark.parametrize(
         ("b", "facing"),
@@ -514,6 +581,20 @@ class TestRearArc:
 
 class TestAreaShapes:
     """The geometry of each area shape on the grid."""
+
+    def test_a_cone_is_never_narrower_than_one_square(self):
+        field = open_field(80, 80)
+        cone = area_squares(field, "cone", {"length_feet": 50, "end_width_feet": 10}, (40, 40), aim=(28, 31))
+        assert (39, 39) in cone
+        assert (38, 38) in cone
+        strip = area_squares(field, "line", {"length_feet": 50, "width_feet": 5}, (40, 40), aim=(28, 31))
+        assert set(strip) <= set(cone)
+
+    def test_a_narrow_line_is_one_square_wide(self):
+        field = open_field(20, 5)
+        assert area_squares(field, "line", {"length_feet": 20, "width_feet": 1}, (0, 2), aim=(1, 2)) == tuple(
+            (x, 2) for x in range(4)
+        )
 
     def test_a_sphere_covers_centres_within_the_radius(self):
         field = open_field(15, 15)
@@ -610,7 +691,7 @@ class TestAreaShapes:
         field = open_field(20, 20)
         params = FrozenMap({"damage": "current_hp", "length_feet": 50, "end_width_feet": 10, "shape": "cone"})
         assert area_squares(field, AreaShape.CONE, params, (0, 10), aim=(1, 10))
-        assert area_squares(field, "sphere", {"radius_feet": "20"}, (10, 10)) == area_squares(
+        assert area_squares(field, "sphere", {"radius_feet": 20.0}, (10, 10)) == area_squares(
             field, "sphere", {"radius_feet": 20}, (10, 10)
         )
 
@@ -627,6 +708,9 @@ class TestAreaShapes:
             ("sphere", {"radius_feet": 0}, None, "1 or more"),
             ("sphere", {"radius_feet": True}, None, "whole number"),
             ("sphere", {"radius_feet": "ten"}, None, "whole number"),
+            ("sphere", {"radius_feet": "20"}, None, "whole number"),
+            ("sphere", {"radius_feet": 7.5}, None, "whole number"),
+            ("cone", {"length_feet": 60, "end_width_feet": 30, "mouth_width_feet": 2.9}, (5, 5), "whole number"),
             ("cube", {"radius_feet": 10}, None, "side_feet"),
             ("line", {"length_feet": 60}, (5, 5), "width_feet"),
             ("line", {"length_feet": 60, "width_feet": 5}, None, "aim"),
@@ -660,6 +744,15 @@ class TestAreasStopAtWalls:
         burned = area_squares(field, "sphere", {"radius_feet": 20}, (7, 9))
         assert min(y for _, y in burned) == 7
         assert all(has_line_of_sight(field, (7, 9), square) for square in burned)
+
+    def test_coverage_is_judged_square_by_square(self):
+        # A pillar hides the squares behind it, while a wide strip goes on past it on either side.
+        field = Battlefield(width=20, height=7, blocked=((4, 3),))
+        cloud = area_squares(field, "cloud", {"length_feet": 60, "width_feet": 25}, (0, 3), aim=(1, 3))
+        assert (4, 3) not in cloud
+        assert (8, 3) not in cloud
+        assert (8, 1) in cloud and (8, 5) in cloud
+        assert all(has_line_of_sight(field, (0, 3), square) for square in cloud)
 
     def test_a_line_stops_at_the_first_wall(self):
         field = Battlefield(width=20, height=3, walls=("6,1:west",))

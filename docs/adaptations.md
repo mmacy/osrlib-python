@@ -2537,7 +2537,7 @@ The Combat page says a spell's target "must be visible to the caster", and that 
 - The test uses whole-number arithmetic, so it's exact, and it gives the same answer from either end.
 - Creatures never block sight in the kernel. Light, darkness, and invisibility are the caller's to apply.
 
-Locked by `test_tactical.py::TestLineOfSight` and `test_tactical_properties.py::test_line_of_sight_is_symmetric`.
+Locked by `test_tactical.py::TestLineOfSight` and `test_tactical_properties.py::test_line_of_sight_matches_an_exact_segment_walk`.
 
 ### The tactical grid: facing and the rear arc
 
@@ -2555,12 +2555,13 @@ The SRD sizes each area in feet, like *fire ball*'s "20’ radius sphere" or a d
 - A `sphere`, and a `cloud` with a `diameter_feet` such as the sea dragon's "20’ diameter" spittle, covers each square whose centre is within the radius, the edge included. A 20' radius covers 49 squares.
 - A `cube` or a `square`, such as *death spell*'s "60’ cube area" or *bless*'s "20’ square area", is a block centred on the origin's centre. A centre on its north or west side is inside and one on its south or east side isn't, so the block is exactly `side_feet / 5` squares a side. A 10' cube covers the origin and the squares west, north, and northwest of it.
 - A `line`, such as *lightning bolt*'s "60’ long and 5’ wide", and a `cloud` with a length and a width, such as the gorgon's "Cloud 60’ long, 10’ wide", is a strip that starts at the origin's centre and runs its length toward the aim square. The aim can be any square, and it sets only the direction. A centre at the start is inside and one at the far end isn't, so a 60' line along a row covers 12 squares. A centre on the strip's left side, looking along it, is inside and one on its right side isn't, so a 10' strip along a row is 2 squares wide. A cloud's height is ignored, because the grid is flat.
-- A `cone` is the same strip, widening evenly from its mouth to its far end, as the SRD's "60’ long and 30’ wide at the far end" for a wand of cold. A cone that lists no mouth width starts at a point. A dragon's 2' mouth is narrower than a square, so near the dragon the cone covers only the squares whose centres lie on its axis, and it widens past one square farther out.
+- A `cone` is the same strip, widening evenly from its mouth to its far end, as the SRD's "60’ long and 30’ wide at the far end" for a wand of cold. A cone that lists no mouth width starts at a point.
+- A cone is never narrower than one square, so for coverage its width at any distance is at least 5'. A dragon's 2' mouth is narrower than a square, so near the dragon the cone covers what a strip 5' wide along its axis covers, and it widens past that farther out. Without the floor, a narrow cone aimed between the eight compass directions would miss the squares next to the creature that breathes, and the squares it covers wouldn't connect to it. A line, and a cloud with a length, has the same floor, and no strip is shorter than one square either, so the squares any area covers always connect to its origin.
 - The origin square is always covered. The caller chooses it: for a breath weapon or a wand, the square of the creature that breathes or wields it, and for a spell that goes off at a point, such as *fire ball*'s "point within range", the square the caster picks.
 
-A wall stops an area. A square is covered only when the origin has line of sight to it, by the rule above, so a *fire ball* doesn't burn through a wall, a line ends at the first wall it meets, and a blocked square is never covered. The rule is the same for every shape. *Lightning bolt*'s page also says "If the *lightning bolt* hits a solid barrier before its full length is reached, it is reflected and travels for any remaining distance of its full length in the direction of the caster." The kernel doesn't cover the reflected part, so the caller applies it.
+A wall stops an area. A square is covered only when the origin has line of sight to it, by the rule above, so a *fire ball* doesn't burn through a wall, and a blocked square is never covered. The rule is the same for every shape, and it's made for each square on its own: a square is covered only when the origin sees it. So a wall across the whole width of a strip ends it there, but a pillar that hides part of a wide strip leaves only the squares behind it uncovered, and the strip goes on past it on either side. *Lightning bolt*'s page also says "If the *lightning bolt* hits a solid barrier before its full length is reached, it is reflected and travels for any remaining distance of its full length in the direction of the caster." The kernel doesn't cover the reflected part, so the caller applies it.
 
-Locked by `test_tactical.py::TestAreaShapes`, `test_tactical.py::TestAreasStopAtWalls`, and `test_tactical.py::TestCatalogShapes`.
+Locked by `test_tactical.py::TestAreaShapes`, `test_tactical.py::TestAreasStopAtWalls`, `test_tactical.py::TestCatalogShapes`, and `test_tactical_properties.py::test_every_covered_square_connects_to_the_origin_on_an_open_field`.
 
 ## Documented adaptations
 
