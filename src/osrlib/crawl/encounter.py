@@ -2005,9 +2005,18 @@ def _hold_breaker(session, pursuers: list[EncounterGroup], caster_level: int):
     `caster_level` plus 3. The call reads only.
     """
     for combatant in _able_pursuers(session, pursuers):
-        if effective_hd(combatant) >= caster_level + 3:
+        if _breaks_hold(combatant, caster_level):
             return combatant
     return None
+
+
+def _breaks_hold(combatant, caster_level: int) -> bool:
+    """Whether `combatant` has the Hit Dice to break a *hold portal* of a caster of `caster_level`.
+
+    The test of `_hold_breaker` for one creature. A tactical battle's monster opening a door asks it of the one monster
+    at the door.
+    """
+    return effective_hd(combatant) >= caster_level + 3
 
 
 def _wizard_lock_passing_npc(session, pursuers: list[EncounterGroup], lock_level: int):
@@ -2018,16 +2027,25 @@ def _wizard_lock_passing_npc(session, pursuers: list[EncounterGroup], lock_level
     arcane spells. The NPC must be a living pursuer able to move. A monster is never one, whatever its Hit Dice. The
     call reads only.
     """
-    from osrlib.core.spells import caster_profile
-
     for combatant in _able_pursuers(session, pursuers):
-        definition = getattr(combatant, "definition", None)
-        if definition is None:
-            continue
-        profile = caster_profile(definition)
-        if profile is not None and profile.kind == "arcane" and combatant.level >= lock_level + 3:
+        if _passes_wizard_lock(combatant, lock_level):
             return combatant
     return None
+
+
+def _passes_wizard_lock(combatant, lock_level: int) -> bool:
+    """Whether `combatant` is an NPC adventurer who passes a *wizard lock* of a caster of `lock_level`.
+
+    The test of `_wizard_lock_passing_npc` for one creature. A tactical battle's monster opening a door asks it of the
+    one monster at the door.
+    """
+    from osrlib.core.spells import caster_profile
+
+    definition = getattr(combatant, "definition", None)
+    if definition is None:
+        return False
+    profile = caster_profile(definition)
+    return profile is not None and profile.kind == "arcane" and combatant.level >= lock_level + 3
 
 
 def _attach_exhaustion(session) -> list[Event]:

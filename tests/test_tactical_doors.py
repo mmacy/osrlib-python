@@ -41,7 +41,18 @@ from osrlib.crawl.commands import (
     TakeTacticalAction,
     Wait,
 )
-from osrlib.crawl.dungeon import Direction, DoorSpec, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DoorSpec,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    LevelSpec,
+    TransitionSpec,
+    TrapEffect,
+    TrapSpec,
+)
 from osrlib.crawl.events import DoorEvent
 from osrlib.crawl.gates import GateSpec, HasItemCondition
 from osrlib.crawl.narrative import NarrativeBlock
@@ -77,7 +88,9 @@ OPEN = DoorSpec(starts_open=True)
 """A door that stands open when play begins."""
 
 
-def loop_adventure(door: DoorSpec | None = None, exit_door: DoorSpec | None = None) -> Adventure:
+def loop_adventure(
+    door: DoorSpec | None = None, exit_door: DoorSpec | None = None, areas: tuple[AreaSpec, ...] = ()
+) -> Adventure:
     """The loop of two corridors, lit by daylight, with the party's entrance at cell 3 of the north corridor."""
     edges = {}
     for x in range(2, 9):
@@ -87,7 +100,7 @@ def loop_adventure(door: DoorSpec | None = None, exit_door: DoorSpec | None = No
     edges["1,0:west"] = Edge(kind=EdgeKind.DOOR, door=exit_door or DoorSpec())
     edges["1,1:north"] = Edge(kind=EdgeKind.OPEN)
     edges["8,1:north"] = Edge(kind=EdgeKind.OPEN)
-    level = LevelSpec(number=1, width=10, height=2, entrance=(3, 0), edges=edges, light="daylight")
+    level = LevelSpec(number=1, width=10, height=2, entrance=(3, 0), edges=edges, light="daylight", areas=areas)
     return Adventure(
         name="Loop",
         town=TownSpec(name="Town", travel_turns={"crypt": 1}),
@@ -105,10 +118,19 @@ def door_session(
     seed=3,
     hold=True,
     supplied: Battlefield | None = None,
+    areas: tuple[AreaSpec, ...] = (),
+    discovered: bool = False,
 ) -> GameSession:
-    """A tactical battle on the loop's derived field, or on `supplied`, with the monsters held for the first round."""
-    session = GameSession.new(build_party(), loop_adventure(door, exit_door), seed=seed, ruleset=ruleset)
+    """A tactical battle on the loop's derived field, or on `supplied`, with the monsters held for the first round.
+
+    With `discovered` set, the party has found the interior door before the battle, for a secret one.
+    """
+    session = GameSession.new(build_party(), loop_adventure(door, exit_door, areas), seed=seed, ruleset=ruleset)
     session.execute(EnterDungeon(dungeon_id="crypt"))
+    if discovered:
+        assert session.execute(
+            SetDoorState(dungeon_id="crypt", level_number=1, x=5, y=0, direction=Direction.WEST, discovered=True)
+        ).accepted
     instances = session.spawn(template, 1)
     encounter_module.start_encounter(
         session,
@@ -264,8 +286,9 @@ class TestTheRefusals:
         ],
         ids=["no-door", "already-open", "held", "unknown-hold", "stuck", "gate", "locked", "wizard-locked"],
     )
-    def test_each_open_door_refusal_costs_nothing(self, door, setup, code):
-        session = door_session(door=door)
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_each_open_door_refusal_costs_nothing(self, door, setup, code, ruleset):
+        session = door_session(ruleset, door=door)
         stage(session, fighter=WEST_OF_DOOR)
         if setup == "hold" or setup == "known_hold":
             assert session.execute(
@@ -282,6 +305,7 @@ class TestTheRefusals:
                 )
             ).accepted
         declare(session)
+        until_acting(session, FIGHTER)
         side = "north" if code == "exploration.door.no_door" else "east"
         rejection = refused_without_change(
             session,
@@ -340,14 +364,16 @@ class TestTheRefusals:
         [(DoorSpec(), "exploration.door.already_closed"), (DoorSpec(starts_open=True), "exploration.door.wedged")],
         ids=["already-closed", "wedged"],
     )
-    def test_each_close_door_refusal_costs_nothing(self, door, code):
-        session = door_session(door=door)
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_each_close_door_refusal_costs_nothing(self, door, code, ruleset):
+        session = door_session(ruleset, door=door)
         stage(session, fighter=WEST_OF_DOOR)
         if code == "exploration.door.wedged":
             from osrlib.crawl._doors import _materialize_door
 
             _materialize_door(session, (5, 0), Direction.WEST).wedged = True
         declare(session)
+        until_acting(session, FIGHTER)
         refused_without_change(
             session,
             TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="close_door", door_side="east")),
@@ -386,17 +412,128 @@ class TestTheRefusals:
             )
 
 
-class TestAKey:
+class TestTheMemberAtTheDoor:
     def test_a_member_with_the_key_opens_a_locked_door(self):
         session = door_session(door=DoorSpec(locked=True, key_item_id=GATE_KEY.id))
-        assert session.execute(GrantItem(character_id=THIEF, item_id=GATE_KEY.id)).accepted
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id=GATE_KEY.id)).accepted
         stage(session, fighter=WEST_OF_DOOR)
         declare(session)
         result = door_action(session, FIGHTER, "open_door", "east")
         assert result.accepted, result.rejections
         doors = [(event.code, event.character_id) for event in result.events if isinstance(event, DoorEvent)]
-        assert doors == [("exploration.door.unlocked", THIEF), ("exploration.door.opened", FIGHTER)]
+        assert doors == [("exploration.door.unlocked", FIGHTER), ("exploration.door.opened", FIGHTER)]
         assert door_open(session)
+
+    @pytest.mark.parametrize("leaves", [False, True], ids=["elsewhere-on-the-field", "left-the-field"])
+    def test_a_key_another_member_carries_doesn_t_open_the_door(self, leaves):
+        session = door_session(COMBATANTS, door=DoorSpec(locked=True, key_item_id=GATE_KEY.id))
+        assert session.execute(GrantItem(character_id=MAGIC_USER, item_id=GATE_KEY.id)).accepted
+        stage(session, fighter=WEST_OF_DOOR)
+        put(session, magic_user=(2, 0))
+        declare(session)
+        if leaves:
+            result = session.execute(MoveCombatant(character_id=MAGIC_USER, path=((2, 0),), exit="2,0:west"))
+            assert not result.accepted  # the door exit is shut, so the magic-user stays
+            from osrlib.crawl.tactical import LeftField
+
+            grid = session.battle.grid
+            grid.left = (*grid.left, LeftField(id=MAGIC_USER, exit="2,0:west"))
+            grid.positions = {key: value for key, value in grid.positions.items() if key != MAGIC_USER}
+        until_acting(session, FIGHTER)
+        refused_without_change(
+            session,
+            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="open_door", door_side="east")),
+            "exploration.door.locked",
+        )
+
+    def _wizard_locked(self, ruleset=COMBATANTS):
+        session = door_session(ruleset)
+        stage(session, fighter=(7, 0))
+        put(session, magic_user=WEST_OF_DOOR)
+        from osrlib.crawl._doors import _materialize_door
+
+        stored = _materialize_door(session, (5, 0), Direction.WEST)
+        stored.wizard_lock_level = 1
+        stored.wizard_lock_caster_id = MAGIC_USER
+        return session
+
+    def test_the_caster_passes_their_wizard_lock_in_battle(self):
+        session = self._wizard_locked()
+        declare(session)
+        until_acting(session, MAGIC_USER)
+        result = door_action(session, MAGIC_USER, "open_door", "east")
+        assert result.accepted, result.rejections
+        doors = [(event.code, event.character_id) for event in result.events if isinstance(event, DoorEvent)]
+        assert doors == [("exploration.door.wizard_lock_passed", MAGIC_USER), ("exploration.door.opened", MAGIC_USER)]
+        assert door_open(session)
+
+    def test_a_member_who_doesn_t_pass_the_wizard_lock_is_refused(self):
+        session = self._wizard_locked()
+        put(session, magic_user=(7, 1), fighter=WEST_OF_DOOR)
+        declare(session)
+        until_acting(session, FIGHTER)
+        refused_without_change(
+            session,
+            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="open_door", door_side="east")),
+            "exploration.door.locked",
+        )
+
+
+def blade(**fields) -> TrapSpec:
+    """An open-trigger room trap that always springs, on the room east of the interior door."""
+    return TrapSpec(kind="room", trigger="open", chance_in_six=6, **fields)
+
+
+def trapped(trap: TrapSpec) -> tuple[AreaSpec, ...]:
+    return (AreaSpec(id="hall", cells=((5, 0), (6, 0)), trap=trap),)
+
+
+CHUTE = TransitionSpec(
+    kind="chute",
+    position=(6, 0),
+    to_dungeon_id="crypt",
+    to_level_number=1,
+    to_position=(1, 1),
+    to_facing=Direction.EAST,
+)
+
+
+class TestTraps:
+    def test_a_door_trap_springs_on_the_member_who_opens_the_door(self):
+        session = door_session(areas=trapped(blade(effect=TrapEffect(damage_dice="1d4"))))
+        stage(session, fighter=WEST_OF_DOOR)
+        declare(session)
+        fighter = next(member for member in session.party.members if member.id == FIGHTER)
+        before = fighter.current_hp
+        result = door_action(session, FIGHTER, "open_door", "east")
+        assert result.accepted, result.rejections
+        assert "exploration.trap.sprung" in codes(result)
+        assert fighter.current_hp < before
+        assert all(member.current_hp == member.max_hp for member in session.party.members if member.id != FIGHTER)
+
+    @pytest.mark.parametrize(
+        "trap",
+        [blade(effect=TrapEffect(transition=CHUTE)), blade(effect=TrapEffect(damage_dice="1d4"), affects="party")],
+        ids=["chute", "whole-party"],
+    )
+    def test_a_trap_that_would_move_or_hit_the_party_stays_armed(self, trap):
+        session = door_session(areas=trapped(trap))
+        stage(session, fighter=WEST_OF_DOOR)
+        declare(session)
+        result = door_action(session, FIGHTER, "open_door", "east")
+        assert result.accepted, result.rejections
+        assert not [code for code in codes(result) if code.startswith("exploration.trap")]
+        assert "crypt:1:hall" not in session.dungeon_state.sprung_traps
+        assert session.mode is SessionMode.TACTICAL
+
+    def test_a_monster_opening_the_door_springs_nothing(self):
+        session = door_session(areas=trapped(blade(effect=TrapEffect(damage_dice="1d4"))))
+        stage(session)
+        session.battle.monsters_hold_rounds = 0
+        events = monster_turns(session)
+        assert door_open(session)
+        assert not [event.code for event in events if event.code.startswith("exploration.trap")]
+        assert "crypt:1:hall" not in session.dungeon_state.sprung_traps
 
 
 # ---------------------------------------------------------------------- monsters and doors
@@ -432,8 +569,11 @@ class TestAMonsterOpensADoor:
         monster_turns(session)
         assert where(session, goblin)[0] < 10
 
-    @pytest.mark.parametrize("door", [DoorSpec(stuck=True), DoorSpec()], ids=["stuck", "plain"])
-    def test_a_monster_opens_a_plain_or_stuck_door(self, door):
+    @pytest.mark.parametrize(
+        "door", [DoorSpec(stuck=True), DoorSpec(), DoorSpec(locked=True)], ids=["stuck", "plain", "locked"]
+    )
+    def test_a_monster_opens_a_plain_stuck_or_locked_door(self, door):
+        # The chase lets a pursuer through a locked door (see `encounter._door_check`), and so does the grid.
         session = door_session(door=door)
         goblin = stage(session)
         session.battle.monsters_hold_rounds = 0
@@ -441,12 +581,83 @@ class TestAMonsterOpensADoor:
         assert door_open(session)
         assert where(session, goblin) in session.battle.grid.field.door_squares(DOOR)
 
-    @pytest.mark.parametrize("setup", ["locked", "wedged", "held", "wizard_lock"])
+    def test_a_monster_with_the_hit_dice_breaks_a_hold(self):
+        # An ogre counts 4 Hit Dice, 3 more than the hold's level 1 caster, as a pursuer breaking it would.
+        session = door_session(template="ogre")
+        ogre = stage(session)
+        assert session.execute(
+            SetDoorState(dungeon_id="crypt", level_number=1, x=5, y=0, direction=Direction.WEST, held_turns=5)
+        ).accepted
+        session.battle.monsters_hold_rounds = 0
+        events = monster_turns(session)
+        doors = [(event.code, event.character_id, event.visibility) for event in events if isinstance(event, DoorEvent)]
+        assert doors == [
+            ("exploration.door.hold_broken", ogre, Visibility.REFEREE),
+            ("exploration.door.opened", None, Visibility.PLAYER),
+        ]
+        from osrlib.crawl._doors import _door_state
+
+        assert _door_state(session, (5, 0), Direction.WEST).held_until_round is None
+
+    def test_a_door_a_monster_opens_no_longer_swings_shut_behind_the_party(self):
+        session = door_session(COMBATANTS)
+        session.battle.monsters_hold_rounds = 2
+        goblin = stage(session, fighter=WEST_OF_DOOR)
+        declare(session)
+        assert door_action(session, FIGHTER, "open_door", "east").accepted
+        end_round(session)
+        declare(session)
+        assert door_action(session, FIGHTER, "close_door", "east").accepted
+        put(session, fighter=(7, 0))
+        end_round(session)
+        monster_turns(session)
+        from osrlib.crawl._doors import _door_state
+
+        state = _door_state(session, (5, 0), Direction.WEST)
+        assert state.open and not state.opened_by_party
+        assert where(session, goblin)[0] >= 9
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_monster_that_opens_a_door_doesn_t_attack_that_turn(self, ruleset):
+        # The goblin stands at the door with the fighter across it, so it opens the door and stops there.
+        from osrlib.core.events import AttackRolledEvent
+
+        session = door_session(ruleset)
+        goblin = stage(session, fighter=WEST_OF_DOOR, monster=EAST_OF_DOOR)
+        session.battle.monsters_hold_rounds = 0
+        events = monster_turns(session)
+        assert door_open(session)
+        assert not [event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == goblin]
+        assert where(session, goblin) == EAST_OF_DOOR
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_monster_at_a_door_with_a_member_beside_it_strikes_instead(self, ruleset):
+        from osrlib.core.events import AttackRolledEvent
+
+        session = door_session(ruleset)
+        goblin = stage(session, fighter=WEST_OF_DOOR, monster=EAST_OF_DOOR)
+        put(session, thief=(11, 1))
+        session.battle.monsters_hold_rounds = 0
+        events = monster_turns(session)
+        assert not door_open(session)
+        assert [
+            event.defender_id
+            for event in events
+            if isinstance(event, AttackRolledEvent) and event.attacker_id == goblin
+        ] == [THIEF]
+
+    @pytest.mark.parametrize("setup", ["wedged", "held", "wizard_lock", "hidden"])
     def test_a_monster_stands_at_a_door_it_cannot_open(self, setup):
         # The shut door hides the party, and the way round the loop is too long to plan, so the goblin stands.
-        door = DoorSpec(locked=True) if setup == "locked" else DoorSpec()
-        session = door_session(door=door)
+        # A hidden door is a secret door the party found before the battle and a referee hid again in it.
+        door = DoorSpec(kind="secret") if setup == "hidden" else DoorSpec()
+        session = door_session(door=door, discovered=setup == "hidden")
         goblin = stage(session)
+        if setup == "hidden":
+            assert session.battle.grid.field.door_on(WEST_OF_DOOR, "east") == DOOR
+            assert session.execute(
+                SetDoorState(dungeon_id="crypt", level_number=1, x=5, y=0, direction=Direction.WEST, discovered=False)
+            ).accepted
         if setup == "wedged":
             from osrlib.crawl._doors import _materialize_door
 
@@ -470,8 +681,11 @@ class TestAMonsterOpensADoor:
 
     def test_a_monster_that_sees_a_member_another_way_goes_that_way(self):
         # The magic-user stands where the south corridor turns north, in the goblin's sight round the corner. The
-        # fighter is nearer through the locked door, which the goblin can't open, so it heads for the magic-user.
-        session = door_session(door=DoorSpec(locked=True))
+        # fighter is nearer through the wedged door, which the goblin can't open, so it heads for the magic-user.
+        session = door_session()
+        from osrlib.crawl._doors import _materialize_door
+
+        _materialize_door(session, (5, 0), Direction.WEST).wedged = True
         goblin = stage(session, monster=(16, 0))
         put(session, magic_user=(17, 3))
         session.battle.monsters_hold_rounds = 0
@@ -590,6 +804,35 @@ def another_level(grid: dict) -> None:
     moved = json.loads(json.dumps(grid["field"]).replace('"crypt:1:', '"crypt:2:'))
     moved["level_number"] = 2
     grid["field"] = moved
+
+
+class TestAHiddenDoor:
+    def test_a_secret_door_hidden_again_in_battle_is_a_wall_on_the_field(self):
+        session = door_session(door=DoorSpec(kind="secret", starts_open=True), discovered=True)
+        stage(session, fighter=WEST_OF_DOOR)
+        assert door_open(session)
+        result = session.execute(
+            SetDoorState(dungeon_id="crypt", level_number=1, x=5, y=0, direction=Direction.WEST, discovered=False)
+        )
+        assert result.accepted, result.rejections
+        grid = session.battle.grid
+        assert not door_open(session)
+        assert kernel.check_step(grid.battlefield, WEST_OF_DOOR, kernel.Facing.EAST) is kernel.MoveProblem.WALL
+        assert "10,0:west" in session.view(Visibility.PLAYER).encounter.tactical.walls
+        declare(session)
+        for action in ("open_door", "close_door"):
+            refused_without_change(
+                session,
+                TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action=action, door_side="east")),
+                "exploration.door.no_door",
+            )
+        # Found again, it stands open on the field as the door state has it.
+        assert session.execute(
+            SetDoorState(dungeon_id="crypt", level_number=1, x=5, y=0, direction=Direction.WEST, discovered=True)
+        ).accepted
+        assert door_open(session)
+        restored = load_game(saved(session))
+        assert session_state(restored) == session_state(session)
 
 
 class TestSaves:

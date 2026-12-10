@@ -5040,13 +5040,16 @@ class TakeTacticalAction(Command):
     - A hide rolls hide in shadows, as a range-track `hide` declaration does.
     - A door action opens or closes a door on the side of the member's square that `door_side` names, on a battlefield
       the session built from the dungeon map. It takes the checks of [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or
-      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] in their order, and changes the door as they do, so a member
-      with the door's key opens a locked door, and a stuck door stays shut, because nobody forces a door in a
-      battle. Nothing on the grid keeps a door from closing, because combatants stand on squares and a door is an
-      edge between them. The battlefield changes with the door: an opened door between two cells of the field is
+      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] in their order, and changes the door as they do. In a battle
+      the member at the door turns its key and passes its *wizard lock*, so a locked door opens only for a member
+      who carries its key. A stuck door stays shut, because nobody forces a door in a battle. Only a spike keeps a
+      door from closing: a combatant in the doorway doesn't, because combatants stand on squares and a door is an
+      edge between them. Opening a door rolls its open-trigger room traps that hit one creature, on the member who
+      opened it; a trap that would hit the whole party or move it stays armed. The battlefield changes with the
+      door: an opened door between two cells of the field is
       open floor, an opened door on the field's edge is an exit that combatants can leave by, and a closed door is a
-      wall (see [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door]). A door action takes no
-      draw.
+      wall (see [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door]). A door action draws
+      only for a trap, on the exploration stream as the trap procedure does.
 
     Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
     of `"phases"`, the party's turn moves forward through movement, missiles, and melee. A missile attack moves it to
@@ -5073,7 +5076,9 @@ class TakeTacticalAction(Command):
         - The codes [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or [`CloseDoor`][osrlib.crawl.commands.CloseDoor]
           gets for the door, in their order: `exploration.door.already_open`, `exploration.door.held`,
           `exploration.door.stuck`, `exploration.door.gate_refused`, and `exploration.door.locked` for an
-          `open_door`, and `exploration.door.already_closed` and `exploration.door.wedged` for a `close_door`.
+          `open_door`, which also gets `exploration.door.locked` when the door's key or the member who passes its
+          *wizard lock* is another member, and `exploration.door.already_closed` and `exploration.door.wedged` for
+          a `close_door`.
         - `tactical.action.no_target` - an `attack` names no target.
         - `tactical.action.too_many_targets` - an `attack` names more than one target.
         - `tactical.target.unknown` - the target names no living monster on the field that the party can see.
@@ -5092,9 +5097,10 @@ class TakeTacticalAction(Command):
         the attack's events, as a range-track attack has them: each
         [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death. A hide gives a
         [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. An `open_door` gives the events an `OpenDoor`
-        gives before its trap check: an `exploration.door.unlocked` [`DoorEvent`][osrlib.crawl.events.DoorEvent]
+        gives: an `exploration.door.unlocked` [`DoorEvent`][osrlib.crawl.events.DoorEvent]
         when a key turns, an `exploration.door.wizard_lock_passed` one when a member passes a wizard lock, the toll
-        of a gate, and the `exploration.door.opened` one, named from the member's cell. A `close_door` gives an
+        of a gate, the `exploration.door.opened` one, named from the member's cell, and the events of a trap that
+        springs on the member. A `close_door` gives an
         `exploration.door.closed` one. Then the
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] that ends the turn, and the turns that follow,
         the monsters' included, up to the next member's turn, the round's end, or the battle's end.

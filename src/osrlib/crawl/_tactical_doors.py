@@ -68,14 +68,18 @@ def _door_disagreements(session, grid: TacticalBattle) -> list[tuple[str, bool]]
     """Each door of the grid's field whose state on the field isn't the dungeon's, with the dungeon's state.
 
     The dungeon's state is the door's `DoorState.open`, read as the exploration commands read it, so a door play
-    hasn't touched reads as its authored `starts_open`. The call reads only.
+    hasn't touched reads as its authored `starts_open`. A secret door the party doesn't know of is a wall, as
+    [`derive_field`][osrlib.crawl.tactical.derive_field] makes it, so it reads as shut whatever its state, as after a
+    referee's `SetDoorState` hides a door again. The call reads only.
     """
     field = grid.field
     if field is None:
         return []
     found = []
     for ref, cell, direction in _records(field):
-        opened = _doors._door_state(session, cell, direction).open is True
+        opened = _doors._known_door(session, cell, direction) is not None and (
+            _doors._door_state(session, cell, direction).open is True
+        )
         if field.door_is_open(ref) is not opened:
             found.append((ref, opened))
     return found
@@ -135,11 +139,78 @@ def _door_rejections(session, grid: TacticalBattle, member, action) -> tuple[lis
         if door is None:
             return rejections, None
         edge, holder, passer = door
-        return [], _DoorPlan(ref, cell, side, edge, holder=holder, passer=passer)
+        state = _doors._door_state(session, cell, side)
+        # In a battle the member at the door turns its key and passes its wizard lock, not a member elsewhere.
+        if holder is not None and not _carries(member, edge.door.key_item_id):
+            return [Rejection(code="exploration.door.locked")], None
+        if passer is not None and not _passes(member, state):
+            return [Rejection(code="exploration.door.locked")], None
+        return [], _DoorPlan(
+            ref, cell, side, edge, holder=member if holder else None, passer=member if passer else None
+        )
     rejections, edge = _doors._close_door_rejections(session, cell, side)
     if edge is None:
         return rejections, None
     return [], _DoorPlan(ref, cell, side, edge)
+
+
+def _carries(member, key: str | None) -> bool:
+    """Whether `member` carries the door's key, in their pack or in their hand."""
+    from osrlib.crawl.gates import first_holder
+
+    return key is not None and first_holder([member], key) is member
+
+
+def _passes(member, state) -> bool:
+    """Whether `member` passes the door's *wizard lock*, by the rule `_doors._wizard_lock_passer` applies to the party.
+
+    The OSE SRD's *Wizard Lock* page lets the caster pass, and "Magic-using characters 3 or more levels higher than the
+    caster of wizard lock".
+    """
+    from osrlib.core.spells import caster_profile
+
+    if state.wizard_lock_caster_id is not None and member.id == state.wizard_lock_caster_id:
+        return True
+    profile = caster_profile(member.definition)
+    return profile is not None and profile.kind == "arcane" and member.level >= state.wizard_lock_level + 3
+
+
+def _door_traps(session, member, cell: Position, side: Direction) -> list[Event]:
+    """Roll the open-trigger room traps of the door a member opened in a battle, on the member alone.
+
+    It runs `_arrival._door_trap_check`'s procedure at the door's cell, with its spring die and its effect on the
+    exploration stream, for each trap that lands on the one creature who springs it, with the member as that creature.
+    A trap that lands on the whole party, or whose effect would move the party, doesn't spring in a battle and stays
+    armed, because the party is spread across the field and the fight goes on where it stands.
+    """
+    from osrlib.crawl import _arrival
+    from osrlib.crawl.dungeon import edge_ref
+
+    location = session.dungeon_state.location
+    dungeon_id, level_number = location.dungeon_id, location.level_number
+    state = session.dungeon_state
+    events: list[Event] = []
+    for area in _arrival._areas_at_door(_level(session), cell, side):
+        trap = area.trap
+        if trap is None or trap.trigger != "open" or trap.affects != "triggerer" or trap.effect.transition is not None:
+            continue
+        trap_ref = f"{dungeon_id}:{level_number}:{area.id}"
+        if trap_ref in state.sprung_traps or _arrival._trap_found(state, trap_ref) or trap_ref in state.removed_traps:
+            continue
+        if member not in _arrival._walkers(session):
+            break
+        spring_events, sprung, _ = _arrival._spring_check(
+            session,
+            trap,
+            trap_ref,
+            triggerer=member,
+            area_handle=_arrival._area_handle(session, dungeon_id, level_number, area.id),
+            direction=side,
+        )
+        if sprung:
+            _arrival._record_trap_door(session, trap_ref, edge_ref(dungeon_id, level_number, cell, side))
+        events.extend(spring_events)
+    return events
 
 
 def _resolve_door(session, grid: TacticalBattle, member, action, plan: _DoorPlan) -> list[Event]:
@@ -170,30 +241,40 @@ def _resolve_door(session, grid: TacticalBattle, member, action, plan: _DoorPlan
             narrative=_gate_success(plan.edge.door.requires),
         )
     )
+    events.extend(_door_traps(session, member, plan.cell, plan.side))
     return events
 
 
 # ---------------------------------------------------------------------- monsters and doors
 
 
-def _monster_can_open(session, cell: Position, direction: Direction) -> bool:
-    """Whether a monster can open the shut door on side `direction` of `cell`: a plain or stuck door.
+def _monster_can_open(session, cell: Position, direction: Direction, monster) -> bool:
+    """Whether `monster` can open the shut door on side `direction` of `cell`, by the range track chase's test.
 
     The OSE SRD's Dungeon Adventuring page says "Monsters that live in the dungeon can usually open doors (even stuck
-    doors), unless they are blocked, magically closed, or wedged shut with spikes." A door a *hold portal* holds or a
-    *wizard lock* locks is magically closed, a wedged door is spiked, and a locked door that nobody has unlocked is
-    blocked. A gate is the party's, so it doesn't stop a monster. The call reads only.
+    doors), unless they are blocked, magically closed, or wedged shut with spikes." The test is the one
+    `encounter._door_check` makes of a pursuer: a wedged door stops it, a *wizard lock* stops it unless it passes the
+    lock, and a *hold portal* stops it unless it has the Hit Dice to break the hold. A lock and a gate don't stop it,
+    as they don't stop a pursuer. A secret door the party hasn't found is a wall on the field, so it's a wall to the
+    monster too. The call reads only.
     """
-    edge = _level(session).edge(cell, direction)
-    if edge.kind is not EdgeKind.DOOR or edge.door is None:
+    from osrlib.crawl import encounter as encounter_module
+
+    if _doors._known_door(session, cell, direction) is None:
         return False
     state = _doors._door_state(session, cell, direction)
-    if state.open or state.wedged or _doors._held(session, state) or state.wizard_lock_level is not None:
+    if state.open or state.wedged:
         return False
-    return not (edge.door.locked and not state.unlocked)
+    if state.wizard_lock_level is not None and not encounter_module._passes_wizard_lock(
+        monster, state.wizard_lock_level
+    ):
+        return False
+    return not (
+        _doors._held(session, state) and not encounter_module._breaks_hold(monster, state.hold_caster_level or 1)
+    )
 
 
-def _planning(session, grid: TacticalBattle, *, flee: bool) -> tuple[Battlefield, dict[str, str]]:
+def _planning(session, grid: TacticalBattle, monster_id: str, *, flee: bool) -> tuple[Battlefield, dict[str, str]]:
     """The battlefield a monster plans its way on, and the square edges of the doors it would open, by reference.
 
     It's the grid's battlefield with every shut door between two cells of the field that a monster can open taken out
@@ -201,18 +282,19 @@ def _planning(session, grid: TacticalBattle, *, flee: bool) -> tuple[Battlefield
     plans on the grid's own battlefield. The call reads only.
     """
     field = grid.field
-    if field is None:
+    monster = session.combatant(monster_id)
+    if field is None or monster is None:
         return grid.battlefield, {}
     doors: dict[str, str] = {}
     walls = set(grid.battlefield.walls)
     exits = set(grid.battlefield.exits)
     for record in field.closed_doors:
-        if _monster_can_open(session, record.cell, record.direction):
+        if _monster_can_open(session, record.cell, record.direction, monster):
             walls.difference_update(record.square_edges)
             doors.update(dict.fromkeys(record.square_edges, record.edge_ref))
     if flee:
         for record in field.door_exits:
-            if _monster_can_open(session, record.cell, record.direction):
+            if _monster_can_open(session, record.cell, record.direction, monster):
                 exits.update(record.square_edges)
                 doors.update(dict.fromkeys(record.square_edges, record.edge_ref))
     if not doors:
@@ -302,7 +384,7 @@ def _monster_route(session, grid: TacticalBattle, monster_id: str) -> tuple[list
     """
     from osrlib.crawl._tactical_turns import _monster_path
 
-    planning, doors = _planning(session, grid, flee=False)
+    planning, doors = _planning(session, grid, monster_id, flee=False)
     if not doors:
         return _monster_path(session, grid, monster_id), None
     route = _monster_path(session, grid, monster_id, battlefield=planning, whole=True)
@@ -329,7 +411,7 @@ def _monster_flight(session, grid: TacticalBattle, monster_id: str) -> tuple[lis
     """
     from osrlib.crawl._tactical_actions import _flight
 
-    planning, doors = _planning(session, grid, flee=True)
+    planning, doors = _planning(session, grid, monster_id, flee=True)
     if not doors:
         way = _flight(session, grid, monster_id)
         return None if way is None else (way[0], way[1], None)
@@ -351,8 +433,11 @@ def _monster_flight(session, grid: TacticalBattle, monster_id: str) -> tuple[lis
 def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> list[Event]:
     """A monster opens a shut door as its action: the dungeon's door state, the field, and the door's event.
 
-    The door opens as one the party didn't open, so it doesn't swing shut behind the party. The event names the door
-    from the cell its reference names, and the players get it when they see the monster or a square beside the door.
+    The door opens as one the party didn't open, so it doesn't swing shut behind the party, whoever opened it before.
+    A held door's hold ends, as when a pursuer breaks it, with a referee `exploration.door.hold_broken` event that
+    names the monster. The events name the door from the cell its reference names, and the players get the
+    `exploration.door.opened` one when they see the monster or a square beside the door. Opening a door springs no
+    trap.
     """
     from osrlib.crawl._tactical_battle import _members_seeing, _seen_squares
 
@@ -360,13 +445,28 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
     if field is None:  # unreachable: a monster plans through doors only on a field with door records
         return []
     cell, direction = next((cell, side) for found, cell, side in _records(field) if found == ref)
-    _doors._materialize_door(session, cell, direction).open = True
+    stored = _doors._materialize_door(session, cell, direction)
+    events: list[Event] = []
+    if _doors._held(session, stored):
+        _doors._end_hold(stored)
+        events.append(
+            DoorEvent(
+                code="exploration.door.hold_broken",
+                x=cell[0],
+                y=cell[1],
+                direction=direction.value,
+                character_id=monster_id,
+                visibility=Visibility.REFEREE,
+            )
+        )
+    stored.open = True
+    stored.opened_by_party = False
     seen = _seen_squares(session, grid)
     shown = bool(_members_seeing(session, grid, monster_id)) or (
         seen is None or any(square in seen for square in field.door_squares(ref))
     )
     _set_field_door(grid, ref, True)
-    return [
+    events.append(
         DoorEvent(
             code="exploration.door.opened",
             x=cell[0],
@@ -374,7 +474,8 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
             direction=direction.value,
             visibility=Visibility.PLAYER if shown else Visibility.REFEREE,
         )
-    ]
+    )
+    return events
 
 
 # ---------------------------------------------------------------------- the party's flight through a door
