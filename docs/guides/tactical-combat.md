@@ -89,6 +89,7 @@ The SRD's Combat page says "Players must inform the referee if they intend to ca
 - `spell_id` and `reversed` declare a spell from memory, and `item_id` a scroll read. The target and the aim come later, with the cast, because combatants move in between ([Declaring a spell](../adaptations.md#the-tactical-battle-declaring-a-spell)).
 - `move` declares a `"fighting_withdrawal"` or a `"retreat"` for a member who stands next to an enemy.
 - `weapon_id` declares a slow weapon, such as a two-handed sword, which puts the member's turn after everyone who isn't slow ([A slow weapon is declared](../adaptations.md#the-tactical-battle-a-slow-weapon-is-declared)).
+- `gaze_defense` guards against a petrifying gaze for the round, by `"avert_eyes"` (−4 to the member's attacks, and +2 to the gazer's attacks on them) or `"mirror"` (−1 to the member's attacks, and the member has to carry a mirror). It goes with any other declaration ([A petrifying gaze](../adaptations.md#the-tactical-battle-a-petrifying-gaze)).
 
 ```{.python .no-run}
 casting = TacticalDeclaration(character_id=ysolde.id, spell_id="fire_ball")
@@ -172,7 +173,7 @@ An attack is a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] 
 - A missile attack needs a target that isn't next to the member, within the weapon's long range, and in the member's line of sight. Range bands, ammunition, and reloading work as on the range track.
 - A weapon that works both ways, such as a dagger, is a melee attack on a target next to the member and a thrown missile otherwise.
 
-The session judges the attack with the range track's checks and resolves it at once with the range track's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). A thief can also take a `"hide"` action when no enemy the party can see stands next to them ([Hiding](../adaptations.md#the-tactical-battle-hiding)).
+The session judges the attack with the range track's checks and resolves it at once with the range track's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). An attack can also name a fallen monster's body from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]. A member on a square next to the body strikes it with no attack roll, which is how a burning torch puts fire to a fallen troll so it can't regenerate. A missile or a blow from farther off is refused with `tactical.action.not_adjacent` ([A fallen monster's body](../adaptations.md#the-tactical-battle-a-fallen-monsters-body)). A thief can also take a `"hide"` action when no enemy the party can see stands next to them ([Hiding](../adaptations.md#the-tactical-battle-hiding)).
 
 ## Spells, items, and areas
 
@@ -293,7 +294,19 @@ A monster's turn runs through a default policy inside the session, and takes no 
 
 A monster checks its group's morale at the start of its turn, with the range track's triggers. A group that fails runs for the nearest exit, and has fled once every living monster of it has left the field ([Morale and flight](../adaptations.md#the-tactical-battle-morale-and-flight)). A registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] doesn't drive a monster on the grid.
 
-An NPC adventurer of an encounter group moves as a monster does, and attacks only in melee.
+Monsters use their special abilities on the grid, with the range track's rules for when they do:
+
+- A breath weapon is placed by geometry: a cone, a line, or a cloud starts at the breather and points at the square of a member it sees, chosen to catch the most members it sees and the fewest of its own side. A breather stays where it stands and strikes no blow that turn. Under `aoe_friendly_fire` a breath also catches the breather's own side on its squares ([Breath weapons](../adaptations.md#the-tactical-battle-breath-weapons)).
+- A petrifying gaze, such as a basilisk's, comes at the start of the gazer's turn, before it moves or attacks, and reaches each member on one of the eight squares next to it. A member who declared no `gaze_defense` saves versus paralysis or turns to stone ([A petrifying gaze](../adaptations.md#the-tactical-battle-a-petrifying-gaze)).
+- Sprites curse together, as the SRD's "Five sprites can collectively curse a target" says. The sprite whose turn it is leads the curse at a member it sees when enough of its group are on the field and haven't finished their turns, and the others' turns end with the curse ([A curse made together](../adaptations.md#the-tactical-battle-a-curse-made-together)).
+
+A group that is running breathes, gazes, curses, and casts nothing ([Morale and a monster's special abilities](../adaptations.md#the-tactical-battle-morale-and-a-monsters-special-abilities)).
+
+An NPC adventurer of an encounter group moves as a monster does, and the rules of [`NpcPartyPolicy`][osrlib.crawl.battle.NpcPartyPolicy] choose its actions, measured on the grid. An NPC caster declares its spell before initiative, as a member does, and loses it when hit or when it fails a saving throw before it casts. A cure goes by touch to a wounded band member next to the caster, and that band member holds its square until the cure comes. An NPC with no enemy next to it shoots at a member it sees, an NPC below half its hit points drinks a healing potion when no band member declared a cure, an NPC with nobody to strike wakes a sleeping band member next to it, and an NPC thief back-stabs from a member's rear arc while another combatant is fighting that member ([NPC adventurers](../adaptations.md#the-tactical-battle-npc-adventurers)).
+
+A slain monster leaves its body on the square where it fell, and the body blocks nobody's move or sight. A monster that regenerates, such as a troll, gets up on that square when it's free, or else on the nearest free square it could walk to, and waits off the field to enter a later round when the field has no free square.
+
+A creature that is invisible, member, monster, or NPC adventurer alike, stays unseen for the whole of its attack action, every swing and shot included, and becomes visible once that action has resolved. A breath, a share in a curse, and a cast end the invisibility too. This holds on the range track as well ([An invisible attacker](../adaptations.md#the-tactical-battle-an-invisible-attacker)).
 
 ## How a battle ends
 
@@ -315,8 +328,9 @@ Positions end with the battle. The party stands on its cell as one body again, a
 - `round_open`, `round`, `acting`, `movement_left`, `phase`, `casting`, and `disrupted`: where the round stands and what each member has left.
 - `order` under individual initiative, which leaves out the monsters the party can't see, and `side_acting` under side initiative.
 - `waiting` and `left`: the members off the field.
+- `bodies`: the fallen monsters and NPC adventurers on squares a member sees, as [`TacticalBodyView`][osrlib.crawl.views.TacticalBodyView] entries.
 
-While `tactical` is set, the range-track fields of [`EncounterView`][osrlib.crawl.views.EncounterView], such as `declarers`, `front_rank`, and `advance_feet`, are empty. The players' copies of the events leave out what the party couldn't see: an unseen monster's initiative, the squares of a monster's path out of sight, and the size of a battlefield built from the map ([What the players are shown](../adaptations.md#the-tactical-battle-what-the-players-are-shown)).
+While `tactical` is set, the range-track fields of [`EncounterView`][osrlib.crawl.views.EncounterView], such as `declarers`, `front_rank`, and `advance_feet`, are empty. The players' copies of the events leave out what the party couldn't see: an unseen monster's initiative, the squares of a monster's path out of sight, and the size of a battlefield built from the map. In the players' copy of a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], `path` keeps only the squares where a member could see the monster, `cost` counts only the steps between those squares, and `facing` is `None` when the monster ends its move out of sight ([What the players are shown](../adaptations.md#the-tactical-battle-what-the-players-are-shown)).
 
 ## Build a turn loop from the previews
 

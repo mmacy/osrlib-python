@@ -46,8 +46,8 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 | An area spell's centre is any square in range and sight. | Fire Ball | "Flame streaks towards a point within range and detonates in a 20’ radius sphere." |
 | *Lightning bolt* doesn't bounce, as today. | Lightning Bolt | "Bouncing: If the lightning bolt hits a solid barrier before its full length is reached, it is reflected and travels for any remaining distance of its full length in the direction of the caster." osrlib leaves this out (see "Left out"). |
 | Breath shapes map to squares. | Dragon | "Cloud: 50’ long, 40’ wide, 20’ high." "Cone: 2’ wide at the mouth, 30’ wide at far end." "Line: 5’ wide along whole length." |
-| The sea dragon's spittle is placed toward an aimed square. | Dragon | "Poison spittle, 100’ range, 20’ diameter. Save versus breath or die." |
-| A breath with no range in the data needs line of sight. | Hellhound | "2-in-6 chance per round of breathing fire. One target." |
+| The sea dragon's spittle is a 20-foot cloud centred on an aimed square within 100 feet. | Dragon | "Poison spittle, 100’ range, 20’ diameter. Save versus breath or die." |
+| A breath with no range in the data takes one target in the breather's line of sight. | Hellhound | "2-in-6 chance per round of breathing fire. One target." |
 | A petrifying gaze reaches adjacent creatures at the start of the gazer's turn, except those averting their eyes or using a mirror. | Basilisk | "Unless averting eyes or using a mirror, characters in melee are affected each round." |
 | *Bless* reads "not in melee" as "not next to an enemy". | Bless | "Allies within a 20’ square area who are not yet in melee gain a +1 bonus to attack and damage rolls and a +1 bonus to morale." |
 | Positions end with the battle. | Encounters | "An encounter is assumed to take at least one full turn to complete, including time to rest, regroup, clean weapons, bind wounds, and so on, afterwards." |
@@ -126,9 +126,14 @@ The commands are these:
 - *Sleep* takes the aimed group's creatures that are in range and in sight, weakest first within its Hit Dice budget.
 - *Confusion* and *haste* fill their count with the creatures nearest the centre first, with ties in spawn order.
 - A cone or a line can be aimed at any square.
-- A cloud breath and the sea dragon's spittle are placed toward an aimed square.
-- A breath with no range in the data, such as the hellhound's, needs line of sight to its target.
-- A petrifying gaze reaches the adjacent creatures at the start of the gazer's turn, except those averting their eyes or using a mirror.
+- A cone, a line, or a cloud breath starts at the breather's square and points toward the square of a member the breather sees, the aim that catches the most members it sees, then the fewest of its own side, then the member first in marching order, with no draw. The sea dragon's spittle is a 20-foot cloud centred on such a square within 100 feet. A breath that would catch no member it sees isn't used, and a breather doesn't move or strike that turn.
+- A breath with no range in the data, such as the hellhound's, takes one member the breather sees in its line of sight, at any distance.
+- A petrifying gaze reaches the members on the eight squares next to the gazer at the start of the gazer's turn, before it moves or attacks, except those averting their eyes or using a mirror. A member declares the guard in `TacticalDeclaration.gaze_defense`.
+- A curse made together, such as five sprites', is led by the monster whose turn it is when enough of its group are on the field and haven't finished their turns, at a member in its line of sight. The others' turns end with the curse.
+- An NPC adventurer band follows `NpcPartyPolicy`'s rules measured on the grid. An NPC caster declares its spell before initiative, is disrupted as a member is, and casts by the grid's targeting. A cure goes by touch, and its target holds its square until the cure is cast. An NPC also shoots, drinks a healing potion, wakes a sleeping band member next to it, and back-stabs by the engaged-foe route.
+- A group that is running neither breathes, gazes, curses, nor declares a spell.
+- A fallen monster's body lies on the square where it fell and stops nobody's move or sight. A member next to it can strike it, so fire can be put to a fallen troll. A monster that regenerates gets up on its square, or on the nearest free square it could walk to, or waits off the field when the field has no free square.
+- On both tracks, a monster's or an NPC adventurer's invisibility ends as a member's does. An attack ends it once the whole attack action has resolved, and a breath, a share of a curse, or a cast ends it too.
 - *Bless* reads "not in melee" as "not next to an enemy".
 - An area anchored on its caster is centred on the caster's square.
 - *Lightning bolt* doesn't bounce, as today.
@@ -192,7 +197,7 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-20-skeleton` | `combat_mode`, `SessionMode.TACTICAL`, `BattleState.grid`, the explicit-field referee command, `DeclareTacticalRound`, `MoveCombatant`, `EndTacticalTurn`, initiative, `tactical_side_turns` with both orderings for both sides, monsters that move, exits and flight, save checks, and a minimal view. | After the seams and the field |
 | `phase-20-attacks` | `TakeTacticalAction` with melee and missile attacks, facing, the rear arc, the three back-stab routes, withdrawal and retreat, hide, and monster melee and shots. | Next |
 | `phase-20-magic` | Cast, turn undead, use and give an item, and wake, with shape placement and line-of-sight targeting. | Next |
-| `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, and shaken splits. | Next |
+| `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, shaken splits, fallen bodies, and the end of a monster's invisibility on an attack. | Next |
 | `phase-20-doors` | The open-door action, door exits, monsters opening doors, and the pursuit's door check for open edges. | Next |
 | `phase-20-preview` | The three preview functions, `GameSession.preview`, and the complete tactical view. | Next |
 | `phase-20-docs` | A guide page, the register sweep, and edits to the guides and front-end pages that describe battles. | Last |

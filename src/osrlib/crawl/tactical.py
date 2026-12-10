@@ -1711,7 +1711,8 @@ class TacticalRound(_Model):
     """One round of a tactical battle in progress: the order, whose turns are over, and what each member has spent.
 
     A round spans many commands. [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens it,
-    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, and the round ends when every turn in
     `order` is over. A save can fall between any two of those commands, so this model holds everything the round
     carries from one command to the next, and the session saves it with the battle. Read it to show the round. To
@@ -1849,7 +1850,11 @@ class TacticalBattle(_Model):
     """Where each combatant on the field stands, keyed by its id, in the order they came onto the field: at the
     battle's opening the members in marching order and then the monsters group by group, and after them each
     combatant that entered later, in the order it entered. A combatant that leaves by an exit loses its entry. A
-    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square."""
+    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square. A dead
+    monster's entry is where its body lies, which
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] shows and a member next to it can strike. A
+    monster that regenerates gets up on that square when it's free, on the nearest free square otherwise, and off
+    the field, to enter a later round, when the field has none."""
     waiting: list[str] = []
     """The ids of the combatants waiting off the field, in the order they enter.
 

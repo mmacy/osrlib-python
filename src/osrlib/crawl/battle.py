@@ -243,7 +243,10 @@ During a round, the session also applies these rules without a command for them:
   attack or a cast: a spell read from a scroll, a protection scroll's circle, or a rod's, staff's, or
   wand's power, whether the session resolves it or leaves it to the referee. A use where nothing happens,
   a treasure map, a cursed scroll, a potion, and a sword's light leave it.
-  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts.
+  [`cast_spell`][osrlib.core.spells.cast_spell] ends it when the member casts. A monster's or an NPC
+  adventurer's invisibility ends the same way, when it attacks, breathes, joins a curse, or casts. An
+  attack ends it once the whole action has resolved, so every swing, routine, and shot of the action is
+  made unseen, for a member as for a monster.
 - Each attack on a target protected by *mirror image* removes one image instead, and no attack
   roll is made.
 - A scroll of protection keeps some monsters from attacking the party in melee. Its protection
