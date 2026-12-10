@@ -1897,9 +1897,10 @@ class TacticalMoveOption(_Model):
     """The movement points the planned path to the square costs: 2 for a straight step and 3 for a diagonal one."""
     movement_left: int
     """The points the member would have left after the move."""
-    stops: bool
-    """Whether a move ends on the square: one next to an able enemy the party sees, as the SRD's melee movement rule
-    ends it, or one in a *web* the party sees, which catches whoever walks into it."""
+    ends_move: bool
+    """Whether a move that reaches the square is forced to end there, so no planned path goes on past it: a square
+    next to an able enemy the party sees, as the SRD's melee movement rule ends the move, or one in a *web* the party
+    sees, which catches whoever walks into it. Every square in `moves` is one the member may stop on either way."""
     hazards: tuple[Literal["web", "burning_oil_pool"], ...] = ()
     """The kinds of the effects the party sees in the cells the planned path enters, in the order the walker meets
     them: a `web` entangles the walker, and a `burning_oil_pool` burns them for 1d8. The plan takes a path that meets
@@ -2025,8 +2026,8 @@ class TacticalTurnPreview(_Model):
         ```python
         from osrlib.crawl.tactical import TacticalMoveOption, TacticalTurnPreview
 
-        step = TacticalMoveOption(square=(3, 1), via=(2, 1), cost=2, movement_left=10, stops=False)
-        corner = TacticalMoveOption(square=(4, 2), via=(3, 1), cost=5, movement_left=7, stops=False)
+        step = TacticalMoveOption(square=(3, 1), via=(2, 1), cost=2, movement_left=10, ends_move=False)
+        corner = TacticalMoveOption(square=(4, 2), via=(3, 1), cost=5, movement_left=7, ends_move=False)
         preview = TacticalTurnPreview(character_id="character-0001", moves=(step, corner))
         print(preview.rejection, preview.path((4, 2)))
         # None ((2, 1), (3, 1), (4, 2))
@@ -2047,7 +2048,7 @@ class TacticalTurnPreview(_Model):
     moves: tuple[TacticalMoveOption, ...] = ()
     """The squares the member can move to, by cost, then `y`, then `x`. For a member who declared a fighting
     withdrawal or a retreat, only the squares that move allows. Each one's `via` gives its planned path."""
-    passes: tuple[tuple[Square, Square], ...] = ()
+    pass_through: tuple[tuple[Square, Square], ...] = ()
     """The squares a planned path passes through that no move ends on, each as a `(square, via)` pair with the square
     before it, ordered by the square's `y`, then `x`. They're the squares of fellow members, whom a member walks
     through but can't stop on, and for a fighting withdrawal or a retreat, the squares next to an enemy that the move
@@ -2077,7 +2078,7 @@ class TacticalTurnPreview(_Model):
         """The planned path of a move the preview offers.
 
         Send it as [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path]. It follows `via` back from
-        `square` through `moves` and `passes` to the member's square, so it needs no session. Pass a square from
+        `square` through `moves` and `pass_through` to the member's square, so it needs no session. Pass a square from
         `moves` to move there, or the `square` and `exit` of one of `exits` to leave.
 
         Args:
@@ -2092,14 +2093,14 @@ class TacticalTurnPreview(_Model):
             ```python
             from osrlib.crawl.tactical import TacticalExitOption, TacticalMoveOption, TacticalTurnPreview
 
-            step = TacticalMoveOption(square=(1, 1), via=(0, 1), cost=2, movement_left=10, stops=False)
+            step = TacticalMoveOption(square=(1, 1), via=(0, 1), cost=2, movement_left=10, ends_move=False)
             leave = TacticalExitOption(exit="0,1:west", square=(0, 1), cost=2, movement_left=10)
             preview = TacticalTurnPreview(character_id="character-0001", moves=(step,), exits=(leave,))
             print(preview.path((1, 1)), preview.path((0, 1), exit="0,1:west"), preview.path((5, 5)))
             # ((0, 1), (1, 1)) ((0, 1),) None
             ```
         """
-        vias = {move.square: move.via for move in self.moves} | dict(self.passes)
+        vias = {move.square: move.via for move in self.moves} | dict(self.pass_through)
         if exit is not None:
             if not any(option.exit == exit and option.square == square for option in self.exits):
                 return None
@@ -2153,7 +2154,7 @@ class TacticalMagicOption(_Model):
     [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action`, `spell_id`, `spell_mode`, `reversed`,
     and `item_id`, and then:
 
-    - nothing more when `ready` is set;
+    - nothing more when `accepted_untargeted` is set;
     - one creature from `targets`, in `targets`;
     - an `aim` that meets the rule in `aim`, and a `toward` for a line.
 
@@ -2187,7 +2188,7 @@ class TacticalMagicOption(_Model):
     item_id: str | None = None
     """The item the action uses or hands over: a magic item's instance id, or a thrown flask's or a mundane item's
     template id. `None` for a cast, a turning, and a wake."""
-    ready: bool = False
+    accepted_untargeted: bool = False
     """Whether the session accepts the action now with no targets and no aim, as a turning or a spell on the caster
     alone."""
     targets: tuple[str, ...] = ()
@@ -2200,8 +2201,8 @@ class TacticalMagicOption(_Model):
     hasn't identified, whose area the players don't know. An unidentified item's option also names no `targets`."""
     rejection: Rejection | None = None
     """Why the session refuses the action now, the rejection it gets with no targets and no aim, when it isn't
-    `ready`, names no target in `targets`, and isn't waiting only for its aim. It can be set together with `aim`, for
-    a device the member's class can't use. `None` otherwise."""
+    `accepted_untargeted`, names no target in `targets`, and isn't waiting only for its aim. It can be set together
+    with `aim`, for a device the member's class can't use. `None` otherwise."""
 
 
 TacticalTurnPreview.model_rebuild()
@@ -2392,7 +2393,7 @@ def preview_tactical_turn(session, character_id: str) -> TacticalTurnPreview:
         preview = preview_tactical_turn(session, "character-0001")
         print([(move.square, move.cost) for move in preview.moves])
         # [((1, 0), 2), ((2, 0), 4), ((3, 0), 6), ((4, 0), 8), ((5, 0), 10), ((6, 0), 12)]
-        print([move.square for move in preview.moves if move.stops])
+        print([move.square for move in preview.moves if move.ends_move])
         # [(6, 0)]
         print(preview.path((3, 0)))
         # ((0, 0), (1, 0), (2, 0), (3, 0))

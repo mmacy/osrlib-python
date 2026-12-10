@@ -1449,9 +1449,9 @@ def check_tactical_view(session: GameSession) -> None:
     }
     seen = _seen_monsters(session, grid)
     for combatant in tactical["combatants"]:
-        assert set(combatant) == {"id", "group_id", "square", "facing", "side", "able", "acted"}
+        assert set(combatant) == {"id", "group_id", "square", "facing", "side", "able", "turn_over"}
         assert combatant["side"] == ("party" if combatant["group_id"] is None else "monsters")
-        assert combatant["acted"] is (grid.round is not None and combatant["id"] in grid.round.finished)
+        assert combatant["turn_over"] is (grid.round is not None and combatant["id"] in grid.round.finished)
         if combatant["group_id"] is not None:
             # A monster is listed only while a member can see it, and an invisible one never.
             assert combatant["id"] in seen and combatant["id"] not in invisible

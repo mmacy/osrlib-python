@@ -247,7 +247,7 @@ def _moves(session, grid: TacticalBattle, member_id: str):
             via=before[square],
             cost=cost,
             movement_left=plan.left - cost,
-            stops=square in plan.stopping or plan.caught(square),
+            ends_move=square in plan.stopping or plan.caught(square),
             hazards=_met(plan, _path_to(plan, before, square) or []) if plan.hazards else (),  # type: ignore[arg-type]
         )
         for square, cost in sorted(costs.items(), key=lambda item: (item[1], item[0][1], item[0][0]))
@@ -655,7 +655,7 @@ def _magic(session, grid: TacticalBattle, member) -> tuple[TacticalMagicOption, 
         options.append(
             TacticalMagicOption(
                 **fields,
-                ready=ready,
+                accepted_untargeted=ready,
                 targets=targets,
                 aim=aim,
                 rejection=None if ready or targets or aimed else bare[0],
@@ -745,7 +745,7 @@ def _preview_turn_now(session, character_id: str) -> TacticalTurnPreview:
         character_id=character_id,
         move_rejection=move_rejection,
         moves=moves,
-        passes=passes,
+        pass_through=passes,
         exits=exits,
         attacks=_attacks(session, grid, member),
         body_attacks=_body_attacks(session, grid, member),

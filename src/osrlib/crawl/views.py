@@ -1880,7 +1880,7 @@ class TacticalCombatantView(_Model):
     """The combatant's side: `party` for a member and `monsters` for a monster."""
     able: bool
     """Whether the combatant is in the fight: `False` for one that's asleep, paralysed, or turned to stone."""
-    acted: bool = False
+    turn_over: bool = False
     """Whether the combatant's turn in the round in progress is over. `False` for everyone between rounds."""
 
 
@@ -2100,7 +2100,7 @@ class TacticalView(_Model):
     rounds."""
     side_acting: Literal["party", "monsters"] | None = None
     """Under side initiative, the side whose turn it is in the round in progress. `None` under individual initiative,
-    where `order` and each combatant's `acted` say whose turn it is, and between rounds."""
+    where `order` and each combatant's `turn_over` say whose turn it is, and between rounds."""
     doors: tuple[TacticalDoorView, ...] = ()
     """The doors that touch a seen square, in the order of their first squares by `y`, then `x`. A secret door the
     party hasn't found isn't listed: it's a wall in `walls`. A battlefield a referee supplied has no doors."""
@@ -4704,7 +4704,7 @@ def _tactical_view(session) -> TacticalView | None:
                 facing=where.facing.value,
                 side="party" if member else "monsters",
                 able=_able(session, combatant_id),
-                acted=combatant_id in finished,
+                turn_over=combatant_id in finished,
             )
         )
     battlefield = grid.battlefield
