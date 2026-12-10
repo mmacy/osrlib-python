@@ -2941,7 +2941,8 @@ def _unseen_creatures(session, geometry: _Geometry) -> frozenset[str]:
     """The ids of the creatures in every group of the open battle that the party can't see (see `_group_sight`).
 
     The sight is measured where `geometry` puts the members. It's empty when no battle is open, because outside a
-    battle the player view shows every group's conditions. The call reads state and takes no draw.
+    battle the player view shows every group's conditions, so a caller builds `geometry` only while a battle is
+    open. The call reads state and takes no draw.
     """
     if session.battle is None or session.encounter is None:
         return frozenset()
@@ -2971,7 +2972,11 @@ def _withhold_unseen(session, events: list[Event], unseen_before: frozenset[str]
     """
     if not unseen_before and session.battle is None:
         return events
-    unseen_now = _unseen_creatures(session, _placement(session))
+    unseen_now = (
+        _unseen_creatures(session, _placement(session))
+        if session.battle is not None and session.encounter is not None
+        else frozenset()
+    )
     present = (
         {monster_id for group in session.encounter.groups for monster_id in group.monster_ids}
         if session.encounter is not None
@@ -8884,6 +8889,7 @@ def _monster_block(
                                 _placement(session),
                                 retreating=exposed,
                                 routine=action.routine,
+                                ally_ac_bonus=_ally_protection_bonus(session, ready.target, group),
                             )
                         )
                     else:
@@ -9938,19 +9944,29 @@ def _resolve_monster_melee(
         chosen,
         distance_feet=MELEE_RANGE_FEET,
         retreating=retreating,
-        sun_penalty=_sun_penalty(session, monster, group, _placement(session)),
+        # Only a monster that hates the sun reads the members' places for the penalty.
+        sun_penalty=_sun_penalty(session, monster, group, _placement(session)) if _hates_the_sun(monster) else 0,
         ally_ac_bonus=_ally_protection_bonus(session, target, group),
         retarget=retarget,
     )
 
 
 def _resolve_monster_shot(
-    session, monster, target, group, geometry: _Geometry, *, retreating: bool, routine: int | None
+    session,
+    monster,
+    target,
+    group,
+    geometry: _Geometry,
+    *,
+    retreating: bool,
+    routine: int | None,
+    ally_ac_bonus: int,
 ) -> list[Event]:
     """Resolve a monster's ranged attack routine against one target, at the target's own distance to the group.
 
-    The distance is measured in `geometry`. `_ready` has checked the routine and the target (see `_shot_rejected`).
-    See `_resolve_routine` for the rest.
+    The distance and the light that decides the sun penalty are measured in `geometry`, and `ally_ac_bonus` is the AC
+    bonus a rank-mate's ring gives the target (see `_ally_protection_bonus`). `_ready` has checked the routine and the
+    target (see `_shot_rejected`). See `_resolve_routine` for the rest.
     """
     chosen = _routine(monster, routine)
     if chosen is None:
@@ -9963,7 +9979,7 @@ def _resolve_monster_shot(
         distance_feet=geometry.distance(target.id, group),
         retreating=retreating,
         sun_penalty=_sun_penalty(session, monster, group, geometry),
-        ally_ac_bonus=_ally_protection_bonus(session, target, group),
+        ally_ac_bonus=ally_ac_bonus,
     )
 
 
@@ -10419,13 +10435,18 @@ def _sun_penalty(session, monster, group, geometry: _Geometry) -> int:
 
     The call reads state and takes no draw.
     """
-    template = getattr(monster, "template", None)
-    ability = template.ability("hate_the_sun") if template is not None else None
-    if ability is None or ability.manual:
+    if not _hates_the_sun(monster):
         return 0
     if _party_location._daylight(session) or _in_bright_light(session, monster, group, geometry):
         return _HATE_THE_SUN_PENALTY
     return 0
+
+
+def _hates_the_sun(monster) -> bool:
+    """Whether the monster has a `hate_the_sun` ability that isn't manual, so `_sun_penalty` can apply to it."""
+    template = getattr(monster, "template", None)
+    ability = template.ability("hate_the_sun") if template is not None else None
+    return ability is not None and not ability.manual
 
 
 def _in_bright_light(session, monster, group, geometry: _Geometry) -> bool:
@@ -10480,7 +10501,8 @@ def _resolve_breath(session, monster, group) -> list[Event]:
 def _breathe_on(session, monster, targets: list) -> list[Event]:
     """Resolve a monster's breath weapon on `targets`, the creatures its caller found the breath reaches.
 
-    The caller picks the targets, ends a hiding target's attempt, and calls this only with at least one target.
+    The caller picks the targets and calls this only with at least one target. Whether the breath ends a hiding
+    target's attempt is the caller's rule: `_resolve_breath` ends it for a single-target breath and not for an area.
     Each target saves against the breath through `resolve_breath`, on the combat stream. A breath limited to so many
     uses a day records today as the day the monster breathed.
     """

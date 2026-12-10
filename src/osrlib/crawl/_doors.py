@@ -480,7 +480,8 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     member, rejections = _member_able(session, command.character_id)
     if rejections:
         return rejections, []
-    known = _known_door(session, _position(session), command.direction)
+    position = _position(session)
+    known = _known_door(session, position, command.direction)
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
     edge, state = known
@@ -518,20 +519,20 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
     # recorded and can't follow the party to another level.
     if _level(session).wandering.enabled:
         session.noise_since_check = True
-    _learn_not_locked(edge, _materialize_door(session, _position(session), command.direction))
+    _learn_not_locked(edge, _materialize_door(session, position, command.direction))
     # The key turns before the member puts a shoulder to the door, so a failed attempt leaves the door unlocked.
-    events: list[Event] = _turn_key(session, _position(session), command.direction, holder)
-    events.extend(_pass_wizard_lock(session, _position(session), command.direction, passer))
+    events: list[Event] = _turn_key(session, position, command.direction, holder)
+    events.extend(_pass_wizard_lock(session, position, command.direction, passer))
     if breaks_hold:
         return [], events + _break_hold(session, command, edge, member)
-    x, y = _position(session)
+    x, y = position
     # A masked attempt rolls as any attempt does, so a hold the party doesn't know of never moves a draw, and its
     # result is ignored, because no roll could open a held door.
     check = detection_check(member.open_doors_chance, stream=session.streams.get(EXPLORATION_STREAM))
     passed = check.passed and not masked
     if passed:
         events.extend(_pay_toll(session, edge.door.requires))
-        stored = _materialize_door(session, _position(session), command.direction)
+        stored = _materialize_door(session, position, command.direction)
         stored.open = True
         stored.opened_by_party = True
         events.append(
@@ -547,7 +548,7 @@ def _handle_force_door(session, command: ForceDoor) -> tuple[list[Rejection], li
         # The member who forces the door open takes the trap rigged to it.
         events.extend(_door_trap_check(session, command.direction, triggerer=member))
         return [], events
-    beyond = step(_position(session), command.direction)
+    beyond = step(position, command.direction)
     area = _level(session).area_at(beyond)
     if area is not None:
         ref = _area_ref(session, area.id)
@@ -566,12 +567,13 @@ def _break_hold(session, command: ForceDoor, edge, member) -> list[Event]:
     from opening. The events are the toll, an `exploration.door.hold_broken` door event, the door's trap checks, and
     the round's events.
     """
+    position = _position(session)
     events: list[Event] = _pay_toll(session, edge.door.requires)
-    stored = _materialize_door(session, _position(session), command.direction)
+    stored = _materialize_door(session, position, command.direction)
     stored.open = True
     stored.opened_by_party = True
     _end_hold(stored)
-    x, y = _position(session)
+    x, y = position
     events.append(
         DoorEvent(
             code="exploration.door.hold_broken",
@@ -588,7 +590,8 @@ def _break_hold(session, command: ForceDoor, edge, member) -> list[Event]:
 
 
 def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], list[Event]]:
-    known = _known_door(session, _position(session), command.direction)
+    position = _position(session)
+    known = _known_door(session, position, command.direction)
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": command.direction.value})], []
     _, state = known
@@ -607,8 +610,8 @@ def _handle_wedge_door(session, command: WedgeDoor) -> tuple[list[Rejection], li
     spike = _consume_item(spike_carrier, "iron_spikes")
     if spike is None:  # unreachable: the carrier was found by the same lookup
         raise ValueError(f"{spike_carrier.name} carries no iron spikes")
-    _materialize_door(session, _position(session), command.direction).wedged = True
-    x, y = _position(session)
+    _materialize_door(session, position, command.direction).wedged = True
+    x, y = position
     return [], [
         ItemConsumedEvent(
             character_id=spike_carrier.id, item_id=_consumed_item_id(spike), **_item_name_fields([spike])
@@ -824,9 +827,10 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     ]
     if rejections:
         return list(rejections), []
-    x, y = _position(session)
-    edge = _level(session).edge(_position(session), command.direction)
-    if _door_state(session, _position(session), command.direction).wizard_lock_level is not None:
+    position = _position(session)
+    x, y = position
+    edge = _level(session).edge(position, command.direction)
+    if _door_state(session, position, command.direction).wizard_lock_level is not None:
         # A thief can't pick a wizard lock: the OSE SRD's page lists the ways past one, and open locks isn't among
         # them. The party hasn't learned of the lock, or the check would have refused, so the attempt reads as any
         # failed pick: it spends the turn and locks the thief out of this door until they gain a level. The skill
@@ -840,9 +844,7 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
         session.dungeon_state.lock_failures.setdefault(_edge_ref(session, command.direction), {})[member.id] = (
             member.level
         )
-        _materialize_door(session, _position(session), command.direction).wizard_lock_pick_failures[member.id] = (
-            member.level
-        )
+        _materialize_door(session, position, command.direction).wizard_lock_pick_failures[member.id] = member.level
         events: list[Event] = [
             DetectionRolledEvent(character_id=member.id, kind="open_locks", chance=0, roll=result.roll, passed=False),
             DoorEvent(
@@ -859,7 +861,7 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
     if not edge.door.locked:
         # The check counted the door as locked because the party hadn't learned otherwise. The thief finds no lock,
         # with no roll and no time spent, as the refusal of a door known to have none costs nothing.
-        _materialize_door(session, _position(session), command.direction).known_not_locked = True
+        _materialize_door(session, position, command.direction).known_not_locked = True
         return [], [
             DoorEvent(
                 code="exploration.door.not_locked",
@@ -880,7 +882,7 @@ def _handle_pick_lock(session, command: PickLock) -> tuple[list[Rejection], list
         )
     ]
     if result.passed:
-        _materialize_door(session, _position(session), command.direction).unlocked = True
+        _materialize_door(session, position, command.direction).unlocked = True
         events.append(
             DoorEvent(
                 code="exploration.door.unlocked", x=x, y=y, direction=command.direction.value, character_id=member.id
@@ -936,7 +938,7 @@ def _known_doors_here(session) -> list[tuple[Direction, str, DoorState]]:
     position = _position(session)
     doors = []
     for direction in Direction:
-        known = _known_door(session, _position(session), direction)
+        known = _known_door(session, position, direction)
         if known is not None:
             doors.append(
                 (direction, door_ref(location.dungeon_id, location.level_number, position, direction), known[1])
@@ -1025,9 +1027,10 @@ def _door_spell_outcome(
         return []
     direction = found[0]
     door_effect = effect.params.get("door_effect")
-    edge = _level(session).edge(_position(session), direction)
-    stored = _materialize_door(session, _position(session), direction)
-    x, y = _position(session)
+    position = _position(session)
+    edge = _level(session).edge(position, direction)
+    stored = _materialize_door(session, position, direction)
+    x, y = position
     events: list[Event] = []
     if door_effect == "knock":
         events.extend(_pay_toll(session, edge.door.requires))
