@@ -1,0 +1,1177 @@
+"""Tactical battles on a grid of 5-foot squares: the battlefield built from the dungeon map, and where everyone stands.
+
+A tactical battle is fought on a [`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares, in the style of
+SSI's Gold Box games, instead of on the range track that [`osrlib.crawl.battle`][osrlib.crawl.battle] uses. The
+geometry of that map lives in [`osrlib.core.tactical`][osrlib.core.tactical]. This module builds the map from a dungeon
+level and puts the combatants on it. Every function here is pure: it takes no session, draws no random numbers, and
+changes nothing it's given, so the same arguments always give the same answer.
+
+The functions, in the order a battle that opens uses them:
+
+1. [`door_edges`][osrlib.crawl.tactical.door_edges] reads, from a session's
+   [`DungeonState`][osrlib.crawl.dungeon.DungeonState], which doors on a level stand open and which secret doors the
+   party has found.
+2. [`derive_field`][osrlib.crawl.tactical.derive_field] floods out from the party's cell and turns the cells it reaches
+   into a [`DerivedField`][osrlib.crawl.tactical.DerivedField]: the battlefield, the cell under its northwest square,
+   its exits, and its doors.
+3. [`choose_anchors`][osrlib.crawl.tactical.choose_anchors] picks the square the party forms up on and the square the
+   monsters gather round, at the encounter distance.
+4. [`place_combatants`][osrlib.crawl.tactical.place_combatants] puts each member and each monster on its own square,
+   facing the other side. It works on any battlefield, so it also places combatants on a map your game supplies.
+
+Each 10-foot cell of the level becomes 2 squares by 2 on the battlefield, so cell `(x, y)` covers the squares from
+`(2 * (x - ox), 2 * (y - oy))` to one square east and south of it, where `(ox, oy)` is the field's
+[`origin`][osrlib.crawl.tactical.DerivedField.origin]. Doors are named the way the session names them, by
+[`edge_key`][osrlib.crawl.dungeon.edge_key] within a level and by [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in a
+record a save keeps.
+
+Each function checks its arguments first and raises `ValueError` for one it can't use, so it never returns an answer
+built on a bad argument. Every result that lists several things is a tuple in a documented order, never a set.
+
+Typical usage:
+
+```python
+from osrlib.crawl.dungeon import Direction, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.tactical import choose_anchors, derive_field, place_combatants
+
+# A corridor 6 cells long, running east from the party's cell.
+corridor = LevelSpec(
+    number=1,
+    width=6,
+    height=1,
+    entrance=(0, 0),
+    edges={f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 6)},
+)
+field = derive_field(corridor, "crypt", (0, 0), distance_feet=30)
+print(field.battlefield.width, field.battlefield.height)
+# 12 2
+
+party_anchor, monster_anchor = choose_anchors(field, (0, 0), Direction.EAST, distance_feet=30)
+print(party_anchor, monster_anchor)
+# (1, 0) (7, 0)
+
+placement = place_combatants(
+    field.battlefield, party_anchor, monster_anchor, ("fighter", "thief", "cleric"), (("goblins", ("g1", "g2")),)
+)
+print([(placed.id, placed.square) for placed in placement.placed])
+# [('fighter', (1, 0)), ('thief', (1, 1)), ('cleric', (0, 0)), ('g1', (7, 0)), ('g2', (6, 0))]
+print(placement.placed[0].facing.value, placement.placed[3].facing.value)
+# east west
+```
+"""
+
+import heapq
+import re
+from collections.abc import Collection, Iterable, Mapping
+from typing import Annotated, Any, Self
+
+from pydantic import ConfigDict, Field, model_validator
+
+from osrlib.core import tactical as _kernel
+from osrlib.core.frozen import _Model
+from osrlib.core.tactical import Battlefield, Facing, Square
+from osrlib.crawl.dungeon import Direction, DungeonState, EdgeKind, LevelSpec, Position, edge_key, edge_ref, step
+
+__all__ = [
+    "CORRIDOR_MARGIN_FEET",
+    "DerivedField",
+    "FieldDoor",
+    "FieldExit",
+    "PlacedCombatant",
+    "Placement",
+    "choose_anchors",
+    "derive_field",
+    "door_edges",
+    "place_combatants",
+]
+
+CORRIDOR_MARGIN_FEET = 30
+"""How much farther than the distance it's asked for the flood in
+[`derive_field`][osrlib.crawl.tactical.derive_field] runs along a corridor, in feet.
+
+The margin leaves room behind the monsters' anchor at the encounter distance for the rest of their group to stand, and
+room behind the party for its back ranks."""
+
+_CELL_FEET = 10
+_WINDOW_CELLS = _kernel.MAX_BATTLEFIELD_SIDE // 2
+"""The most cells a derived field spans in either direction, so the field fits the largest battlefield."""
+
+_OPEN, _OPEN_DOOR, _CLOSED_DOOR, _WALL = range(4)
+_LEVEL_EDGE_KEY = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
+_CLOCKWISE = tuple(Facing)
+_SIDE = {
+    Direction.NORTH: Facing.NORTH,
+    Direction.EAST: Facing.EAST,
+    Direction.SOUTH: Facing.SOUTH,
+    Direction.WEST: Facing.WEST,
+}
+# The square of a cell the party's anchor is, by the party's facing: the front square on the party's left.
+_FRONT_LEFT = {
+    Direction.NORTH: (0, 0),
+    Direction.EAST: (1, 0),
+    Direction.SOUTH: (1, 1),
+    Direction.WEST: (0, 1),
+}
+
+
+class FieldExit(_Model):
+    """A way off a derived battlefield: an edge where the flood that built the field stopped at open floor.
+
+    The [`derive_field`][osrlib.crawl.tactical.derive_field] flood stops along a corridor at the distance it was asked
+    to cover, and at the edge of the largest field that fits. Where it stops at an open edge or an open door, the edge
+    between the last cell it took and the next cell becomes an exit. A combatant leaves the battle by crossing either of
+    the exit's two square edges, which are in the battlefield's [`exits`][osrlib.core.tactical.Battlefield.exits].
+
+    Attributes:
+        cell: The cell on the field beside the exit.
+        direction: The way out, from `cell`.
+        square_edges: The two square edges the exit covers.
+        door_ref: The door the exit crosses, when it's an open door.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import derive_field
+
+        # A corridor 9 cells long, with the party at its west end: the flood stops 3 cells short of the east end.
+        edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 9)}
+        corridor = LevelSpec(number=1, width=9, height=1, edges=edges)
+        (way_out,) = derive_field(corridor, "crypt", (0, 0), distance_feet=0).exits
+        print(way_out.cell, way_out.direction.value, way_out.square_edges, way_out.door_ref)
+        # (3, 0) east ('8,0:west', '8,1:west') None
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    cell: Position
+    """The level cell on the field beside the exit, `(x, y)` on the level's grid."""
+    direction: Direction
+    """The direction from `cell` across the exit, off the field. Fleeing through this exit leaves the cell this way."""
+    square_edges: tuple[str, str]
+    """The exit's two square edges on the battlefield, as keys from [`edge_key`][osrlib.core.tactical.edge_key],
+    in the battlefield's edge order."""
+    door_ref: str | None = None
+    """The [`edge_ref`][osrlib.crawl.dungeon.edge_ref] of the open door the exit crosses, or `None` for an exit across
+    open floor. A battle that closes the door takes the exit's edges out of the battlefield's `exits`, as a door exit
+    that closes does (see [`FieldDoor`][osrlib.crawl.tactical.FieldDoor])."""
+
+
+class FieldDoor(_Model):
+    """A door on a derived battlefield, recorded so that a later change to the field can open or close it.
+
+    How a door opens and closes on the battlefield depends on where it stands:
+
+    - A door with field cells on both sides, in
+      [`DerivedField.closed_doors`][osrlib.crawl.tactical.DerivedField.closed_doors] or
+      [`DerivedField.open_doors`][osrlib.crawl.tactical.DerivedField.open_doors], is a wall while it's closed and open
+      floor while it's open. It opens by removing both of its square edges from the battlefield's walls with
+      [`Battlefield.without_wall`][osrlib.core.tactical.Battlefield.without_wall], and closes by adding them back with
+      [`Battlefield.with_wall`][osrlib.core.tactical.Battlefield.with_wall].
+    - A door exit, in [`DerivedField.door_exits`][osrlib.crawl.tactical.DerivedField.door_exits], has the field on one
+      side only, and the squares beyond it are blocked or off the map. It opens by becoming an exit: both of its square
+      edges join the battlefield's `exits`, and they stay walls where the kernel needs a listed wall under an exit,
+      which is every edge not on the battlefield's boundary. It closes by leaving `exits`. Removing its walls would open
+      it onto blocked squares, and an edge on the boundary has no wall to remove.
+
+    Attributes:
+        edge_ref: The door's reference in the session's door records.
+        cell: The cell on the field that the door is named from.
+        direction: The side of `cell` the door is on.
+        square_edges: The door's two square edges.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import DoorSpec, Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import derive_field
+
+        # Two cells with a closed door between them, and the party in the west one.
+        level = LevelSpec(number=1, width=2, height=1, edges={"1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec())})
+        (door,) = derive_field(level, "crypt", (0, 0), distance_feet=0).door_exits
+        print(door.edge_ref, door.cell, door.direction.value, door.square_edges)
+        # crypt:1:1,0:west (0, 0) east ('2,0:west', '2,1:west')
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    edge_ref: str
+    """The door's [`edge_ref`][osrlib.crawl.dungeon.edge_ref], the key of its
+    [`DoorState`][osrlib.crawl.dungeon.DoorState] in [`DungeonState.doors`][osrlib.crawl.dungeon.DungeonState.doors]."""
+    cell: Position
+    """A level cell on the field beside the door. For a door with the field on one side only, it's the cell on the
+    field. For a door with field cells on both sides, it's the cell whose north or west side the door is, as
+    `edge_ref` names it."""
+    direction: Direction
+    """The side of `cell` the door stands on. For a door with the field on one side only, it points off the field. For
+    a door with field cells on both sides, it's `north` or `west`."""
+    square_edges: tuple[str, str]
+    """The door's two square edges on the battlefield, as keys from [`edge_key`][osrlib.core.tactical.edge_key], in
+    the battlefield's edge order."""
+
+
+class DerivedField(_Model):
+    """A battlefield built from a dungeon level, with what ties its squares back to the level's cells.
+
+    [`derive_field`][osrlib.crawl.tactical.derive_field] returns one. Each cell of the level becomes 2 squares by 2,
+    and the battlefield's northwest square is the northwest square of the cell at `origin`. A cell inside the field's
+    rectangle that the flood didn't reach is 4 blocked squares, and every other cell in it has all 4 squares open. Call
+    [`cell_of`][osrlib.crawl.tactical.DerivedField.cell_of] and
+    [`squares_of`][osrlib.crawl.tactical.DerivedField.squares_of] to go between squares and cells.
+
+    The model is frozen and round-trips through JSON, so a saved battle can store it. Loading one checks that its
+    records agree with its battlefield, so a field edited by hand can't put a door or an exit where there is none.
+
+    Attributes:
+        battlefield: The map the battle is fought on.
+        origin: The level cell under the battlefield's northwest square.
+        dungeon_id: The dungeon the level belongs to.
+        level_number: The level's number.
+        exits: The ways off the field across open floor or an open door.
+        door_exits: The closed doors on the field's edge.
+        closed_doors: The closed doors between two cells of the field.
+        open_doors: The open doors between two cells of the field.
+
+    Raises:
+        pydantic.ValidationError: If any of these fails:
+
+            - The battlefield's width and height are even, and `origin` has no negative coordinate.
+            - Each cell's 4 squares are all blocked or all open.
+            - Each record's `cell` is an open cell of the field, and its `square_edges` are the two square edges on
+              that cell's `direction` side, in edge order.
+            - The cell beyond an exit or a door exit is blocked or off the field. The cell beyond a closed or open door
+              is open, and the door is on the north or west side of its `cell`.
+            - Each door's `edge_ref`, and an exit's `door_ref` when it's set, is the reference for its cell and
+              direction on `dungeon_id` and `level_number`.
+            - The battlefield's `exits` are exactly the edges of the exit records.
+            - A door exit's or a closed door's edges inside the battlefield are walls, and an open door's edges aren't.
+            - No square edge belongs to two records.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.tactical import DerivedField
+
+        hall = Battlefield(width=4, height=2)
+        room = DerivedField(battlefield=hall, origin=(5, 3), dungeon_id="crypt", level_number=1)
+        print(room.cell_of((3, 1)))
+        # (6, 3)
+
+        try:
+            DerivedField(
+                battlefield=Battlefield(width=4, height=2, blocked=((0, 0),)),
+                origin=(5, 3),
+                dungeon_id="crypt",
+                level_number=1,
+            )
+        except ValueError as error:
+            print("partly blocked" in str(error))
+        # True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    battlefield: Battlefield
+    """The map the battle is fought on. Its width and height are even, two squares to each cell."""
+    origin: Position
+    """The level cell whose northwest square is the battlefield's square `(0, 0)`. Neither coordinate is negative."""
+    dungeon_id: str = Field(min_length=1)
+    """The id of the dungeon the level belongs to, as the door references name it."""
+    level_number: int = Field(ge=1)
+    """The number of the level the field was built from."""
+    exits: tuple[FieldExit, ...] = ()
+    """The ways off the field across open floor or an open door, ordered by cell, `y` then `x`, then by direction:
+    north, east, south, west. Their square edges are exactly the battlefield's `exits`."""
+    door_exits: tuple[FieldDoor, ...] = ()
+    """The closed doors on the field's edge, with the field on one side only, in the order of `exits`. Each is a wall
+    on the battlefield, and not one of its exits, until it opens. A door exit opens by becoming an exit, as
+    [`FieldDoor`][osrlib.crawl.tactical.FieldDoor] describes."""
+    closed_doors: tuple[FieldDoor, ...] = ()
+    """The closed doors with field cells on both sides, each a wall on the battlefield, in the order of `exits` by the
+    cell that names the door."""
+    open_doors: tuple[FieldDoor, ...] = ()
+    """The open doors with field cells on both sides, each open floor on the battlefield, in the order of
+    `closed_doors`."""
+
+    @model_validator(mode="after")
+    def _records_match_the_map(self) -> Self:
+        field = self.battlefield
+        if field.width % 2 or field.height % 2:
+            raise ValueError(f"a derived field is whole cells, but its battlefield is {field.width} by {field.height}")
+        if self.origin[0] < 0 or self.origin[1] < 0:
+            raise ValueError(f"the origin {self.origin} has a negative coordinate")
+        blocked = frozenset(field.blocked)
+        columns, rows = field.width // 2, field.height // 2
+        open_cells: set[tuple[int, int]] = set()
+        for ry in range(rows):
+            for rx in range(columns):
+                count = sum(square in blocked for square in _cell_squares(rx, ry))
+                if count not in (0, 4):
+                    raise ValueError(f"the cell at {(self.origin[0] + rx, self.origin[1] + ry)} is partly blocked")
+                if count == 0:
+                    open_cells.add((rx, ry))
+        walls = frozenset(field.walls)
+        claimed: set[str] = set()
+
+        def check(record: FieldExit | FieldDoor, kind: str, inward: bool) -> tuple[int, int]:
+            rx, ry = record.cell[0] - self.origin[0], record.cell[1] - self.origin[1]
+            if (rx, ry) not in open_cells:
+                raise ValueError(f"the {kind} at {record.cell} isn't on an open cell of the field")
+            if record.square_edges != _side_edges(2 * rx, 2 * ry, record.direction):
+                raise ValueError(f"the {kind} at {record.cell} has square edges {record.square_edges!r}")
+            dx, dy = record.direction.vector
+            if ((rx + dx, ry + dy) in open_cells) != inward:
+                beyond = "open" if inward else "blocked or off the field"
+                raise ValueError(f"the cell beyond the {kind} at {record.cell} isn't {beyond}")
+            if inward and record.direction not in (Direction.NORTH, Direction.WEST):
+                raise ValueError(f"the {kind} at {record.cell} isn't named from its north or west side")
+            reference = record.door_ref if isinstance(record, FieldExit) else record.edge_ref
+            if reference is not None and reference != edge_ref(
+                self.dungeon_id, self.level_number, record.cell, record.direction
+            ):
+                raise ValueError(f"the {kind} at {record.cell} has the door reference {reference!r}")
+            for key in record.square_edges:
+                if key in claimed:
+                    raise ValueError(f"the square edge {key!r} belongs to two records")
+                claimed.add(key)
+            return rx + dx, ry + dy
+
+        for record in self.exits:
+            check(record, "exit", inward=False)
+        if set(field.exits) != {key for record in self.exits for key in record.square_edges}:
+            raise ValueError("the battlefield's exits aren't exactly the edges of the exit records")
+        for record in self.door_exits:
+            beyond = check(record, "door exit", inward=False)
+            inside = 0 <= beyond[0] < columns and 0 <= beyond[1] < rows
+            if inside and not walls.issuperset(record.square_edges):
+                raise ValueError(f"the door exit {record.edge_ref!r} isn't a wall on the battlefield")
+        for record in self.closed_doors:
+            check(record, "closed door", inward=True)
+            if not walls.issuperset(record.square_edges):
+                raise ValueError(f"the closed door {record.edge_ref!r} isn't a wall on the battlefield")
+        for record in self.open_doors:
+            check(record, "open door", inward=True)
+            if walls.intersection(record.square_edges):
+                raise ValueError(f"the open door {record.edge_ref!r} is a wall on the battlefield")
+        return self
+
+    def cell_of(self, square: Square) -> Position:
+        """Return the level cell a square of the battlefield belongs to.
+
+        Args:
+            square: A square on the battlefield, blocked or not.
+
+        Returns:
+            The cell, `(x, y)` on the level's grid.
+
+        Raises:
+            ValueError: If `square` isn't a pair of whole numbers, or is off the battlefield.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            hall = LevelSpec(number=1, width=3, height=1, edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+            field = derive_field(hall, "crypt", (1, 0), distance_feet=10)
+            print(field.origin, field.cell_of((3, 1)))
+            # (0, 0) (1, 0)
+            ```
+        """
+        x, y = _square_on(self.battlefield, square, "square")
+        return (self.origin[0] + x // 2, self.origin[1] + y // 2)
+
+    def squares_of(self, cell: Position) -> tuple[Square, Square, Square, Square]:
+        """Return the four squares a level cell covers on the battlefield, ordered by `y`, then by `x`.
+
+        Args:
+            cell: A level cell inside the field's rectangle, whether the flood reached it or not.
+
+        Returns:
+            The northwest, northeast, southwest, and southeast squares of the cell.
+
+        Raises:
+            ValueError: If `cell` isn't a pair of whole numbers, or is outside the field's rectangle.
+
+        Examples:
+            ```python
+            from osrlib.crawl.dungeon import Edge, EdgeKind, LevelSpec
+            from osrlib.crawl.tactical import derive_field
+
+            hall = LevelSpec(number=1, width=3, height=1, edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+            field = derive_field(hall, "crypt", (1, 0), distance_feet=10)
+            print(field.squares_of((1, 0)))
+            # ((2, 0), (3, 0), (2, 1), (3, 1))
+            ```
+        """
+        x, y = _pair(cell, "cell")
+        rx, ry = 2 * (x - self.origin[0]), 2 * (y - self.origin[1])
+        if not (0 <= rx < self.battlefield.width and 0 <= ry < self.battlefield.height):
+            raise ValueError(f"the cell {(x, y)} is outside the field, which starts at {self.origin}")
+        return ((rx, ry), (rx + 1, ry), (rx, ry + 1), (rx + 1, ry + 1))
+
+
+class PlacedCombatant(_Model):
+    """Where one combatant stands at the start of a tactical battle, and which way it faces.
+
+    Attributes:
+        id: The combatant's id.
+        group_id: The monster group it belongs to, or `None` for a party member.
+        square: Its square.
+        facing: The way it faces.
+
+    Raises:
+        pydantic.ValidationError: If `id` or `group_id` is an empty string, or `square` has a negative coordinate.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Facing
+        from osrlib.crawl.tactical import PlacedCombatant
+
+        goblin = PlacedCombatant(id="g1", group_id="goblins", square=(4, 2), facing=Facing.WEST)
+        print(goblin.model_dump_json())
+        # {"id":"g1","group_id":"goblins","square":[4,2],"facing":"west"}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The member's or monster's id, as passed to [`place_combatants`][osrlib.crawl.tactical.place_combatants]."""
+    group_id: str | None = Field(default=None, min_length=1)
+    """The id of the monster group the combatant belongs to, or `None` for a party member."""
+    square: Square
+    """The square the combatant stands on. Neither coordinate is negative."""
+    facing: Facing
+    """The way the combatant faces: toward the other side's anchor."""
+
+    @model_validator(mode="after")
+    def _square_on_a_map(self) -> Self:
+        if self.square[0] < 0 or self.square[1] < 0:
+            raise ValueError(f"the square {self.square} has a negative coordinate")
+        return self
+
+
+class Placement(_Model):
+    """Where everyone stands at the start of a tactical battle.
+
+    [`place_combatants`][osrlib.crawl.tactical.place_combatants] returns one.
+
+    Attributes:
+        placed: The combatants that have a square.
+        unplaced: The combatants that didn't fit.
+
+    Raises:
+        pydantic.ValidationError: If an id in `unplaced` is an empty string, an id appears twice across `placed` and
+            `unplaced`, or two combatants share a square.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Facing
+        from osrlib.crawl.tactical import PlacedCombatant, Placement
+
+        fighter = PlacedCombatant(id="fighter", square=(1, 1), facing=Facing.EAST)
+        print(Placement(placed=(fighter,), unplaced=("thief",)).unplaced)
+        # ('thief',)
+
+        try:
+            Placement(placed=(fighter, fighter.model_copy(update={"id": "cleric"})))
+        except ValueError as error:
+            print("share the square" in str(error))
+        # True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    placed: tuple[PlacedCombatant, ...] = ()
+    """The combatants that have a square: the members in marching order, then the monsters group by group, each group
+    in its order. No two share a square."""
+    unplaced: tuple[Annotated[str, Field(min_length=1)], ...] = ()
+    """The ids of the combatants that didn't fit, in the same order: members first, then monsters."""
+
+    @model_validator(mode="after")
+    def _one_square_and_one_entry_each(self) -> Self:
+        ids: set[str] = set()
+        squares: dict[Square, str] = {}
+        for combatant in self.placed:
+            if combatant.square in squares:
+                raise ValueError(
+                    f"{squares[combatant.square]!r} and {combatant.id!r} share the square {combatant.square}"
+                )
+            squares[combatant.square] = combatant.id
+        for name in (*(combatant.id for combatant in self.placed), *self.unplaced):
+            if name in ids:
+                raise ValueError(f"the id {name!r} appears twice")
+            ids.add(name)
+        return self
+
+
+def door_edges(state: DungeonState, dungeon_id: str, level: LevelSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return which doors on a level stand open, and which secret doors on it the party has found.
+
+    Pass the two results to [`derive_field`][osrlib.crawl.tactical.derive_field] as `open_doors` and
+    `known_secret_doors`. A door is open when its [`DoorState`][osrlib.crawl.dungeon.DoorState] says so, or, for a door
+    play hasn't touched yet, when its [`DoorSpec`][osrlib.crawl.dungeon.DoorSpec] sets `starts_open`. This is the same
+    reading the player view makes. A secret door is found when its state's `discovered` is true.
+
+    Args:
+        state: The session's [`GameSession.dungeon_state`][osrlib.crawl.session.GameSession.dungeon_state]. The call
+            reads it and changes nothing.
+        dungeon_id: The id of the dungeon the level belongs to.
+        level: The level.
+
+    Returns:
+        The [`edge_key`][osrlib.crawl.dungeon.edge_key] of every open door, then the `edge_key` of every found secret
+        door, each tuple ordered by the key's `y`, then its `x`, with `north` before `west`. A door on the level's
+        boundary, which the session treats as a wall, isn't in either.
+
+    Raises:
+        ValueError: If `state` isn't a `DungeonState`, `dungeon_id` isn't a non-empty string, or `level` isn't a
+            `LevelSpec`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import DoorSpec, DungeonState, Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import door_edges
+
+        level = LevelSpec(
+            number=1,
+            width=3,
+            height=1,
+            edges={
+                "1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec(starts_open=True)),
+                "2,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec(kind="secret")),
+            },
+        )
+        state = DungeonState()
+        print(door_edges(state, "crypt", level))
+        # (('1,0:west',), ())
+
+        state.door("crypt:1:2,0:west").discovered = True
+        print(door_edges(state, "crypt", level))
+        # (('1,0:west',), ('2,0:west',))
+        ```
+    """
+    if not isinstance(state, DungeonState):
+        raise ValueError(f"state has to be a DungeonState, got {type(state).__name__}")
+    dungeon_id = _dungeon_id(dungeon_id)
+    level = _level(level)
+    found: list[tuple[tuple[int, int, int], str, Position, Direction]] = []
+    for key, edge in level.edges.items():
+        if edge.kind is not EdgeKind.DOOR:
+            continue
+        match = _LEVEL_EDGE_KEY.fullmatch(key)
+        if match is None:
+            continue
+        cell = (int(match[1]), int(match[2]))
+        direction = Direction.NORTH if match[3] == "north" else Direction.WEST
+        if not level.in_bounds(cell) or not level.in_bounds(step(cell, direction)):
+            continue
+        found.append(((cell[1], cell[0], 0 if direction is Direction.NORTH else 1), key, cell, direction))
+    open_doors: list[str] = []
+    known: list[str] = []
+    for _, key, cell, direction in sorted(found):
+        door = level.edges[key].door
+        assert door is not None
+        record = state.doors.get(edge_ref(dungeon_id, level.number, cell, direction))
+        if (record.open if record is not None else door.starts_open) is True:
+            open_doors.append(key)
+        if door.kind == "secret" and record is not None and record.discovered:
+            known.append(key)
+    return tuple(open_doors), tuple(known)
+
+
+def derive_field(
+    level: LevelSpec,
+    dungeon_id: str,
+    party_cell: Position,
+    *,
+    distance_feet: int,
+    open_doors: Collection[str] = (),
+    known_secret_doors: Collection[str] = (),
+) -> DerivedField:
+    """Build the battlefield for a fight from the dungeon map around the party.
+
+    The field is the cells a flood from the party's cell reaches. The flood crosses open edges and open doors, and
+    never a wall, a closed door, or the side of a cell that a passage leaves by. It takes a keyed room
+    ([`AreaSpec`][osrlib.crawl.dungeon.AreaSpec]) whole: once it enters a cell of an area, it takes every cell of the
+    area it can reach from there without leaving the area, however far. Outside rooms it runs along corridors for
+    `distance_feet` plus [`CORRIDOR_MARGIN_FEET`][osrlib.crawl.tactical.CORRIDOR_MARGIN_FEET], counted in 10-foot steps
+    along the way it walks, and stops there. The field never spans more than 64 cells either way, so its battlefield
+    fits [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE]. That window starts 32 cells west and
+    north of the party's cell, moved as little as it takes to stay on the level, and the flood takes nothing outside
+    it, even of a room.
+
+    The battlefield is the smallest rectangle of cells that holds what the flood took, at 2 squares by 2 to a cell. In
+    that rectangle:
+
+    - A cell the flood didn't take is 4 blocked squares.
+    - A wall or a closed door between two cells of the field is a wall on both square edges it covers.
+    - Where the flood stopped at an open edge or an open door, both square edges are a
+      [`FieldExit`][osrlib.crawl.tactical.FieldExit] and in the battlefield's `exits`.
+    - A closed door on the field's edge is a door exit, recorded in `door_exits` and a wall on the battlefield for now.
+    - A secret door the party hasn't found is a wall, with no door record and no exit, as the player view shows it.
+    - A passage's side is a wall, and stairs, trapdoors, and chutes are floor. A transition isn't an exit.
+
+    Args:
+        level: The level the party is on.
+        dungeon_id: The id of the dungeon the level belongs to, for the door references.
+        party_cell: The party's cell. It's on the field whatever else the flood takes.
+        distance_feet: How far from the party the field has to reach along a corridor, such as the encounter distance.
+            0 or more.
+        open_doors: The [`edge_key`][osrlib.crawl.dungeon.edge_key] of every door on the level that stands open, as
+            [`door_edges`][osrlib.crawl.tactical.door_edges] returns them. A key that isn't a door is ignored.
+        known_secret_doors: The `edge_key` of every secret door the party has found. A normal door needs no entry.
+
+    Returns:
+        The field.
+
+    Raises:
+        ValueError: If `level` isn't a `LevelSpec`, `dungeon_id` isn't a non-empty string, `party_cell` isn't a cell on
+            the level, `distance_feet` isn't a whole number of 0 or more, or `open_doors` or `known_secret_doors` isn't
+            a collection of level edge keys like `"1,0:west"`.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import AreaSpec, DoorSpec, Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import derive_field
+
+        # A corridor cell west of a 2-cell room, behind a door that stands open.
+        level = LevelSpec(
+            number=1,
+            width=3,
+            height=1,
+            edges={
+                "1,0:west": Edge(kind=EdgeKind.DOOR, door=DoorSpec()),
+                "2,0:west": Edge(kind=EdgeKind.OPEN),
+            },
+            areas=(AreaSpec(id="1", cells=((1, 0), (2, 0))),),
+        )
+        field = derive_field(level, "crypt", (0, 0), distance_feet=0, open_doors=("1,0:west",))
+        print(field.battlefield.width, [door.edge_ref for door in field.open_doors])
+        # 6 ['crypt:1:1,0:west']
+
+        shut = derive_field(level, "crypt", (0, 0), distance_feet=0)
+        print(shut.battlefield.width, [door.square_edges for door in shut.door_exits])
+        # 2 [('2,0:west', '2,1:west')]
+        ```
+    """
+    level = _level(level)
+    dungeon_id = _dungeon_id(dungeon_id)
+    start = _pair(party_cell, "party_cell")
+    if not level.in_bounds(start):
+        raise ValueError(f"party_cell {start} is off the {level.width} by {level.height} level")
+    if type(distance_feet) is not int or distance_feet < 0:
+        raise ValueError(f"distance_feet has to be a whole number of 0 or more, got {distance_feet!r}")
+    opened = _level_keys(open_doors, "open_doors")
+    known = _level_keys(known_secret_doors, "known_secret_doors")
+
+    left = min(max(start[0] - _WINDOW_CELLS // 2, 0), max(level.width - _WINDOW_CELLS, 0))
+    top = min(max(start[1] - _WINDOW_CELLS // 2, 0), max(level.height - _WINDOW_CELLS, 0))
+    right, bottom = min(left + _WINDOW_CELLS, level.width), min(top + _WINDOW_CELLS, level.height)
+
+    def in_window(cell: Position) -> bool:
+        return left <= cell[0] < right and top <= cell[1] < bottom
+
+    passages = frozenset(
+        edge_key(transition.position, transition.side)
+        for transition in level.transitions
+        if transition.kind == "passage" and transition.side is not None
+    )
+
+    def kind(cell: Position, direction: Direction) -> int:
+        key = edge_key(cell, direction)
+        if key in passages:
+            return _WALL
+        edge = level.edge(cell, direction)
+        if edge.kind is EdgeKind.OPEN:
+            return _OPEN
+        if edge.kind is EdgeKind.DOOR:
+            assert edge.door is not None
+            if edge.door.kind == "secret" and key not in known:
+                return _WALL
+            return _OPEN_DOOR if key in opened else _CLOSED_DOOR
+        return _WALL
+
+    area_of: dict[Position, int] = {}
+    for index, area in enumerate(level.areas):
+        for cell in area.cells:
+            if in_window(cell) and level.in_bounds(cell):
+                area_of.setdefault(cell, index)
+
+    reach = (distance_feet + CORRIDOR_MARGIN_FEET + _CELL_FEET - 1) // _CELL_FEET
+    taken: set[Position] = set()
+    whole_rooms: set[Position] = set()
+    best = {start: 0}
+    queue = [(0, start[1], start[0])]
+    while queue:
+        cost, y, x = heapq.heappop(queue)
+        cell = (x, y)
+        if cell in taken or cost > best[cell] or (cost > reach and cell not in whole_rooms):
+            continue
+        taken.add(cell)
+        room = area_of.get(cell)
+        if room is not None and cell not in whole_rooms:
+            whole_rooms.update(_room_cells(cell, room, area_of, kind))
+        for direction in Direction:
+            if kind(cell, direction) in (_OPEN, _OPEN_DOOR):
+                beyond = step(cell, direction)
+                if in_window(beyond) and beyond not in taken and cost + 1 < best.get(beyond, cost + 2):
+                    best[beyond] = cost + 1
+                    heapq.heappush(queue, (cost + 1, beyond[1], beyond[0]))
+
+    west = min(x for x, _ in taken)
+    north = min(y for _, y in taken)
+    east = max(x for x, _ in taken)
+    south = max(y for _, y in taken)
+    blocked: list[Square] = []
+    walls: list[str] = []
+    exit_keys: list[str] = []
+    exits: list[FieldExit] = []
+    door_exits: list[FieldDoor] = []
+    closed_doors: list[FieldDoor] = []
+    open_records: list[FieldDoor] = []
+    for y in range(north, south + 1):
+        for x in range(west, east + 1):
+            cell = (x, y)
+            rx, ry = 2 * (x - west), 2 * (y - north)
+            if cell not in taken:
+                blocked.extend(((rx, ry), (rx + 1, ry), (rx, ry + 1), (rx + 1, ry + 1)))
+                continue
+            for direction in Direction:
+                beyond = step(cell, direction)
+                inside = west <= beyond[0] <= east and north <= beyond[1] <= south
+                edge = kind(cell, direction)
+                squares = _side_edges(rx, ry, direction)
+                if beyond in taken:
+                    if direction in (Direction.EAST, Direction.SOUTH) or edge == _OPEN:
+                        continue
+                    record = FieldDoor(
+                        edge_ref=edge_ref(dungeon_id, level.number, cell, direction),
+                        cell=cell,
+                        direction=direction,
+                        square_edges=squares,
+                    )
+                    if edge == _OPEN_DOOR:
+                        open_records.append(record)
+                        continue
+                    walls.extend(squares)
+                    if edge == _CLOSED_DOOR:
+                        closed_doors.append(record)
+                elif edge in (_OPEN, _OPEN_DOOR):
+                    if inside:
+                        walls.extend(squares)
+                    exit_keys.extend(squares)
+                    exits.append(
+                        FieldExit(
+                            cell=cell,
+                            direction=direction,
+                            square_edges=squares,
+                            door_ref=edge_ref(dungeon_id, level.number, cell, direction)
+                            if edge == _OPEN_DOOR
+                            else None,
+                        )
+                    )
+                elif edge == _CLOSED_DOOR:
+                    if inside:
+                        walls.extend(squares)
+                    door_exits.append(
+                        FieldDoor(
+                            edge_ref=edge_ref(dungeon_id, level.number, cell, direction),
+                            cell=cell,
+                            direction=direction,
+                            square_edges=squares,
+                        )
+                    )
+    battlefield = Battlefield(
+        width=2 * (east - west + 1),
+        height=2 * (south - north + 1),
+        blocked=tuple(blocked),
+        walls=tuple(walls),
+        exits=tuple(exit_keys),
+    )
+    return DerivedField(
+        battlefield=battlefield,
+        origin=(west, north),
+        dungeon_id=dungeon_id,
+        level_number=level.number,
+        exits=tuple(exits),
+        door_exits=tuple(door_exits),
+        closed_doors=tuple(closed_doors),
+        open_doors=tuple(open_records),
+    )
+
+
+def choose_anchors(
+    field: DerivedField,
+    party_cell: Position,
+    facing: Direction,
+    *,
+    distance_feet: int,
+    area_cells: Iterable[Position] | None = None,
+) -> tuple[Square, Square]:
+    """Choose the square the party forms up on and the square the monsters gather round.
+
+    The party's anchor is the front square on the party's left in its cell, for the way the party faces: the
+    northwest square when it faces north, the northeast square facing east, the southeast square facing south, and the
+    southwest square facing west.
+
+    The monsters' anchor is the square, outside the party's cell, that the party's anchor has line of sight to and
+    whose [`distance_feet`][osrlib.core.tactical.distance_feet] from it is nearest `distance_feet`. For a keyed
+    encounter, pass the area's cells as `area_cells`, and the anchor is chosen from the squares of those cells when any
+    of them qualifies. Ties go to the square most nearly in the direction the party faces, counted in 45-degree turns,
+    then to the smaller `y`, then to the smaller `x`. When no square outside the party's cell qualifies, as in a closet
+    with its door shut, the anchor is the square of the party's cell that best meets the same tests, so the monsters
+    start beside the party.
+
+    Args:
+        field: The battlefield from [`derive_field`][osrlib.crawl.tactical.derive_field].
+        party_cell: The party's cell, which is on the field.
+        facing: The way the party faces: a `Direction`, or its value such as `"east"`, as the kernel's functions
+            take a `Facing` or its value.
+        distance_feet: The encounter distance, 0 or more.
+        area_cells: The cells of the keyed area the encounter belongs to, or `None`. A cell off the field is ignored.
+
+    Returns:
+        The party's anchor, then the monsters' anchor. They're different squares, and neither is blocked.
+
+    Raises:
+        ValueError: If `field` isn't a `DerivedField`, `party_cell` isn't a cell of the field the flood took, `facing`
+            isn't a `Direction` or its value, `distance_feet` isn't a whole number of 0 or more, or `area_cells`
+            isn't a collection of cells.
+
+    Examples:
+        ```python
+        from osrlib.crawl.dungeon import Direction, Edge, EdgeKind, LevelSpec
+        from osrlib.crawl.tactical import choose_anchors, derive_field
+
+        # A room 4 cells square, with the party in its northwest cell.
+        edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 4) for y in range(4)}
+        edges |= {f"{x},{y}:north": Edge(kind=EdgeKind.OPEN) for x in range(4) for y in range(1, 4)}
+        room = LevelSpec(number=1, width=4, height=4, edges=edges)
+        field = derive_field(room, "crypt", (0, 0), distance_feet=20)
+        print(choose_anchors(field, (0, 0), Direction.SOUTH, distance_feet=20))
+        # ((1, 1), (1, 5))
+        ```
+    """
+    if not isinstance(field, DerivedField):
+        raise ValueError(f"field has to be a DerivedField, got {type(field).__name__}")
+    battlefield = field.battlefield
+    cell = _pair(party_cell, "party_cell")
+    try:
+        own = field.squares_of(cell)
+    except ValueError:
+        own = ()
+    if not own or own[0] in battlefield.blocked:
+        raise ValueError(f"party_cell {cell} isn't a cell of the field")
+    try:
+        facing = Direction(facing)
+    except ValueError:
+        raise ValueError(f"facing has to be a Direction or its value, got {facing!r}") from None
+    if type(distance_feet) is not int or distance_feet < 0:
+        raise ValueError(f"distance_feet has to be a whole number of 0 or more, got {distance_feet!r}")
+    preferred: set[Square] = set()
+    if area_cells is not None:
+        for area_cell in _iterable(area_cells, "area_cells"):
+            area_cell = _pair(area_cell, "an area cell")
+            try:
+                preferred.update(field.squares_of(area_cell))
+            except ValueError:
+                continue
+
+    offset = _FRONT_LEFT[facing]
+    rx, ry = own[0]
+    anchor = (rx + offset[0], ry + offset[1])
+    ahead = _CLOCKWISE.index(_SIDE[facing])
+
+    def score(square: Square) -> tuple[int, int, int, int]:
+        bearing = _CLOCKWISE.index(_kernel.facing_toward(anchor, square))
+        turns = min((bearing - ahead) % 8, (ahead - bearing) % 8)
+        return (abs(_kernel.distance_feet(anchor, square) - distance_feet), turns, square[1], square[0])
+
+    blocked = frozenset(battlefield.blocked)
+    candidates = [
+        (x, y)
+        for y in range(battlefield.height)
+        for x in range(battlefield.width)
+        if (x, y) not in blocked and (x, y) not in own
+    ]
+    # The best square in sight wins, so line of sight is tested only down the sorted list, area squares first.
+    for pool in (
+        [square for square in candidates if square in preferred],
+        [square for square in candidates if square not in preferred],
+    ):
+        for square in sorted(pool, key=score):
+            if _kernel.has_line_of_sight(battlefield, anchor, square):
+                return anchor, square
+    return anchor, min((square for square in own if square != anchor), key=score)
+
+
+def place_combatants(
+    battlefield: Battlefield,
+    party_anchor: Square,
+    monster_anchor: Square,
+    member_ids: Iterable[str],
+    groups: Iterable[tuple[str, Iterable[str]]],
+    *,
+    columns: int | None = None,
+    monster_squares: Collection[Square] | None = None,
+) -> Placement:
+    """Put each party member and each monster on its own square of a battlefield, facing the other side.
+
+    Each side keeps to its own ground. A square's cost from an anchor is the fewest movement points a walk from the
+    anchor to it costs, by [`reachable`][osrlib.core.tactical.reachable]. The party's ground is the squares it can walk
+    to that cost no more from its anchor than from the monsters' anchor, and the monsters' ground is the squares that
+    cost strictly less from theirs. Because the ground is split by walking cost, each side reaches every square of its
+    ground without passing the other side, and nobody starts across a wall from their side.
+
+    The party forms ranks behind its anchor, as seen from the monsters' anchor. The front rank is the row of squares
+    through the party's anchor, square to the direction from it to the monsters' anchor, and each rank after it is one
+    row farther back. No member stands ahead of the front rank. The members fill the ground in this order:
+
+    1. Each rank from the front back, holding at most `columns` members, from the anchor's file outward: the file
+       itself, then one to the right, one to the left, two to the right, and so on. The first members in marching order
+       take the front rank. A rank holds only squares in the open from the anchor, whose walking cost is the
+       [`distance_points`][osrlib.core.tactical.distance_points] in a straight line.
+    2. When every rank holds `columns` members and members remain, as in a room too shallow for the column, the rest
+       widen the ranks with their remaining squares in the open, front rank first and from the anchor's file outward.
+    3. Then the party's other squares, round a corner from the anchor, in order of walking cost from the anchor, then
+       front to back, then from the anchor's file outward.
+
+    The monsters fill their ground group by group, each group in its order, in order of walking cost from their anchor,
+    then clockwise from the direction of the party's anchor, then by `y` and by `x`. With `monster_squares`, they stand
+    only on those squares, so a keyed encounter's monsters can stay in their room.
+
+    Every member faces the monsters' anchor and every monster faces the party's anchor. No two combatants share a
+    square. A side that runs out of its own ground leaves the rest of its combatants unplaced.
+
+    Args:
+        battlefield: The map, derived or supplied by your game.
+        party_anchor: The square the party forms up on, such as from
+            [`choose_anchors`][osrlib.crawl.tactical.choose_anchors].
+        monster_anchor: The square the monsters gather round. It isn't `party_anchor`.
+        member_ids: The party's member ids, in marching order.
+        groups: Each monster group as a pair: its id, and its monster ids in order.
+        columns: How many members stand side by side at most, as [`Party.columns`][osrlib.crawl.party.Party.columns]
+            sets it, so pass the party's `columns` as it is. `None` means as many as the space allows: each rank is
+            every square of its row in the open.
+        monster_squares: The only squares the monsters may stand on, such as the squares of a keyed area's cells from
+            [`DerivedField.squares_of`][osrlib.crawl.tactical.DerivedField.squares_of], or `None` for anywhere on
+            their ground. A square off the map or blocked is ignored.
+
+    Returns:
+        The placement.
+
+    Raises:
+        ValueError: If `battlefield` isn't a `Battlefield`, an anchor isn't a square on it that a combatant can stand
+            on, the anchors are the same square, an id isn't a non-empty string or appears twice among the members and
+            monsters, a group id appears twice, `groups` isn't a collection of pairs, `columns` isn't `None` or a
+            whole number of 1 or more, or `monster_squares` isn't `None` or a collection of squares.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.tactical import place_combatants
+
+        # A corridor 1 square wide and 8 long. Nobody stands ahead of the party's anchor.
+        corridor = Battlefield(width=8, height=1)
+        placement = place_combatants(corridor, (2, 0), (6, 0), ("a", "b", "c", "d"), (("orcs", ("o1", "o2", "o3")),))
+        print([placed.square for placed in placement.placed], placement.unplaced)
+        # [(2, 0), (1, 0), (0, 0), (6, 0), (5, 0), (7, 0)] ('d',)
+        ```
+    """
+    if not isinstance(battlefield, Battlefield):
+        raise ValueError(f"battlefield has to be a Battlefield, got {type(battlefield).__name__}")
+    blocked = frozenset(battlefield.blocked)
+    party_anchor = _standable(battlefield, blocked, party_anchor, "party_anchor")
+    monster_anchor = _standable(battlefield, blocked, monster_anchor, "monster_anchor")
+    if party_anchor == monster_anchor:
+        raise ValueError(f"the anchors are the same square, {party_anchor}")
+    if columns is not None and (type(columns) is not int or columns < 1):
+        raise ValueError(f"columns has to be None or a whole number of 1 or more, got {columns!r}")
+    allowed: frozenset[Square] | None = None
+    if monster_squares is not None:
+        allowed = frozenset(_pair(value, "a monster square") for value in _iterable(monster_squares, "monster_squares"))
+    seen: set[str] = set()
+    members = tuple(_id(value, seen) for value in _iterable(member_ids, "member_ids"))
+    group_ids: set[str] = set()
+    monster_groups: list[tuple[str, tuple[str, ...]]] = []
+    for group in _iterable(groups, "groups"):
+        if not isinstance(group, tuple | list) or len(group) != 2:
+            raise ValueError(f"each group has to be a pair of a group id and its monster ids, got {group!r}")
+        group_id, monster_ids = group
+        if not isinstance(group_id, str) or not group_id:
+            raise ValueError(f"a group id has to be a non-empty string, got {group_id!r}")
+        if group_id in group_ids:
+            raise ValueError(f"the group id {group_id!r} appears twice")
+        group_ids.add(group_id)
+        monster_groups.append((group_id, tuple(_id(value, seen) for value in _iterable(monster_ids, "monster ids"))))
+
+    party_costs = dict(_kernel.reachable(battlefield, party_anchor))
+    monster_costs = dict(_kernel.reachable(battlefield, monster_anchor))
+    party_squares = _ranks(party_anchor, monster_anchor, party_costs, monster_costs, columns)
+    monster_squares_in_order = _spiral(monster_anchor, party_anchor, monster_costs, party_costs, allowed)
+
+    placed: list[PlacedCombatant] = []
+    unplaced: list[str] = []
+    for member, square in zip(members, party_squares, strict=False):
+        placed.append(PlacedCombatant(id=member, square=square, facing=_kernel.facing_toward(square, monster_anchor)))
+    unplaced.extend(members[len(party_squares) :])
+    queue = iter(monster_squares_in_order)
+    for group_id, monster_ids in monster_groups:
+        for monster in monster_ids:
+            square = next(queue, None)
+            if square is None:
+                unplaced.append(monster)
+                continue
+            placed.append(
+                PlacedCombatant(
+                    id=monster,
+                    group_id=group_id,
+                    square=square,
+                    facing=_kernel.facing_toward(square, party_anchor),
+                )
+            )
+    return Placement(placed=tuple(placed), unplaced=tuple(unplaced))
+
+
+def _room_cells(entry: Position, room: int, area_of: Mapping[Position, int], kind: Any) -> set[Position]:
+    """Return the cells of one area that a walk from `entry` reaches without leaving the area or the window."""
+    cells = {entry}
+    frontier = [entry]
+    while frontier:
+        cell = frontier.pop()
+        for direction in Direction:
+            beyond = step(cell, direction)
+            if beyond not in cells and area_of.get(beyond) == room and kind(cell, direction) in (_OPEN, _OPEN_DOOR):
+                cells.add(beyond)
+                frontier.append(beyond)
+    return cells
+
+
+def _side_edges(rx: int, ry: int, direction: Direction) -> tuple[str, str]:
+    """Return the two square edges along one side of the cell whose northwest square is `(rx, ry)`."""
+    if direction is Direction.NORTH or direction is Direction.SOUTH:
+        row = ry if direction is Direction.NORTH else ry + 1
+        pair = ((rx, row), (rx + 1, row))
+    else:
+        column = rx if direction is Direction.WEST else rx + 1
+        pair = ((column, ry), (column, ry + 1))
+    side = _SIDE[direction]
+    return (_kernel.edge_key(pair[0], side), _kernel.edge_key(pair[1], side))
+
+
+def _cell_squares(rx: int, ry: int) -> tuple[Square, Square, Square, Square]:
+    """Return the four squares of the field cell `rx` cells east and `ry` cells south of the origin."""
+    return ((2 * rx, 2 * ry), (2 * rx + 1, 2 * ry), (2 * rx, 2 * ry + 1), (2 * rx + 1, 2 * ry + 1))
+
+
+def _ranks(
+    anchor: Square,
+    enemy: Square,
+    costs: Mapping[Square, int],
+    enemy_costs: Mapping[Square, int],
+    columns: int | None,
+) -> list[Square]:
+    """Return the party's squares in the order marching order takes them, as `place_combatants` documents."""
+    forward = _kernel.facing_toward(anchor, enemy).vector
+    right = (-forward[1], forward[0])
+    rows: dict[int, list[tuple[int, bool, int, int, Square]]] = {}
+    around: list[tuple[int, int, int, bool, int, int, Square]] = []
+    for square, cost in costs.items():
+        if cost > enemy_costs.get(square, cost):
+            continue
+        dx, dy = square[0] - anchor[0], square[1] - anchor[1]
+        depth = -(dx * forward[0] + dy * forward[1])
+        if depth < 0:
+            continue
+        lateral = dx * right[0] + dy * right[1]
+        if cost == _kernel.distance_points(anchor, square):
+            rows.setdefault(depth, []).append((abs(lateral), lateral < 0, square[1], square[0], square))
+        else:
+            around.append((cost, depth, abs(lateral), lateral < 0, square[1], square[0], square))
+    ranks = [[entry[-1] for entry in sorted(rows[depth])] for depth in sorted(rows)]
+    width = len(costs) if columns is None else columns
+    squares = [square for rank in ranks for square in rank[:width]]
+    squares.extend(square for rank in ranks for square in rank[width:])
+    squares.extend(entry[-1] for entry in sorted(around))
+    return squares
+
+
+def _spiral(
+    anchor: Square,
+    enemy: Square,
+    costs: Mapping[Square, int],
+    enemy_costs: Mapping[Square, int],
+    allowed: frozenset[Square] | None,
+) -> list[Square]:
+    """Return the monsters' squares in the order the groups take them, as `place_combatants` documents."""
+    toward = _CLOCKWISE.index(_kernel.facing_toward(anchor, enemy))
+
+    def order(square: Square) -> tuple[int, int, int, int]:
+        turn = 0 if square == anchor else (_CLOCKWISE.index(_kernel.facing_toward(anchor, square)) - toward) % 8
+        return (costs[square], turn, square[1], square[0])
+
+    ground = [
+        square
+        for square, cost in costs.items()
+        if (square not in enemy_costs or cost < enemy_costs[square]) and (allowed is None or square in allowed)
+    ]
+    return sorted(ground, key=order)
+
+
+def _standable(battlefield: Battlefield, blocked: frozenset[Square], value: object, name: str) -> Square:
+    square = _square_on(battlefield, value, name)
+    if square in blocked:
+        raise ValueError(f"{name} {square} is blocked")
+    return square
+
+
+def _square_on(battlefield: Battlefield, value: object, name: str) -> Square:
+    square = _pair(value, name)
+    if not battlefield.in_bounds(square):
+        raise ValueError(f"{name} {square} is off the {battlefield.width} by {battlefield.height} battlefield")
+    return square
+
+
+def _pair(value: object, name: str) -> tuple[int, int]:
+    if not (isinstance(value, tuple | list) and len(value) == 2 and all(type(part) is int for part in value)):
+        raise ValueError(f"{name} has to be a pair of whole numbers, got {value!r}")
+    return (value[0], value[1])
+
+
+def _iterable(value: object, name: str) -> Iterable[Any]:
+    if isinstance(value, str | bytes | Mapping) or not isinstance(value, Iterable):
+        raise ValueError(f"{name} has to be a collection, got {value!r}")
+    return value
+
+
+def _id(value: object, seen: set[str]) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"a combatant id has to be a non-empty string, got {value!r}")
+    if value in seen:
+        raise ValueError(f"the combatant id {value!r} appears twice")
+    seen.add(value)
+    return value
+
+
+def _level_keys(value: object, name: str) -> frozenset[str]:
+    keys = tuple(_iterable(value, name))
+    for key in keys:
+        if not isinstance(key, str) or _LEVEL_EDGE_KEY.fullmatch(key) is None:
+            raise ValueError(f"{name} has to hold level edge keys like '1,0:west', got {key!r}")
+    return frozenset(keys)
+
+
+def _level(value: object) -> LevelSpec:
+    if not isinstance(value, LevelSpec):
+        raise ValueError(f"level has to be a LevelSpec, got {type(value).__name__}")
+    return value
+
+
+def _dungeon_id(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"dungeon_id has to be a non-empty string, got {value!r}")
+    return value

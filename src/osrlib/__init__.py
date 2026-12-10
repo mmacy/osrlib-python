@@ -71,6 +71,7 @@ first, then the session and the modules it runs.
 | [`osrlib.crawl.exploration`][] | How the session runs movement, doors, searching, light, rest, and wandering checks. |
 | [`osrlib.crawl.encounter`][] | How the session runs surprise, distance, reaction, evasion, and pursuit. |
 | [`osrlib.crawl.battle`][] | How the session runs a battle, one round at a time. |
+| [`osrlib.crawl.tactical`][] | Build a tactical battle's map from the dungeon, and place everyone on it. |
 
 ## Shared services
 

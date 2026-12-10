@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - [`osrlib.core.tactical`][osrlib.core.tactical] is the geometry of a battle map of 5-foot squares: movement costs, reachable squares and shortest paths, range, melee adjacency, line of sight, facing and the rear arc, and the squares an area of effect covers ([#716](https://github.com/mmacy/osrlib-python/pull/716)).
+- [`osrlib.crawl.tactical`][osrlib.crawl.tactical] builds a tactical battle's map from the dungeon around the party, with its exits and doors, and places the party and the monsters on it, all without a random draw ([#719](https://github.com/mmacy/osrlib-python/pull/719)).
 
 ## [2.22.0] - 2026-12-04
 

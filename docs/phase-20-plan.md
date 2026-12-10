@@ -75,7 +75,7 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 - Walls are thin edges between squares, as in the dungeon model, and a door is an edge too. A square can also be blocked.
 - **The derived field.** The session floods from the party's cell through open edges and open doors. It takes whole rooms and cuts only at corridors and doors, and it stops at a cell cap large enough to include the encounter distance. An edge where the flood was cut is an *exit*, a way off the field. A closed door on the boundary is a *door exit*.
 - **The explicit field.** A referee command hands the open encounter a `Battlefield`, which replaces derivation for that fight. An authored battlefield on `KeyedEncounter` is deferred (see "Left out").
-- **Placement takes no draws.** The party stands on and behind its cell in marching order, facing the monsters. The monsters fill squares in a fixed spiral around an anchor at the rolled encounter distance along the sight line. For a keyed encounter the spiral stays inside the area's cells.
+- **Placement takes no draws.** The party forms ranks in marching order from an anchor in its cell, back from the monsters and never ahead of its front rank, as many abreast as `Party.columns` allows, facing the monsters. The monsters fill squares by walking cost from an anchor at the rolled encounter distance in the party's sight. Each side keeps to the squares nearer its own anchor by walking cost, so nobody starts across a wall from their side. For a keyed encounter the session limits the monsters to the area's squares.
 
 ## The round
 
@@ -184,7 +184,8 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-20-characterization` | A session command-log golden covering the range-track battle's rules, with no source change. | Parallel with the kernel |
 | `phase-20-seams` | The seams under "Reuse", with every golden, save fixture, and battle test unchanged. | After the characterization |
 | `phase-20-kernel-geometry` | `osrlib.core.tactical` with property tests. | Parallel with the characterization |
-| `phase-20-skeleton` | `combat_mode`, `SessionMode.TACTICAL`, `BattleState.grid`, derivation and placement, the explicit-field referee command, `DeclareTacticalRound`, `MoveCombatant`, `EndTacticalTurn`, initiative, `tactical_side_turns` with both orderings for both sides, monsters that move, exits and flight, save checks, and a minimal view. | After the seams and the kernel |
+| `phase-20-field` | Battlefield derivation from the dungeon map, the reader of door states, the anchors, and placement in `osrlib.crawl.tactical`, as pure functions with property tests over generated levels. | After the kernel |
+| `phase-20-skeleton` | `combat_mode`, `SessionMode.TACTICAL`, `BattleState.grid`, the explicit-field referee command, `DeclareTacticalRound`, `MoveCombatant`, `EndTacticalTurn`, initiative, `tactical_side_turns` with both orderings for both sides, monsters that move, exits and flight, save checks, and a minimal view. | After the seams and the field |
 | `phase-20-attacks` | `TakeTacticalAction` with melee and missile attacks, facing, the rear arc, the three back-stab routes, withdrawal and retreat, hide, and monster melee and shots. | Next |
 | `phase-20-magic` | Cast, turn undead, use and give an item, and wake, with shape placement and line-of-sight targeting. | Next |
 | `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, and shaken splits. | Next |
