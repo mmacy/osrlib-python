@@ -249,7 +249,7 @@ def _resolve_door(session, grid: TacticalBattle, member, action, plan: _DoorPlan
 
 
 def _monster_can_open(session, cell: Position, direction: Direction, monster) -> bool:
-    """Whether `monster` can open the shut door on side `direction` of `cell`, by the range track chase's test.
+    """Whether `monster` can open the shut door on side `direction` of `cell`, by the chase's test.
 
     The OSE SRD's Dungeon Adventuring page says "Monsters that live in the dungeon can usually open doors (even stuck
     doors), unless they are blocked, magically closed, or wedged shut with spikes." The test is the one

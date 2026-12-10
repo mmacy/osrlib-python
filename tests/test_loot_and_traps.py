@@ -73,6 +73,7 @@ from osrlib.crawl.party import Party
 from osrlib.crawl.session import EXPLORATION_STREAM, GameSession
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game, session_state
+from osrlib.versioning import SCHEMA_VERSION
 
 # ---------------------------------------------------------------------- shared helpers
 
@@ -592,7 +593,7 @@ class TestWorldKnownCaches:
     def test_old_save_without_lair_provenance_loads_with_no_area_reference(self):
         session, _, area_cache_id, lair_cache_id = shared_cache_session()
         document = json.loads(json.dumps(save_game(session)))
-        assert document["schema_version"] == 4
+        assert document["schema_version"] == SCHEMA_VERSION
         caches = document["payload"]["dungeon_state"]["generated_caches"]
         caches[area_cache_id].pop("origin", None)
         caches[lair_cache_id].pop("origin", None)

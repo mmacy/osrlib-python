@@ -229,7 +229,7 @@ class TestRegenerationRing:
         session, wearer, _ = ring_session()
         hurt(session, wearer, 4, "fire")
         document = save_game(session)
-        assert document["schema_version"] == SCHEMA_VERSION == 4  # the fix adds fields with defaults only
+        assert document["schema_version"] == SCHEMA_VERSION  # the fix adds fields with defaults only
         loaded = load_game(json.loads(json.dumps(document)))
         restored = loaded.member(wearer.id)
         assert restored.current_hp == WEARER_HP - 4 and regenerating(loaded, restored)
@@ -241,7 +241,7 @@ class TestRegenerationRing:
         session, wearer, _ = ring_session()
         hurt(session, wearer, 3)
         document = json.loads(json.dumps(save_game(session)))
-        assert document["schema_version"] == SCHEMA_VERSION == 4
+        assert document["schema_version"] == SCHEMA_VERSION
         for member in document["payload"]["party"]["members"]:
             for key in [key for key in member if key not in PRE_FIX_CHARACTER_FIELDS]:
                 del member[key]

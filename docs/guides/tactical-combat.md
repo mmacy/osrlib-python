@@ -1,22 +1,22 @@
 # Tactical combat
 
-osrlib fights a battle in one of two ways. By default it fights on the range track, a one-dimensional measure of how far each monster group stands from the party, with one command for each round. A game can instead fight every battle in a dungeon on a grid of 5-foot squares, in the style of SSI's Gold Box games: each combatant stands on a square, faces one of eight directions, moves along a path, and acts on its own turn. osrlib calls this the tactical battle. Both modes apply the same B/X rules for attacks, damage, saving throws, spells, morale, and experience, so the choice is about presentation and positioning, not about which rules apply.
+osrlib fights a battle in one of two ways. By default it fights an abstract battle: combat without a map, which tabletop players call theatre of the mind. osrlib tracks the party's ranks and each monster group's distance from the party in feet, and takes one command for each round. A game can instead fight every battle in a dungeon on a grid of 5-foot squares, in the style of SSI's Gold Box games: each combatant stands on a square, faces one of eight directions, moves along a path, and acts on its own turn. osrlib calls this the tactical battle. Both modes apply the same B/X rules for attacks, damage, saving throws, spells, morale, and experience, so the choice is about presentation and positioning, not about which rules apply.
 
 ## Choose a combat mode
 
 The two modes differ in what the session tracks and in how many commands a round takes:
 
-| | Range track | Tactical battle |
+| | Abstract battle | Tactical battle |
 | --- | --- | --- |
 | Positions | Each group's distance from the party line, and each member's advance along it | Each combatant's square and facing on a 5-foot grid built from the dungeon map |
 | Commands for a round | One [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with every member's declaration | [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound], then a [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] or [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] for each member |
 | Session mode | `battle` | `tactical` |
-| Position rules | Ranks, frontage, and distances on the track | Line of sight, flanking from the rear arc, area shapes, and walls between squares |
+| Position rules | Ranks, frontage, and distances in feet | Line of sight, flanking from the rear arc, area shapes, and walls between squares |
 | What a front end draws | A list of groups and distances | A map of squares, walls, doors, and combatants |
 
-Choose the range track for a text game, a game that resolves a fight in one exchange, or a referee that narrates the fight. Choose the tactical battle for a game that draws the fight on a map and lets the player move each character.
+Choose the abstract battle for a text game, a game that resolves a fight in one exchange, or a referee that narrates the fight. Choose the tactical battle for a game that draws the fight on a map and lets the player move each character.
 
-The tactical battle uses the same encounter, surprise, reaction, and pursuit rules as the range track. Only the part of play between the first blow and the end of the battle differs.
+The tactical battle uses the same encounter, surprise, reaction, and pursuit rules as the abstract battle. Only the part of play between the first blow and the end of the battle differs.
 
 ## Turn it on
 
@@ -27,7 +27,7 @@ rules = Ruleset(combat_mode="tactical")
 session = GameSession.new(party, adventure, seed=9, ruleset=rules)
 ```
 
-Every way a battle opens follows the setting: an [`EngageBattle`][osrlib.crawl.commands.EngageBattle], monsters that attack, and pursuers that catch the party. The session is then in [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. It refuses `ResolveBattleRound` in `tactical` with `session.command.wrong_mode`, and it refuses the tactical commands in `battle` the same way. A battle outside a dungeon is fought on the range track whatever the setting, because osrlib builds a grid only from a dungeon level ([`combat_mode`](../adaptations.md#combat_mode-default-range_track)).
+Every way a battle opens follows the setting: an [`EngageBattle`][osrlib.crawl.commands.EngageBattle], monsters that attack, and pursuers that catch the party. The session is then in [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`. It refuses `ResolveBattleRound` in `tactical` with `session.command.wrong_mode`, and it refuses the tactical commands in `battle` the same way. A battle outside a dungeon is an abstract battle whatever the setting, because osrlib builds a grid only from a dungeon level ([`combat_mode`](../adaptations.md#combat_mode-default-abstract)).
 
 Two more ruleset fields matter only in a tactical battle:
 
@@ -123,7 +123,7 @@ Under individual initiative, `EndTacticalTurn(character_id=..., delay=True)` mov
 [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] moves a member along a path of squares that starts on the member's square. Each step goes to one of the eight neighbouring squares:
 
 - A straight step costs 2 movement points and a diagonal step costs 3.
-- A member's budget for the round is [`movement_points`][osrlib.core.tactical.movement_points] of their encounter movement rate: the rate in feet times 2, divided by 5. A 40' rate is 16 points, which is 8 straight steps. *Haste* doubles the rate, and encumbrance sets it, as on the range track.
+- A member's budget for the round is [`movement_points`][osrlib.core.tactical.movement_points] of their encounter movement rate: the rate in feet times 2, divided by 5. A 40' rate is 16 points, which is 8 straight steps. *Haste* doubles the rate, and encumbrance sets it, as in an abstract battle.
 - A member can spend the budget over several moves in one turn. [`TacticalView.movement_left`][osrlib.crawl.views.TacticalView.movement_left] shows what is left.
 - A diagonal step can't cut the corner of a wall or a blocked square.
 - A member can cross an ally's square but can't stop on it. An enemy's square blocks the way.
@@ -149,7 +149,7 @@ Set `exit` on `MoveCombatant` to cross an exit beside the path's last square. Cr
 session.execute(MoveCombatant(character_id=wat.id, path=((0, 1),), exit="0,1:west"))
 ```
 
-When no member who can still move is on the field and at least one has left, the party flees through the exit the last member crossed. Helpless members are carried, as an [`Evade`][osrlib.crawl.commands.Evade] carries them. On a battlefield built from the map, the party moves to the cell inside that exit, each monster group's head start is its walking distance to the exit, and the range-track flight runs from there: the party gets away from slower groups, and a group that keeps pace starts a pursuit ([Leaving by an exit](../adaptations.md#the-tactical-battle-leaving-by-an-exit)).
+When no member who can still move is on the field and at least one has left, the party flees through the exit the last member crossed. Helpless members are carried, as an [`Evade`][osrlib.crawl.commands.Evade] carries them. On a battlefield built from the map, the party moves to the cell inside that exit, each monster group's head start is its walking distance to the exit, and the abstract battle's flight runs from there: the party gets away from slower groups, and a group that keeps pace starts a pursuit ([Leaving by an exit](../adaptations.md#the-tactical-battle-leaving-by-an-exit)).
 
 ## Facing and the back-stab
 
@@ -159,7 +159,7 @@ The rear arc is the square directly behind a combatant and the two beside that s
 
 A thief back-stabs by setting `back_stab=True` on a melee [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. The session accepts it in three cases ([Three ways to back-stab](../adaptations.md#the-tactical-battle-three-ways-to-back-stab)):
 
-- In the party's free round after it surprised the monsters, as on the range track.
+- In the party's free round after it surprised the monsters, as in an abstract battle.
 - From hiding, after a `hide` action, under the ruleset's `back_stab_needs_both_skills`.
 - From the target's rear arc, on a target that another combatant has attacked in melee since the target's last turn, while [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe] is on.
 
@@ -170,10 +170,10 @@ A thief back-stabs by setting `back_stab=True` on a melee [`TacticalAction`][osr
 An attack is a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] whose action is `"attack"`, with one target in `targets`. The action ends the member's turn, so a member moves first and then attacks:
 
 - A melee attack reaches the eight squares next to the member, across no wall and no cut corner. No weapon in the SRD reaches farther.
-- A missile attack needs a target that isn't next to the member, within the weapon's long range, and in the member's line of sight. Range bands, ammunition, and reloading work as on the range track.
+- A missile attack needs a target that isn't next to the member, within the weapon's long range, and in the member's line of sight. Range bands, ammunition, and reloading work as in an abstract battle.
 - A weapon that works both ways, such as a dagger, is a melee attack on a target next to the member and a thrown missile otherwise.
 
-The session judges the attack with the range track's checks and resolves it at once with the range track's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). The turn preview's [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks] lists the attacks a member can make. Send an option's `weapon_id` and `ammunition_id` back in the `TacticalAction`, and set `back_stab=True` when the option's `back_stab` isn't `None`. The `ammunition_id` names the stack a bow, a crossbow, or a sling fires. Without it, the shot fires plain ammunition, whichever stack the option named.
+The session judges the attack with the abstract battle's checks and resolves it at once with the abstract battle's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). The turn preview's [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks] lists the attacks a member can make. Send an option's `weapon_id` and `ammunition_id` back in the `TacticalAction`, and set `back_stab=True` when the option's `back_stab` isn't `None`. The `ammunition_id` names the stack a bow, a crossbow, or a sling fires. Without it, the shot fires plain ammunition, whichever stack the option named.
 
 An attack can also name a fallen monster's body from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies], with no attack roll. A member on a square next to the body strikes it in melee, which is how a burning torch puts fire to a fallen troll so it can't regenerate. A member farther off can shoot at the body or throw a flask of oil or holy water at it, with the body in range and in line of sight as for a living target. The turn preview lists the blows and shots at bodies in [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks], and a thrown flask's magic option names the bodies in its `targets` ([A fallen monster's body](../adaptations.md#the-tactical-battle-a-fallen-monsters-body)). A thief can also take a `"hide"` action when no enemy the party can see stands next to them ([Hiding](../adaptations.md#the-tactical-battle-hiding)).
 
@@ -292,11 +292,11 @@ A monster's turn runs through a default policy inside the session, and takes no 
 
 1. A monster that stands next to an able member stays where it is. A monster with a ranged attack that has a shot at a member it can see also stays, to shoot.
 2. Otherwise it walks the cheapest path toward the nearest member it can see, and stops when it steps next to one.
-3. After its move, it attacks a member next to it, or shoots one, choosing the target and the attack routine on the monster-action stream as the range track does ([The monsters' attacks](../adaptations.md#the-tactical-battle-the-monsters-attacks)).
+3. After its move, it attacks a member next to it, or shoots one, choosing the target and the attack routine on the monster-action stream as the abstract battle does ([The monsters' attacks](../adaptations.md#the-tactical-battle-the-monsters-attacks)).
 
-A monster checks its group's morale at the start of its turn, with the range track's triggers. A group that fails runs for the nearest exit, and has fled once every living monster of it has left the field ([Morale and flight](../adaptations.md#the-tactical-battle-morale-and-flight)). A registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] doesn't drive a monster on the grid.
+A monster checks its group's morale at the start of its turn, with the abstract battle's triggers. A group that fails runs for the nearest exit, and has fled once every living monster of it has left the field ([Morale and flight](../adaptations.md#the-tactical-battle-morale-and-flight)). A registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] doesn't drive a monster on the grid.
 
-Monsters use their special abilities on the grid, with the range track's rules for when they do:
+Monsters use their special abilities on the grid, with the abstract battle's rules for when they do:
 
 - A breath weapon is placed by geometry: a cone, a line, or a cloud starts at the breather and points at the square of a member it sees, chosen to catch the most members it sees and the fewest of its own side. A breather stays where it stands and strikes no blow that turn. Under `aoe_friendly_fire` a breath also catches the breather's own side on its squares ([Breath weapons](../adaptations.md#the-tactical-battle-breath-weapons)).
 - A petrifying gaze, such as a basilisk's, comes at the start of the gazer's turn, before it moves or attacks, and reaches each member on one of the eight squares next to it. A member who declared no `gaze_defense` saves versus paralysis or turns to stone ([A petrifying gaze](../adaptations.md#the-tactical-battle-a-petrifying-gaze)).
@@ -308,13 +308,13 @@ An NPC adventurer of an encounter group moves as a monster does, and the rules o
 
 A slain monster leaves its body on the square where it fell, and the body blocks nobody's move or sight. A monster that regenerates, such as a troll, gets up on that square when it's free, or else on the nearest free square it could walk to, and waits off the field to enter a later round when the field has no free square.
 
-A creature that is invisible, member, monster, or NPC adventurer alike, stays unseen for the whole of its attack action, every swing and shot included, and becomes visible once that action has resolved. A breath, a share in a curse, and a cast end the invisibility too. This holds on the range track as well ([An invisible attacker](../adaptations.md#the-tactical-battle-an-invisible-attacker)).
+A creature that is invisible, member, monster, or NPC adventurer alike, stays unseen for the whole of its attack action, every swing and shot included, and becomes visible once that action has resolved. A breath, a share in a curse, and a cast end the invisibility too. This holds in an abstract battle as well ([An invisible attacker](../adaptations.md#the-tactical-battle-an-invisible-attacker)).
 
 ## How a battle ends
 
-A tactical battle ends the ways a range-track battle does, with a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]:
+A tactical battle ends the ways an abstract battle does, with a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent]:
 
-- **Victory**: every monster group is dead or has fled. Experience and treasure follow as on the range track.
+- **Victory**: every monster group is dead or has fled. Experience and treasure follow as in an abstract battle.
 - **Defeat**: every member is dead or turned to stone. The session moves to `game_over`.
 - **Flight**: every member who can still move has left by an exit, as [Leave the battle by an exit](#leave-the-battle-by-an-exit) describes.
 - **The referee ends it**: [`EndEncounter`][osrlib.crawl.commands.EndEncounter] closes the encounter.
@@ -333,7 +333,7 @@ Positions end with the battle. The party stands on its cell as one body again, a
 - `waiting` and `left`: the members off the field.
 - `bodies`: the fallen monsters and NPC adventurers on squares a member sees, as [`TacticalBodyView`][osrlib.crawl.views.TacticalBodyView] entries.
 
-While `tactical` is set, the range-track fields of [`EncounterView`][osrlib.crawl.views.EncounterView], such as `declarers`, `front_rank`, and `advance_feet`, are empty. The players' copies of the events leave out what the party couldn't see: an unseen monster's initiative, the squares of a monster's path out of sight, and the size of a battlefield built from the map. In the players' copy of a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], `path` keeps only the squares where a member could see the monster, `cost` counts only the steps between those squares, and `facing` is `None` when the monster ends its move out of sight ([What the players are shown](../adaptations.md#the-tactical-battle-what-the-players-are-shown)).
+While `tactical` is set, the abstract battle's fields of [`EncounterView`][osrlib.crawl.views.EncounterView], such as `declarers`, `front_rank`, and `advance_feet`, are empty. The players' copies of the events leave out what the party couldn't see: an unseen monster's initiative, the squares of a monster's path out of sight, and the size of a battlefield built from the map. In the players' copy of a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent], `path` keeps only the squares where a member could see the monster, `cost` counts only the steps between those squares, and `facing` is `None` when the monster ends its move out of sight ([What the players are shown](../adaptations.md#the-tactical-battle-what-the-players-are-shown)).
 
 ## Build a turn loop from the previews
 
@@ -383,7 +383,7 @@ A front end that loads a save in the middle of a round draws the round from the 
 - Nobody forces a stuck door or picks a lock in a battle.
 - *Lightning bolt* doesn't bounce.
 - A damaging spell can't name a fallen monster's body.
-- A battle outside a dungeon is fought on the range track.
+- A battle outside a dungeon is an abstract battle.
 
 ## The complete program
 

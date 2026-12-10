@@ -24,7 +24,7 @@ print(json.dumps({"party_document": party_to_document(party.members)}))
 
 RESP=$(curl -s localhost:8000/sessions -X POST -H 'content-type: application/json' -d "$PARTY")
 echo "$RESP"
-# → {"session_id": "…", "schema_version": 4, "engine_version": "2.5.1"}
+# → {"session_id": "…", "schema_version": 5, "engine_version": "2.23.0"}
 
 SID=$(printf '%s' "$RESP" | uv run python -c 'import json, sys; print(json.load(sys.stdin)["session_id"])')
 

@@ -9,7 +9,7 @@ applicable)." osrlib keeps the formation move for a round every declarer agrees 
 every other defensive move the declaring member's own. The contract, which the adaptations
 register states under "The battle round":
 
-- A member who withdraws alone moves back on the range track by themselves, at half their
+- A member who withdraws alone moves back, away from the monsters, by themselves, at half their
   encounter rate for a fighting withdrawal or their full rate for a retreat, doubled by their own
   *haste*. Their advance goes down, below the party line if need be, and a `MemberMovedEvent`
   reports it. Any member can do it, wherever they stand, and needs nobody to step up.

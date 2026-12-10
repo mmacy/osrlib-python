@@ -1,0 +1,1545 @@
+{
+ "engine_version": "2.23.0",
+ "kind": "save",
+ "payload": {
+  "adventure": {
+   "dawn_hour": 6,
+   "description": "A two-level test dungeon.",
+   "dungeons": [
+    {
+     "description": "",
+     "id": "delve",
+     "levels": [
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           1,
+           1
+          ]
+         ],
+         "description": "",
+         "encounter": null,
+         "features": [],
+         "id": "pit_room",
+         "name": "Dusty cell",
+         "referee_notes": "",
+         "trap": {
+          "affects": "triggerer",
+          "chance_in_six": 2,
+          "effect": {
+           "condition": null,
+           "condition_duration_amount": null,
+           "condition_duration_dice": null,
+           "condition_duration_unit": null,
+           "damage_dice": null,
+           "fall_feet": 10,
+           "kills": false,
+           "manual": null,
+           "poison": false,
+           "save": null,
+           "transition": null,
+           "volley_dice": null
+          },
+          "kind": "room",
+          "resets": false,
+          "trigger": "enter"
+         },
+         "treasure": null
+        },
+        {
+         "cells": [
+          [
+           2,
+           1
+          ],
+          [
+           3,
+           1
+          ],
+          [
+           2,
+           2
+          ],
+          [
+           3,
+           2
+          ]
+         ],
+         "description": "Bones and bedrolls.",
+         "encounter": {
+          "alignment": null,
+          "aware": false,
+          "carried_treasure": true,
+          "distance_feet": null,
+          "hoard": true,
+          "in_lair": false,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 2,
+            "hit_points": null,
+            "leader_line": null,
+            "template_id": "goblin"
+           }
+          ],
+          "party_aware": false,
+          "requires": null,
+          "stance": null,
+          "stance_fixed": false
+         },
+         "features": [
+          {
+           "cell": [
+            3,
+            2
+           ],
+           "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 200,
+            "pp": 0,
+            "sp": 0
+           },
+           "description": "An iron-bound chest.",
+           "guarded": true,
+           "hidden": false,
+           "id": "chest",
+           "item_ids": [
+            "holy_water"
+           ],
+           "kind": "treasure_cache",
+           "magic_item_ids": [],
+           "magic_items": [],
+           "referee_notes": "",
+           "trap": {
+            "affects": "triggerer",
+            "chance_in_six": 2,
+            "effect": {
+             "condition": null,
+             "condition_duration_amount": null,
+             "condition_duration_dice": null,
+             "condition_duration_unit": null,
+             "damage_dice": null,
+             "fall_feet": null,
+             "kills": true,
+             "manual": null,
+             "poison": true,
+             "save": {
+              "category": "death",
+              "modifier": 0,
+              "on_save": "negates"
+             },
+             "transition": null,
+             "volley_dice": null
+            },
+            "kind": "treasure",
+            "resets": false,
+            "trigger": "open"
+           },
+           "valuables": []
+          }
+         ],
+         "id": "room_a",
+         "name": "Guard room",
+         "referee_notes": "",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "description": "",
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "1,1:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,1:north": {
+         "door": {
+          "key_item_id": null,
+          "kind": "normal",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": true,
+          "wizard_lock_level": null
+         },
+         "kind": "door"
+        },
+        "2,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,1:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:north": {
+         "door": null,
+         "kind": "open"
+        },
+        "3,2:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "4,1:west": {
+         "door": {
+          "key_item_id": null,
+          "kind": "secret",
+          "locked": false,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false,
+          "wizard_lock_level": null
+         },
+         "kind": "door"
+        },
+        "4,2:north": {
+         "door": {
+          "key_item_id": null,
+          "kind": "normal",
+          "locked": true,
+          "requires": null,
+          "starts_open": false,
+          "stuck": false,
+          "wizard_lock_level": null
+         },
+         "kind": "door"
+        }
+       },
+       "entrance": [
+        0,
+        0
+       ],
+       "features": [],
+       "guidance": "",
+       "height": 4,
+       "light": "dark",
+       "name": "",
+       "number": 1,
+       "referee_notes": "",
+       "transitions": [
+        {
+         "hidden": false,
+         "kind": "stairs_down",
+         "position": [
+          4,
+          1
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "east",
+         "to_level_number": 2,
+         "to_position": [
+          0,
+          0
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 1,
+        "enabled": true,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 5
+      },
+      {
+       "areas": [
+        {
+         "cells": [
+          [
+           2,
+           0
+          ]
+         ],
+         "description": "",
+         "encounter": {
+          "alignment": null,
+          "aware": true,
+          "carried_treasure": true,
+          "distance_feet": null,
+          "hoard": true,
+          "in_lair": false,
+          "monsters": [
+           {
+            "count_dice": null,
+            "count_fixed": 3,
+            "hit_points": null,
+            "leader_line": null,
+            "template_id": "skeleton"
+           }
+          ],
+          "party_aware": false,
+          "requires": null,
+          "stance": null,
+          "stance_fixed": false
+         },
+         "features": [],
+         "id": "crypt",
+         "name": "Crypt",
+         "referee_notes": "",
+         "trap": null,
+         "treasure": null
+        }
+       ],
+       "description": "",
+       "edges": {
+        "1,0:west": {
+         "door": null,
+         "kind": "open"
+        },
+        "2,0:west": {
+         "door": null,
+         "kind": "open"
+        }
+       },
+       "entrance": null,
+       "features": [],
+       "guidance": "",
+       "height": 3,
+       "light": "dark",
+       "name": "",
+       "number": 2,
+       "referee_notes": "",
+       "transitions": [
+        {
+         "hidden": false,
+         "kind": "stairs_up",
+         "position": [
+          0,
+          0
+         ],
+         "requires": null,
+         "side": null,
+         "to_dungeon_id": "delve",
+         "to_facing": "west",
+         "to_level_number": 1,
+         "to_position": [
+          4,
+          1
+         ]
+        }
+       ],
+       "wandering": {
+        "chance_in_six": 1,
+        "enabled": true,
+        "interval_turns": 2,
+        "table": null
+       },
+       "width": 3
+      }
+     ],
+     "name": "The Delve",
+     "referee_notes": ""
+    }
+   ],
+   "dusk_hour": 18,
+   "hooks": [],
+   "items": [],
+   "monsters": [],
+   "name": "The Test Delve",
+   "party": null,
+   "quests": [],
+   "referee_sections": [],
+   "roster": [],
+   "spells": [],
+   "start_hour": 8,
+   "town": {
+    "description": "",
+    "healing_prices": {},
+    "name": "Startingdale",
+    "referee_notes": "",
+    "services": [
+     "inn",
+     "trader"
+    ],
+    "travel_turns": {
+     "delve": 6
+    }
+   },
+   "triggers": []
+  },
+  "allocator": {
+   "counters": {
+    "character": 4,
+    "group": 1,
+    "monster": 2
+   }
+  },
+  "battle": {
+   "advance_feet": {},
+   "arrived_round": {},
+   "attack_rounds": {},
+   "concentration": {},
+   "fired_last_round": [],
+   "fought_in_melee": [],
+   "grid": null,
+   "hiding": {},
+   "melee_engagements": {},
+   "monsters_hold_rounds": 0,
+   "morale": {
+    "passed": {}
+   },
+   "morale_acted": {
+    "group-0001": []
+   },
+   "round": 1,
+   "started_round": 361
+  },
+  "clock_rounds": 362,
+  "command_log": [
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "torch",
+    "quantity": 6,
+    "source": null,
+    "spell_ids": []
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "grant_item",
+    "item_id": "tinder_box",
+    "quantity": 1,
+    "source": null,
+    "spell_ids": []
+   },
+   {
+    "command_type": "enter_dungeon",
+    "dungeon_id": "delve",
+    "source": null
+   },
+   {
+    "character_id": "character-0001",
+    "command_type": "light_source",
+    "item_id": "torch",
+    "source": null,
+    "until_lit": false
+   },
+   {
+    "command_type": "move_party",
+    "direction": "east",
+    "source": null
+   },
+   {
+    "aware": false,
+    "command_type": "spawn_monsters",
+    "count_dice": null,
+    "count_fixed": 2,
+    "distance_feet": 30,
+    "party_aware": false,
+    "source": null,
+    "stance": null,
+    "stance_fixed": false,
+    "template_id": "goblin"
+   },
+   {
+    "command_type": "engage_battle",
+    "source": null
+   },
+   {
+    "command_type": "resolve_battle_round",
+    "declarations": [
+     {
+      "action": "hold",
+      "ammunition_id": null,
+      "back_stab": false,
+      "character_id": "character-0001",
+      "gaze_defense": null,
+      "item_id": null,
+      "move": null,
+      "replacement_id": null,
+      "reversed": false,
+      "spell_id": null,
+      "spell_mode": null,
+      "target_group_id": null,
+      "targets": [],
+      "weapon_id": null
+     },
+     {
+      "action": "hold",
+      "ammunition_id": null,
+      "back_stab": false,
+      "character_id": "character-0002",
+      "gaze_defense": null,
+      "item_id": null,
+      "move": null,
+      "replacement_id": null,
+      "reversed": false,
+      "spell_id": null,
+      "spell_mode": null,
+      "target_group_id": null,
+      "targets": [],
+      "weapon_id": null
+     },
+     {
+      "action": "hold",
+      "ammunition_id": null,
+      "back_stab": false,
+      "character_id": "character-0003",
+      "gaze_defense": null,
+      "item_id": null,
+      "move": null,
+      "replacement_id": null,
+      "reversed": false,
+      "spell_id": null,
+      "spell_mode": null,
+      "target_group_id": null,
+      "targets": [],
+      "weapon_id": null
+     },
+     {
+      "action": "hold",
+      "ammunition_id": null,
+      "back_stab": false,
+      "character_id": "character-0004",
+      "gaze_defense": null,
+      "item_id": null,
+      "move": null,
+      "replacement_id": null,
+      "reversed": false,
+      "spell_id": null,
+      "spell_mode": null,
+      "target_group_id": null,
+      "targets": [],
+      "weapon_id": null
+     }
+    ],
+    "source": null
+   }
+  ],
+  "death_records": {},
+  "defeated_monsters": [],
+  "deprivation": {},
+  "dungeon_state": {
+   "doors": {},
+   "emptied_caches": [],
+   "entry_checked_area": null,
+   "entry_found_away": null,
+   "explored": {
+    "delve:1": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0
+     ]
+    ]
+   },
+   "found_caches": [],
+   "found_transitions": [],
+   "found_traps": [],
+   "found_tricks": [],
+   "generated_caches": {},
+   "generated_lair_hoards": [],
+   "generated_treasure_areas": [],
+   "inspect_attempts": {},
+   "keyed_groups": {},
+   "listen_attempts": {},
+   "location": {
+    "dungeon_id": "delve",
+    "facing": "east",
+    "kind": "dungeon",
+    "level_number": 1,
+    "position": [
+     1,
+     0
+    ]
+   },
+   "lock_failures": {},
+   "piles": {},
+   "removal_attempts": {},
+   "removed_traps": [],
+   "reset_traps": [],
+   "resolved_encounters": [],
+   "search_attempts": {},
+   "seen": {},
+   "sprung_traps": [],
+   "trap_beliefs": {},
+   "trap_doors": {},
+   "unnoticed_traps": []
+  },
+  "encounter": {
+   "area_ref": null,
+   "entered_from": null,
+   "evading": false,
+   "fled_through": null,
+   "groups": [
+    {
+     "distance_feet": 10,
+     "fled": false,
+     "fleeing": false,
+     "group_treasure": null,
+     "id": "group-0001",
+     "label": "goblin",
+     "label_plural": "goblins",
+     "member_treasure": {},
+     "monster_ids": [
+      "monster-0001",
+      "monster-0002"
+     ],
+     "morale_checks_held": 0,
+     "morale_ruling": null
+    }
+   ],
+   "hostile_deadline": null,
+   "kind": "spawned",
+   "monsters_skip_rounds": 0,
+   "monsters_surprised": false,
+   "party_surprised": false,
+   "pursuit": null,
+   "round": 0,
+   "stance": "indifferent",
+   "stance_fixed": false,
+   "started_round": 361,
+   "supplied_field": null
+  },
+  "event_log": [
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch",
+     "torch"
+    ],
+    "item_names": {
+     "torch": "torch"
+    },
+    "item_names_plural": {
+     "torch": "torches"
+    },
+    "item_quantities": {
+     "torch": 6
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.item.acquired",
+    "coins": {
+     "cp": 0,
+     "ep": 0,
+     "gp": 0,
+     "pp": 0,
+     "sp": 0
+    },
+    "coins_gp_value": 0,
+    "event_type": "item_acquired",
+    "item_ids": [
+     "tinder_box"
+    ],
+    "item_names": {
+     "tinder_box": "tinder box"
+    },
+    "item_names_plural": {
+     "tinder_box": "tinder boxes"
+    },
+    "item_quantities": {
+     "tinder_box": 1
+    },
+    "origin": "grant",
+    "valuable_names": {},
+    "valuable_phrases": {},
+    "visibility": "player"
+   },
+   {
+    "area_name": "",
+    "code": "exploration.location.entered",
+    "display_name": "The Delve",
+    "dungeon_id": null,
+    "event_type": "location_entered",
+    "level_number": 1,
+    "location_id": "delve",
+    "location_kind": "dungeon",
+    "narrative": null,
+    "transition_ref": null,
+    "via": "entrance",
+    "visibility": "player"
+   },
+   {
+    "character_id": "character-0001",
+    "code": "exploration.light.failed",
+    "event_type": "light",
+    "rounds": null,
+    "source": "torch",
+    "stopped_by": null,
+    "tries": null,
+    "visibility": "player"
+   },
+   {
+    "code": "exploration.party.moved",
+    "event_type": "party_moved",
+    "facing": "east",
+    "narrative": null,
+    "visibility": "player",
+    "x": 1,
+    "y": 0
+   },
+   {
+    "code": "session.monsters.spawned",
+    "display_name": "goblin",
+    "display_name_plural": "goblins",
+    "event_type": "monsters_spawned",
+    "monster_ids": [
+     "monster-0001",
+     "monster-0002"
+    ],
+    "template_id": "goblin",
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.surprise.rolled",
+    "event_type": "surprise_rolled",
+    "roll": 3,
+    "side": "monsters",
+    "surprised": false,
+    "threshold": 2,
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.surprise.rolled",
+    "event_type": "surprise_rolled",
+    "roll": 4,
+    "side": "party",
+    "surprised": false,
+    "threshold": 3,
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.started",
+    "count": 2,
+    "distance_feet": 30,
+    "event_type": "encounter_started",
+    "group_counts": [
+     2
+    ],
+    "group_labels": [
+     "goblin"
+    ],
+    "group_labels_plural": [
+     "goblins"
+    ],
+    "monster_name": "goblin",
+    "monster_name_plural": "goblins",
+    "monsters_surprised": false,
+    "party_surprised": false,
+    "visibility": "player"
+   },
+   {
+    "code": "encounter.reaction.rolled",
+    "event_type": "reaction_rolled",
+    "modifier": 0,
+    "result": "indifferent",
+    "roll": 11,
+    "total": 11,
+    "visibility": "referee"
+   },
+   {
+    "code": "encounter.stance.changed",
+    "event_type": "stance_changed",
+    "stance": "indifferent",
+    "visibility": "player"
+   },
+   {
+    "advance_feet": {
+     "character-0001": 0,
+     "character-0002": 0,
+     "character-0003": 0,
+     "character-0004": 0
+    },
+    "code": "battle.started",
+    "event_type": "battle_started",
+    "group_distance_feet": {
+     "group-0001": 30
+    },
+    "group_member_ids": {
+     "group-0001": [
+      "monster-0001",
+      "monster-0002"
+     ]
+    },
+    "visibility": "player"
+   },
+   {
+    "code": "battle.ranks.changed",
+    "event_type": "party_ranks_changed",
+    "front_rank": [
+     "character-0001",
+     "character-0002"
+    ],
+    "group_front_ranks": {
+     "group-0001": []
+    },
+    "ranks": [
+     [
+      "character-0001",
+      "character-0002"
+     ],
+     [
+      "character-0003",
+      "character-0004"
+     ]
+    ],
+    "visibility": "player"
+   },
+   {
+    "code": "battle.round.started",
+    "event_type": "battle_round",
+    "round": 1,
+    "visibility": "player"
+   },
+   {
+    "code": "combat.initiative.rolled",
+    "entries": [
+     {
+      "key": "party",
+      "modifier": 0,
+      "rolls": [
+       3
+      ],
+      "total": 3
+     },
+     {
+      "key": "monsters",
+      "modifier": 0,
+      "rolls": [
+       5
+      ],
+      "total": 5
+     }
+    ],
+    "event_type": "initiative_rolled",
+    "fixed": [],
+    "mode": "side",
+    "order": [
+     "group-0001",
+     "character-0001",
+     "character-0002",
+     "character-0003",
+     "character-0004"
+    ],
+    "visibility": "player"
+   },
+   {
+    "code": "battle.group.moved",
+    "count": 2,
+    "distance_feet": 10,
+    "event_type": "group_moved",
+    "front_rank": [
+     "character-0001",
+     "character-0002"
+    ],
+    "group_front_ranks": {
+     "group-0001": []
+    },
+    "group_id": "group-0001",
+    "label": "goblin",
+    "label_plural": "goblins",
+    "ranks": [
+     [
+      "character-0001",
+      "character-0002"
+     ],
+     [
+      "character-0003",
+      "character-0004"
+     ]
+    ],
+    "visibility": "player"
+   }
+  ],
+  "exploration": {
+   "alerted_areas": [],
+   "heard_areas": [],
+   "last_prepared_sleep": {},
+   "noise_since_check": false,
+   "odometer_thirds": 30,
+   "provisions_day": 0,
+   "sleep_count": 0,
+   "turns_since_rest": 0,
+   "wandering_counter": 0
+  },
+  "fired_triggers": [],
+  "flags": {},
+  "journal": [],
+  "ledger": {
+   "effects": []
+  },
+  "listener_state": {},
+  "master_seed": 424242,
+  "mode": "battle",
+  "monsters": [
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 4,
+    "disguise_ended": false,
+    "drained_hd": 0,
+    "id": "monster-0001",
+    "last_damaged_round": null,
+    "max_hp": 4,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": false,
+       "name": "Hate the sun",
+       "params": {},
+       "prose": "-1 to-hit in full daylight.",
+       "tag": "hate_the_sun"
+      },
+      {
+       "manual": true,
+       "name": "Wolf riders",
+       "params": {},
+       "prose": "20% of goblin groups encountered have wolf riders: \u00bc of the group mounted on dire wolves.",
+       "tag": "wolf_riders"
+      },
+      {
+       "manual": true,
+       "name": "Hate dwarves",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_dwarves"
+      },
+      {
+       "manual": true,
+       "name": "Goblin king and bodyguards",
+       "params": {},
+       "prose": "A 3HD (15hp) king and 2d6 2HD (2d6hp) bodyguards live in the goblin lair. They do not suffer attack penalties in daylight. The king gains a +1 bonus to damage.",
+       "tag": "goblin_king_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type C when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 6,
+     "ac_alternates": [],
+     "ac_ascending": 13,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "appears_as": null,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": 0,
+         "count": 1,
+         "damage": "1d6",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "goblin",
+     "display_name_plural": "goblins",
+     "family_id": "goblin",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 3,
+      "count": 1,
+      "die": 8,
+      "fixed_hp": null,
+      "modifier": -1
+     },
+     "id": "goblin",
+     "intelligent": null,
+     "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+     "large": false,
+     "morale": 7,
+     "morale_alternates": [
+      {
+       "condition": "with king",
+       "score": 9
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Goblin",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "2d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Goblin.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "R"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "C"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 20
+      },
+      {
+       "role": "king",
+       "xp": 35
+      }
+     ]
+    }
+   },
+   {
+    "alignment": "chaotic",
+    "breath_day": null,
+    "breath_uses_today": 0,
+    "conditions": [],
+    "current_hp": 6,
+    "disguise_ended": false,
+    "drained_hd": 0,
+    "id": "monster-0002",
+    "last_damaged_round": null,
+    "max_hp": 6,
+    "missiles_day": 0,
+    "missiles_spent": 0,
+    "nonregen_damage": 0,
+    "stat_modifiers": [],
+    "template": {
+     "abilities": [
+      {
+       "manual": true,
+       "name": "Infravision",
+       "params": {},
+       "prose": "90\u2019.",
+       "tag": "infravision"
+      },
+      {
+       "manual": false,
+       "name": "Hate the sun",
+       "params": {},
+       "prose": "-1 to-hit in full daylight.",
+       "tag": "hate_the_sun"
+      },
+      {
+       "manual": true,
+       "name": "Wolf riders",
+       "params": {},
+       "prose": "20% of goblin groups encountered have wolf riders: \u00bc of the group mounted on dire wolves.",
+       "tag": "wolf_riders"
+      },
+      {
+       "manual": true,
+       "name": "Hate dwarves",
+       "params": {},
+       "prose": "Attack on sight.",
+       "tag": "hate_dwarves"
+      },
+      {
+       "manual": true,
+       "name": "Goblin king and bodyguards",
+       "params": {},
+       "prose": "A 3HD (15hp) king and 2d6 2HD (2d6hp) bodyguards live in the goblin lair. They do not suffer attack penalties in daylight. The king gains a +1 bonus to damage.",
+       "tag": "goblin_king_and_bodyguards"
+      },
+      {
+       "manual": true,
+       "name": "Hoard",
+       "params": {},
+       "prose": "Only have treasure type C when encountered in the wilderness or in their lair.",
+       "tag": "hoard"
+      }
+     ],
+     "ac": 6,
+     "ac_alternates": [],
+     "ac_ascending": 13,
+     "alignment": {
+      "options": [
+       "chaotic"
+      ],
+      "usual": null
+     },
+     "always_attacks": false,
+     "appears_as": null,
+     "attack_bonus": 0,
+     "attack_roll_required": true,
+     "attacks": [
+      {
+       "attacks": [
+        {
+         "by_weapon": true,
+         "by_weapon_modifier": 0,
+         "count": 1,
+         "damage": "1d6",
+         "effects": [],
+         "fixed_damage": null,
+         "fixed_damage_options": [],
+         "name": "weapon",
+         "range_feet": null,
+         "small_missile": false,
+         "supply": null,
+         "target_ac": null
+        }
+       ],
+       "use": "primary"
+      }
+     ],
+     "categories": [
+      "person"
+     ],
+     "defenses": {
+      "condition_immunities": [],
+      "energy": {},
+      "harmed_only_by": [],
+      "reductions": []
+     },
+     "display_name": "goblin",
+     "display_name_plural": "goblins",
+     "family_id": "goblin",
+     "hit_dice": {
+      "asterisks": 0,
+      "average_hp": 3,
+      "count": 1,
+      "die": 8,
+      "fixed_hp": null,
+      "modifier": -1
+     },
+     "id": "goblin",
+     "intelligent": null,
+     "intro": "Small, grotesque humanoids with pallid, earth-coloured skin and glowing, red eyes. Dwell underground.",
+     "large": false,
+     "morale": 7,
+     "morale_alternates": [
+      {
+       "condition": "with king",
+       "score": 9
+      }
+     ],
+     "movement": [
+      {
+       "descriptor": null,
+       "encounter_rate_feet": 20,
+       "rate_feet": 60
+      }
+     ],
+     "name": "Goblin",
+     "number_appearing": {
+      "dungeon": {
+       "dice": "2d4",
+       "fixed": null,
+       "see_below": false
+      },
+      "lair": {
+       "dice": "6d10",
+       "fixed": null,
+       "see_below": false
+      }
+     },
+     "overrides_applied": [],
+     "page": "Goblin.md",
+     "saves": {
+      "save_as": "NH",
+      "values": {
+       "breath": 17,
+       "death": 14,
+       "paralysis": 16,
+       "spells": 18,
+       "wands": 15
+      }
+     },
+     "thac0": 19,
+     "treasure": {
+      "extra_gp": 0,
+      "letters": [
+       "R"
+      ],
+      "multiplier": 1,
+      "parenthetical": [
+       "C"
+      ],
+      "see_below": false,
+      "special": []
+     },
+     "xp": 5,
+     "xp_notes": [
+      {
+       "role": "bodyguard",
+       "xp": 20
+      },
+      {
+       "role": "king",
+       "xp": 35
+      }
+     ]
+    }
+   }
+  ],
+  "npcs": [],
+  "party": {
+   "columns": null,
+   "members": [
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "fighter",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0001",
+     "inventory": {
+      "items": [
+       {
+        "instance_type": "item",
+        "quantity": 6,
+        "template": {
+         "capacity_coins": null,
+         "combat": {
+          "damage": "1d4",
+          "missile_ranges": null,
+          "qualities": [
+           "melee"
+          ]
+         },
+         "cost_gp": 1,
+         "display_name": "torch",
+         "display_name_plural": "torches",
+         "id": "torch",
+         "item_type": "gear",
+         "lot_size": 6,
+         "name": "Torches (6)",
+         "overrides_applied": [
+          "display_name",
+          "display_name_plural"
+         ],
+         "params": {
+          "brightness": "flame",
+          "burn_turns": 6,
+          "light_radius_feet": 30
+         }
+        }
+       },
+       {
+        "instance_type": "item",
+        "quantity": 1,
+        "template": {
+         "capacity_coins": null,
+         "combat": null,
+         "cost_gp": 3,
+         "display_name": "tinder box",
+         "display_name_plural": "tinder boxes",
+         "id": "tinder_box",
+         "item_type": "gear",
+         "lot_size": 1,
+         "name": "Tinder box (flint & steel)",
+         "overrides_applied": [],
+         "params": {
+          "light_chance_in_six": 2
+         }
+        }
+       }
+      ],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Brakk",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "thief",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0002",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Sable",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "cleric",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0003",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Wynn",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 13
+     },
+     "spell_book": [],
+     "stat_modifiers": [],
+     "xp": 0
+    },
+    {
+     "alignment": "lawful",
+     "carrying_treasure": false,
+     "class_id": "magic_user",
+     "conditions": [],
+     "current_hp": 6,
+     "custom_class": null,
+     "extra_languages": [],
+     "id": "character-0004",
+     "inventory": {
+      "items": [],
+      "purse": {
+       "cp": 0,
+       "ep": 0,
+       "gp": 0,
+       "pp": 0,
+       "sp": 0
+      },
+      "rings": [],
+      "shield": null,
+      "valuables": [],
+      "wielded": [],
+      "worn_armour": null
+     },
+     "level": 1,
+     "max_hp": 6,
+     "memorized_spells": [],
+     "name": "Elara",
+     "nonregen_damage": 0,
+     "race": "human",
+     "scores": {
+      "cha": 11,
+      "con": 11,
+      "dex": 11,
+      "int": 11,
+      "str": 11,
+      "wis": 11
+     },
+     "spell_book": [
+      "sleep"
+     ],
+     "stat_modifiers": [],
+     "xp": 0
+    }
+   ]
+  },
+  "player_effect_ids": {},
+  "quests": {},
+  "rng_streams": {
+   "combat": {
+    "inc": 310349605274055459575612488818955458451,
+    "state": 288125977716309774182620862401023946515
+   },
+   "effects": {
+    "inc": 218864779808192825401354338098231640617,
+    "state": 158346666684214290600072219540413528833
+   },
+   "encounter": {
+    "inc": 309159485368154549696196939415056158107,
+    "state": 40046078647710837676280759932361886487
+   },
+   "exploration": {
+    "inc": 32726917886891776090864008315525813351,
+    "state": 221363680351011642963513917587913311173
+   },
+   "monster_action": {
+    "inc": 172219018672070257964490918356854177513,
+    "state": 2579752360470094354802573180692726072
+   },
+   "monster_spawn": {
+    "inc": 122574963335612388509979576378101163415,
+    "state": 231222285905932328828822867341531779880
+   }
+  },
+  "ruleset": {
+   "ability_score_method": "3d6",
+   "aoe_friendly_fire": true,
+   "back_stab_engaged_foe": true,
+   "back_stab_needs_both_skills": true,
+   "combat_mode": "range_track",
+   "deprivation_penalties": false,
+   "encumbrance": "basic",
+   "failed_trap_removal_springs": true,
+   "formation_width_limit": true,
+   "hd5_counts_as_magical": false,
+   "hp_reroll_at_first_level": false,
+   "individual_initiative": false,
+   "magic_item_death_save": true,
+   "max_hp_at_first_level": false,
+   "tactical_side_turns": "phases",
+   "thac0_arithmetic": false,
+   "variable_weapon_damage": true,
+   "weapon_reload": false,
+   "xp_award_timing": "on_return"
+  },
+  "treasure_snapshot_cp": 0
+ },
+ "schema_version": 4
+}

@@ -73,7 +73,7 @@ __all__ = [
     "stamp_document",
 ]
 
-SCHEMA_VERSION: Final = 4
+SCHEMA_VERSION: Final = 5
 """The schema version this library writes, and the highest it can read.
 
 Every document [`stamp_document`][osrlib.versioning.stamp_document] produces includes this
@@ -107,6 +107,9 @@ What each version changes in an older save:
   never acted on that value, so a member who declared it stood still. The migration
   clears it from each logged declaration that has it. If that declaration's action is
   `"move"`, the action becomes `"hold"`.
+- Version 5 renames the ruleset's `combat_mode` value `"range_track"` to `"abstract"`, the
+  same mode under its new name. The migration rewrites the old value, so a battle saved in
+  that mode plays on as it did.
 
 No step drops anything osrlib reads back.
 """

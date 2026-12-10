@@ -257,7 +257,7 @@ def _end_round(session) -> list[Event]:
     events = tail_events
     if session.battle is not None:
         _note_damage(session, tail_events)
-        # A member who can't act, or is confused, at the end of the round stops hiding, as on the range track.
+        # A member who can't act, or is confused, at the end of the round stops hiding, as in an abstract battle.
         for member_id in list(state.hiding):
             hider = session.member(member_id)
             if incapacitated(hider) or _by_table(session, hider):
@@ -362,7 +362,7 @@ def _unable_rejection(member, declaration) -> Rejection | None:
     would do is refused with the check the cast, the read, or the attack itself makes: `magic.cast.caster_incapacitated`
     for a spell or a scroll, and `combat.attack.attacker_incapacitated` for a weapon, each with the `condition` and
     the member's id as `character`. A `gaze_defense` gets `tactical.actor.cannot_act`, with the member's id as
-    `character`, because the range track takes no declaration from such a member. A `move` gets
+    `character`, because an abstract battle takes no declaration from such a member. A `move` gets
     `tactical.declaration.cannot_move` from its own check.
     """
     from osrlib.core.combat import _CANNOT_ACT
@@ -378,7 +378,7 @@ def _unable_rejection(member, declaration) -> Rejection | None:
         params = {"attacker": member.id, "condition": condition.value, "character": member.id}
         return Rejection(code="combat.attack.attacker_incapacitated", params=params)
     if declaration.gaze_defense is not None:
-        # The range track takes no declaration at all from a member who can't act, so no guard against a gaze either.
+        # An abstract battle takes no declaration at all from a member who can't act, so no guard against a gaze either.
         return Rejection(code="tactical.actor.cannot_act", params={"character": member.id})
     return None
 

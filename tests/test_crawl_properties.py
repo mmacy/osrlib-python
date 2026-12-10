@@ -592,7 +592,7 @@ FUZZ_RULESETS = (
     Ruleset(combat_mode="tactical", tactical_side_turns="combatants"),
     Ruleset(combat_mode="tactical", individual_initiative=True),
 )
-"""The rulesets the fuzz draws from: the range track, and the grid under each turn ordering."""
+"""The rulesets the fuzz draws from: the abstract battle, and the grid under each turn ordering."""
 
 
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -602,7 +602,7 @@ FUZZ_RULESETS = (
     ruleset=st.sampled_from(FUZZ_RULESETS),
 )
 def test_fuzzed_command_sequences_never_raise_and_hold_the_invariants(seed, commands, ruleset):
-    """The spec's fuzz contract: schema-valid commands reject, never throw, on the range track and on the grid."""
+    """The spec's fuzz contract: schema-valid commands reject, never throw, in an abstract battle and on the grid."""
     session = GameSession.new(build_party(), build_adventure(), seed=seed, ruleset=ruleset)
     plant_magic_items(session)
     last_rounds = session.clock.rounds

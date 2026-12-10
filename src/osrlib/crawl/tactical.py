@@ -1,10 +1,10 @@
 """Tactical battles on a grid of 5-foot squares: the battlefield, where everyone stands, and what a member may do.
 
 A tactical battle is fought on a [`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares, in the style of
-SSI's Gold Box games, instead of on the range track that [`osrlib.crawl.battle`][osrlib.crawl.battle] uses. The
-geometry of that map lives in [`osrlib.core.tactical`][osrlib.core.tactical]. This module builds the map from a dungeon
-level, puts the combatants on it, and previews what the party may do in a battle under way. Every function here draws
-no random numbers and changes nothing it's given, so the same arguments always give the same answer.
+SSI's Gold Box games. An abstract battle, which [`osrlib.crawl.battle`][osrlib.crawl.battle] runs, has none. The
+geometry of the tactical map lives in [`osrlib.core.tactical`][osrlib.core.tactical]. This module builds the map from a
+dungeon level, puts the combatants on it, and previews what the party may do in a battle under way. Every function here
+draws no random numbers and changes nothing it's given, so the same arguments always give the same answer.
 
 The functions that build a battle take no session. In the order a battle that opens uses them:
 

@@ -1,8 +1,8 @@
 """One party member acts on another: a potion fed, an item handed over, a spell cast by touch.
 
 These are issues #224 and #225, and item 16 of #166. Outside a battle the party stands together, so
-any member can reach any other. In a battle each member has a place on the range track, and two
-members reach each other when they stand within 5' after the round's declared moves.
+any member can reach any other. In a battle each member has an advance, their distance forward of
+the party line, and two members reach each other when they stand within 5' after the round's declared moves.
 """
 
 import pytest

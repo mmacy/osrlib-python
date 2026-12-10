@@ -1,6 +1,6 @@
-"""Acceptance tests for each party member's own place on the range track (issue #209).
+"""Acceptance tests for each party member's own distance from the monsters in an abstract battle (issue #209).
 
-The range track is how a battle measures distance. Each monster group keeps a distance from the party line, where the
+In an abstract battle, each monster group keeps a distance from the party line, where the
 party stood when the encounter opened. Each member now has an advance, in feet forward of that line, in
 `BattleState.advance_feet`, and a member's distance to a group is the group's distance minus the member's advance.
 The contract these tests check:

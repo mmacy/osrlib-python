@@ -47,7 +47,7 @@ def _fights_on_grid(session) -> bool:
 
 
 def _grid(session) -> TacticalBattle | None:
-    """The open battle's grid, or `None` when no battle is open or it's fought on the range track."""
+    """The open battle's grid, or `None` when no battle is open or it's an abstract battle."""
     return session.battle.grid if session.battle is not None else None
 
 
@@ -172,7 +172,7 @@ def _neighbours(battlefield: Battlefield, square: Square) -> list[Square]:
 def _side_sees(session, grid: TacticalBattle, viewer_id: str) -> frozenset[str]:
     """The ids of the present enemies of `viewer_id` that its side can see.
 
-    The party sees a monster when a member sees it, by the test `_members_seeing` runs, which is the range track's
+    The party sees a monster when a member sees it, by the test `_members_seeing` runs, which is the abstract battle's
     test for an unseen creature measured on the grid. The monsters see every member who isn't invisible.
     """
     present = _present(session, grid)
@@ -228,7 +228,7 @@ def _stopping_squares(
 def _budget(session, combatant_id: str, declared: str | None) -> int:
     """The movement points the combatant spends in a round.
 
-    The rate is its encounter rate, doubled by *haste* and halved for a fighting withdrawal, as the range track's
+    The rate is its encounter rate, doubled by *haste* and halved for a fighting withdrawal, as the abstract battle's
     `_fall_back_feet` reads it.
     """
     from osrlib.crawl.battle import _encounter_rate, _haste_multiplier
@@ -261,7 +261,7 @@ def _movement_left(session, grid: TacticalBattle, member_id: str) -> int:
 
 
 class _One:
-    """One monster standing in for its group, so the range track's light helpers measure to it alone."""
+    """One monster standing in for its group, so the abstract battle's light helpers measure to it alone."""
 
     def __init__(self, monster_id: str) -> None:
         self.monster_ids = (monster_id,)
@@ -345,7 +345,7 @@ class _Aim(_GridGeometry):
 
     A combatant next to the creature, in melee reach, is 5' from it. Any other combatant is at least 6' from it, the
     kernel's distance in feet along a line of sight, and out of reach of light, infravision, and missiles without
-    one. The range track's checks for an attack on a group then judge the attack on that creature.
+    one. The abstract battle's checks for an attack on a group then judge the attack on that creature.
     """
 
     def __init__(self, session, grid: TacticalBattle, focus_id: str) -> None:
@@ -371,7 +371,7 @@ def _members_seeing(session, grid: TacticalBattle, monster_id: str, at: Square |
 
     A member sees a monster on the field that isn't invisible when the member isn't blind, has line of sight to its
     square, and either the party's light reaches the monster or the monster is within the member's infravision,
-    which a darkness effect can stop. That is the range track's sight test (see `battle._group_sight`), measured
+    which a darkness effect can stop. That is the abstract battle's sight test (see `battle._group_sight`), measured
     along lines of sight on the grid. With `at`, the test puts the monster on that square and everyone else where
     they stand, so a monster's move can be judged square by square.
     """
@@ -649,7 +649,7 @@ def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Eve
     tactical = session.mode is SessionMode.TACTICAL
     grid = _grid(session)
     if not tactical and session.ruleset.combat_mode != "tactical":
-        return [Rejection(code="tactical.field.range_track")], []
+        return [Rejection(code="tactical.field.abstract")], []
     if tactical and (grid is None or grid.round is not None or session.battle.round > 0):
         return [Rejection(code="tactical.field.round_declared")], []
     party_anchor, monster_anchor = tuple(command.party_anchor), tuple(command.monster_anchor)

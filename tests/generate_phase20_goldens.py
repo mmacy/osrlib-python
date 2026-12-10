@@ -1,4 +1,4 @@
-"""Generate the phase 20 goldens: a characterization of the range-track battle, rule by rule.
+"""Generate the phase 20 goldens: a characterization of the abstract battle, rule by rule.
 
 The goldens record what a battle does today across the rules that `osrlib.crawl.battle` applies, so that a
 refactor of that module can show it changed no draw and no event. Each golden file holds the scenarios of one

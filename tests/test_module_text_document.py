@@ -99,7 +99,7 @@ class TestDefaults:
         assert (entry.kind, entry.referee_notes) == ("npc", "")
 
     def test_schema_version_is_unchanged(self):
-        assert SCHEMA_VERSION == 4
+        assert SCHEMA_VERSION == 5
 
 
 class TestRefusals:

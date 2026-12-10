@@ -9,6 +9,7 @@ as the party's surprise does.
 import json
 
 import pytest
+from pydantic import ValidationError
 
 from crawl_fixtures import STOCK_ROSTER, build_adventure, build_party
 from osrlib.core import tactical as kernel
@@ -223,7 +224,7 @@ class TestTheModeSwitch:
         assert grid is not None and grid.battlefield == ROOM and grid.round is None
         assert {*grid.positions} == {FIGHTER, THIEF, CLERIC, MAGIC_USER, *monster_ids(session)}
 
-    def test_the_default_ruleset_fights_on_the_range_track_as_before(self):
+    def test_the_default_ruleset_fights_an_abstract_battle(self):
         session = GameSession_new(Ruleset(), 5)
         instances = session.spawn("goblin", 2)
         encounter_module.start_encounter(
@@ -240,12 +241,25 @@ class TestTheModeSwitch:
         assert session.battle.grid is None
         assert session.view(Visibility.PLAYER).encounter.tactical is None
 
+    def test_the_default_combat_mode_is_abstract(self):
+        assert Ruleset().combat_mode == "abstract"
+
+    def test_the_retired_range_track_value_fails_validation(self):
+        with pytest.raises(ValidationError):
+            Ruleset(combat_mode="range_track")  # pyright: ignore[reportArgumentType]
+
+    def test_a_save_whose_ruleset_holds_the_retired_value_is_refused(self):
+        document = save_game(GameSession_new(Ruleset(), 5))
+        document["payload"]["ruleset"]["combat_mode"] = "range_track"
+        with pytest.raises(ContentValidationError, match="combat_mode"):
+            load_game(document)
+
     def test_a_battle_round_is_refused_on_the_grid(self):
         session = tactical_session()
         hold = BattleDeclaration(character_id=FIGHTER, action="hold")
         refused_without_change(session, ResolveBattleRound(declarations=(hold,)), "session.command.wrong_mode")
 
-    def test_the_tactical_commands_are_refused_on_the_range_track(self):
+    def test_the_tactical_commands_are_refused_in_an_abstract_battle(self):
         session = GameSession_new(Ruleset(), 5)
         session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
         for command in (
@@ -686,7 +700,7 @@ class TestTheExplicitField:
             "tactical.field.round_declared",
         )
 
-    def test_a_field_is_refused_on_the_range_track(self):
+    def test_a_field_is_refused_under_the_abstract_combat_mode(self):
         session = GameSession_new(Ruleset(), 5)
         instances = session.spawn("goblin", 1)
         encounter_module.start_encounter(
@@ -701,7 +715,7 @@ class TestTheExplicitField:
         refused_without_change(
             session,
             SetBattlefield(battlefield=ROOM, party_anchor=(1, 1), monster_anchor=(10, 2)),
-            "tactical.field.range_track",
+            "tactical.field.abstract",
         )
 
     def test_the_anchors_must_be_open_squares_apart(self):
@@ -1408,7 +1422,7 @@ class TestTheFieldSize:
         supplied = [event for event in session.event_log if isinstance(event, BattlefieldSetEvent)][-1]
         assert (player_copy(supplied).width, player_copy(supplied).height) == (12, 4)
 
-    def test_the_range_track_fields_are_empty_on_the_grid(self):
+    def test_the_abstract_battle_fields_are_empty_on_the_grid(self):
         session = tactical_session(PHASES, hold=True)
         view = session.view(Visibility.PLAYER).encounter
         assert view.declarers == () and view.front_rank == () and view.ranks == ()

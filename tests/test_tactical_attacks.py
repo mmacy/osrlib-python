@@ -721,7 +721,7 @@ def won():
 
 
 class TestAWonBattle:
-    def test_the_battle_ends_with_experience_as_on_the_range_track(self, won):
+    def test_the_battle_ends_with_experience_as_in_an_abstract_battle(self, won):
         codes = [event.code for event in won.event_log]
         assert "battle.ended.victory" in codes
         assert won.mode is SessionMode.EXPLORING

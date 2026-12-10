@@ -16,6 +16,6 @@
   "failed_trap_removal_springs": true,
   "back_stab_engaged_foe": true,
   "back_stab_needs_both_skills": true,
-  "combat_mode": "range_track",
+  "combat_mode": "abstract",
   "tactical_side_turns": "phases"
 }

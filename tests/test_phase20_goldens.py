@@ -1,4 +1,4 @@
-"""The phase 20 goldens: the range-track battle, characterized rule by rule and replayed from the command log.
+"""The phase 20 goldens: the abstract battle, characterized rule by rule and replayed from the command log.
 
 Each golden file holds the scenarios of one theme, and each scenario is a whole battle that
 `generate_phase20_goldens.py` played through `GameSession.execute`. The test replays each scenario's command log

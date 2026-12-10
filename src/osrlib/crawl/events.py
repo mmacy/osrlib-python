@@ -1984,9 +1984,9 @@ class GroupMovedEvent(Event):
 
 
 class MemberMovedEvent(Event):
-    """A party member moved by themselves on the range track, closing on a group or falling back.
+    """A party member moved by themselves in an abstract battle, closing on a group or falling back.
 
-    The range track is how a battle measures distance. Each group stands at a distance from the
+    In an abstract battle, each group stands at a distance from the
     party line, the place where the party stood when the encounter opened. Each member stands at
     an advance, in feet, forward of that line toward the monsters. Every member starts the battle
     on the line, at an advance of zero.
@@ -2094,7 +2094,7 @@ class MemberWithdrewEvent(Event):
     A member who makes a fighting withdrawal or a retreat alone can name another member in
     [`replacement_id`][osrlib.crawl.commands.BattleDeclaration.replacement_id]. The two then
     trade places in the marching order, and the session emits this event. The trade moves
-    nobody on the range track. It decides who stands in front among members at the same
+    nobody forward or back. It decides who stands in front among members at the same
     distance from a group who got there in the same round, and it's the marching order the
     party keeps after the battle.
 
@@ -4302,10 +4302,10 @@ class TacticalInitiativeRolledEvent(InitiativeRolledEvent):
     """The initiative roll of a round of a tactical battle.
 
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] emits this in place of the
-    [`InitiativeRolledEvent`][osrlib.core.events.InitiativeRolledEvent] a range-track round emits, with the same code
-    and fields, and the ids of the combatants the party couldn't see when it was rolled. In the players' copy from
-    [`player_copy`][osrlib.crawl.events.player_copy], `entries`, `order`, and `fixed` leave those combatants out and
-    `unseen` is empty, so the roll never tells the players about a monster they can't see.
+    [`InitiativeRolledEvent`][osrlib.core.events.InitiativeRolledEvent] that a round of an abstract battle emits, with
+    the same code and fields, and the ids of the combatants the party couldn't see when it was rolled. In the players'
+    copy from [`player_copy`][osrlib.crawl.events.player_copy], `entries`, `order`, and `fixed` leave those combatants
+    out and `unseen` is empty, so the roll never tells the players about a monster they can't see.
     """
 
     event_type: Literal["tactical_initiative_rolled"] = "tactical_initiative_rolled"  # type: ignore[assignment]

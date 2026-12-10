@@ -1,11 +1,11 @@
 """What monsters and NPC adventurers do on the tactical grid beyond a walk and a blow.
 
 A monster breathes, gazes, and curses here, and an NPC adventurer declares a spell before initiative, then casts it,
-shoots, drinks a potion, or wakes a sleeping fellow on its turn. Each rule is the range track's, with the grid's
-squares, reach, and lines of sight where the range track reads its ranks:
+shoots, drinks a potion, or wakes a sleeping fellow on its turn. Each rule is the abstract battle's, with the grid's
+squares, reach, and lines of sight where an abstract battle reads its ranks:
 
 - A breath weapon is placed by the area code the members' magic uses (see `_breath_area`), aimed by the policy at the
-  square that catches the most enemies it sees (see `_breath_aim`). When a monster breathes is the range track's
+  square that catches the most enemies it sees (see `_breath_aim`). When a monster breathes is the abstract battle's
   `ScriptedPolicy` rule, with the same draws on the monster-action stream.
 - A petrifying gaze reaches the members on the squares next to the gazer, in its melee reach, at the start of the
   gazer's turn (see `_gaze_turn`).
@@ -87,7 +87,7 @@ def _enemies_in_sight(session, grid: TacticalBattle, combatant_id: str) -> dict[
 def _members_in_sight(session, grid: TacticalBattle, combatant_id: str) -> list:
     """The members in `_enemies_in_sight`, in marching order.
 
-    An unnoticed hiding member is passed over while another can be picked, as the range track's policies do (see
+    An unnoticed hiding member is passed over while another can be picked, as the abstract battle's policies do (see
     `battle._passing_over_hidden`).
     """
     from osrlib.crawl.battle import _passing_over_hidden
@@ -154,7 +154,7 @@ def _breath_area(grid: TacticalBattle, here: Square, params, aim: Square) -> tup
     on `aim`. The kernel's `area_squares` places each, so a wall shields what lies behind it.
 
     An adventure's own monster can give a breath a shape or dimensions the kernel can't place, such as a line with no
-    width, which the monster's checks accept because the range track reads only a length. Such a breath covers no
+    width, which the monster's checks accept because an abstract battle reads only a length. Such a breath covers no
     square on the grid, so the monster never uses it there.
     """
     shape = str(params.get("shape", _CONE))
@@ -213,13 +213,13 @@ def _single_breath(params) -> bool:
 
 
 def _breath_choice(session, grid: TacticalBattle, monster, stream) -> _Special | None:
-    """Whether the monster breathes this turn, by the range track's rule and draws, and where it aims.
+    """Whether the monster breathes this turn, by the abstract battle's rule and draws, and where it aims.
 
     The breath has to reach someone first. A breath with one target, the hellhound's, needs a member the breather sees
     in its line of sight, at any distance. An area breath needs an aim that catches such a member (see `_breath_aim`).
-    Then, as `ScriptedPolicy` decides it on the range track, a breath on a chance in six rolls the chance, and a breath
-    with uses a day is used at once when none is spent today, and after that with an even chance while uses remain.
-    The rolls are on the monster-action stream, in that order, and a monster whose breath reaches nobody draws
+    Then, as `ScriptedPolicy` decides it in an abstract battle, a breath on a chance in six rolls the chance, and a
+    breath with uses a day is used at once when none is spent today, and after that with an even chance while uses
+    remain. The rolls are on the monster-action stream, in that order, and a monster whose breath reaches nobody draws
     nothing.
     """
     from osrlib.crawl.battle import _breath_usable, _optional_whole_number_param
@@ -259,9 +259,9 @@ def _breathe(session, grid: TacticalBattle, monster, plan: _Special) -> list[Eve
     """Resolve a breath the monster chose: its targets where they stand now, their saves, and the breath's use.
 
     A breath with one target picks a member the breather sees in its line of sight, with equal chance on the
-    monster-action stream, as the range track's `_resolve_breath` picks one, and ends the member's hide. An area breath
-    catches the creatures on the squares its aim covers now. A breath that finds nobody is spent on nothing, so it
-    takes no use. The saves are on the combat stream, through the range track's `_breathe_on`.
+    monster-action stream, as the abstract battle's `_resolve_breath` picks one, and ends the member's hide. An area
+    breath catches the creatures on the squares its aim covers now. A breath that finds nobody is spent on nothing, so
+    it takes no use. The saves are on the combat stream, through the abstract battle's `_breathe_on`.
     """
     from osrlib.crawl._tactical_actions import _count_attack, _face
     from osrlib.crawl.battle import _breathe_on, _stop_hiding
@@ -312,10 +312,10 @@ def _gaze_turn(session, grid: TacticalBattle, monster_id: str) -> list[Event]:
 
     The gaze reaches every living member on a square next to the gazer, in its melee reach, so a wall or a closed door
     between them keeps it off, and a diagonal past a wall's corner does too (see `adjacent`). A member who declared a
-    mirror is passed by, and the range track's `resolve_gaze` passes by a member averting their eyes, blind, or
+    mirror is passed by, and the abstract battle's `resolve_gaze` passes by a member averting their eyes, blind, or
     already helpless, and rolls a save versus paralysis on the combat stream for each of the others. A gazer that
     can't act, or whose group is running, doesn't gaze. In the monsters' free round after they surprised the party, a
-    gazer whose surprise already met the party's eyes, the basilisk's, doesn't gaze again, as on the range track.
+    gazer whose surprise already met the party's eyes, the basilisk's, doesn't gaze again, as in an abstract battle.
     """
     from osrlib.core.monsters import _settle_breath
     from osrlib.crawl._tactical_actions import _fleeing
@@ -392,7 +392,7 @@ def _close_battle(session) -> None:
 
 
 def _gaze_defense_rejections(session, declarations) -> list:
-    """`battle.declaration.no_mirror` for each member who declares a mirror and carries none, as on the range track."""
+    """`battle.declaration.no_mirror` for each member who declares a mirror and carries none, as in abstract battles."""
     from osrlib.core.validation import Rejection
     from osrlib.crawl.battle import _MIRROR_ITEM_ID
 
@@ -426,7 +426,7 @@ def _curse(session, grid: TacticalBattle, monster) -> list[Event]:
     the grid the monster whose turn it is leads, when it can join a curse and enough others of its group on the field
     can join and haven't finished their turns, in the group's order (see `battle._curse_casters`). The target is a
     member the leader sees in its line of sight, at any distance, picked with equal chance on the monster-action
-    stream, and the save and the referee's effect are the range track's `_resolve_curse`. The others' turns end with
+    stream, and the save and the referee's effect are the abstract battle's `_resolve_curse`. The others' turns end with
     the curse. With too few to join, or nobody in sight, nobody curses and nothing is drawn.
     """
     from osrlib.crawl._tactical_actions import _count_attack
@@ -556,7 +556,7 @@ def _npc_targets(session, grid: TacticalBattle, npc, mode, cast: NpcCast) -> tup
     """The targets an NPC's declared cast takes on the grid, and the distance its range is checked against.
 
     An area takes the creatures on its squares that its scope names (see `_npc_scope`). A spell with one target is
-    measured to that creature (see `_apart`), and *magic missile*'s missiles all go to it, as on the range track.
+    measured to that creature (see `_apart`), and *magic missile*'s missiles all go to it, as in an abstract battle.
     """
     from osrlib.core.spells import _missile_count
 
@@ -833,7 +833,7 @@ def _heals(session, cast: NpcCast | None) -> bool:
 
 
 def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
-    """Resolve an NPC's declared cast on its turn through the range track's `_resolve_npc_cast`, placed on the grid.
+    """Resolve an NPC's declared cast on its turn through the abstract battle's `_resolve_npc_cast`, placed on the grid.
 
     The targets and the distance are found again where everyone stands now, so a cast whose target moved out of range
     or out of sight fizzles, losing the memorized copy, as a member's does.
@@ -906,7 +906,7 @@ def _npc_wake(session, grid: TacticalBattle, npc) -> list[Event]:
     """Wake the first sleeping NPC of the band on a square next to this one, as `NpcPartyPolicy`'s sixth rule does.
 
     It's an NPC's action when it has nobody to strike. The sleeper is the first in the band's order whom a *sleep*
-    spell put to sleep, and the waking takes no draw. The event is the referee's, as on the range track.
+    spell put to sleep, and the waking takes no draw. The event is the referee's, as in an abstract battle.
     """
     from osrlib.crawl import _waking
     from osrlib.crawl.battle import _living_monsters
@@ -943,7 +943,7 @@ def _npc_back_stab(session, grid: TacticalBattle, npc, target_id: str) -> bool:
 
 
 def _npc_drink(session, grid: TacticalBattle, npc, plan: _Special) -> list[Event]:
-    """The NPC drinks the healing potion it picked, through the range track's `_use_potion`."""
+    """The NPC drinks the healing potion it picked, through the abstract battle's `_use_potion`."""
     from osrlib.crawl import _magic_items
 
     potion = npc.inventory.magic_item(plan.item_id or "")

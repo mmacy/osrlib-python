@@ -1,4 +1,4 @@
-"""Shared setup for the phase 20 goldens, the characterization of the range-track battle.
+"""Shared setup for the phase 20 goldens, the characterization of the abstract battle.
 
 A `Scenario` is one whole battle: the roster, the adventure, the ruleset, the master seed, the script that plays
 it, and the beats that show it reached the rule it is there for. A `Run` is a scenario in play. Its helpers outfit

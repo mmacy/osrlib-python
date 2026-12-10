@@ -56,6 +56,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import ExploredLevelView, PlayerView
 from osrlib.errors import ContentValidationError
 from osrlib.persistence import load_game, replay_game, save_game, session_state
+from osrlib.versioning import SCHEMA_VERSION
 
 
 def make_session(seed: int = 11) -> GameSession:
@@ -1385,7 +1386,7 @@ class TestPlayerWorldKnowledge:
         assert session.execute(TakeTreasure(feature_id=handle)).accepted
 
         document = json.loads(json.dumps(save_game(session)))
-        assert document["schema_version"] == 4
+        assert document["schema_version"] == SCHEMA_VERSION
         assert document["payload"]["player_handle_key"] == key.hex()
         restored = load_game(document)
         assert session_state(restored) == session_state(session)

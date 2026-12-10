@@ -521,7 +521,7 @@ def _silence_cell(session, creature_id: str) -> str:
 
     On a battlefield derived from the dungeon map, the creature that saved stands on a square of one of the map's
     cells, and the silence anchors there. A supplied battlefield has no cells, so the silence anchors to the party's
-    cell, as it does on the range track.
+    cell, as it does in an abstract battle.
     """
     battle = session.battle
     grid = battle.grid if battle is not None else None

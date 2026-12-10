@@ -1475,7 +1475,7 @@ class TestAScrollDeclarationIsJudgedAtTheScrollsLevel:
 class TestAFormationMoveNeedsEveryDeclarer:
     """A `fighting_withdrawal` or a `retreat` that every declarer makes moves the whole formation (the
     adaptations register, battle section). One that not every declarer makes is the declaring member's
-    own: that member alone moves back on the range track, at half or full encounter rate, and needs no
+    own: that member alone moves back, away from the monsters, at half or full encounter rate, and needs no
     replacement. `test_member_positions.py` and `test_single_withdrawal.py` lock that. A `close` is
     always the declaring member's own, so a lone `close` moves that member and nobody else.
     """

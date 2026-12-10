@@ -1,6 +1,8 @@
 """Persistence tests: save/load equality, load-equals-replay, migrations, versions."""
 
+import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +12,7 @@ from osrlib.core.character import party_to_document
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.commands import (
     AwardXP,
+    BattleDeclaration,
     EngageBattle,
     EnterDungeon,
     ForceDoor,
@@ -17,6 +20,7 @@ from osrlib.crawl.commands import (
     LearnSpell,
     LightSource,
     MoveParty,
+    ResolveBattleRound,
     RollDice,
     SessionMode,
     SetFlag,
@@ -25,10 +29,13 @@ from osrlib.crawl.commands import (
 from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.session import GameSession
 from osrlib.errors import ContentValidationError, ReplayVersionError, SaveVersionError
-from osrlib.persistence import MIGRATIONS, load_game, replay_game, save_game, session_state
+from osrlib.persistence import MIGRATIONS, load_game, migrate_4_to_5, replay_game, save_game, session_state
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 SEED = 424_242
+
+ABSTRACT_BATTLE_2_23_0 = Path(__file__).parent / "saves" / "abstract_battle_2.23.0.json"
+"""A save that osrlib 2.23.0 wrote at schema 4, in an abstract battle after one round of holds."""
 
 
 def drive_session() -> tuple[GameSession, list]:
@@ -329,8 +336,7 @@ class TestSchemaFourRetiresWithdraw:
     happened in every round that logged one: the member held.
     """
 
-    def test_the_library_writes_schema_four_and_migrates_three(self):
-        assert SCHEMA_VERSION == 4
+    def test_the_library_migrates_three(self):
         assert 3 in MIGRATIONS
 
     def test_a_logged_withdraw_declaration_loads_as_a_hold(self):
@@ -349,4 +355,92 @@ class TestSchemaFourRetiresWithdraw:
         restored = load_game(document)
         declared = [(d.action, d.move) for d in restored.command_log[-1].declarations]
         assert declared == [("hold", None), ("move", "retreat")]
+        assert save_game(restored)["schema_version"] == SCHEMA_VERSION
+
+
+class TestSchemaFiveRenamesTheAbstractBattle:
+    """Schema 5 renames the default `combat_mode` value `"range_track"` to `"abstract"`.
+
+    Renaming a wire value is a schema bump by the spec's rule, and the migration rewrites the old
+    value in a schema 4 save's ruleset, so a game saved in that mode loads and plays on.
+    """
+
+    def test_the_library_writes_schema_five_and_migrates_four(self):
+        assert SCHEMA_VERSION == 5
+        assert 4 in MIGRATIONS
+
+    def schema_four(self, session: GameSession, combat_mode: str | None) -> dict:
+        document = json.loads(json.dumps(save_game(session)))
+        document["schema_version"] = 4
+        if combat_mode is None:
+            del document["payload"]["ruleset"]["combat_mode"]
+        else:
+            document["payload"]["ruleset"]["combat_mode"] = combat_mode
+        return document
+
+    def test_a_range_track_ruleset_loads_as_abstract_and_plays_on(self):
+        session, _ = drive_session()
+        restored = load_game(self.schema_four(session, "range_track"))
+        assert restored.ruleset.combat_mode == "abstract"
+        assert session_state(restored) == session_state(session)
+        command = MoveParty(direction=Direction.WEST)
+        assert restored.execute(command).accepted == session.execute(command).accepted
+        assert session_state(restored) == session_state(session)
+        assert save_game(restored)["schema_version"] == SCHEMA_VERSION
+
+    @pytest.mark.parametrize("combat_mode", ["tactical", None], ids=["tactical", "absent"])
+    def test_a_ruleset_without_the_old_value_loads_unchanged(self, combat_mode):
+        ruleset = Ruleset(combat_mode="tactical") if combat_mode else Ruleset()
+        session = GameSession.new(build_party(), build_adventure(), seed=SEED, ruleset=ruleset)
+        document = self.schema_four(session, combat_mode)
+        payload = copy.deepcopy(document["payload"])
+        assert migrate_4_to_5(payload) == payload
+        restored = load_game(document)
+        assert restored.ruleset == ruleset
+        assert session_state(restored) == session_state(session)
+
+    def test_a_save_in_the_middle_of_an_abstract_battle_loads_and_plays_on(self):
+        session, _ = drive_session()
+        assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=10)).accepted
+        assert session.execute(EngageBattle()).accepted
+        assert session.mode is SessionMode.BATTLE
+        hold = ResolveBattleRound(
+            declarations=tuple(
+                BattleDeclaration(character_id=member.id, action="hold")
+                for member in session.party.members
+                if member.current_hp > 0
+            )
+        )
+        assert session.execute(hold).accepted
+        restored = load_game(self.schema_four(session, "range_track"))
+        assert restored.mode is SessionMode.BATTLE
+        assert session_state(restored) == session_state(session)
+        original, reloaded = session.execute(hold), restored.execute(hold)
+        assert reloaded.accepted and original.accepted
+        assert reloaded.events == original.events
+        assert session_state(restored) == session_state(session)
+
+    def test_the_migration_leaves_its_argument_as_it_was(self):
+        session, _ = drive_session()
+        payload = self.schema_four(session, "range_track")["payload"]
+        before = copy.deepcopy(payload)
+        migrated = migrate_4_to_5(payload)
+        assert payload == before
+        assert migrated["ruleset"]["combat_mode"] == "abstract"
+
+    def test_a_save_written_by_2_23_0_in_an_abstract_battle_loads_and_plays_on(self):
+        document = json.loads(ABSTRACT_BATTLE_2_23_0.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (4, "2.23.0")
+        assert document["payload"]["ruleset"]["combat_mode"] == "range_track"
+        restored = load_game(document)
+        assert restored.ruleset.combat_mode == "abstract"
+        assert restored.mode is SessionMode.BATTLE
+        hold = ResolveBattleRound(
+            declarations=tuple(
+                BattleDeclaration(character_id=member.id, action="hold")
+                for member in restored.party.members
+                if member.current_hp > 0
+            )
+        )
+        assert restored.execute(hold).accepted
         assert save_game(restored)["schema_version"] == SCHEMA_VERSION

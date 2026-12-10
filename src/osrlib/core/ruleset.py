@@ -323,7 +323,7 @@ class Ruleset(_Model):
     has attacked the target in melee since the target's last turn, hit or miss, so its attention is on that foe.
     The attack still needs `back_stab` set on the
     [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. Turn the flag off and a back-stab on the grid needs the
-    party's free round or a hiding thief, as on the range track. It matters only when `combat_mode` is
+    party's free round or a hiding thief, as in an abstract battle. It matters only when `combat_mode` is
     `"tactical"`. [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
     """
 
@@ -345,11 +345,12 @@ class Ruleset(_Model):
     reasoning.
     """
 
-    combat_mode: Literal["range_track", "tactical"] = "range_track"
-    """How a battle in a dungeon is fought: on the range track, or on a grid of 5-foot squares. An adaptation.
+    combat_mode: Literal["abstract", "tactical"] = "abstract"
+    """How a battle in a dungeon is fought: as an abstract battle, or on a grid of 5-foot squares. An adaptation.
 
-    `"range_track"`, the default, fights every battle on the one-dimensional range track that
-    [`osrlib.crawl.battle`][osrlib.crawl.battle] describes, one
+    `"abstract"`, the default, fights every battle as an abstract battle: combat without a map, which tabletop
+    players call theatre of the mind. osrlib tracks the party's ranks and each monster group's distance from the
+    party in feet, as [`osrlib.crawl.battle`][osrlib.crawl.battle] describes, and takes one
     [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] a round. `"tactical"` fights a battle in a
     dungeon on a grid built from the dungeon map, in the style of SSI's Gold Box games: each combatant has a square
     and a facing, moves by a path of squares, and acts on its own turn. The session is then in
@@ -360,9 +361,9 @@ class Ruleset(_Model):
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] instead of `ResolveBattleRound`.
     [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the mode.
 
-    A battle the party fights outside a dungeon is fought on the range track whatever this says, because osrlib
-    builds a grid only from a dungeon level. The SRD's combat rules are the same in both modes: the grid measures on
-    a map what the range track measures along one line.
+    A battle the party fights outside a dungeon is an abstract battle whatever this says, because osrlib builds a
+    grid only from a dungeon level. The SRD's combat rules are the same in both modes: the grid measures on a map
+    the distances that an abstract battle keeps as numbers of feet.
     [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
     """
 
