@@ -1,6 +1,6 @@
 # Phase 19 plan: module text
 
-Phase 19 of [the osrlib spec](spec.md) gives the adventure document a place for each kind of text a printed module contains, and a wandering table on any die. The maintainer approved the design on 2026-12-04, with the `referee_sections` list and the wandering table change both in. The release is 2.22.0. The scope is osrlib alone. bxapi, bxvtt, osr-forge, osr-editor, and osr-web adopt the fields in their own work, and their current usage is evidence here, never a constraint.
+Phase 19 of [the osrlib spec](spec.md) gives the adventure document a place for each kind of text a printed module contains, and a wandering table on any die. The maintainer approved the design on 2026-12-04, with the `referee_sections` list and the wandering table change both in. The release is 2.22.0. The scope is osrlib alone. bxapi, bxvtt, osr-forge, and osr-editor adopt the fields in their own work, and their current usage is evidence here, never a constraint.
 
 ## Goal
 
