@@ -488,7 +488,6 @@ from osrlib.crawl.events import (
     BattleRoundEvent,
     BattleStartedEvent,
     DetectionRolledEvent,
-    EvasionEvent,
     FallenStruckEvent,
     GroupMovedEvent,
     HideAttemptedEvent,
@@ -3918,34 +3917,13 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
             *encounter_module.end_encounter(session, "victory"),
         ]
     if party_retreating:
-        from osrlib.crawl.encounter import PursuitState
-
         # The chase starts from the standing member nearest a pursuer, so read the positions before the battle
         # ends. A statue doesn't run, so it doesn't count.
         standing = [member for member in session.party.members if _stands(member)]
         distances = {
             group.id: min(_member_distance(session, member.id, group) for member in standing) for group in groups
         }
-        session.battle = None
-        # The retreat is an evasion, so it takes the test an `Evade` takes: only a group still willing and able to
-        # pursue, and as fast as the party, gives chase. When none does, the evasion succeeds at once.
-        pursuers = encounter_module._keeping_pace(session, groups)
-        if not pursuers:
-            return [
-                BattleEndedEvent(code="battle.ended.fled"),
-                EvasionEvent(code="encounter.evasion.succeeded"),
-                *encounter_module.end_encounter(session, "evaded"),
-            ]
-        session.mode = SessionMode.ENCOUNTER
-        session.encounter.evading = True
-        # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
-        # member, and the chase measures from there.
-        for group in groups:
-            if not group.fled:
-                group.distance_feet = distances[group.id]
-        gap = min(distances[group.id] for group in pursuers)
-        session.encounter.pursuit = PursuitState(gap_feet=gap, pursuer_ids=[group.id for group in pursuers])
-        return [BattleEndedEvent(code="battle.ended.fled")]
+        return encounter_module._start_flight(session, distances, fled_through=None)
     return None
 
 
