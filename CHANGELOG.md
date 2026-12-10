@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] takes `"abstract"` in place of `"range_track"`, and the docs call the default mode the abstract battle: combat without a map, where osrlib tracks the party's ranks and each monster group's distance in feet. Code that sets `combat_mode="range_track"` must set `combat_mode="abstract"`, because the old value now fails validation ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
+- [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is 5, and [`load_game`][osrlib.persistence.load_game] upgrades a schema 4 save through the new [`migrate_4_to_5`][osrlib.persistence.migrate_4_to_5], which rewrites the ruleset's `"range_track"` to `"abstract"` ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
+- The rejection code `tactical.field.range_track`, which refuses a `SetBattlefield` during an encounter under the abstract mode, is now `tactical.field.abstract` ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
+
 ## [2.23.0] - 2026-12-10
 
 ### Added
