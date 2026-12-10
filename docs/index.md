@@ -33,7 +33,7 @@ pip install osrlib
 - [Tactical combat](guides/tactical-combat.md): Fight battles on a grid of 5-foot squares, and build a front end's turn loop from the previews.
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
-- [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI and FastAPI example applications, or connect an LLM agent to commands and events.
+- [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI, tactical battle, and FastAPI example applications, or connect an LLM agent to commands and events.
 - [Reference](reference/api/index.md): Look up every public symbol, command, event, rejection code, message code, RNG stream, and content ID.
 - [Changelog on GitHub](https://github.com/mmacy/osrlib-python/blob/main/CHANGELOG.md): Review release notes for each version.
 

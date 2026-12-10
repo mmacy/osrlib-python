@@ -522,6 +522,7 @@ for line in lines[-6:]:
 
 ## Where next
 
+- [The tactical battle](../front-ends/tactical-battle.md) - a playable terminal app that draws the battlefield and builds its turn loop from the previews.
 - [The adaptations register](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3) - the ruling behind each rule of the grid and the tactical battle.
 - [Views and visibility](views-and-visibility.md) - the player view and the players' copies of events.
 - [Determinism, saves, and replay](determinism-saves-replay.md) - saving a session and replaying its command log.

@@ -89,6 +89,7 @@ nav:
       - Ruleset options: guides/ruleset-options.md
   - Front ends:
       - The TUI crawler: front-ends/tui-crawler.md
+      - The tactical battle: front-ends/tactical-battle.md
       - The FastAPI pattern: front-ends/fastapi-pattern.md
       - LLM referees: front-ends/llm-referees.md
   - Reference:
