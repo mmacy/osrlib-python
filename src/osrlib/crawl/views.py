@@ -1765,7 +1765,8 @@ class EncounterView(_Model):
     rounds, only the members in `hiding` can back-stab. `can_back_stab` lists the members who can
     back-stab in this round, in either case. It's true while
     [`BattleState.monsters_hold_rounds`][osrlib.crawl.battle.BattleState.monsters_hold_rounds] is above
-    zero."""
+    zero, and in a tactical battle also while the open round is the one the monsters are held in, as
+    [`TacticalRound.monsters_held`][osrlib.crawl.tactical.TacticalRound.monsters_held] says."""
     evade_rejections: dict[str, tuple[Rejection, ...]] = {}
     """Why the session would refuse an [`Evade`][osrlib.crawl.commands.Evade] now, for each value of
     [`Evade.drop`][osrlib.crawl.commands.Evade.drop], keyed by that value: `"none"`, `"treasure"`, and `"food"`.
@@ -4640,7 +4641,11 @@ def _encounter_view(session) -> EncounterView | None:
             else {}
         ),
         formation_width=_formation_width(session),
-        party_free_round=battle is not None and battle.monsters_hold_rounds > 0,
+        party_free_round=battle is not None
+        and (
+            battle.monsters_hold_rounds > 0
+            or (battle.grid is not None and battle.grid.round is not None and battle.grid.round.monsters_held)
+        ),
         # The answers come from the check the handler runs, so the view never offers a drop the session refuses.
         evade_rejections=(
             {drop: tuple(_evade_rejections(session, drop)) for drop in _EVADE_DROPS}

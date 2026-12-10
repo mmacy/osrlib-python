@@ -1926,6 +1926,16 @@ class TestTheViewAfterAReload:
         assert view.encounter.tactical.delayed == (acting[0],)
         assert load_game(json.loads(json.dumps(save_game(session)))).view(Visibility.PLAYER) == view
 
+    def test_the_partys_free_round_shows_while_it_is_open(self):
+        session = npc_session()
+        session.battle.monsters_hold_rounds = 1
+        assert session.view(Visibility.PLAYER).encounter.party_free_round
+        open_round(session)
+        assert session.battle.grid.round.monsters_held
+        view = session.view(Visibility.PLAYER)
+        assert view.encounter.party_free_round
+        assert load_game(json.loads(json.dumps(save_game(session)))).view(Visibility.PLAYER) == view
+
 
 # ---------------------------------------------------------------------- a flask or a shot at a body
 
