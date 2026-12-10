@@ -120,6 +120,32 @@ class TestBattlefield:
         field = Battlefield(width=4, height=4, walls=("2,1:west",), exits=("2,1:west",))
         with pytest.raises(ValueError, match="neither on the map's boundary"):
             field.without_wall("2,1:west")
+        assert field.without_exit("2,1:west").without_wall("2,1:west") == Battlefield(width=4, height=4)
+
+    def test_exits_added_and_taken_away(self):
+        field = Battlefield(width=4, height=4, origin=(6, 2), walls=("8,3:west", "7,4:north"), blocked=((9, 2),))
+        opened = field.with_exit("10,3:west").with_exit("8,3:west").with_exit("7,4:north")
+        # The exits come out in the map's edge order, whatever order they were added in.
+        assert opened.exits == ("8,3:west", "10,3:west", "7,4:north")
+        assert opened.walls == field.walls
+        assert field.exits == ()
+        assert exits_from(opened, (7, 3)) == ("8,3:west", "7,4:north")
+        assert check_step(opened, (7, 3), Facing.EAST) is MoveProblem.WALL
+        back = opened.without_exit("8,3:west").without_exit("7,4:north").without_exit("10,3:west")
+        assert back == field and back.model_dump_json() == field.model_dump_json()
+        assert exits_from(back, (7, 3)) == ()
+        with pytest.raises(ValueError, match="already an exit"):
+            opened.with_exit("8,3:west")
+        with pytest.raises(ValueError, match="isn't an exit"):
+            field.without_exit("8,3:west")
+        with pytest.raises(ValueError, match="neither on the map's boundary"):
+            field.with_exit("8,4:west")
+        with pytest.raises(ValueError, match="isn't an edge"):
+            field.with_exit("11,3:west")
+        with pytest.raises(ValueError, match="no square beside it"):
+            Battlefield(width=1, height=2, blocked=((0, 0),)).with_exit("0,0:north")
+        with pytest.raises(ValueError, match="edge key"):
+            field.with_exit("8,3:east")
 
     def test_one_order_whatever_order_the_fields_come_in(self):
         field = Battlefield(

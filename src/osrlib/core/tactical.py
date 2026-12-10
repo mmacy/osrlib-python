@@ -321,9 +321,11 @@ class Battlefield(_Model):
 
     The model is frozen, and it round-trips through JSON, so a saved game can store it. To change the map in the
     middle of a battle, such as when a door opens, make a changed copy with
-    [`without_wall`][osrlib.core.tactical.Battlefield.without_wall] and
-    [`with_wall`][osrlib.core.tactical.Battlefield.with_wall], or with `model_copy(update=...)`, which validates the
-    copy as building the model does.
+    [`without_wall`][osrlib.core.tactical.Battlefield.without_wall],
+    [`with_wall`][osrlib.core.tactical.Battlefield.with_wall],
+    [`with_exit`][osrlib.core.tactical.Battlefield.with_exit], and
+    [`without_exit`][osrlib.core.tactical.Battlefield.without_exit], or with `model_copy(update=...)`, which validates
+    the copy as building the model does.
 
     The squares are numbered from `origin`, the map's northwest square, which is `(0, 0)` unless you set it. A map
     built from a dungeon level sets it so that its squares are numbered on the level, two to a 10-foot cell, and every
@@ -565,7 +567,8 @@ class Battlefield(_Model):
 
         Raises:
             ValueError: If the edge isn't one of `walls`, or if the copy wouldn't build, because an exit inside the
-                map is on that wall. Take the exit away first.
+                map is on that wall. Take the exit away first with
+                [`without_exit`][osrlib.core.tactical.Battlefield.without_exit].
 
         Examples:
             ```python
@@ -579,6 +582,64 @@ class Battlefield(_Model):
         if key not in self.walls:
             raise ValueError(f"the edge {key!r} isn't a wall")
         return self.model_copy(update={"walls": tuple(wall for wall in self.walls if wall != key)})
+
+    def with_exit(self, key: str) -> Battlefield:
+        """Return a copy of the map with one more exit, such as a door on the map's edge that opens onto ground beyond.
+
+        An exit has to be on the boundary or on one of `walls`, so a door inside the map stays a wall when it becomes
+        an exit. Combatants leave across it and nobody walks through it.
+
+        Args:
+            key: The edge, from [`edge_key`][osrlib.core.tactical.edge_key].
+
+        Returns:
+            The changed copy, with `exits` in the same order as building the map gives it. This map doesn't change.
+
+        Raises:
+            ValueError: If the edge is already an exit, or if the copy wouldn't build, such as for an edge off the map,
+                an edge inside the map that isn't a wall, or an edge with blocked squares or the boundary on both
+                sides. A `pydantic.ValidationError` is a `ValueError`.
+
+        Examples:
+            ```python
+            from osrlib.core.tactical import Battlefield
+
+            room = Battlefield(width=4, height=3, walls=("2,1:west",))
+            opened = room.with_exit("4,1:west").with_exit("2,1:west")
+            print(opened.exits, opened.without_exit("2,1:west").without_exit("4,1:west") == room)
+            # ('2,1:west', '4,1:west') True
+            ```
+        """
+        if key in self.exits:
+            raise ValueError(f"the edge {key!r} is already an exit")
+        return self.model_copy(update={"exits": (*self.exits, key)})
+
+    def without_exit(self, key: str) -> Battlefield:
+        """Return a copy of the map with one exit taken away, such as a door on the map's edge that closes.
+
+        A wall under the exit stays a wall.
+
+        Args:
+            key: The edge, one of `exits`.
+
+        Returns:
+            The changed copy. This map doesn't change.
+
+        Raises:
+            ValueError: If the edge isn't one of `exits`.
+
+        Examples:
+            ```python
+            from osrlib.core.tactical import Battlefield
+
+            room = Battlefield(width=4, height=3, walls=("2,1:west",), exits=("2,1:west",))
+            print(room.without_exit("2,1:west").exits, room.without_exit("2,1:west").walls)
+            # () ('2,1:west',)
+            ```
+        """
+        if key not in self.exits:
+            raise ValueError(f"the edge {key!r} isn't an exit")
+        return self.model_copy(update={"exits": tuple(edge for edge in self.exits if edge != key)})
 
 
 def _grid(battlefield: object) -> _Grid:
