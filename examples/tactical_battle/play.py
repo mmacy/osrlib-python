@@ -1,8 +1,8 @@
-"""The player's side of the battle: typed commands in, session commands out.
+"""The player's side of the battle, which turns typed commands into session commands.
 
 Every choice the player is offered comes from the tactical previews, and every command sent is built from an option
 the preview gave. The app never judges a choice itself. When the preview has no option for what the player typed, the
-app says so and lists what it does offer, and when the session refuses a command, the app prints the rejection codes.
+app prints the reason and suggests `opts`, and when the session refuses a command, the app prints the rejection codes.
 """
 
 from collections.abc import Callable
@@ -35,7 +35,8 @@ from .draw import draw, member_handles, monster_handle
 HELP = """Commands (N is a member's number, T a monster's letter, X,Y a square):
   map                     draw the battlefield again
   opts [N]                list what N, or everyone, may declare or do now
-  declare N WHAT          before a round: a spell, a scroll, a slow weapon, withdraw, retreat, avert, or mirror
+  declare N WHAT          before a round: a spell (add reversed for its reversed form), a scroll, a slow weapon,
+                          withdraw, retreat, avert, or mirror
   round                   open the round with the declarations made
   move N X,Y              move N to a square
   attack N T [WEAPON]     attack a monster, or strike or shoot at a body
@@ -44,7 +45,9 @@ HELP = """Commands (N is a member's number, T a monster's letter, X,Y a square):
   close N [SIDE]          close it
   leave N EXIT            leave the battle by an exit, such as 10,2:north
   hide N                  hide in shadows
-  cast N [T | X,Y [X,Y]]  cast the declared spell at a creature, or aim it at a square
+  cast N [USAGE] [T | X,Y [X,Y]]
+                          cast the declared spell at a creature, or aim it at a square; name the usage
+                          when the spell has more than one, such as hd_budget for sleep
   use N ITEM [T | X,Y]    use a magic item, scroll, or flask
   turn N                  turn undead
   give N ITEM M           hand an item to member M
@@ -53,7 +56,7 @@ HELP = """Commands (N is a member's number, T a monster's letter, X,Y a square):
   delay N                 delay N's turn (individual initiative only)
   quit                    stop playing"""
 
-_VERBS = {line.split()[0] for line in HELP.splitlines()[1:]}
+_VERBS = {line.split()[0] for line in HELP.splitlines()[1:] if not line.startswith("    ")}
 _SIDES = {"n": "north", "e": "east", "s": "south", "w": "west"}
 _DECLARE_WORDS = {"withdraw": "fighting_withdrawal", "retreat": "retreat", "avert": "avert_eyes", "mirror": "mirror"}
 
@@ -170,7 +173,7 @@ class Battle:
             if option is None:
                 print(f"  {handle}: can't declare")
                 return
-            words = [*(spell.spell_id + (" (reversed)" if spell.reversed else "") for spell in option.spells)]
+            words = [spell.spell_id + (" reversed" if spell.reversed else "") for spell in option.spells]
             words += [*option.scrolls, *option.slow_weapons]
             words += [word for word, move in _DECLARE_WORDS.items() if move in (*option.moves, *option.gaze_defenses)]
             print(f"  {handle} may declare: {', '.join(words)}")
@@ -201,8 +204,12 @@ class Battle:
         print(f"  {handle}: " + ("\n     ".join(lines) if lines else "may only end the turn"))
 
     # --8<-- [start:declare]
-    def declare(self, member_id: str, word: str) -> None:
-        """Adds a declaration for the next round, if the declaration preview offers it."""
+    def declare(self, member_id: str, word: str, reversed_form: bool) -> None:
+        """Adds a declaration for the next round, if the declaration preview offers it.
+
+        A spell or a scroll replaces the member's earlier spell or scroll, and the other kinds of declaration are
+        kept beside it.
+        """
         preview = preview_tactical_declaration(self.session)
         if preview.rejection is not None:
             raise Refusal(f"refused: {preview.rejection.code}")
@@ -210,12 +217,14 @@ class Battle:
         if option is None:
             raise Refusal("that member can't declare anything")
         current = self.declarations.get(member_id, TacticalDeclaration(character_id=member_id))
-        spells = {spell.spell_id: spell for spell in option.spells}
-        if word in spells:
-            update = spells[word].model_dump()
+        spell = next(
+            (choice for choice in option.spells if (choice.spell_id, choice.reversed) == (word, reversed_form)), None
+        )
+        if spell is not None:
+            update = {"spell_id": spell.spell_id, "reversed": spell.reversed, "item_id": None}
         elif word in option.scrolls:
-            update = {"item_id": word}
-        elif word in option.weapons:
+            update = {"spell_id": None, "reversed": False, "item_id": word}
+        elif word in option.slow_weapons:
             update = {"weapon_id": word}
         elif _DECLARE_WORDS.get(word) in option.moves:
             update = {"move": _DECLARE_WORDS[word]}
@@ -244,12 +253,15 @@ class Battle:
 
     def leave(self, member_id: str, exit_key: str) -> Command:
         """Builds a move to the cheapest square beside the exit and across it."""
-        options = [option for option in self.preview(member_id).exits if option.exit == exit_key]
+        preview = self.preview(member_id)
+        options = [option for option in preview.exits if option.exit == exit_key]
         if not options:
             raise Refusal(f"{exit_key} isn't an exit this member can reach now (try opts)")
         option = min(options, key=lambda entry: entry.cost)
-        path = self.preview(member_id).path(option.square, exit=option.exit)
-        return MoveCombatant(character_id=member_id, path=path or (option.square,), exit=option.exit)
+        path = preview.path(option.square, exit=option.exit)
+        if path is None:
+            raise Refusal(f"{exit_key} isn't an exit this member can reach now (try opts)")
+        return MoveCombatant(character_id=member_id, path=path, exit=option.exit)
 
     # --8<-- [end:move]
 
@@ -299,7 +311,7 @@ class Battle:
         """Builds a magic action from the turn preview's option, with a target or an aim from the arguments.
 
         A first argument that names one of the option's usages, such as *sleep*'s `hd_budget`, chooses that usage.
-        Before an action that names a creature or aims an area is sent, the app shows what
+        Before a cast or an item's use that names a creature or aims an area is sent, the app shows what
         [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] says it would take, with the squares
         an area covers drawn on the map, and sends it only when the player confirms.
         """
@@ -311,6 +323,9 @@ class Battle:
         if not options:
             raise Refusal(f"no {action} is open to this member now (try opts)")
         option = options[0]
+        usages = list(dict.fromkeys(entry.spell_mode for entry in options if entry.spell_mode))
+        if len(usages) > 1:
+            raise Refusal(f"{option.spell_id or option.item_id} has more than one usage: {', '.join(usages)}; name one")
         fields = option.model_dump(include={"action", "spell_id", "spell_mode", "reversed", "item_id"})
         if option.aim is not None and args:
             aim, toward = _square(args[0]), _square(args[1]) if len(args) > 1 else None
@@ -326,6 +341,8 @@ class Battle:
             raise Refusal(f"refused: {option.rejection.code}")
         else:
             raise Refusal("name a target or aim at a square (try opts)")
+        if action in ("give_item", "wake"):
+            return TakeTacticalAction(action=chosen)
         area = preview_tactical_area(self.session, chosen)
         if area.rejections:
             raise Refusal("refused: " + ", ".join(rejection.code for rejection in area.rejections))
@@ -354,7 +371,7 @@ class Battle:
         who = self.member(args[0]) if args and verb != "end" else None
         rest = args[1:]
         if verb == "declare" and who and rest:
-            self.declare(who, rest[0])
+            self.declare(who, rest[0], rest[1:2] == ["reversed"])
             return None
         if verb == "round":
             return self.open_round()

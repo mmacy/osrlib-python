@@ -66,7 +66,10 @@ def _parse_edge(key: str) -> tuple[Square, str]:
 
 # --8<-- [start:draw]
 def draw(encounter: EncounterView, party: tuple[MemberView, ...], area: Iterable[Square] = ()) -> list[str]:
-    """Draws the battlefield and its legend as lines of text.
+    """Draws a battlefield the session built from the map, and its legend, as lines of text.
+
+    The drawing covers the squares in `TacticalView.seen`, with a border, and draws `#` for every square of that box
+    the party hasn't seen.
 
     Args:
         encounter: The player view's encounter, with its tactical view set.
@@ -78,13 +81,8 @@ def draw(encounter: EncounterView, party: tuple[MemberView, ...], area: Iterable
         The lines of the drawing, the legend after the map.
     """
     view = encounter.tactical
-    assert view is not None
-    if view.seen is None:
-        assert view.width is not None and view.height is not None
-        ox, oy = view.origin or (0, 0)
-        seen = {(ox + x, oy + y) for x in range(view.width) for y in range(view.height)}
-    else:
-        seen = set(view.seen)
+    assert view is not None and view.seen is not None
+    seen = set(view.seen)
     marks = {square: "." for square in seen}
     marks |= {square: "#" for square in view.blocked}
     for effect in view.effects:
@@ -150,5 +148,7 @@ def _legend(encounter: EncounterView, party: tuple[MemberView, ...], handles: di
     for member_id in (*view.waiting, *view.left):
         where = "waiting off the field" if member_id in view.waiting else "left the field"
         lines.append(f"  {handles[member_id]} {names[member_id].name}, {where}")
-    lines.append("  . floor  # rock  | - wall  + closed door  ' open door  = exit  \" web  ~ burning oil  * area")
+    lines.append(
+        "  . floor  # rock or unseen  | - wall  + closed door  ' open door  = exit  \" web  ~ burning oil  * area"
+    )
     return lines

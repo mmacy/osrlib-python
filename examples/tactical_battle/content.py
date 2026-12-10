@@ -32,7 +32,7 @@ def _edges() -> dict[str, Edge]:
     """Opens the corridor and the room's floor, and hangs the two doors."""
     edges = {"1,2:west": _OPEN, "2,2:west": _OPEN}
     edges |= {f"{x},{y}:west": _OPEN for x, y in _ROOM if x > 3}
-    # A low partition wall juts into the room between cells (5, 2) and (5, 3).
+    # A short partition wall juts into the room between cells (5, 2) and (5, 3).
     edges |= {f"{x},{y}:north": _OPEN for x, y in _ROOM if y > 1 and (x, y) != (5, 3)}
     # The door from the corridor into the room, and the door out of its north wall.
     edges |= {"3,2:west": _DOOR, "5,1:north": _DOOR}

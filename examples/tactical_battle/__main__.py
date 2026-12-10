@@ -59,6 +59,8 @@ def walk_in(session: GameSession) -> None:
 def play(session: GameSession, read: Callable[[str], str]) -> str | None:
     """Plays the battle from typed lines until it ends or the player quits.
 
+    The end of the input, at the prompt or at a confirmation, ends the battle as `quit` does.
+
     Returns:
         How the battle ended, such as `victory`, or `None` when the player quit first.
     """
@@ -98,9 +100,20 @@ def play(session: GameSession, read: Callable[[str], str]) -> str | None:
                 battle.show_status()
         except Refusal as refusal:
             print(f"  ({refusal})")
+        except EOFError:
+            return None
 
 
 # --8<-- [end:loop]
+
+
+def _keyboard_reader(prompt: str) -> str:
+    """Reads a line from the keyboard, ending the prompt's line when the input ends."""
+    try:
+        return input(prompt)
+    except EOFError:
+        print()
+        raise
 
 
 def _script_reader(path: Path) -> Callable[[str], str]:
@@ -146,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     session = GameSession.new(party, build_adventure(), seed=arguments.seed, ruleset=ruleset)
     session.streams.restore_states(streams.export_states())
-    read = input if arguments.script is None else _script_reader(arguments.script)
+    read = _keyboard_reader if arguments.script is None else _script_reader(arguments.script)
 
     print("== The Guardroom ==  (type help for the commands)")
     walk_in(session)

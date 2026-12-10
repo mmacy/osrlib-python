@@ -77,7 +77,17 @@ class TestScriptedBattle:
 class TestInput:
     def test_illegal_input_is_refused_without_a_crash(self, tmp_path):
         script = tmp_path / "bad.txt"
-        lines = ("declare 4 sleep", "round", "move 3 11,4", "move 1 10,3", "frobnicate 1", "move 1 x", "attack 9 a")
+        lines = (
+            "declare 4 sleep",
+            "round",
+            "move 3 11,4",
+            "move 1 10,3",
+            "frobnicate 1",
+            "move 1 x",
+            "attack 9 a",
+            "attack 3 z",
+            "move 3 40,40",
+        )
         script.write_text("\n".join(lines) + "\n", encoding="utf-8")
         result = run_battle("--side-turns", "combatants", "--script", str(script))
         assert result.returncode == 0, result.stderr
@@ -87,7 +97,36 @@ class TestInput:
         assert "> frobnicate 1\n  (unknown command (type help))" in out
         assert "> move 1 x\n  ('x' isn't a square; type it as X,Y)" in out
         assert "> attack 9 a\n  (no member '9')" in out
+        assert "> attack 3 z\n  (no creature 'z' in sight)" in out
+        assert "> move 3 40,40\n  (40,40 isn't a square this member can move to now (try opts))" in out
         assert "Outcome: the battle is not over (the session is in tactical mode)." in out
+
+    def test_the_end_of_input_at_a_confirmation_ends_the_battle(self, tmp_path):
+        lines = "declare 4 sleep\nround\ncast 4 hd_budget a\n"
+        script = tmp_path / "eof.txt"
+        script.write_text(lines, encoding="utf-8")
+        for result in (
+            run_battle("--script", str(script)),
+            subprocess.run(
+                [sys.executable, "-m", "examples.tactical_battle", "--seed", str(SEED)],
+                cwd=REPO_ROOT,
+                input=lines,
+                capture_output=True,
+                text=True,
+                check=False,
+            ),
+        ):
+            assert result.returncode == 0, result.stderr
+            assert "Traceback" not in result.stderr
+            assert "sleep would take: a b c" in result.stdout
+            assert "Outcome: the battle is not over (the session is in tactical mode)." in result.stdout
+
+    def test_a_spell_with_several_usages_needs_one_named(self, tmp_path):
+        script = tmp_path / "usage.txt"
+        script.write_text("declare 4 sleep\nround\ncast 4 a\n", encoding="utf-8")
+        out = run_battle("--script", str(script)).stdout
+        assert "> cast 4 a\n  (sleep has more than one usage: single_4_plus, hd_budget; name one)" in out
+        assert "casts sleep" not in out
 
     def test_an_aimed_area_is_previewed_before_it_is_sent(self, capsys):
         if str(REPO_ROOT) not in sys.path:
@@ -119,3 +158,34 @@ class TestInput:
         assert " *  *  *" in out
         assert "fire_ball would cover the squares marked * and take: a b c d e" in out
         assert "(not sent)" in out
+
+    def test_a_reversible_spell_is_declared_in_the_form_named(self, capsys):
+        if str(REPO_ROOT) not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT))
+        from examples.tactical_battle.__main__ import walk_in
+        from examples.tactical_battle.content import build_adventure
+        from examples.tactical_battle.play import Battle
+        from examples.tui_crawler.create import prebuilt_party
+
+        from osrlib.core.character import CHARACTER_CREATION_STREAM
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.spells import MemorizedSpell
+        from osrlib.crawl.session import GameSession
+
+        ruleset = Ruleset(combat_mode="tactical")
+        party = prebuilt_party(RngStreams(master_seed=SEED).get(CHARACTER_CREATION_STREAM), ruleset)
+        session = GameSession.new(party, build_adventure(), seed=SEED, ruleset=ruleset)
+        walk_in(session)
+        # A first-level cleric has no spells, so the test hands the cleric a cure light wounds.
+        cleric = session.party.members[1]
+        cleric.memorized_spells = [MemorizedSpell(spell_id="cure_light_wounds")]
+        battle = Battle(session, input)
+        capsys.readouterr()
+        battle.show_options(cleric.id)
+        assert "2 may declare: cure_light_wounds, cure_light_wounds reversed, avert" in capsys.readouterr().out
+        battle.parse("declare", ["2", "cure_light_wounds"])
+        assert battle.declarations[cleric.id].reversed is False
+        battle.parse("declare", ["2", "cure_light_wounds", "reversed"])
+        assert battle.declarations[cleric.id].reversed is True
+        assert battle.declarations[cleric.id].spell_id == "cure_light_wounds"
