@@ -5077,7 +5077,7 @@ class TacticalAction(_Model):
     - `"attack"`: attack the creature in `targets` with a weapon, in melee or with a missile. A melee attack needs
       the target on one of the eight squares next to the member, with no wall between them and no corner cut. A
       missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
-      sight. A fallen monster's body takes only a melee blow, with no attack roll.
+      sight. A blow or a shot at a fallen monster's body makes no attack roll.
     - `"hide"`: hide in shadows, for a member whose class has thief skills and who stands next to no able enemy the
       party can see.
     - `"hold"`: take no action, and end the turn.
@@ -5094,21 +5094,21 @@ class TacticalAction(_Model):
       cast. A member drinks a potion, or gives it to the member in `targets` to drink. A member uses a wand, staff, or
       rod: one whose power covers an area takes `aim`, and `toward` for a line from a point, and the staff of healing
       touches the creature in `targets`. A staff of power, striking, or wizardry strikes the creature in `targets` for
-      a charge. A member throws a flask of oil or holy water at the creature in `targets`.
+      a charge. A member throws a flask of oil or holy water at the creature or the body in `targets`.
     - `"give_item"`: hand the item `item_id` names to the member in `targets`, who stands next to the giver.
     - `"wake"`: shake awake the member in `targets`, whom a *sleep* spell put to sleep, who stands next to the waker.
     """
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """The ids of the creatures the action is aimed at. An `attack`, a thrown flask, and a staff's strike name exactly
-    one: a living monster on the field that the party can see. An `attack` in melee can name a fallen monster's body
-    instead, on a square next to the member that the party sees, as
-    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists them, such as to put fire to a fallen troll.
-    A spell names the creatures its usage takes, each a
-    member on the field or a living monster the party can see, in the caster's line of sight. A *sleep* names one
-    creature, and takes that creature's group (see
-    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]). A potion given to another member, a hand-over,
-    and a wake name the other member. A `hide`, a `hold`, or a door action names none, and the session ignores any it
-    names."""
+    one: a living monster on the field that the party can see. An `attack` and a thrown flask can name a fallen
+    monster's body instead, on a square the party sees, as
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists them, such as to put fire to a fallen troll:
+    a blow from a square next to the body, and a shot or a throw from within the weapon's or the flask's range and in
+    the member's line of sight. A spell names the creatures its usage takes, each a member on the field or a living
+    monster the party can see, in the caster's line of sight. A *sleep* names one creature, and takes that creature's
+    group (see [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]). A potion given to another member,
+    a hand-over, and a wake name the other member. A `hide`, a `hold`, or a door action names none, and the session
+    ignores any it names."""
     weapon_id: str | None = None
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
@@ -5227,9 +5227,10 @@ class TakeTacticalAction(Command):
           a `close_door`.
         - `tactical.action.no_target` - an `attack`, a thrown flask, a staff's strike, or a *sleep* names no target.
         - `tactical.action.too_many_targets` - one of those names more than one target.
-        - `tactical.target.unknown` - a target names no living monster on the field that the party can see, and no
-          member on the field. Any action gets it for a member with no square, and a spell or a scroll gets it for a
-          dead member, except *raise dead*, which takes a body on the field.
+        - `tactical.target.unknown` - a target names no living monster on the field that the party can see, no member
+          on the field, and, for an `attack` or a thrown flask, no fallen monster's body on a square the party sees.
+          Any action gets it for a member with no square, and a spell or a scroll gets it for a dead member, except
+          *raise dead*, which takes a body on the field.
         - `tactical.action.not_adjacent` - a melee attack or a staff's strike names a target that isn't next to the
           member.
         - `tactical.action.missile_adjacent` - a missile attack or a thrown flask names a target next to the member.

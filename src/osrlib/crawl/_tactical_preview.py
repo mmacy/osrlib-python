@@ -402,21 +402,40 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
 
 
 def _body_attacks(session, grid: TacticalBattle, member) -> tuple[TacticalBodyAttackOption, ...]:
-    """Every blow the member can strike now at a body the party sees, by the attack's own checks."""
+    """Every blow or shot the member can make now at a body the party sees, by the attack's own checks.
+
+    A shot from a weapon that fires ammunition is listed once for each stack it can fire, as in `_attacks`.
+    """
     from osrlib.crawl import _tactical_monsters
+    from osrlib.crawl.battle import _find_wielded, _needs_ammunition
 
     options: list[TacticalBodyAttackOption] = []
+    stacks = _ammunition_ids(member)
     for body_id in _tactical_monsters._seen_bodies(session, grid):
-        chosen_ids: list[str | None] = []
+        taken: set[tuple[str | None, str, str | None]] = set()
         for weapon_id in (None, *_weapon_ids(session, member)):
-            action = TacticalAction(character_id=member.id, action="attack", targets=(body_id,), weapon_id=weapon_id)
-            rejections, plan, _, _ = _judge(session, grid, member, action)
-            if rejections or plan is None or not plan.body:
-                continue
-            chosen = plan.declaration.weapon_id
-            if chosen not in chosen_ids:
-                chosen_ids.append(chosen)
-                options.append(TacticalBodyAttackOption(target_id=body_id, weapon_id=chosen))
+            for ammunition_id in (None, *stacks):
+                action = TacticalAction(
+                    character_id=member.id,
+                    action="attack",
+                    targets=(body_id,),
+                    weapon_id=weapon_id,
+                    ammunition_id=ammunition_id,
+                )
+                rejections, plan, _, _ = _judge(session, grid, member, action)
+                if rejections or plan is None or not plan.body:
+                    continue
+                chosen = plan.declaration.weapon_id
+                kind = "missile" if plan.missile else "melee"
+                fires = plan.missile and _needs_ammunition(session, _find_wielded(session, member, chosen))
+                if (ammunition_id is not None) is not fires or (chosen, kind, ammunition_id) in taken:
+                    continue
+                taken.add((chosen, kind, ammunition_id))
+                options.append(
+                    TacticalBodyAttackOption(
+                        target_id=body_id, weapon_id=chosen, ammunition_id=ammunition_id, kind=kind
+                    )
+                )
     return tuple(options)
 
 
@@ -525,11 +544,14 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
 
 
 def _nameable(session, grid: TacticalBattle) -> list[str]:
-    """The creatures an action may name: the members with a square, then the seen monsters.
+    """The creatures an action may name: the members with a square, then the seen monsters, then the seen bodies.
 
     The members come in marching order, and a dead member's body is among them, because it's the target of *raise
-    dead*. The action's checks decide which of them each action accepts.
+    dead*. A fallen monster's body on a square a member sees follows, because a thrown flask can name it. The action's
+    checks decide which of them each action accepts.
     """
+    from osrlib.crawl import _tactical_monsters
+
     present = _present(session, grid)
     seen = _seen_monsters(session, grid)
     members = [member.id for member in session.party.members if member.id in grid.positions]
@@ -539,7 +561,7 @@ def _nameable(session, grid: TacticalBattle) -> list[str]:
         for monster_id in group.monster_ids
         if monster_id in present and monster_id in seen
     ]
-    return [*members, *monsters]
+    return [*members, *monsters, *_tactical_monsters._seen_bodies(session, grid)]
 
 
 def _aim_rule(session, member, fields: dict) -> TacticalAimRule | None:
@@ -707,18 +729,15 @@ def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
 
 
 def _preview_turn_now(session, character_id: str) -> TacticalTurnPreview:
-    from osrlib.crawl._tactical_magic import _declared
-
     if not isinstance(character_id, str):
         raise ValueError(f"preview_tactical_turn needs a member id, not {character_id!r}")
     grid = _grid(session)
     if grid is None:
         raise ValueError("preview_tactical_turn needs a tactical battle")
-    declared = _declared(grid, character_id)
     disrupted = grid.round is not None and character_id in grid.round.disrupted
     refused = _acting_rejection(session, grid, character_id)
     if refused is not None:
-        return TacticalTurnPreview(character_id=character_id, rejection=refused, declared=declared, disrupted=disrupted)
+        return TacticalTurnPreview(character_id=character_id, rejection=refused, disrupted=disrupted)
     member = _members_by_id(session)[character_id]
     move_rejection, moves, exits, passes = _moves(session, grid, character_id)
     hide = TacticalAction(character_id=character_id, action="hide")
@@ -732,7 +751,6 @@ def _preview_turn_now(session, character_id: str) -> TacticalTurnPreview:
         body_attacks=_body_attacks(session, grid, member),
         can_hide=not _judge(session, grid, member, hide)[0],
         doors=_doors(session, grid, member),
-        declared=declared,
         disrupted=disrupted,
         magic=_magic(session, grid, member),
     )

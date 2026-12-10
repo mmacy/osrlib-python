@@ -248,9 +248,9 @@ def _attack_rejections(session, grid: TacticalBattle, member, action: TacticalAc
         missile = _is_missile_declaration(weapon, distance)
         if missile and distance == _MELEE_FEET:
             return [Rejection(code="tactical.action.missile_adjacent", params={**params, "target": target.id})], empty
-        if missile and distance >= _FAR and not body:
+        if missile and distance >= _FAR:
             return [Rejection(code="tactical.action.out_of_sight", params={**params, "target": target.id})], empty
-        if (body or not missile) and distance != _MELEE_FEET:
+        if not missile and distance != _MELEE_FEET:
             return [Rejection(code="tactical.action.not_adjacent", params={**params, "target": target.id})], empty
         declared = _round(grid).declarations.get(member.id)
         declared_weapon = (
@@ -388,11 +388,12 @@ def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
 
 
 def _strike_at_body(session, grid: TacticalBattle, member, plan: _Plan) -> list[Event]:
-    """Resolve an accepted attack at a fallen creature's body on a square next to the member.
+    """Resolve an accepted attack at a fallen creature's body, a blow from a square next to it or a shot.
 
     The blows go through the range track's `_strike_body`, with no attack roll, so fire put to a fallen troll counts
-    against its regeneration. The member faces the body, and the blow turns nobody.
+    against its regeneration. The member faces the body, and the blow turns nobody. A shot is measured on the grid.
     """
+    from osrlib.crawl._tactical_monsters import _BodyAim
     from osrlib.crawl.battle import _find_wielded, _release_concentration, _stop_hiding, _strike_body
 
     round_ = _round(grid)
@@ -410,8 +411,8 @@ def _strike_at_body(session, grid: TacticalBattle, member, plan: _Plan) -> list[
             weapon,
             plan.target,
             plan.group,
-            distance_feet=_MELEE_FEET,
-            missile=False,
+            distance_feet=_BodyAim(session, grid, plan.target.id).distance(member.id, plan.group),
+            missile=plan.missile,
             fired=fired,
             fire_damaged=fire_damaged,
         )

@@ -189,6 +189,7 @@ from osrlib.crawl.commands import (
     PurchaseHealing,
     Search,
     SessionMode,
+    TacticalDeclaration,
     TakeItems,
     TurnUndead,
     WakeMember,
@@ -243,6 +244,7 @@ __all__ = [
     "TacticalCombatantView",
     "TacticalDoorView",
     "TacticalEffectView",
+    "TacticalNpcCastView",
     "TacticalView",
     "DoorTargetView",
     "DungeonNameView",
@@ -1966,6 +1968,33 @@ class TacticalBodyView(_Model):
     """The square the body lies on, `(x, y)` on the battlefield."""
 
 
+class TacticalNpcCastView(_Model):
+    """A spell an NPC adventurer the party sees declared for the open round of a tactical battle.
+
+    [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting] lists one for each NPC adventurer whose
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] the players got, so a front end that loads a save
+    in the middle of a round shows the same casters the events showed. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalNpcCastView
+
+        cast = TacticalNpcCastView(id="monster-0002", group_id="group-0001", spell_id="sleep")
+        print(cast.id, cast.spell_id)
+        # monster-0002 sleep
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The NPC adventurer's id."""
+    group_id: str
+    """The id of the NPC's encounter group."""
+    spell_id: str
+    """The spell the NPC declared, as its catalog id, as the `SpellDeclaredEvent` gave it."""
+
+
 class TacticalView(_Model):
     """A tactical battle as the party sees it: the map it has seen, who stands where, and whose turn it is.
 
@@ -2043,10 +2072,24 @@ class TacticalView(_Model):
     order, leaving out those whose spell was disrupted. Each still has the cast or the read to take with
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and the session refuses their moves and any
     other action. Empty between rounds."""
+    npc_casting: tuple[TacticalNpcCastView, ...] = ()
+    """The NPC adventurers who declared a spell this round that the players were told of, and haven't had their turn,
+    in the order they declared, leaving out those whose spell was disrupted. An NPC is listed only while the party
+    sees it: one that moves out of sight leaves the list, as it leaves `combatants`, and comes back if the party sees
+    it again before its turn. An NPC the party didn't see as the round opened is never listed, because its
+    declaration went to the referee alone. Members who are casting are in `casting`. Empty between rounds."""
     disrupted: tuple[str, ...] = ()
     """The members and NPC adventurers whose declared spell a hit or a failed saving throw disrupted this round, in
     the order it happened, leaving out an NPC the party can't see. The spell is gone from memory. The session refuses
     a member's cast and moves, and an NPC does nothing on its turn. Empty between rounds."""
+    declarations: dict[str, TacticalDeclaration] = {}
+    """What each member declared for the open round, keyed by member id, as the
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] that opened it gave it: a spell or a scroll,
+    a fighting withdrawal or a retreat, a slow weapon, and a guard against a gaze. A member with no entry declared
+    nothing. Empty between rounds."""
+    delayed: tuple[str, ...] = ()
+    """The members who delayed this round with `EndTacticalTurn(delay=True)`, in the order they delayed. A member
+    delays once a round, so a member listed here can't delay again. Empty between rounds."""
     round: int = 0
     """The number of the round in progress, or of the last round between rounds. Rounds count from 1, and a free
     round for a side that surprised the other counts as round 1. It's 0 before the first round."""
@@ -4691,11 +4734,23 @@ def _tactical_view(session) -> TacticalView | None:
         acting=_acting_members(session, grid),
         phase=round_.phase if round_ is not None else None,
         casting=_casting_members(grid),
+        npc_casting=tuple(
+            TacticalNpcCastView(id=npc_id, group_id=group_of[npc_id], spell_id=round_.npc_casts[npc_id].spell_id)
+            for npc_id in (round_.npc_casts_seen if round_ is not None else ())
+            if round_ is not None
+            and npc_id in round_.npc_casts
+            and npc_id in group_of
+            and npc_id in seen_monsters
+            and npc_id not in round_.finished
+            and npc_id not in round_.disrupted
+        ),
         disrupted=tuple(
             caster_id
             for caster_id in (grid.round.disrupted if grid.round is not None else ())
             if _is_member(session, caster_id) or caster_id in seen_monsters
         ),
+        declarations=dict(round_.declarations) if round_ is not None else {},
+        delayed=tuple(round_.delayed) if round_ is not None else (),
         bodies=tuple(
             TacticalBodyView(id=body_id, group_id=group_of[body_id], square=square)
             for body_id, square in _tactical_monsters._seen_bodies(session, grid).items()

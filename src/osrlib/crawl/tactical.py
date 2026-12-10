@@ -1799,6 +1799,11 @@ class TacticalRound(_Model):
     npc_casts: dict[str, NpcCast] = {}
     """The spell each NPC adventurer declared this round, keyed by the NPC's id. An NPC whose cast was disrupted keeps
     its entry, and its id joins `disrupted`."""
+    npc_casts_seen: list[str] = []
+    """The ids of the NPC adventurers in `npc_casts` whose declaration the players were told of, because a member saw
+    the NPC as the round opened, in the order they declared. The players' copy of the
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] went out for these alone, and
+    [`TacticalView.npc_casting`][osrlib.crawl.views.TacticalView.npc_casting] shows no other."""
     free: bool = False
     """Whether this is the monsters' free round after they surprised the party, in which the party takes no turn."""
 
@@ -1955,14 +1960,14 @@ class TacticalAttackOption(_Model):
 
 
 class TacticalBodyAttackOption(_Model):
-    """A blow a member can strike this turn at a fallen creature's body.
+    """A blow or a shot a member can make this turn at a fallen creature's body.
 
     You get these from [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks].
-    A body lies on a square next to the member that the party sees, as
-    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists it. The blow makes no attack roll, so it has
-    no range band and no back-stab, and it's always a blow in melee, such as a burning torch put to a fallen troll.
-    Send it as a [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to
-    `(target_id,)`, and `weapon_id`. The model is frozen.
+    The body lies on a square the party sees, as [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]
+    lists it: next to the member for a blow in melee, such as a burning torch put to a fallen troll, and in range and
+    line of sight for a shot. The attack makes no attack roll, so it has no range band and no back-stab. Send it as a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
+    `weapon_id`, and `ammunition_id`. The model is frozen.
 
     Examples:
         ```python
@@ -1985,6 +1990,12 @@ class TacticalBodyAttackOption(_Model):
     weapon_id: str | None
     """The weapon the blow uses, a template id or a magic item's instance id, or `None` for a member who fights with
     no weapon."""
+    ammunition_id: str | None = None
+    """For a shot from a weapon that fires ammunition, the stack it fires, as in
+    [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id]. `None` for any
+    other attack."""
+    kind: Literal["melee", "missile"] = "melee"
+    """Whether the attack is a blow in melee from a square next to the body or a missile attack from farther off."""
 
 
 class TacticalDoorOption(_Model):
@@ -2048,16 +2059,12 @@ class TacticalTurnPreview(_Model):
     """The attacks the member can make, for each monster the party sees, in the encounter's order, and each weapon
     the member wields."""
     body_attacks: tuple[TacticalBodyAttackOption, ...] = ()
-    """The blows the member can strike at the bodies of fallen creatures on squares next to them that the party sees,
-    for each body in the order of the battle's positions and each weapon the member wields."""
+    """The blows and shots the member can make at the bodies of fallen creatures on squares the party sees, for each
+    body in the order of the battle's positions and each weapon the member wields."""
     can_hide: bool = False
     """Whether the member can hide in shadows now."""
     doors: tuple[TacticalDoorOption, ...] = ()
     """The doors the member can open or close from their square, north, east, south, then west."""
-    declared: TacticalDeclaration | None = None
-    """The member's declaration of a spell or a scroll read for this round, when they made one: the cast or the read
-    still to take, if their turn isn't over. `None` for a member who declared neither. It's set even when `rejection`
-    is."""
     disrupted: bool = False
     """Whether a hit or a failed saving throw disrupted the member's declared spell this round, so it's gone and they
     can't cast it. It's set even when `rejection` is."""
@@ -2186,7 +2193,8 @@ class TacticalMagicOption(_Model):
     targets: tuple[str, ...] = ()
     """The creatures the action can name, each one alone: the members on the field and the living monsters the party
     sees, in that order, that the action's checks accept, with range, line of sight, and reach measured on the
-    grid. A dead member's body is listed only for *raise dead*."""
+    grid. A dead member's body is listed only for *raise dead*, and a fallen monster's body on a square the party
+    sees, after the living monsters, for a thrown flask."""
     aim: TacticalAimRule | None = None
     """For an action that places an area, the rule its aim must meet. `None` for any other, and for an item the party
     hasn't identified, whose area the players don't know. An unidentified item's option also names no `targets`."""

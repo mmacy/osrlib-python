@@ -762,7 +762,10 @@ TACTICAL_VIEW_KEYS = {
     "acting",
     "movement_left",
     "casting",
+    "npc_casting",
     "disrupted",
+    "declarations",
+    "delayed",
     "round",
     "order",
     "side_acting",
@@ -1483,6 +1486,13 @@ def check_tactical_view(session: GameSession) -> None:
     members = {member.id for member in session.party.members}
     for caster_id in tactical["disrupted"]:
         assert caster_id in members or caster_id in seen
+    told = set(grid.round.npc_casts_seen) if grid.round is not None else set()
+    for cast in tactical["npc_casting"]:
+        # An NPC's cast is listed only while the party sees the NPC, and only when the players heard it declared.
+        assert set(cast) == {"id", "group_id", "spell_id"}
+        assert cast["id"] in seen and cast["id"] in told
+    assert set(tactical["declarations"]) <= members
+    assert set(tactical["delayed"]) <= members
     if tactical["seen"] is None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
         assert tuple(tactical["origin"]) == grid.battlefield.origin

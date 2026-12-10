@@ -550,6 +550,9 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
             problems.append(f"battle grid round has {member_id!r} averting, who declared no avert_eyes")
         elif not has_condition(member, Condition.AVERTED_EYES):
             problems.append(f"battle grid round has {member_id!r} averting, who has no averted_eyes condition")
+    for npc_id in round_.npc_casts_seen:
+        if npc_id not in round_.npc_casts:
+            problems.append(f"battle grid round npc_casts_seen names {npc_id!r}, who declared no spell")
     if round_.free and (round_.declarations or round_.npc_casts):
         problems.append("battle grid round is the monsters' free round, and it holds declarations")
     if round_.phase is not None and not _by_phases(session):
