@@ -536,7 +536,6 @@ class TestNamedTargets:
         assert result.accepted, result.rejections
         assert session.member(FIGHTER).current_hp > 1
 
-
     def test_up_to_n_targets_each_need_the_spells_range(self):
         session = magic_session(count=2, field=HALL)
         near, far = monster_ids(session)
@@ -685,7 +684,9 @@ class TestAreas:
     def test_a_cube_beyond_the_spells_range_is_refused(self):
         session = magic_session()
         ready(session, "web")
-        refuse(session, MAGIC_USER, "cast", "magic.cast.out_of_range", spell_id="web", spell_mode="entangle", aim=(6, 3))
+        refuse(
+            session, MAGIC_USER, "cast", "magic.cast.out_of_range", spell_id="web", spell_mode="entangle", aim=(6, 3)
+        )
 
     def test_a_wall_shields_a_member_from_a_caster_centred_area(self):
         field = Battlefield(width=12, height=4, walls=("2,3:north",), exits=("0,1:west",))
