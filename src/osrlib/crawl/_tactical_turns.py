@@ -716,11 +716,13 @@ def _blocked_event(
     combatant_id: str,
     square: Square,
     problem: MoveProblem = MoveProblem.OCCUPIED,
+    cost: int = 0,
 ) -> CombatantBlockedEvent:
     return CombatantBlockedEvent(
         combatant_id=combatant_id,
         square=square,
         problem=problem.value,
+        cost=cost,
         visibility=_visibility(session, grid, combatant_id),
         **_naming(session, combatant_id),
     )
@@ -756,7 +758,10 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     walked, blocked = _walk(session, grid, member_id, reach, leaving=whole)
     leaving = whole and blocked is None
     cost = _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0)
-    spent = _spend(grid, member_id, cost)
+    # A step the terrain refuses costs its movement, so a bump into unseen ground is never a free probe.
+    bumped = blocked is None and terrain.step is not None and terrain.problem is not None
+    bump = _kernel.distance_points(caught[terrain.step - 1], caught[terrain.step]) if bumped else 0
+    spent = _spend(grid, member_id, cost + bump)
     if len(walked) > 1:
         facing = _relocate(grid, member_id, walked)
         _remember(session, grid, walked)
@@ -772,8 +777,8 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
         )
     if blocked is not None:
         events.append(_blocked_event(session, grid, member_id, blocked))
-    elif terrain.step is not None and terrain.problem is not None:
-        events.append(_blocked_event(session, grid, member_id, caught[terrain.step], terrain.problem))
+    elif bumped and terrain.step is not None and terrain.problem is not None:
+        events.append(_blocked_event(session, grid, member_id, caught[terrain.step], terrain.problem, bump))
     events.extend(_tactical_magic._entered(session, grid, member_id, walked))
     events.extend(_release_concentration(session, member_id, session.battle))
     if leaving and command.exit is not None:

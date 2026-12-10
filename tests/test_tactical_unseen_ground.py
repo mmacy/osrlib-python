@@ -15,6 +15,7 @@ import itertools
 
 import pytest
 
+from osrlib.core import tactical as kernel
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
 from osrlib.core.effects import ActiveCondition, Condition
@@ -47,6 +48,7 @@ from osrlib.messages import format_message
 HILD = "character-0001"
 WAT = "character-0002"
 GOBLIN = "monster-0001"
+BUDGET = 16  # A fighter's movement points in a round.
 SHOWN_WALL = "3,1:north"  # A closed edge between two seen cells: walls between (6, 1) and (6, 2), (7, 1) and (7, 2).
 
 # Levels that differ only beyond the torch's light: the cells of row 1 that are rock, the edges that are closed, and
@@ -215,6 +217,22 @@ def sessions(battles) -> dict[str, GameSession]:
     return variants_of(battles, wat=(6, 1), hild=(2, 3), goblin=(9, 0))
 
 
+@pytest.fixture(scope="module")
+def beside_a_hidden_wall():
+    """Wat on (6, 3), and a goblin Hild's torch shows on (7, 1). The square (8, 2) is unseen and diagonal to it.
+
+    On "walls", a wall the party hasn't seen stands between (8, 1) and (8, 2), so the goblin's melee doesn't reach
+    (8, 2) there. On "open", it does.
+    """
+    battles = {"open": dark_battle(solid=()), "walls": dark_battle(solid=(), closed=("4,1:north",))}
+    sessions = variants_of(battles, wat=(6, 3), hild=(5, 1), goblin=(7, 1))
+    assert GOBLIN in _seen_monsters(sessions["open"], sessions["open"].battle.grid)
+    assert (8, 2) not in seen_of(sessions["open"])
+    assert not kernel.adjacent(sessions["walls"].battle.grid.battlefield, (7, 1), (8, 2))
+    assert kernel.adjacent(sessions["open"].battle.grid.battlefield, (7, 1), (8, 2))
+    return sessions
+
+
 class TestTheRule:
     def test_the_levels_differ_only_in_the_dark(self, sessions):
         fields = {name: session.battle.grid.battlefield for name, session in sessions.items()}
@@ -282,8 +300,31 @@ class TestTheRule:
         session = copy.deepcopy(sessions["pillar"])
         result, spent = walk(session, ((9, 1), (10, 2), (11, 2)))
         (blocked,) = moves_and_blocks(result)
-        assert (blocked.square, blocked.problem, spent) == ((10, 2), "cut_corner", 0)
+        assert (blocked.square, blocked.problem, blocked.cost, spent) == ((10, 2), "cut_corner", 3, 3)
         assert session.battle.grid.positions[WAT].square == (9, 1)
+
+    @pytest.mark.parametrize(
+        ("path", "exit_key", "problem"),
+        [
+            (((6, 3), (7, 3), (8, 2), (9, 2)), None, "stopped"),
+            (((6, 3), (7, 3), (8, 2), (9, 1), (10, 1)), "11,1:west", "stopped"),
+            # A step that ends the move comes before a jump after it, as in `check_path`.
+            (((6, 3), (7, 3), (8, 2), (10, 2)), None, "stopped"),
+            (((6, 3), (7, 3), (9, 3), (10, 2)), None, "not_a_step"),
+        ],
+    )
+    def test_a_square_next_to_a_seen_enemy_stops_the_move_whatever_hidden_wall_stands_between(
+        self, beside_a_hidden_wall, path, exit_key, problem
+    ):
+        command = MoveCombatant(character_id=WAT, path=path, exit=exit_key)
+        for name, session in beside_a_hidden_wall.items():
+            refused = answer(session.preview(command))
+            assert refused == [
+                (
+                    "tactical.move.illegal_step",
+                    {"character": WAT, "step": 3 if problem == "stopped" else 2, "problem": problem},
+                )
+            ], name
 
     def test_an_enemy_the_party_sees_still_stops_and_blocks_a_path_in_the_dark(self, battles):
         sessions = variants_of(battles, wat=(6, 1), hild=(1, 0), goblin=(4, 2))
@@ -317,7 +358,11 @@ def walk(session, path, exit_key=None):
     left = tactical_view(session).movement_left[WAT]
     result = session.execute(MoveCombatant(character_id=WAT, path=path, exit=exit_key))
     assert result.accepted, result.rejections
-    return result, left - tactical_view(session).movement_left[WAT]
+    spent = left - tactical_view(session).movement_left[WAT]
+    # The check counted the whole path against the budget, so the walk never spends more than Wat had left.
+    assert session.battle.grid.round.movement_spent[WAT] <= BUDGET
+    assert 0 <= spent <= left
+    return result, spent
 
 
 def moves_and_blocks(result) -> list:
@@ -352,9 +397,10 @@ class TestTheWalk:
         result, spent = walk(session, path)
         moved, blocked = moves_and_blocks(result)
         assert moved.path == path[: path.index(stop) + 1]
-        assert moved.cost == cost == spent
         assert isinstance(blocked, CombatantBlockedEvent)
         assert (blocked.combatant_id, blocked.square, blocked.problem) == (WAT, bump, problem)
+        assert blocked.cost == kernel.distance_points(stop, bump)
+        assert moved.cost == cost and spent == cost + blocked.cost
         assert blocked.visibility is Visibility.PLAYER
         assert session.battle.grid.positions[WAT].square == stop
         assert bump not in seen_of(session)
@@ -385,7 +431,8 @@ class TestTheWalk:
         *moved, blocked = moves_and_blocks(result)
         off = next(square for square in path if not session.battle.grid.battlefield.in_bounds(square))
         assert (blocked.square, blocked.problem) == (off, "out_of_bounds")
-        assert spent == sum(event.cost for event in moved)
+        assert blocked.cost == kernel.distance_points(path[path.index(off) - 1], off)
+        assert spent == sum(event.cost for event in moved) + blocked.cost
         assert session.battle.grid.positions[WAT].square == path[path.index(off) - 1]
         data = blocked.model_dump(mode="json")
         assert data["square"] == list(off) and data["problem"] == "out_of_bounds"
@@ -399,7 +446,7 @@ class TestTheWalk:
         assert (19, 2) in session.battle.grid.battlefield.blocked
         result, spent = walk(session, ((19, 0), (19, 1), (19, 2), (19, 1), (19, 0)), exit_key="20,0:west")
         moved, blocked = moves_and_blocks(result)
-        assert (moved.path, spent) == (((19, 0), (19, 1)), 2)
+        assert (moved.path, blocked.cost, spent) == (((19, 0), (19, 1)), 2, 4)
         assert (blocked.square, blocked.problem) == ((19, 2), "blocked")
         assert session.battle.grid.positions[WAT].square == (19, 1)
         assert WAT not in [left.id for left in session.battle.grid.left]
@@ -409,7 +456,8 @@ class TestTheWalk:
         session = arranged(battles["rock"], wat=(5, 2), hild=(7, 2), goblin=(11, 0))
         result, spent = walk(session, ((5, 2), (6, 2), (7, 2), (8, 2)))
         moved, blocked = moves_and_blocks(result)
-        assert (moved.path, spent) == (((5, 2), (6, 2)), 2)
+        # Wat backs off Hild's square, and pays for the squares he walked and for the step into the rock.
+        assert (moved.path, moved.cost, blocked.cost, spent) == (((5, 2), (6, 2)), 2, 2, 4)
         assert (blocked.square, blocked.problem) == ((8, 2), "blocked")
         assert session.battle.grid.positions[WAT].square == (6, 2)
 
@@ -420,8 +468,42 @@ class TestTheWalk:
         grid.round.declarations = {WAT: TacticalDeclaration(character_id=WAT, move="retreat")}
         result, spent = walk(session, ((6, 0), (7, 0), (7, -1)))
         moved, blocked = moves_and_blocks(result)
-        assert moved.path == ((6, 0), (7, 0)) and spent == 2
+        assert moved.path == ((6, 0), (7, 0)) and (blocked.cost, spent) == (2, 4)
         assert (blocked.square, blocked.problem) == ((7, -1), "out_of_bounds")
+
+    @pytest.mark.parametrize(("path", "cost"), [(((7, 2), (8, 2)), 2), (((7, 1), (8, 2)), 3)])
+    def test_a_bump_on_the_first_step_costs_the_step(self, battles, path, cost):
+        session = arranged(battles["rock"], wat=path[0], hild=(1, 0), goblin=(11, 0))
+        result, spent = walk(session, path)
+        (blocked,) = moves_and_blocks(result)
+        assert (blocked.square, blocked.problem, blocked.cost, spent) == (path[1], "blocked", cost, cost)
+        assert tactical_view(session).movement_left[WAT] == BUDGET - cost
+        assert session.battle.grid.positions[WAT].square == path[0]
+
+    def test_a_repeated_bump_keeps_costing_until_the_step_is_over_budget(self, battles):
+        session = arranged(battles["rock"], wat=(7, 2), hild=(1, 0), goblin=(11, 0))
+        for left in range(BUDGET, 2, -2):
+            result, spent = walk(session, ((7, 2), (8, 2)))
+            assert (moves_and_blocks(result)[0].cost, spent) == (2, 2)
+            assert tactical_view(session).movement_left[WAT] == left - 2
+        diagonal = MoveCombatant(character_id=WAT, path=((7, 2), (8, 3)))
+        assert answer(session.execute(diagonal).rejections) == [
+            ("tactical.move.over_budget", {"character": WAT, "step": 1, "left": 2})
+        ]
+        result, spent = walk(session, ((7, 2), (8, 2)))
+        assert spent == 2 and tactical_view(session).movement_left[WAT] == 0
+        straight = MoveCombatant(character_id=WAT, path=((7, 2), (8, 2)))
+        assert answer(session.execute(straight).rejections) == [
+            ("tactical.move.over_budget", {"character": WAT, "step": 1, "left": 0})
+        ]
+
+    def test_a_creature_the_party_cannot_see_costs_nothing_past_the_squares_walked(self, battles):
+        session = arranged(battles["rock"], wat=(6, 1), hild=(1, 0), goblin=(9, 0))
+        assert not _seen_monsters(session, session.battle.grid)
+        result, spent = walk(session, ((6, 1), (7, 1), (8, 0), (9, 0), (10, 0)))
+        moved, blocked = moves_and_blocks(result)
+        assert (blocked.square, blocked.problem, blocked.cost) == ((9, 0), "occupied", 0)
+        assert moved.cost == spent == 5
 
     @pytest.mark.parametrize("level", list(LEVELS))
     def test_every_path_the_check_accepts_executes(self, battles, level):

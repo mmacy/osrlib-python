@@ -4241,8 +4241,8 @@ class CombatantBlockedEvent(Event):
     or a diagonal step would cut a corner. `problem` identifies which.
 
     The mover stops on the square before the one it couldn't enter, spends the movement up to there, and doesn't
-    cross any exit the move named. The [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] for the part
-    it walked, if any, comes first.
+    cross any exit the move named. A step the terrain refuses costs its movement as well, in `cost`. The
+    [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] for the part it walked, if any, comes first.
 
     Examples:
         ```python
@@ -4276,6 +4276,10 @@ class CombatantBlockedEvent(Event):
     """Why the mover couldn't enter the square, as a [`MoveProblem`][osrlib.core.tactical.MoveProblem] value:
     `"occupied"` for a creature the mover's side can't see, or `"out_of_bounds"`, `"blocked"`, `"wall"`, or
     `"cut_corner"` for the terrain of ground the party hasn't seen."""
+    cost: int = 0
+    """The movement points the mover spent on the step it couldn't take: the step's cost, 2 straight or 3 diagonal,
+    when the terrain refused it, and 0 when a creature stopped the move. The
+    [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent]'s `cost` counts only the squares walked."""
 
 
 class CombatantFacedEvent(Event):

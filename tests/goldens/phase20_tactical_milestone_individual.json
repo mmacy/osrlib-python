@@ -4210,6 +4210,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -4408,6 +4409,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -4826,6 +4828,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -5306,6 +5309,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -5490,6 +5494,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -5782,6 +5787,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -5933,6 +5939,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -6115,6 +6122,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -10131,6 +10139,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -10294,6 +10303,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -10597,6 +10607,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -10900,6 +10911,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -11012,6 +11024,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -11184,6 +11197,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -11279,6 +11293,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
@@ -11390,6 +11405,7 @@
         {
           "code": "tactical.combatant.blocked",
           "combatant_id": "character-0002",
+          "cost": 0,
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",

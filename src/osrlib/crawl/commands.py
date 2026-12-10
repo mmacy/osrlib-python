@@ -4899,8 +4899,10 @@ class MoveCombatant(Command):
       next to such an enemy, and a path that ends on an ally's square. A square there counts as next to an enemy
       whatever walls stand between them. The member walks until the terrain refuses a step: the field ends, the
       square is solid, a wall stands in the way, or the step would cut a corner. The member then stops on the
-      square before it, spends the movement up to there, and crosses no exit, and a
-      [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the square and the problem. On a
+      square before it, spends the movement up to there and the cost of the refused step, and crosses no exit, and
+      a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the square, the problem, and
+      the cost of the refused step. The path's cost was checked against the member's budget, so the member can
+      always pay for the refused step. On a
       battlefield the referee supplied, the party sees every square, so the session checks the whole path.
     - The member ends the move facing the way of their last step.
     - On a battlefield derived from the dungeon map, each square lies in one of the map's 10-foot cells, and a
