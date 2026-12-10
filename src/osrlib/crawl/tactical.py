@@ -1896,11 +1896,11 @@ class TacticalMoveOption(_Model):
         from osrlib.crawl.commands import MoveCombatant
         from osrlib.crawl.tactical import TacticalMoveOption, TacticalTurnPreview
 
-        step = TacticalMoveOption(square=(5, 2), via=(4, 2), cost=2, movement_left=10, stops=True)
+        step = TacticalMoveOption(square=(5, 2), via=(4, 2), cost=2, movement_left=10, ends_move=True)
         preview = TacticalTurnPreview(character_id="character-0001", moves=(step,))
         option = preview.moves[0]
         command = MoveCombatant(character_id=preview.character_id, path=preview.path(option.square))
-        print(command.path, option.stops)
+        print(command.path, option.ends_move)
         # ((4, 2), (5, 2)) True
         ```
     """

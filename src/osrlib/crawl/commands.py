@@ -5114,7 +5114,10 @@ class TacticalAction(_Model):
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
     ammunition_id: str | None = None
-    """The instance id of the ammunition a missile `attack` fires, or `None` for the member's plain ammunition."""
+    """The ammunition a missile `attack` fires: an enchanted stack's instance id, or the catalog id of plain
+    ammunition the member carries, such as `"silver_tipped_arrow"`. `None` fires plain ammunition.
+    [`TacticalAttackOption.ammunition_id`][osrlib.crawl.tactical.TacticalAttackOption.ammunition_id] gives the value
+    for each stack the weapon can fire."""
     back_stab: bool = False
     """Whether an `attack` is a thief's back-stab. The session accepts one in three cases: in the free round after
     the party surprised the monsters, from hiding, and on a target that another combatant has attacked in melee

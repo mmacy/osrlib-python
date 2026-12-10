@@ -132,7 +132,7 @@ The commands are these:
 - A curse made together, such as five sprites', is led by the monster whose turn it is when enough of its group are on the field and haven't finished their turns, at a member in its line of sight. The others' turns end with the curse.
 - An NPC adventurer band follows `NpcPartyPolicy`'s rules measured on the grid. An NPC caster declares its spell before initiative, is disrupted as a member is, and casts by the grid's targeting. A cure goes by touch, and its target holds its square until the cure is cast. An NPC also shoots, drinks a healing potion, wakes a sleeping band member next to it, and back-stabs by the engaged-foe route.
 - A group that is running neither breathes, gazes, curses, nor declares a spell.
-- A fallen monster's body lies on the square where it fell and stops nobody's move or sight. A member next to it can strike it, so fire can be put to a fallen troll. A monster that regenerates gets up on its square, or on the nearest free square it could walk to, or waits off the field when the field has no free square.
+- A fallen monster's body lies on the square where it fell and stops nobody's move or sight. A member next to it can strike it, and a member farther off can shoot at it or throw a flask at it in range and sight, with no attack roll, so fire can be put to a fallen troll. A damaging spell can't name a body. A monster that regenerates gets up on its square, or on the nearest free square it could walk to, or waits off the field when the field has no free square.
 - On both tracks, a monster's or an NPC adventurer's invisibility ends as a member's does. An attack ends it once the whole attack action has resolved, and a breath, a share of a curse, or a cast ends it too.
 - *Bless* reads "not in melee" as "not next to an enemy".
 - An area anchored on its caster is centred on the caster's square.
@@ -148,8 +148,8 @@ The commands are these:
 
 ## Views and previews
 
-- `EncounterView.tactical` shows the field squares the party has seen, with the walls, exits, doors, and effects that touch them, each visible combatant's square and facing, whose turn it is, the phase, and the movement budget left. It is `None` in a range-track battle.
-- Three pure preview functions in `osrlib.crawl.tactical` give the choices the session accepts, from the checks the commands run: `preview_tactical_declaration` for the declarations, `preview_tactical_turn` for a member's moves with their costs and paths, exits, attacks, doors, and magic, and `preview_tactical_area` for the squares and creatures of an aimed area. Each reads the session and changes nothing.
+- `EncounterView.tactical` shows the field squares the party has seen, with the walls, exits, doors, and effects that touch them, each visible combatant's square and facing and whether its turn is over, whose turn it is, the phase, each member's declaration, the members who delayed, the casters the players know of, the bodies, and the movement budget left. A front end that loads a save in the middle of a round draws the round from it alone. It is `None` in a range-track battle.
+- Three pure preview functions in `osrlib.crawl.tactical` give the choices the session accepts, from the checks the commands run: `preview_tactical_declaration` for the declarations, gaze guards included, `preview_tactical_turn` for a member's moves with their costs and paths, exits, attacks at monsters and at bodies, doors, and magic, and `preview_tactical_area` for the squares and creatures of an aimed area. Each reads the session and changes nothing.
 - `GameSession.preview` returns the rejections any command would get, by running it on a copy of the session.
 - No player view shows a combatant the party can't see, a square the party hasn't seen, or a monster's hit points.
 
@@ -200,11 +200,15 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, shaken splits, fallen bodies, and the end of a monster's invisibility on an attack. | Next |
 | `phase-20-doors` | The open-door action, door exits, monsters opening doors, and the pursuit's door check for open edges. | Next |
 | `phase-20-preview` | The three preview functions, `GameSession.preview`, and the complete tactical view. | Next |
+| `phase-20-fixes` | Fixes to targets, declarations from members who can't act, the cost of a move out by an exit, the players' copy of a monster's move, and `GameSession.execute`'s `ValueError`. | After the preview |
+| `phase-20-preview-monsters` | Gaze guards in the declaration preview, blows and shots at bodies in the turn preview, and the declaring member named in every declaration rejection. | After the monsters |
+| `phase-20-goldens` | The tactical goldens for the milestone battle and a monsters battle under each of the three orderings. | After the monsters |
+| `phase-20-view` | The open round in the tactical view for a reloaded save, flasks and shots at bodies, and clearer names for preview fields. | After the preview for monsters |
 | `phase-20-docs` | A guide page, the register sweep, and edits to the guides and front-end pages that describe battles. | Last |
 
 ## Verification
 
-- A scripted tactical battle saved and loaded at every command boundary equals the uninterrupted run, and equals a replay from the seed and the commands.
+- The tactical goldens, `tests/goldens/phase20_tactical_*.json`, record the milestone battle and a monsters battle under each of the three orderings. `tests/test_tactical_goldens.py` replays each run from its command log, and each run saved and loaded at every command boundary equals the uninterrupted run and the replay.
 - The fuzzed command sequences include the tactical commands and never raise.
 - Under `"phases"`, a move after the side's first attack is refused at no cost. Under `"combatants"`, a second member can't start until the first member's turn ends.
 - The characterization golden and every other range-track golden stay unchanged through every chunk.

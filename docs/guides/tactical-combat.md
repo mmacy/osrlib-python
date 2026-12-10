@@ -173,7 +173,9 @@ An attack is a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] 
 - A missile attack needs a target that isn't next to the member, within the weapon's long range, and in the member's line of sight. Range bands, ammunition, and reloading work as on the range track.
 - A weapon that works both ways, such as a dagger, is a melee attack on a target next to the member and a thrown missile otherwise.
 
-The session judges the attack with the range track's checks and resolves it at once with the range track's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). An attack can also name a fallen monster's body from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]. A member on a square next to the body strikes it with no attack roll, which is how a burning torch puts fire to a fallen troll so it can't regenerate. A missile or a blow from farther off is refused with `tactical.action.not_adjacent` ([A fallen monster's body](../adaptations.md#the-tactical-battle-a-fallen-monsters-body)). A thief can also take a `"hide"` action when no enemy the party can see stands next to them ([Hiding](../adaptations.md#the-tactical-battle-hiding)).
+The session judges the attack with the range track's checks and resolves it at once with the range track's resolution, so every modifier keeps its meaning ([Melee and missile range](../adaptations.md#the-tactical-battle-melee-and-missile-range)). The turn preview's [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks] lists the attacks a member can make. Send an option's `weapon_id` and `ammunition_id` back in the `TacticalAction`, and set `back_stab=True` when the option's `back_stab` isn't `None`. The `ammunition_id` names the stack a bow, a crossbow, or a sling fires. Without it, the shot fires plain ammunition, whichever stack the option named.
+
+An attack can also name a fallen monster's body from [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies], with no attack roll. A member on a square next to the body strikes it in melee, which is how a burning torch puts fire to a fallen troll so it can't regenerate. A member farther off can shoot at the body or throw a flask of oil or holy water at it, with the body in range and in line of sight as for a living target. The turn preview lists the blows and shots at bodies in [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks], and a thrown flask's magic option names the bodies in its `targets` ([A fallen monster's body](../adaptations.md#the-tactical-battle-a-fallen-monsters-body)). A thief can also take a `"hide"` action when no enemy the party can see stands next to them ([Hiding](../adaptations.md#the-tactical-battle-hiding)).
 
 ## Spells, items, and areas
 
@@ -324,8 +326,9 @@ Positions end with the battle. The party stands on its cell as one body again, a
 [`TacticalView`][osrlib.crawl.views.TacticalView] is the battle as the party sees it. Draw from these fields:
 
 - `seen`, `blocked`, `walls`, `exits`, `doors`, and `effects`: the map the party has seen, with the doors as [`TacticalDoorView`][osrlib.crawl.views.TacticalDoorView] entries and the webs and burning-oil pools as [`TacticalEffectView`][osrlib.crawl.views.TacticalEffectView] entries.
-- `combatants`: each member on the field and each monster a member can see, as [`TacticalCombatantView`][osrlib.crawl.views.TacticalCombatantView] entries with a square, a facing, a side, and whether the combatant can act and has acted. A monster's hit points are never shown.
+- `combatants`: each member on the field and each monster a member can see, as [`TacticalCombatantView`][osrlib.crawl.views.TacticalCombatantView] entries with a square, a facing, a side, whether the combatant can act, and whether its turn is over (`turn_over`). A monster's hit points are never shown.
 - `round_open`, `round`, `acting`, `movement_left`, `phase`, `casting`, and `disrupted`: where the round stands and what each member has left.
+- `declarations`, `delayed`, and `npc_casting`: each member's declaration for the open round, the members who delayed this round, and the NPC adventurers the players know are casting, as [`TacticalNpcCastView`][osrlib.crawl.views.TacticalNpcCastView] entries.
 - `order` under individual initiative, which leaves out the monsters the party can't see, and `side_acting` under side initiative.
 - `waiting` and `left`: the members off the field.
 - `bodies`: the fallen monsters and NPC adventurers on squares a member sees, as [`TacticalBodyView`][osrlib.crawl.views.TacticalBodyView] entries.
@@ -338,8 +341,8 @@ A front end offers the player only the choices the session accepts. Three previe
 
 | Call | When | What it returns |
 | --- | --- | --- |
-| [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] | Between rounds | For each member, the withdrawals, weapons, spells, and scrolls they may declare |
-| [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] | When a member may act, and after each command | The squares the member can move to, the exits, attacks, doors, and magic actions, and whether they can hide |
+| [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] | Between rounds | For each member, the withdrawals, weapons, spells, scrolls, and gaze guards they may declare |
+| [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] | When a member may act, and after each command | The squares the member can move to, the exits, the attacks at monsters and at bodies, the doors and magic actions, and whether they can hide |
 | [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] | As the player points an area at a square | The squares the area covers and the creatures it takes, or its rejections |
 
 The turn preview's `moves` are [`TacticalMoveOption`][osrlib.crawl.tactical.TacticalMoveOption] entries, one for each square the member can reach, with its cost and whether a move ends there. [`TacticalTurnPreview.path`][osrlib.crawl.tactical.TacticalTurnPreview.path] gives the planned path to a square, ready to send:
@@ -350,9 +353,11 @@ target = preview.moves[-1].square
 session.execute(MoveCombatant(character_id=hild.id, path=preview.path(target)))
 ```
 
-The previews plan over the squares the party has seen and judge attacks only at the monsters it sees, so they never give away what the players don't know. A move that the preview doesn't offer can still be legal, such as a path across ground the party hasn't seen.
+The previews plan over the squares the party has seen and judge attacks only at the monsters it sees, so they never give away what the players don't know. The declaration preview offers `"avert_eyes"` to every member who can act, and `"mirror"` to every member who carries one, whether or not a gazer is on the field.
 
-For any other command, [`GameSession.preview`][osrlib.crawl.session.GameSession.preview] returns the rejections that `execute` would give. It runs the command on a copy of the session made through a save and a load, so its cost grows with the session. Call it once for a command the player is about to send, not on every cursor move. The tactical previews read the session in place.
+A move that the turn preview doesn't offer can still be legal. The preview keeps one planned path for each square, the one that enters the fewest *webs* and burning-oil pools and then costs the least, and plans every longer move from it. A square the member could reach only by walking through a hazard on the way can therefore be left out. So can a path across ground the party hasn't seen. To judge a path the player draws by hand, send its `MoveCombatant` to `GameSession.preview`.
+
+For that and any other command, [`GameSession.preview`][osrlib.crawl.session.GameSession.preview] returns the rejections that `execute` would give. It runs the command on a copy of the session made through a save and a load, so its cost grows with the session. Call it once for a command the player is about to send, not on every cursor move. The tactical previews read the session in place.
 
 A turn loop for a front end follows the round:
 
@@ -367,6 +372,8 @@ A turn loop for a front end follows the round:
 
 A save can fall between any two commands, in the middle of a round included. [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], on [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid], holds the battlefield, every position and facing, and the [`TacticalRound`][osrlib.crawl.tactical.TacticalRound] with everything the round carries from one command to the next: the order, whose turns are over, the movement spent, the declarations, and the phase. A game saved with [`save_game`][osrlib.persistence.save_game] and loaded with [`load_game`][osrlib.persistence.load_game] at any command boundary plays on exactly as the uninterrupted game, and [`replay_game`][osrlib.persistence.replay_game] rebuilds it from the seed and the command log. The complete program below saves and loads before every command and reaches the same ending.
 
+A front end that loads a save in the middle of a round draws the round from the view alone, with no memory of the commands before the load. [`TacticalView`][osrlib.crawl.views.TacticalView] has what it needs: `declarations` for what each member declared, `delayed` for who has delayed, `casting` and `npc_casting` for the spells waiting to be cast, `disrupted` for the spells lost, `acting` for who may act now, `movement_left` for each member's points, and each combatant's `turn_over`.
+
 ## What the mode doesn't do
 
 - A combatant occupies one square, whatever its size.
@@ -375,6 +382,7 @@ A save can fall between any two commands, in the middle of a round included. [`T
 - There is no guard action and there are no attacks of opportunity.
 - Nobody forces a stuck door or picks a lock in a battle.
 - *Lightning bolt* doesn't bounce.
+- A damaging spell can't name a fallen monster's body.
 - A battle outside a dungeon is fought on the range track.
 
 ## The complete program
@@ -481,6 +489,7 @@ def next_command(session: GameSession) -> Command:
                 action="attack",
                 targets=(attack.target_id,),
                 weapon_id=attack.weapon_id,
+                ammunition_id=attack.ammunition_id,
                 back_stab=attack.back_stab is not None,
             )
             return TakeTacticalAction(action=action)
