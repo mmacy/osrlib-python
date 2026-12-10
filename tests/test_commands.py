@@ -59,6 +59,7 @@ REFEREE_COMMANDS = {
     "resolve_area",
     "grant_valuable",
     "set_group_morale",
+    "set_battlefield",
 }
 
 # The referee commands that move the party or put monsters in front of it, each legal only
@@ -70,16 +71,19 @@ REFEREE_COMMANDS = {
 SPAWN_AND_PLACE_CARVE_OUTS = {
     "place_party": frozenset(SessionMode) - frozenset({SessionMode.TOWN, SessionMode.EXPLORING, SessionMode.GAME_OVER}),
     "spawn_monsters": frozenset(SessionMode)
-    - frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE}),
+    - frozenset({SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}),
     "spawn_npc_party": frozenset(SessionMode) - frozenset({SessionMode.EXPLORING}),
 }
 
-# The referee commands that act on an open encounter, so only the two modes that have
+# The referee commands that act on an open encounter, so only the three modes that have
 # one accept them: `EndEncounter` closes the encounter, and there's none to close in
-# town, while exploring, or once the session has ended.
+# town, while exploring, or once the session has ended. `SetBattlefield` hands the
+# encounter a field, which only an encounter or a battle on the grid can use.
+_OPEN_ENCOUNTER = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL})
 ENCOUNTER_BOUND_CARVE_OUTS = {
-    "end_encounter": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE}),
-    "set_group_morale": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE}),
+    "end_encounter": frozenset(SessionMode) - _OPEN_ENCOUNTER,
+    "set_group_morale": frozenset(SessionMode) - _OPEN_ENCOUNTER,
+    "set_battlefield": frozenset(SessionMode) - frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL}),
 }
 
 # The referee commands that change who is in the party, so only the two modes where the
@@ -158,6 +162,10 @@ def sample_command(command_class):
         "UseItem": dict(character_id="character-0001", item_id="magic-item-0001"),
         "IdentifyItem": dict(character_id="character-0001", item_id="magic-item-0001"),
         "SpawnNpcParty": dict(party_kind="basic", distance_feet=60),
+        "DeclareTacticalRound": dict(declarations=({"character_id": "pc-1", "move": "retreat"},)),
+        "MoveCombatant": dict(character_id="pc-1", path=((1, 0), (2, 0)), exit=None),
+        "EndTacticalTurn": dict(character_id="pc-1", delay=True),
+        "SetBattlefield": dict(battlefield={"width": 6, "height": 2}, party_anchor=(0, 0), monster_anchor=(5, 1)),
         "SellTreasure": dict(item_ids=("valuable-0001",)),
         "PurchaseHealing": dict(character_id="character-0001", service="cure_light_wounds"),
         "RollDice": dict(expression="2d6"),
@@ -235,6 +243,11 @@ class TestModes:
     def test_battle_round_is_battle_only(self):
         assert ResolveBattleRound.allowed_modes == frozenset({SessionMode.BATTLE})
 
+    def test_the_tactical_play_commands_are_tactical_only(self):
+        for name in ("DeclareTacticalRound", "MoveCombatant", "EndTacticalTurn"):
+            command_class = next(cls for cls in ALL_COMMAND_CLASSES if cls.__name__ == name)
+            assert command_class.allowed_modes == frozenset({SessionMode.TACTICAL}), name
+
     def test_learn_spell_is_a_field_command(self):
         learn_spell = next(cls for cls in ALL_COMMAND_CLASSES if cls.__name__ == "LearnSpell")
         assert learn_spell.allowed_modes == frozenset({SessionMode.TOWN, SessionMode.EXPLORING})
@@ -282,6 +295,8 @@ class TestConsequenceCensus:
             "clear_member_condition",
             # An encounter group's id, which the session assigns when the encounter opens.
             "set_group_morale",
+            # A map of one fight, which only the referee running that fight can draw.
+            "set_battlefield",
         }
 
     def test_the_consequence_classes_are_a_subset_of_the_command_census(self):

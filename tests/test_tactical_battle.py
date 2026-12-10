@@ -1,0 +1,1498 @@
+"""The skeleton of the tactical battle: the mode switch, the round, the turn orderings, movement, and flight.
+
+Most tests hand the encounter an explicit battlefield with `SetBattlefield`, so the squares are known, and then put
+combatants where a rule needs them by writing `session.battle.grid.positions`. The monsters' turns run inside the
+command that hands the order to them, so a test that wants the party to act first holds the monsters for the round,
+as the party's surprise does.
+"""
+
+import json
+
+import pytest
+
+from crawl_fixtures import STOCK_ROSTER, build_adventure, build_party
+from osrlib.core import tactical as kernel
+from osrlib.core.character import party_to_document
+from osrlib.core.combat import COMBAT_STREAM
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.events import Visibility
+from osrlib.core.items import Coins
+from osrlib.core.ruleset import Ruleset
+from osrlib.core.tables import ReactionResult
+from osrlib.core.tactical import Battlefield, Facing
+from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    BattleDeclaration,
+    DamageMember,
+    DeclareTacticalRound,
+    EndTacticalTurn,
+    EngageBattle,
+    EnterDungeon,
+    GrantCoins,
+    GrantItem,
+    LightSource,
+    MoveCombatant,
+    ResolveBattleRound,
+    SessionMode,
+    SetBattlefield,
+    SetMemberCondition,
+    SpawnMonsters,
+    TacticalDeclaration,
+    TurnParty,
+    Wait,
+)
+from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
+from osrlib.crawl.events import (
+    BattlefieldSetEvent,
+    CombatantMovedEvent,
+    TacticalInitiativeRolledEvent,
+    TacticalRoundEvent,
+    player_copy,
+)
+from osrlib.crawl.session import MONSTER_ACTION_STREAM
+from osrlib.crawl.tactical import CombatantSquare
+from osrlib.errors import ContentValidationError
+from osrlib.persistence import load_game, replay_game, save_game, session_state
+
+PHASES = Ruleset(combat_mode="tactical")
+COMBATANTS = Ruleset(combat_mode="tactical", tactical_side_turns="combatants")
+INDIVIDUAL = Ruleset(combat_mode="tactical", individual_initiative=True)
+SIDE_RULESETS = [PHASES, COMBATANTS]
+ALL_RULESETS = [PHASES, COMBATANTS, INDIVIDUAL]
+RULESET_IDS = ["phases", "combatants", "individual"]
+
+ROOM = Battlefield(width=12, height=4, exits=("0,1:west", "0,2:west"))
+"""An open room 60' by 20' with a way out on its west side."""
+
+FIGHTER, THIEF, CLERIC, MAGIC_USER = (f"character-000{number}" for number in range(1, 5))
+
+
+def lit(session) -> None:
+    session.execute(GrantItem(character_id=FIGHTER, item_id="torch", quantity=6))
+    session.execute(GrantItem(character_id=FIGHTER, item_id="tinder_box"))
+    for _ in range(20):
+        result = session.execute(LightSource(character_id=FIGHTER, item_id="torch"))
+        if any(event.code == "exploration.light.lit" for event in result.events):
+            return
+
+
+def tactical_session(
+    ruleset=PHASES,
+    *,
+    template="goblin",
+    count=2,
+    field: Battlefield | None = ROOM,
+    party_anchor=(2, 1),
+    monster_anchor=(9, 1),
+    seed=5,
+    engage=True,
+    hold=False,
+):
+    """A session in a tactical battle on an explicit field, the party lit, and nobody surprised."""
+    session = GameSession_new(ruleset, seed)
+    instances = session.spawn(template, count)
+    encounter_module.start_encounter(
+        session,
+        groups=[(template, instances)],
+        kind="spawned",
+        distance_feet=40,
+        monsters_roll_surprise=False,
+        party_aware=True,
+        pinned_stance=ReactionResult.HOSTILE,
+    )
+    assert session.mode is SessionMode.ENCOUNTER
+    if field is not None:
+        result = session.execute(
+            SetBattlefield(battlefield=field, party_anchor=party_anchor, monster_anchor=monster_anchor)
+        )
+        assert result.accepted, result.rejections
+    if engage:
+        assert session.execute(EngageBattle()).accepted
+        if hold:
+            session.battle.monsters_hold_rounds = 1
+    return session
+
+
+def GameSession_new(ruleset, seed):
+    from osrlib.crawl.session import GameSession
+
+    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    session.execute(EnterDungeon(dungeon_id="delve"))
+    lit(session)
+    return session
+
+
+def put(session, **squares) -> None:
+    """Stand combatants on squares, keyed by a short name or id, facing as they were."""
+    names = {"fighter": FIGHTER, "thief": THIEF, "cleric": CLERIC, "magic_user": MAGIC_USER}
+    grid = session.battle.grid
+    positions = dict(grid.positions)
+    for name, square in squares.items():
+        combatant_id = names.get(name, name.replace("_", "-"))
+        facing = positions[combatant_id].facing if combatant_id in positions else Facing.EAST
+        positions[combatant_id] = CombatantSquare(square=square, facing=facing)
+    grid.positions = positions
+
+
+def park(session) -> None:
+    """Put the party in a column on the west and the monsters in the far east corner, apart from each other."""
+    put(session, fighter=(2, 0), thief=(2, 1), cleric=(2, 2), magic_user=(2, 3))
+    for index, monster_id in enumerate(monster_ids(session)):
+        put(session, **{monster_id.replace("-", "_"): (11 - index, 3)})
+
+
+def monster_ids(session) -> list[str]:
+    return [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
+
+
+def where(session, combatant_id) -> tuple[int, int]:
+    return session.battle.grid.positions[combatant_id].square
+
+
+def codes(result) -> list[str]:
+    return [event.code for event in result.events]
+
+
+def rejection_codes(result) -> list[str]:
+    return [rejection.code for rejection in result.rejections]
+
+
+def declare(session, *declarations) -> None:
+    result = session.execute(
+        DeclareTacticalRound(
+            declarations=tuple(
+                TacticalDeclaration(character_id=character_id, move=move) for character_id, move in declarations
+            )
+        )
+    )
+    assert result.accepted, result.rejections
+
+
+def refused_without_change(session, command, code: str):
+    """Execute a command that must be refused with `code`, and check that it changed nothing and drew nothing."""
+    before = session_state(session)
+    result = session.execute(command)
+    assert rejection_codes(result) == [code], result.rejections
+    assert session_state(session) == before
+    return result.rejections[0]
+
+
+def paralyse(member) -> None:
+    member.conditions = (*member.conditions, ActiveCondition(condition=Condition.PARALYSED, effect_id="effect-9001"))
+
+
+def afflict(creature, condition: Condition) -> None:
+    """Give a member or a monster a condition directly, with no command and so no settling of the order."""
+    creature.conditions = (*creature.conditions, ActiveCondition(condition=condition, effect_id="effect-9003"))
+
+
+def acting(session) -> tuple[str, ...]:
+    return session.view(Visibility.PLAYER).encounter.tactical.acting
+
+
+def finish_round(session) -> list:
+    """End turns until the round is over, and return every event."""
+    events = []
+    for _ in range(20):
+        if session.battle is None or session.battle.grid is None or session.battle.grid.round is None:
+            return events
+        result = session.execute(EndTacticalTurn())
+        assert result.accepted, result.rejections
+        events.extend(result.events)
+    raise AssertionError("the round never ended")
+
+
+def stream_state(session, name):
+    session.streams.get(name)
+    return session.streams.export_states()[name.value]
+
+
+def movement_left(session, member_id) -> int:
+    return session.view(Visibility.PLAYER).encounter.tactical.movement_left[member_id]
+
+
+# ---------------------------------------------------------------------- the mode switch
+
+
+class TestTheModeSwitch:
+    def test_a_tactical_ruleset_opens_the_battle_on_a_grid(self):
+        session = tactical_session()
+        assert session.mode is SessionMode.TACTICAL
+        grid = session.battle.grid
+        assert grid is not None and grid.battlefield == ROOM and grid.round is None
+        assert {*grid.positions} == {FIGHTER, THIEF, CLERIC, MAGIC_USER, *monster_ids(session)}
+
+    def test_the_default_ruleset_fights_on_the_range_track_as_before(self):
+        session = GameSession_new(Ruleset(), 5)
+        instances = session.spawn("goblin", 2)
+        encounter_module.start_encounter(
+            session,
+            groups=[("goblin", instances)],
+            kind="spawned",
+            distance_feet=40,
+            monsters_roll_surprise=False,
+            party_aware=True,
+            pinned_stance=ReactionResult.HOSTILE,
+        )
+        session.execute(EngageBattle())
+        assert session.mode is SessionMode.BATTLE
+        assert session.battle.grid is None
+        assert session.view(Visibility.PLAYER).encounter.tactical is None
+
+    def test_a_battle_round_is_refused_on_the_grid(self):
+        session = tactical_session()
+        hold = BattleDeclaration(character_id=FIGHTER, action="hold")
+        refused_without_change(session, ResolveBattleRound(declarations=(hold,)), "session.command.wrong_mode")
+
+    def test_the_tactical_commands_are_refused_on_the_range_track(self):
+        session = GameSession_new(Ruleset(), 5)
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        for command in (
+            DeclareTacticalRound(),
+            MoveCombatant(character_id=FIGHTER, path=((0, 0), (1, 0))),
+            EndTacticalTurn(),
+        ):
+            assert rejection_codes(session.execute(command)) == ["session.command.wrong_mode"]
+
+    def test_a_derived_field_is_built_from_the_map_when_no_field_was_supplied(self):
+        session = tactical_session(field=None)
+        grid = session.battle.grid
+        assert grid.field is not None
+        assert grid.battlefield == grid.field.battlefield
+
+
+# ---------------------------------------------------------------------- the round and initiative
+
+
+class TestDeclaringARound:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_round_opens_with_initiative_on_the_combat_stream(self, ruleset):
+        session = tactical_session(ruleset)
+        combat = stream_state(session, COMBAT_STREAM)
+        monsters = stream_state(session, MONSTER_ACTION_STREAM)
+        result = session.execute(DeclareTacticalRound())
+        assert result.accepted
+        assert codes(result)[:2] == ["tactical.round.opened", "combat.initiative.rolled"]
+        assert stream_state(session, COMBAT_STREAM) != combat
+        assert stream_state(session, MONSTER_ACTION_STREAM) == monsters
+        order = session.battle.grid.round.order if session.battle.grid.round else []
+        assert set(order) <= {FIGHTER, THIEF, CLERIC, MAGIC_USER, *monster_ids(session)}
+        assert session.battle.round == 1
+
+    def test_a_second_declaration_in_the_round_is_refused(self):
+        session = tactical_session(hold=True)
+        declare(session)
+        refused_without_change(session, DeclareTacticalRound(), "tactical.round.already_open")
+
+    def test_a_withdrawal_needs_an_enemy_beside_the_member(self):
+        session = tactical_session(hold=True)
+        park(session)
+        command = DeclareTacticalRound(
+            declarations=(TacticalDeclaration(character_id=FIGHTER, move="fighting_withdrawal"),)
+        )
+        refused_without_change(session, command, "tactical.declaration.not_in_melee")
+
+    def test_a_declaration_names_each_member_once(self):
+        session = tactical_session(hold=True)
+        twice = TacticalDeclaration(character_id=FIGHTER)
+        refused_without_change(
+            session, DeclareTacticalRound(declarations=(twice, twice)), "tactical.declaration.duplicate"
+        )
+        stranger = TacticalDeclaration(character_id="character-0099")
+        refused_without_change(
+            session, DeclareTacticalRound(declarations=(stranger,)), "tactical.declaration.unknown_member"
+        )
+
+    def test_a_member_who_cannot_move_declares_no_withdrawal(self):
+        session = tactical_session(hold=True)
+        park(session)
+        put(session, monster_0001=(3, 0))
+        paralyse(session.party.members[0])
+        command = DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER, move="retreat"),))
+        refused_without_change(session, command, "tactical.declaration.cannot_move")
+
+
+# ---------------------------------------------------------------------- the turn orderings
+
+
+class TestFixedPlaces:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_monsters_that_always_lose_initiative_act_last_on_the_grid_too(self, ruleset):
+        session = tactical_session(ruleset, template="zombie", hold=True)
+        declare(session)
+        order = session.battle.grid.round.order
+        zombies = set(monster_ids(session))
+        assert set(order[-len(zombies) :]) == zombies
+
+
+class TestPhases:
+    def test_every_member_may_act_and_moves_in_any_order(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert view.acting == (FIGHTER, THIEF, CLERIC, MAGIC_USER)
+        assert session.execute(MoveCombatant(character_id=CLERIC, path=((2, 2), (3, 2)))).accepted
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0)))).accepted
+        assert session.execute(MoveCombatant(character_id=CLERIC, path=((3, 2), (4, 2)))).accepted
+
+    def test_ending_the_turns_with_no_actor_ends_every_member_who_can_still_act(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        session.execute(EndTacticalTurn(character_id=THIEF))
+        result = session.execute(EndTacticalTurn())
+        ended = [event.combatant_id for event in result.events if event.code == "tactical.turn.ended"]
+        assert ended[:3] == [FIGHTER, CLERIC, MAGIC_USER]
+        assert "tactical.round.ended" in codes(result)
+        assert session.battle.grid.round is None
+
+    def test_a_finished_member_is_refused(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        session.execute(EndTacticalTurn(character_id=FIGHTER))
+        refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0))), "tactical.turn.finished"
+        )
+
+
+class TestCombatants:
+    def test_the_first_command_starts_a_turn_and_nobody_else_acts_until_it_ends(self):
+        session = tactical_session(COMBATANTS, hold=True)
+        park(session)
+        declare(session)
+        result = session.execute(MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1))))
+        assert codes(result)[0] == "tactical.turn.started"
+        assert session.view(Visibility.PLAYER).encounter.tactical.acting == (THIEF,)
+        refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0))), "tactical.turn.not_yours"
+        )
+        assert session.execute(MoveCombatant(character_id=THIEF, path=((3, 1), (4, 1)))).accepted
+        assert session.execute(EndTacticalTurn(character_id=THIEF)).accepted
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0)))).accepted
+
+    def test_ending_with_no_actor_passes_the_whole_party(self):
+        session = tactical_session(COMBATANTS, hold=True)
+        park(session)
+        declare(session)
+        result = session.execute(EndTacticalTurn())
+        assert "tactical.round.ended" in codes(result)
+
+
+class TestIndividual:
+    def order(self, session):
+        return session.battle.grid.round.order
+
+    def test_only_the_combatant_whose_turn_it_is_may_act(self):
+        session = tactical_session(INDIVIDUAL, hold=True)
+        park(session)
+        declare(session)
+        acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        assert len(acting) == 1
+        other = next(member for member in (FIGHTER, THIEF, CLERIC, MAGIC_USER) if member not in acting)
+        refused_without_change(session, EndTacticalTurn(character_id=other), "tactical.turn.not_yours")
+
+    def test_a_delay_moves_the_member_to_the_end_once_a_round(self):
+        session = tactical_session(INDIVIDUAL, hold=True)
+        park(session)
+        declare(session)
+        (lead,) = session.view(Visibility.PLAYER).encounter.tactical.acting
+        result = session.execute(EndTacticalTurn(character_id=lead, delay=True))
+        assert codes(result)[0] == "tactical.turn.delayed"
+        assert self.order(session)[-1] == lead
+        while session.view(Visibility.PLAYER).encounter.tactical.acting != (lead,):
+            (current,) = session.view(Visibility.PLAYER).encounter.tactical.acting
+            assert session.execute(EndTacticalTurn(character_id=current)).accepted
+        refused_without_change(session, EndTacticalTurn(character_id=lead, delay=True), "tactical.turn.already_delayed")
+
+    def test_a_delay_needs_a_member_and_comes_before_any_move(self):
+        session = tactical_session(INDIVIDUAL, hold=True)
+        park(session)
+        declare(session)
+        refused_without_change(session, EndTacticalTurn(delay=True), "tactical.turn.delay_needs_actor")
+        (lead,) = session.view(Visibility.PLAYER).encounter.tactical.acting
+        x, y = where(session, lead)
+        assert session.execute(MoveCombatant(character_id=lead, path=((x, y), (x + 1, y)))).accepted
+        refused_without_change(session, EndTacticalTurn(character_id=lead, delay=True), "tactical.turn.already_acting")
+
+
+# ---------------------------------------------------------------------- moving
+
+
+class TestMovement:
+    @pytest.fixture(params=ALL_RULESETS, ids=RULESET_IDS)
+    def session(self, request):
+        session = tactical_session(request.param, hold=True)
+        park(session)
+        declare(session)
+        self.mover = session.view(Visibility.PLAYER).encounter.tactical.acting[0]
+        x, y = 2, 1
+        put(session, **{self.mover.replace("-", "_"): (x, y)})
+        others = [member for member in (FIGHTER, THIEF, CLERIC, MAGIC_USER) if member != self.mover]
+        for member, square in zip(others, [(0, 0), (0, 2), (0, 3)], strict=True):
+            put(session, **{member.replace("-", "_"): square})
+        return session
+
+    def test_a_path_costs_two_a_straight_step_and_three_a_diagonal_and_the_mover_faces_its_last_step(self, session):
+        budget = movement_left(session, self.mover)
+        result = session.execute(MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1), (4, 2))))
+        assert result.accepted, result.rejections
+        moved = next(event for event in result.events if event.code == "tactical.combatant.moved")
+        assert moved.cost == 5 and moved.facing == "southeast"
+        assert movement_left(session, self.mover) == budget - 5
+        assert session.battle.grid.positions[self.mover].facing is Facing.SOUTHEAST
+
+    def test_a_path_past_the_budget_is_refused_at_the_step_it_runs_out(self, session):
+        budget = movement_left(session, self.mover)
+        steps = budget // 2 + 1
+        path = tuple((2 + index, 1) for index in range(steps + 1))
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=path), "tactical.move.over_budget"
+        )
+        assert rejection.params["step"] == steps and rejection.params["left"] == budget
+
+    def test_a_path_must_start_where_the_member_stands_and_take_a_step(self, session):
+        refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((3, 1), (4, 1))), "tactical.move.wrong_start"
+        )
+        refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1),)), "tactical.move.no_steps"
+        )
+
+    def test_a_wall_a_cut_corner_and_a_blocked_square_stop_the_path(self, session):
+        grid = session.battle.grid
+        grid.battlefield = ROOM.model_copy(update={"blocked": ((3, 1),), "walls": ("3,2:west",)})
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1))), "tactical.move.illegal_step"
+        )
+        assert rejection.params == {"character": self.mover, "step": 1, "problem": "blocked"}
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (2, 2), (3, 2))), "tactical.move.illegal_step"
+        )
+        assert rejection.params["step"] == 2 and rejection.params["problem"] == "wall"
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (3, 0))), "tactical.move.illegal_step"
+        )
+        assert rejection.params["problem"] == "cut_corner"
+
+    def test_an_ally_can_be_crossed_but_not_stopped_on(self, session):
+        ally = next(member for member in (FIGHTER, THIEF) if member != self.mover)
+        put(session, **{ally.replace("-", "_"): (3, 1)})
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1))), "tactical.move.illegal_step"
+        )
+        assert rejection.params["problem"] == "cannot_stop"
+        assert session.execute(MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1), (4, 1)))).accepted
+
+    def test_a_move_stops_beside_an_able_enemy(self, session):
+        put(session, monster_0001=(4, 1))
+        rejection = refused_without_change(
+            session,
+            MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1), (4, 1))),
+            "tactical.move.illegal_step",
+        )
+        assert rejection.params["problem"] == "stopped"
+        put(session, monster_0001=(4, 1))
+        assert session.execute(MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1)))).accepted
+
+    def test_a_member_who_cannot_act_is_refused(self, session):
+        member = next(member for member in session.party.members if member.id == self.mover)
+        paralyse(member)
+        refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1))), "tactical.actor.cannot_act"
+        )
+
+    def test_a_member_caught_in_a_web_can_act_but_not_move(self, session):
+        member = next(member for member in session.party.members if member.id == self.mover)
+        member.conditions = (
+            *member.conditions,
+            ActiveCondition(condition=Condition.ENTANGLED, effect_id="effect-9002"),
+        )
+        refused_without_change(
+            session, MoveCombatant(character_id=self.mover, path=((2, 1), (3, 1))), "tactical.move.cannot_move"
+        )
+
+    def test_an_unknown_actor_is_refused(self, session):
+        refused_without_change(
+            session, MoveCombatant(character_id="character-0099", path=((2, 1), (3, 1))), "tactical.actor.unknown"
+        )
+
+
+class TestInMelee:
+    """The SRD's "In Melee" rule: a combatant beside an enemy moves only by a fighting withdrawal or a retreat."""
+
+    def engaged(self, ruleset, move=None):
+        session = tactical_session(ruleset, hold=True)
+        park(session)
+        put(session, fighter=(4, 1), monster_0001=(5, 1))
+        declare(session, *([(FIGHTER, move)] if move else []))
+        lead = session.view(Visibility.PLAYER).encounter.tactical.acting
+        if ruleset is INDIVIDUAL:
+            while session.view(Visibility.PLAYER).encounter.tactical.acting != (FIGHTER,):
+                session.execute(EndTacticalTurn(character_id=lead[0]))
+                lead = session.view(Visibility.PLAYER).encounter.tactical.acting
+        return session
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_member_in_melee_with_no_declaration_is_refused(self, ruleset):
+        session = self.engaged(ruleset)
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((4, 1), (3, 1))), "tactical.move.in_melee"
+        )
+        assert rejection.params["enemy"] == "monster-0001"
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_withdrawal_moves_at_half_rate_and_never_nearer_the_enemy(self, ruleset):
+        session = self.engaged(ruleset, "fighting_withdrawal")
+        full = TestInMelee.full_budget(ruleset)
+        assert movement_left(session, FIGHTER) == full // 2
+        # The withdrawing member may step along the enemy, as long as no square is nearer it than the start.
+        put(session, monster_0001=(5, 2))
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((4, 1), (4, 2), (3, 2))), "tactical.move.nearer_enemy"
+        )
+        assert rejection.params == {"character": FIGHTER, "step": 1, "enemy": "monster-0001"}
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (3, 1)))).accepted
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_retreat_moves_at_full_rate(self, ruleset):
+        session = self.engaged(ruleset, "retreat")
+        assert movement_left(session, FIGHTER) == TestInMelee.full_budget(ruleset)
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (3, 1), (3, 2))))
+        assert result.accepted, result.rejections
+        moved = next(event for event in result.events if event.code == "tactical.combatant.moved")
+        assert moved.move == "retreat"
+
+    @staticmethod
+    def full_budget(ruleset) -> int:
+        session = tactical_session(ruleset, hold=True)
+        return movement_left(session, FIGHTER)
+
+
+# ---------------------------------------------------------------------- the monsters
+
+
+class TestMonsters:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_monsters_walk_to_the_nearest_member_they_see_and_draw_nothing(self, ruleset):
+        session = tactical_session(ruleset)
+        park(session)
+        before = stream_state(session, MONSTER_ACTION_STREAM)
+        declare(session)
+        while session.battle.grid.round is not None:
+            assert session.execute(EndTacticalTurn()).accepted
+        assert stream_state(session, MONSTER_ACTION_STREAM) == before
+        assert [where(session, monster) for monster in monster_ids(session)] != [(11, 3), (10, 3)]
+        for monster in monster_ids(session):
+            assert session.battle.grid.positions[monster].facing in {Facing.WEST, Facing.NORTHWEST, Facing.SOUTHWEST}
+
+    def test_a_monster_beside_a_member_stays_put(self):
+        session = tactical_session(PHASES)
+        park(session)
+        put(session, monster_0001=(3, 0))
+        declare(session)
+        while session.battle.grid.round is not None:
+            session.execute(EndTacticalTurn())
+        assert where(session, "monster-0001") == (3, 0)
+
+    def test_a_monster_that_reaches_a_member_stops_beside_it(self):
+        session = tactical_session(PHASES)
+        park(session)
+        put(session, monster_0001=(5, 0), monster_0002=(11, 3))  # the second stays far off
+        declare(session)
+        while session.battle.grid.round is not None:
+            session.execute(EndTacticalTurn())
+        assert where(session, "monster-0001") in {(3, 0), (3, 1)}
+
+
+# ---------------------------------------------------------------------- surprise
+
+
+class TestSurprise:
+    def test_the_monsters_free_round_runs_inside_the_start_of_the_battle(self):
+        for seed in range(200):
+            session = GameSession_new(PHASES, seed)
+            instances = session.spawn("goblin", 2)
+            events = encounter_module.start_encounter(
+                session,
+                groups=[("goblin", instances)],
+                kind="spawned",
+                distance_feet=10,
+                monsters_roll_surprise=False,
+                pinned_stance=ReactionResult.ATTACKS,
+            )
+            surprised = [event for event in events if event.code == "encounter.surprise.rolled"]
+            if surprised and surprised[-1].surprised and session.mode is SessionMode.TACTICAL:
+                break
+        else:
+            pytest.fail("no seed in range had the monsters surprise the party")
+        event_codes = [event.code for event in events]
+        opened = event_codes.index("tactical.round.opened")
+        assert "tactical.round.ended" in event_codes[opened:]
+        assert "combat.initiative.rolled" not in event_codes[opened:]
+        turns = [event.combatant_id for event in events if event.code == "tactical.turn.started"]
+        assert set(turns) <= set(monster_ids(session))
+        assert session.battle.round == 1 and session.battle.grid.round is None
+
+    def test_a_field_is_refused_after_the_free_round(self):
+        session = tactical_session(PHASES)
+        session.battle.round = 1
+        refused_without_change(
+            session,
+            SetBattlefield(battlefield=ROOM, party_anchor=(2, 1), monster_anchor=(9, 1)),
+            "tactical.field.round_declared",
+        )
+
+    def test_monsters_the_party_surprised_lose_their_first_round(self):
+        session = tactical_session(PHASES, hold=True)
+        declare(session)
+        assert session.battle.grid.round.monsters_held
+        while session.battle.grid.round is not None:
+            result = session.execute(EndTacticalTurn())
+            assert "tactical.combatant.moved" not in codes(result)
+        declare(session)
+        assert not session.battle.grid.round.monsters_held
+
+
+# ---------------------------------------------------------------------- the explicit field
+
+
+class TestTheExplicitField:
+    def test_a_field_set_in_the_encounter_is_stored_for_the_battle(self):
+        session = tactical_session(engage=False, field=None)
+        small = Battlefield(width=6, height=2)
+        result = session.execute(SetBattlefield(battlefield=small, party_anchor=(0, 0), monster_anchor=(5, 1)))
+        assert codes(result) == ["tactical.field.stored"]
+        session.execute(EngageBattle())
+        grid = session.battle.grid
+        assert grid.battlefield == small and grid.field is None
+        assert grid.party_anchor == (0, 0) and grid.monster_anchor == (5, 1)
+
+    def test_a_field_set_before_the_first_round_replaces_the_field_and_places_everyone_again(self):
+        session = tactical_session(field=None)
+        result = session.execute(SetBattlefield(battlefield=ROOM, party_anchor=(1, 1), monster_anchor=(10, 2)))
+        assert codes(result)[0] == "tactical.field.supplied"
+        assert session.battle.grid.battlefield == ROOM and session.battle.grid.field is None
+        assert where(session, FIGHTER) == (1, 1)
+
+    def test_a_field_is_refused_once_a_round_is_declared(self):
+        session = tactical_session(hold=True)
+        declare(session)
+        refused_without_change(
+            session,
+            SetBattlefield(battlefield=ROOM, party_anchor=(1, 1), monster_anchor=(10, 2)),
+            "tactical.field.round_declared",
+        )
+
+    def test_a_field_is_refused_on_the_range_track(self):
+        session = GameSession_new(Ruleset(), 5)
+        instances = session.spawn("goblin", 1)
+        encounter_module.start_encounter(
+            session,
+            groups=[("goblin", instances)],
+            kind="spawned",
+            distance_feet=40,
+            monsters_roll_surprise=False,
+            party_aware=True,
+            pinned_stance=ReactionResult.HOSTILE,
+        )
+        refused_without_change(
+            session,
+            SetBattlefield(battlefield=ROOM, party_anchor=(1, 1), monster_anchor=(10, 2)),
+            "tactical.field.range_track",
+        )
+
+    def test_the_anchors_must_be_open_squares_apart(self):
+        session = tactical_session(engage=False, field=None)
+        blocked = Battlefield(width=6, height=2, blocked=((5, 1),))
+        rejection = refused_without_change(
+            session,
+            SetBattlefield(battlefield=blocked, party_anchor=(0, 0), monster_anchor=(5, 1)),
+            "tactical.field.bad_anchor",
+        )
+        assert rejection.params == {"anchor": "monsters"}
+        refused_without_change(
+            session,
+            SetBattlefield(battlefield=blocked, party_anchor=(0, 0), monster_anchor=(0, 0)),
+            "tactical.field.same_anchors",
+        )
+
+
+class TestEntering:
+    def test_members_with_no_square_wait_and_enter_when_one_frees_up(self):
+        corridor = Battlefield(width=3, height=1)
+        session = tactical_session(field=corridor, party_anchor=(0, 0), monster_anchor=(2, 0), count=1, hold=True)
+        grid = session.battle.grid
+        assert grid.waiting, "a one-square-wide field can't take the whole party"
+        waiting = list(grid.waiting)
+        assert session.view(Visibility.PLAYER).encounter.tactical.waiting == tuple(
+            member for member in waiting if member.startswith("character-")
+        )
+        placed = next(member for member in grid.positions if member.startswith("character"))
+        positions = dict(grid.positions)
+        positions.pop(placed)
+        grid.positions = positions
+        result = session.execute(DeclareTacticalRound())
+        assert "tactical.combatant.entered" in codes(result)
+        assert waiting[0] in session.battle.grid.positions
+
+
+# ---------------------------------------------------------------------- leaving by an exit
+
+
+def corridor_adventure() -> Adventure:
+    """A corridor 20 cells long running east and west, the party in its middle, lit by daylight."""
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 20)}
+    level = LevelSpec(number=1, width=20, height=1, entrance=(10, 0), edges=edges, light="daylight")
+    return Adventure(
+        name="Corridor",
+        town=TownSpec(name="Town", travel_turns={"crypt": 1}),
+        dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
+    )
+
+
+def corridor_session(template: str, ruleset=PHASES, seed=3):
+    from osrlib.crawl.session import GameSession
+
+    session = GameSession.new(build_party(), corridor_adventure(), seed=seed, ruleset=ruleset)
+    session.execute(EnterDungeon(dungeon_id="crypt"))
+    session.execute(TurnParty(facing=Direction.EAST))
+    instances = session.spawn(template, 1)
+    encounter_module.start_encounter(
+        session,
+        groups=[(template, instances)],
+        kind="spawned",
+        distance_feet=40,
+        monsters_roll_surprise=False,
+        party_aware=True,
+        pinned_stance=ReactionResult.HOSTILE,
+    )
+    session.execute(EngageBattle())
+    session.battle.monsters_hold_rounds = 1
+    assert session.mode is SessionMode.TACTICAL
+    return session
+
+
+def exit_cell(session, key: str) -> tuple[int, int]:
+    return next(found.cell for found in session.battle.grid.field.exits if key in found.square_edges)
+
+
+def run_west(session, exit_side: str = "west"):
+    """Walk every member on the field to the west end and out, in one round if their budgets allow."""
+    grid = session.battle.grid
+    results = []
+    for member in [member.id for member in session.party.members if member.id in grid.positions]:
+        x, y = where(session, member)
+        path = tuple((column, y) for column in range(x, -1, -1))
+        results.append(session.execute(MoveCombatant(character_id=member, path=path, exit=f"0,{y}:{exit_side}")))
+        if session.battle is None:
+            break
+    return results
+
+
+class TestLeaving:
+    def test_a_member_leaves_the_field_by_an_exit(self):
+        session = corridor_session("goblin")
+        declare(session)
+        put(session, fighter=(1, 0))
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((1, 0), (0, 0)), exit="0,0:west"))
+        assert result.accepted, result.rejections
+        assert codes(result)[:3] == ["tactical.combatant.moved", "tactical.combatant.left", "tactical.turn.ended"]
+        assert FIGHTER not in session.battle.grid.positions
+        assert session.view(Visibility.PLAYER).encounter.tactical.left == (FIGHTER,)
+
+    def test_an_exit_must_be_beside_the_last_square(self):
+        session = corridor_session("goblin")
+        declare(session)
+        put(session, fighter=(1, 0))
+        refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((1, 0),), exit="0,0:west"), "tactical.move.no_exit"
+        )
+
+    def test_when_every_able_member_has_left_the_party_flees_and_evades_slower_monsters(self):
+        session = corridor_session("goblin")
+        declare(session)
+        for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
+            put(session, **{member.replace("-", "_"): square})
+        cell = exit_cell(session, "0,0:west")
+        results = run_west(session)
+        assert "encounter.evasion.succeeded" in codes(results[-1])
+        assert session.mode is SessionMode.EXPLORING
+        # The party takes the cell inside the exit, then the evasion carries it on through the exit.
+        assert session.dungeon_state.location.position == (cell[0] - 1, 0)
+
+    def test_flight_from_faster_monsters_opens_a_pursuit_from_the_exit(self):
+        session = corridor_session("normal_wolf")
+        declare(session)
+        for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
+            put(session, **{member.replace("-", "_"): square})
+        cell = exit_cell(session, "0,0:west")
+        results = run_west(session)
+        assert session.mode is SessionMode.ENCOUNTER
+        assert session.battle is None
+        pursuit = session.encounter.pursuit
+        assert pursuit is not None
+        assert session.encounter.fled_through is Direction.WEST
+        assert session.dungeon_state.location.position == cell
+        assert "tactical.combatant.left" in codes(results[-1])
+
+
+# ---------------------------------------------------------------------- the view
+
+
+class TestTheView:
+    def test_the_view_shows_the_field_the_squares_and_whose_turn_it_is(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert (view.width, view.height, view.exits, view.seen) == (12, 4, ROOM.exits, None)
+        assert view.round_open
+        listed = {combatant.id: combatant for combatant in view.combatants}
+        assert listed[FIGHTER].square == (2, 0) and listed[FIGHTER].group_id is None
+        assert set(view.movement_left) == {FIGHTER, THIEF, CLERIC, MAGIC_USER}
+
+    def test_a_monster_no_member_can_see_is_withheld(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        grid = session.battle.grid
+        grid.battlefield = ROOM.model_copy(update={"walls": tuple(f"10,{y}:west" for y in range(4))})
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert not [combatant for combatant in view.combatants if combatant.group_id is not None]
+
+    def test_a_derived_field_shows_only_the_squares_of_cells_the_party_has_seen(self):
+        session = tactical_session(PHASES, field=None)
+        grid = session.battle.grid
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert view.seen is not None
+        memory = session.dungeon_state
+        cells = {tuple(cell) for source in (memory.explored, memory.seen) for cell in source.get("delve:1", ())}
+        shown = {member.square for member in view.combatants}
+        for square in view.seen:
+            assert grid.field.cell_of(square) in cells or square in shown
+        assert set(view.blocked) <= set(view.seen)
+
+
+# ---------------------------------------------------------------------- saves
+
+
+def saved(session) -> dict:
+    return json.loads(json.dumps(save_game(session)))
+
+
+class TestSaves:
+    def test_a_battle_saved_mid_round_loads_and_plays_on_identically(self):
+        session = tactical_session(COMBATANTS, hold=True)
+        park(session)
+        declare(session)
+        session.execute(MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1))))
+        restored = load_game(saved(session))
+        assert session_state(restored) == session_state(session)
+        for game in (session, restored):
+            game.execute(EndTacticalTurn(character_id=THIEF))
+            game.execute(EndTacticalTurn())
+        assert session_state(restored) == session_state(session)
+
+    @pytest.mark.parametrize(
+        ("edit", "message"),
+        [
+            (
+                lambda grid: grid["positions"].update({"monster-9999": {"square": [5, 1], "facing": "west"}}),
+                "no combatant",
+            ),
+            (lambda grid: grid["positions"][FIGHTER].update({"square": [40, 1]}), "off the field"),
+            (
+                lambda grid: grid["positions"][THIEF].update({"square": list(grid["positions"][FIGHTER]["square"])}),
+                "same square",
+            ),
+            (lambda grid: grid["round"]["order"].append("character-0099"), "round order"),
+            (lambda grid: grid["waiting"].append("monster-9999"), "waiting"),
+            (lambda grid: grid.update({"party_anchor": [99, 99]}), "anchor"),
+        ],
+        ids=["unknown-id", "off-field", "shared-square", "order-names-nobody", "unknown-waiting", "bad-anchor"],
+    )
+    def test_a_save_whose_grid_disagrees_is_refused(self, edit, message):
+        session = tactical_session(PHASES, hold=True)
+        declare(session)
+        document = saved(session)
+        edit(document["payload"]["battle"]["grid"])
+        with pytest.raises(ContentValidationError, match=message):
+            load_game(document)
+
+    def test_a_save_in_tactical_mode_without_a_grid_is_refused(self):
+        session = tactical_session(PHASES)
+        document = saved(session)
+        document["payload"]["battle"]["grid"] = None
+        with pytest.raises(ContentValidationError, match="no grid"):
+            load_game(document)
+
+    def test_a_save_in_battle_mode_with_a_grid_is_refused(self):
+        session = tactical_session(PHASES)
+        document = saved(session)
+        document["payload"]["mode"] = "battle"
+        with pytest.raises(ContentValidationError, match="has a grid"):
+            load_game(document)
+
+
+# ---------------------------------------------------------------------- a scripted battle
+
+
+def scripted_battle(seed: int = 11):
+    """Play a whole tactical battle by commands alone, from the spawn to the party's flight, and return the session.
+
+    The script reads the session to choose each command, so it adapts to the initiative the seed rolls, but every
+    choice lands in the command log as an ordinary command.
+    """
+    from osrlib.crawl.session import GameSession
+
+    session = GameSession.new(build_party(), corridor_adventure(), seed=seed, ruleset=PHASES)
+    session.execute(EnterDungeon(dungeon_id="crypt"))
+    session.execute(TurnParty(facing=Direction.EAST))
+    session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60))
+    if session.mode is SessionMode.ENCOUNTER:
+        session.execute(EngageBattle())
+    for _ in range(30):
+        if session.mode is not SessionMode.TACTICAL:
+            break
+        grid = session.battle.grid
+        if grid.round is None:
+            withdrawals = []
+            assert session.execute(DeclareTacticalRound(declarations=tuple(withdrawals))).accepted
+            continue
+        acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        moved = False
+        for member in acting:
+            x, y = where(session, member)
+            left = movement_left(session, member)
+            steps = min(x, left // 2)
+            if steps == 0 and x == 0:
+                result = session.execute(MoveCombatant(character_id=member, path=((x, y),), exit=f"0,{y}:west"))
+            else:
+                path = tuple((x - step, y) for step in range(steps + 1))
+                exit_key = f"0,{y}:west" if steps == x and left >= 2 * steps + 2 else None
+                result = session.execute(MoveCombatant(character_id=member, path=path, exit=exit_key))
+            if result.accepted:
+                moved = True
+                break
+        if not moved:
+            assert session.execute(EndTacticalTurn()).accepted
+    return session
+
+
+@pytest.fixture(scope="module")
+def played():
+    session = scripted_battle()
+    assert session.mode is not SessionMode.TACTICAL, "the scripted battle must end"
+    return session
+
+
+class TestAScriptedBattle:
+    def test_the_battle_ends_in_the_party_s_flight(self, played):
+        kinds = {entry.command_type for entry in played.command_log}
+        assert {"declare_tactical_round", "move_combatant"} <= kinds
+        assert played.battle is None and played.encounter is None
+        assert played.mode is SessionMode.EXPLORING
+
+    def test_a_replay_of_the_command_log_rebuilds_the_session(self, played):
+        replayed = replay_game(
+            11,
+            party_to_document(build_party().members),
+            corridor_adventure(),
+            PHASES,
+            played.command_log,
+        )
+        assert session_state(replayed) == session_state(played)
+
+    def test_a_save_at_every_command_boundary_plays_on_identically(self, played):
+        log = played.command_log
+        for index in range(len(log) + 1):
+            prefix = replay_game(
+                11, party_to_document(build_party().members), corridor_adventure(), PHASES, log[:index]
+            )
+            restored = load_game(saved(prefix))
+            assert session_state(restored) == session_state(prefix), index
+            for entry in log[index:]:
+                assert restored.execute(entry).accepted, (index, entry.command_type)
+            assert session_state(restored) == session_state(played), index
+
+
+# ---------------------------------------------------------------------- settling the order after any command
+
+
+class TestSettlingTheOrder:
+    def test_a_referee_kill_of_the_acting_member_hands_the_turn_on(self):
+        session = tactical_session(INDIVIDUAL, hold=True)
+        park(session)
+        declare(session)
+        (lead,) = acting(session)
+        result = session.execute(DamageMember(character_id=lead, amount=500))
+        assert result.accepted, result.rejections
+        assert acting(session) != (lead,)
+        refused_without_change(session, EndTacticalTurn(character_id=lead), "tactical.actor.cannot_act")
+        finish_round(session)
+        assert session.battle.grid.round is None
+
+    def test_a_referee_sleep_on_every_member_of_the_run_ends_the_round(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        for member in (FIGHTER, THIEF, CLERIC):
+            session.execute(SetMemberCondition(character_id=member, condition=Condition.ASLEEP))
+            assert session.battle.grid.round is not None
+            refused_without_change(session, EndTacticalTurn(character_id=member), "tactical.actor.cannot_act")
+        result = session.execute(SetMemberCondition(character_id=MAGIC_USER, condition=Condition.ASLEEP))
+        assert result.accepted
+        assert "tactical.round.ended" in codes(result)
+        assert session.battle.grid.round is None
+
+    def test_a_battle_with_every_member_helpless_plays_on_without_a_member_s_turn(self):
+        session = tactical_session(PHASES)
+        park(session)
+        for member in session.party.members:
+            afflict(member, Condition.ASLEEP)
+        result = session.execute(DeclareTacticalRound())
+        assert result.accepted, result.rejections
+        rolled = next(event for event in result.events if isinstance(event, TacticalInitiativeRolledEvent))
+        assert not {FIGHTER, THIEF, CLERIC, MAGIC_USER} & set(rolled.order)
+        assert "tactical.round.ended" in codes(result)
+        assert "tactical.combatant.moved" in codes(result)
+
+    def test_a_turn_command_with_nobody_able_to_act_is_refused(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        for member in session.party.members:
+            paralyse(member)
+        refused_without_change(session, EndTacticalTurn(), "tactical.turn.nobody_acting")
+        # The next accepted command settles the order.
+        result = session.execute(GrantItem(character_id=FIGHTER, item_id="torch"))
+        assert "tactical.round.ended" in codes(result)
+
+    def test_a_member_who_dies_before_their_turn_gets_none(self):
+        session = tactical_session(INDIVIDUAL, hold=True)
+        park(session)
+        declare(session)
+        members = [entry for entry in session.battle.grid.round.order if entry.startswith("character-")]
+        last = members[-1]
+        session.execute(DamageMember(character_id=last, amount=500))
+        events = finish_round(session)
+        assert last not in [event.combatant_id for event in events if event.code == "tactical.turn.started"]
+
+    def test_a_monster_whose_group_flees_before_its_turn_gets_none(self):
+        session = tactical_session(INDIVIDUAL)
+        park(session)
+        declare(session)
+        monsters = set(monster_ids(session))
+        group = session.encounter.groups[0]
+        group.fled = True
+        events = finish_round(session)
+        assert not monsters & {event.combatant_id for event in events if event.code == "tactical.turn.started"}
+
+
+# ---------------------------------------------------------------------- the actor's codes, delays, and the round
+
+
+class TestActorsAndDeclarations:
+    def test_the_actor_codes_tell_apart_who_the_command_named(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        declare(session)
+        refused_without_change(
+            session, MoveCombatant(character_id="monster-0001", path=((11, 3), (10, 2))), "tactical.actor.monster"
+        )
+        refused_without_change(session, EndTacticalTurn(character_id="nobody-0001"), "tactical.actor.unknown")
+
+    def test_a_member_who_left_or_waits_is_refused_with_their_own_code(self):
+        session = corridor_session("goblin")
+        declare(session)
+        put(session, fighter=(1, 0))
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((1, 0), (0, 0)), exit="0,0:west")).accepted
+        refused_without_change(session, EndTacticalTurn(character_id=FIGHTER), "tactical.actor.left_field")
+        corridor = Battlefield(width=3, height=1)
+        session = tactical_session(field=corridor, party_anchor=(0, 0), monster_anchor=(2, 0), count=1, hold=True)
+        declare(session)
+        # The thief takes the one free square as the round opens, so the cleric still waits.
+        assert CLERIC in session.battle.grid.waiting
+        refused_without_change(session, EndTacticalTurn(character_id=CLERIC), "tactical.actor.waiting")
+
+    def test_the_round_keeps_each_declaration_and_the_event_names_the_moves(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, fighter=(4, 1), monster_0001=(5, 1))
+        withdrawal = TacticalDeclaration(character_id=FIGHTER, move="fighting_withdrawal")
+        result = session.execute(
+            DeclareTacticalRound(declarations=(withdrawal, TacticalDeclaration(character_id=THIEF)))
+        )
+        assert result.accepted, result.rejections
+        assert session.battle.grid.round.declarations == {
+            FIGHTER: withdrawal,
+            THIEF: TacticalDeclaration(character_id=THIEF),
+        }
+        opened = next(event for event in result.events if isinstance(event, TacticalRoundEvent))
+        assert opened.moves == {FIGHTER: "fighting_withdrawal"}
+
+    @pytest.mark.parametrize("ruleset", SIDE_RULESETS, ids=["phases", "combatants"])
+    def test_a_delay_under_side_initiative_is_refused(self, ruleset):
+        session = tactical_session(ruleset, hold=True)
+        park(session)
+        declare(session)
+        refused_without_change(
+            session, EndTacticalTurn(character_id=FIGHTER, delay=True), "tactical.turn.delay_side_initiative"
+        )
+
+    def test_initiative_is_deterministic_and_ordered_by_the_rolls_through_ties(self):
+        tied = False
+        for seed in range(40):
+            orders = []
+            for _ in range(2):
+                session = tactical_session(INDIVIDUAL, seed=seed, hold=True)
+                result = session.execute(DeclareTacticalRound())
+                rolled = next(event for event in result.events if isinstance(event, TacticalInitiativeRolledEvent))
+                orders.append(rolled.order)
+            assert orders[0] == orders[1]
+            totals = {entry.key: entry.total for entry in rolled.entries}
+            ranked = [totals[key] for key in rolled.order if key in totals]
+            assert ranked == sorted(ranked, reverse=True)
+            tied = tied or len(set(ranked)) < len(ranked)
+        assert tied, "no seed in range rolled a tie"
+
+    def test_a_party_of_one_plays_a_round(self):
+        from osrlib.crawl.session import GameSession
+
+        session = GameSession.new(
+            build_party(STOCK_ROSTER[:1]), build_adventure(wandering_chance=0), seed=5, ruleset=PHASES
+        )
+        session.execute(EnterDungeon(dungeon_id="delve"))
+        lit(session)
+        instances = session.spawn("goblin", 1)
+        encounter_module.start_encounter(
+            session,
+            groups=[("goblin", instances)],
+            kind="spawned",
+            distance_feet=40,
+            monsters_roll_surprise=False,
+            party_aware=True,
+            pinned_stance=ReactionResult.HOSTILE,
+        )
+        session.execute(SetBattlefield(battlefield=ROOM, party_anchor=(2, 1), monster_anchor=(9, 1)))
+        session.execute(EngageBattle())
+        assert session.mode is SessionMode.TACTICAL
+        declare(session)
+        if acting(session):
+            assert session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 1), (3, 1)))).accepted
+        finish_round(session)
+        assert session.battle.grid.round is None and session.battle.round == 1
+
+
+# ---------------------------------------------------------------------- the budget and moving in melee
+
+
+class TestTheBudget:
+    def test_haste_doubles_the_budget(self):
+        session = tactical_session(PHASES, hold=True)
+        before = movement_left(session, FIGHTER)
+        haste = EffectDefinition(kind="haste", params={"attacks_multiplier": 2, "movement_multiplier": 2})
+        session.ledger.attach(
+            haste, FIGHTER, clock=session.clock, allocator=session.allocator, registry=session.registry()
+        )
+        assert movement_left(session, FIGHTER) == 2 * before
+
+    def test_encumbrance_sets_the_budget(self):
+        from osrlib.crawl import _party_members
+
+        session = tactical_session(PHASES, hold=True)
+        before = movement_left(session, FIGHTER)
+        assert session.execute(GrantCoins(character_id=FIGHTER, coins=Coins(gp=3000))).accepted
+        member = session.party.members[0]
+        rate = _party_members._member_movement_rate(session, member) // 3
+        assert movement_left(session, FIGHTER) == kernel.movement_points(rate) < before
+
+
+class TestDisengaging:
+    """A fighting withdrawal or a retreat is held to the enemies the member stood beside at their first move."""
+
+    def engaged(self, ruleset, move):
+        return TestInMelee().engaged(ruleset, move)
+
+    @pytest.mark.parametrize("move", ["fighting_withdrawal", "retreat"])
+    def test_a_member_who_breaks_off_cannot_come_straight_back(self, move):
+        session = self.engaged(PHASES, move)
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (3, 1)))).accepted
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((3, 1), (4, 1))), "tactical.move.nearer_enemy"
+        )
+        assert rejection.params == {"character": FIGHTER, "step": 1, "enemy": "monster-0001"}
+
+    @pytest.mark.parametrize("move", ["fighting_withdrawal", "retreat"])
+    def test_a_member_cannot_circle_the_enemy(self, move):
+        session = self.engaged(PHASES, move)
+        rejection = refused_without_change(
+            session,
+            MoveCombatant(character_id=FIGHTER, path=((4, 1), (4, 2), (5, 2))),
+            "tactical.move.nearer_enemy",
+        )
+        assert rejection.params["step"] == 2
+
+    @pytest.mark.parametrize("move", ["fighting_withdrawal", "retreat"])
+    def test_a_sidestep_that_stays_in_reach_has_no_clear_path(self, move):
+        session = self.engaged(PHASES, move)
+        rejection = refused_without_change(
+            session, MoveCombatant(character_id=FIGHTER, path=((4, 1), (4, 0))), "tactical.move.no_clear_path"
+        )
+        assert rejection.params == {"character": FIGHTER, "enemy": "monster-0001"}
+
+    def test_the_record_is_kept_for_the_round(self):
+        session = self.engaged(PHASES, "retreat")
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (3, 1)))).accepted
+        record = session.battle.grid.round.disengaging[FIGHTER]
+        assert record.square == (4, 1) and record.enemies == ("monster-0001",)
+
+    @pytest.mark.parametrize("condition", [Condition.ASLEEP, Condition.PARALYSED, None], ids=["asleep", "held", "fled"])
+    def test_a_sleeping_held_or_fled_enemy_puts_nobody_in_melee(self, condition):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, fighter=(4, 1), monster_0001=(5, 1))
+        if condition is None:
+            session.encounter.groups[0].fled = True
+        else:
+            afflict(session.combatant("monster-0001"), condition)
+        refused_without_change(
+            session,
+            DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER, move="retreat"),)),
+            "tactical.declaration.not_in_melee",
+        )
+        declare(session)
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (4, 2)))).accepted
+
+
+# ---------------------------------------------------------------------- creatures a side can't see
+
+
+class TestUnseen:
+    def test_an_unseen_enemy_beside_a_member_puts_it_in_no_melee(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, monster_0001=(3, 0))
+        afflict(session.combatant("monster-0001"), Condition.INVISIBLE)
+        refused_without_change(
+            session,
+            DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER, move="retreat"),)),
+            "tactical.declaration.not_in_melee",
+        )
+        declare(session)
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (1, 0))))
+        assert result.accepted, result.rejections
+
+    def test_a_path_into_an_unseen_creature_stops_on_the_square_before_it(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, monster_0001=(5, 0))
+        afflict(session.combatant("monster-0001"), Condition.INVISIBLE)
+        declare(session)
+        budget = movement_left(session, FIGHTER)
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0), (4, 0), (5, 0), (6, 0))))
+        assert result.accepted, result.rejections
+        assert codes(result)[:2] == ["tactical.combatant.moved", "tactical.combatant.blocked"]
+        moved, blocked = result.events[:2]
+        assert moved.path[-1] == (4, 0) and moved.cost == 4
+        assert blocked.square == (5, 0)
+        assert where(session, FIGHTER) == (4, 0)
+        assert movement_left(session, FIGHTER) == budget - 4
+
+    def test_a_blocked_path_backs_off_an_ally_and_crosses_no_exit(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, fighter=(3, 1), thief=(4, 3), cleric=(2, 1), monster_0001=(1, 1))
+        afflict(session.combatant("monster-0001"), Condition.INVISIBLE)
+        declare(session)
+        result = session.execute(
+            MoveCombatant(character_id=FIGHTER, path=((3, 1), (2, 1), (1, 1), (0, 1)), exit="0,1:west")
+        )
+        assert result.accepted, result.rejections
+        assert codes(result)[0] == "tactical.combatant.blocked"
+        assert where(session, FIGHTER) == (3, 1)
+        assert FIGHTER not in [left.id for left in session.battle.grid.left]
+
+    def test_a_monster_walking_into_a_member_it_cannot_see_stops_before_it(self):
+        open_row = Battlefield(width=12, height=4, blocked=tuple((x, y) for x in range(3, 12) for y in range(1, 4)))
+        session = tactical_session(PHASES, field=open_row, party_anchor=(0, 1), monster_anchor=(11, 0), count=1)
+        grid = session.battle.grid
+        positions = {
+            FIGHTER: CombatantSquare(square=(2, 0), facing=Facing.EAST),
+            THIEF: CombatantSquare(square=(6, 0), facing=Facing.EAST),
+            CLERIC: CombatantSquare(square=(0, 2), facing=Facing.EAST),
+            MAGIC_USER: CombatantSquare(square=(0, 3), facing=Facing.EAST),
+            "monster-0001": CombatantSquare(square=(9, 0), facing=Facing.WEST),
+        }
+        grid.positions = positions
+        grid.waiting = []
+        afflict(session.party.members[1], Condition.INVISIBLE)
+        events = list(session.execute(DeclareTacticalRound()).events)
+        events.extend(finish_round(session))
+        blocked = [event for event in events if event.code == "tactical.combatant.blocked"]
+        assert [(event.combatant_id, event.square) for event in blocked] == [("monster-0001", (6, 0))]
+        assert where(session, "monster-0001") == (7, 0)
+
+    def test_the_players_initiative_leaves_out_a_monster_they_cannot_see(self):
+        session = tactical_session(INDIVIDUAL, count=1, hold=True)
+        park(session)
+        afflict(session.combatant("monster-0001"), Condition.INVISIBLE)
+        result = session.execute(DeclareTacticalRound())
+        rolled = next(event for event in result.events if isinstance(event, TacticalInitiativeRolledEvent))
+        assert rolled.unseen == ("monster-0001",) and "monster-0001" in rolled.order
+        copy = player_copy(rolled)
+        assert "monster-0001" not in copy.order
+        assert "monster-0001" not in [entry.key for entry in copy.entries]
+        assert copy.unseen == ()
+
+    def test_a_sleeping_monster_does_not_roll(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        afflict(session.combatant("monster-0001"), Condition.ASLEEP)
+        declare(session)
+        assert "monster-0001" not in session.battle.grid.round.order
+
+    def test_the_players_copy_of_a_monster_s_move_keeps_the_squares_they_saw(self):
+        event = CombatantMovedEvent(
+            combatant_id="monster-0001", path=((0, 0), (1, 0), (2, 0)), player_path=((2, 0),), facing="east", cost=4
+        )
+        copy = player_copy(event)
+        assert copy.path == ((2, 0),) and copy.player_path is None
+
+    def test_a_monster_s_seen_path_is_part_of_its_path_on_a_derived_field(self):
+        session = tactical_session(PHASES, field=None)
+        events = list(session.execute(DeclareTacticalRound()).events)
+        events.extend(finish_round(session))
+        for event in events:
+            if isinstance(event, CombatantMovedEvent) and event.player_path is not None:
+                assert set(event.player_path) <= set(event.path)
+
+
+# ---------------------------------------------------------------------- what the players see of the field
+
+
+class TestTheFieldSize:
+    def test_a_derived_field_gives_the_players_no_size(self):
+        session = tactical_session(PHASES, field=None)
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert view.width is None and view.height is None
+        built = next(event for event in session.event_log if isinstance(event, BattlefieldSetEvent))
+        assert built.code == "tactical.field.derived" and built.width is not None
+        copy = player_copy(built)
+        assert copy.width is None and copy.height is None
+
+    def test_a_supplied_field_keeps_its_size(self):
+        session = tactical_session(PHASES)
+        view = session.view(Visibility.PLAYER).encounter.tactical
+        assert (view.width, view.height) == (12, 4)
+        supplied = [event for event in session.event_log if isinstance(event, BattlefieldSetEvent)][-1]
+        assert (player_copy(supplied).width, player_copy(supplied).height) == (12, 4)
+
+    def test_the_range_track_fields_are_empty_on_the_grid(self):
+        session = tactical_session(PHASES, hold=True)
+        view = session.view(Visibility.PLAYER).encounter
+        assert view.declarers == () and view.front_rank == () and view.ranks == ()
+        assert view.can_hide == () and view.can_back_stab == () and view.advance_feet == {}
+        for group in view.groups:
+            assert group.member_distance_feet == {} and group.front_rank == ()
+
+
+# ---------------------------------------------------------------------- map memory
+
+
+class TestMapMemory:
+    def explored(self, session) -> set:
+        return {tuple(cell) for cell in session.dungeon_state.explored.get("delve:1", ())}
+
+    def test_the_cells_members_stand_and_walk_on_join_map_memory(self):
+        session = tactical_session(PHASES, field=None, hold=True)
+        grid = session.battle.grid
+        for member in (FIGHTER, THIEF, CLERIC, MAGIC_USER):
+            if member in grid.positions:
+                assert grid.field.cell_of(grid.positions[member].square) in self.explored(session)
+        declare(session)
+        (mover, *_) = acting(session)
+        start = where(session, mover)
+        allies = frozenset(
+            where.square for combatant, where in grid.positions.items() if combatant.startswith("character-")
+        ) - {start}
+        enemies = frozenset(
+            where.square for combatant, where in grid.positions.items() if not combatant.startswith("character-")
+        )
+        budget = movement_left(session, mover)
+        costs = dict(kernel.reachable(grid.battlefield, start, blocking=enemies, pass_through=allies))
+        known = self.explored(session)
+        targets = sorted(
+            (cost, square)
+            for square, cost in costs.items()
+            if cost <= budget and square not in allies and grid.field.cell_of(square) not in known
+        )
+        for _, target in targets:
+            path = kernel.shortest_path(grid.battlefield, start, target, blocking=enemies, pass_through=allies)
+            result = session.execute(MoveCombatant(character_id=mover, path=tuple(path)))
+            if result.accepted:
+                walked = next(event for event in result.events if event.code == "tactical.combatant.moved").path
+                assert {grid.field.cell_of(square) for square in walked} <= self.explored(session)
+                assert not [code for code in codes(result) if code.startswith(("exploration.", "encounter."))]
+                return
+        pytest.fail("no unexplored square was in reach")
+
+
+# ---------------------------------------------------------------------- the pursuit after a flight
+
+
+class TestTheChase:
+    def test_each_group_s_gap_is_its_walk_to_the_exit_and_across_it(self):
+        session = corridor_session("normal_wolf")
+        declare(session)
+        for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
+            put(session, **{member.replace("-", "_"): square})
+        grid = session.battle.grid
+        wolf = where(session, monster_ids(session)[0])
+        # The magic-user leaves last, from (0, 1), so the party flees through that square's exit.
+        walk = dict(kernel.reachable(grid.battlefield, wolf))[(0, 1)]
+        expected = (walk + kernel.STRAIGHT_STEP_COST) * kernel.SQUARE_FEET // kernel.STRAIGHT_STEP_COST
+        run_west(session)
+        assert session.encounter.groups[0].distance_feet == expected
+        assert session.encounter.pursuit.gap_feet == expected
+
+    def test_a_chase_round_through_an_open_floor_exit_runs(self):
+        session = corridor_session("normal_wolf")
+        declare(session)
+        for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
+            put(session, **{member.replace("-", "_"): square})
+        run_west(session)
+        assert session.encounter.pursuit is not None and session.encounter.fled_through is Direction.WEST
+        result = session.execute(Wait())
+        assert result.accepted, result.rejections
+        assert "encounter.pursuit.round" in codes(result)
+        assert not [code for code in codes(result) if code.startswith("exploration.door")]
+
+
+class TestLoadingARound:
+    @pytest.mark.parametrize(
+        ("edit", "message"),
+        [
+            (lambda round_: round_.update({"acting": THIEF, "finished": [*round_["finished"], THIEF]}), "finished"),
+            (lambda round_: round_.update({"finished": list(round_["order"])}), "no combatant left"),
+            (lambda round_: round_.update({"movement_spent": {THIEF: -2}}), "spending -2"),
+            (
+                lambda round_: round_.update(
+                    {"acting": None, "order": [entry for entry in round_["order"] if entry.startswith("monster-")]}
+                ),
+                "no party member who can act",
+            ),
+        ],
+        ids=["acting-finished", "nobody-pending", "negative-movement", "waiting-on-nobody"],
+    )
+    def test_a_save_whose_round_cannot_go_on_is_refused(self, edit, message):
+        session = tactical_session(COMBATANTS, hold=True)
+        park(session)
+        declare(session)
+        session.execute(MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1))))
+        document = saved(session)
+        edit(document["payload"]["battle"]["grid"]["round"])
+        with pytest.raises(ContentValidationError, match=message):
+            load_game(document)

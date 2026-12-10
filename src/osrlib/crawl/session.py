@@ -1400,13 +1400,14 @@ class GameSession:
         another.
         """
         if self._handlers is None:
-            from osrlib.crawl import battle, encounter, exploration
+            from osrlib.crawl import _tactical_turns, battle, encounter, exploration
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
                 **exploration._HANDLERS,
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
+                **_tactical_turns._HANDLERS,
             }
         return self._handlers
 
@@ -1505,7 +1506,10 @@ class GameSession:
             raise ValueError(f"no handler for command type {command.command_type!r}")
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
-            self.battle is not None and self.encounter is not None and command.command_type != "resolve_battle_round"
+            self.battle is not None
+            and self.battle.grid is None
+            and self.encounter is not None
+            and command.command_type != "resolve_battle_round"
         )
         ranks_before = None
         if between_rounds:
@@ -1534,6 +1538,12 @@ class GameSession:
             events.extend(encounter_module._end_if_none_left(self))
         if ranks_before is not None:
             events.extend(self._between_rounds(events, ranks_before))
+        if self.battle is not None and self.battle.grid is not None:
+            # A referee command can take out the combatant whose turn it is, so the order moves on past whoever
+            # can't act, as it does inside the tactical commands.
+            from osrlib.crawl import _tactical_turns
+
+            events.extend(_tactical_turns._carry_on(self))
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())

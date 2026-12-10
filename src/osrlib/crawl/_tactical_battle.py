@@ -1,0 +1,695 @@
+"""The grid of a tactical battle: opening it, who stands where, who sees whom, entering, and leaving.
+
+The commands that play a tactical battle are in `_tactical_turns`. This module holds what they and the rest of the
+session read and change about the grid: the battlefield a battle opens on, the placement, the occupancy rules of a
+move, the party's sight of each monster, the entry of a combatant waiting off the field, and the party's flight
+through an exit. Nothing here draws a random number.
+"""
+
+import re
+from collections.abc import Iterable
+
+from osrlib.core import tactical as _kernel
+from osrlib.core.combat import cannot_move, incapacitated
+from osrlib.core.effects import Condition, has_condition
+from osrlib.core.events import Event, Visibility
+from osrlib.core.tactical import Battlefield, Facing, Square
+from osrlib.core.validation import Rejection
+from osrlib.crawl._group_fields import _group_fields
+from osrlib.crawl.commands import SessionMode
+from osrlib.crawl.dungeon import PartyLocation
+from osrlib.crawl.events import BattlefieldSetEvent, CombatantPlacedEvent, PartyMovedEvent
+from osrlib.crawl.tactical import (
+    CombatantSquare,
+    DerivedField,
+    SuppliedField,
+    TacticalBattle,
+    choose_anchors,
+    derive_field,
+    door_edges,
+    place_combatants,
+)
+
+_FAR = 10**9
+"""A distance no light or infravision reaches, for a combatant the other can't see or that isn't on the field."""
+
+_EDGE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
+
+
+def _fights_on_grid(session) -> bool:
+    """Whether a battle that opens now is fought on a grid: the ruleset asks for it and the party is in a dungeon."""
+    return session.ruleset.combat_mode == "tactical" and session.dungeon_state.location.kind == "dungeon"
+
+
+def _grid(session) -> TacticalBattle | None:
+    """The open battle's grid, or `None` when no battle is open or it's fought on the range track."""
+    return session.battle.grid if session.battle is not None else None
+
+
+# ---------------------------------------------------------------------- who is on the field
+
+
+def _members_by_id(session) -> dict:
+    return {member.id: member for member in session.party.members}
+
+
+def _group_of(session, combatant_id: str):
+    """The encounter group a monster belongs to, or `None` for a party member or a monster in no group."""
+    if session.encounter is None:
+        return None
+    for group in session.encounter.groups:
+        if combatant_id in group.monster_ids:
+            return group
+    return None
+
+
+def _creature(session, combatant_id: str):
+    """The party member or monster with this id, or `None`."""
+    member = _members_by_id(session).get(combatant_id)
+    return member if member is not None else session.combatant(combatant_id)
+
+
+def _is_member(session, combatant_id: str) -> bool:
+    return combatant_id in _members_by_id(session)
+
+
+def _present(session, grid: TacticalBattle) -> dict[str, Square]:
+    """The squares of the living combatants on the field, keyed by id, in the order of `positions`.
+
+    A dead combatant, a monster of a group that fled, and an id that is no member and no monster of the encounter
+    aren't present, so they stop nobody. A statue is present, because it still fills its square.
+    """
+    members = _members_by_id(session)
+    present: dict[str, Square] = {}
+    for combatant_id, where in grid.positions.items():
+        if combatant_id in members:
+            creature = members[combatant_id]
+        else:
+            group = _group_of(session, combatant_id)
+            if group is None or group.fled:
+                continue
+            creature = session.combatant(combatant_id)
+        if creature is None or has_condition(creature, Condition.DEAD):
+            continue
+        present[combatant_id] = where.square
+    return present
+
+
+def _sides(session, present: dict[str, Square], mover_id: str) -> tuple[dict[str, Square], dict[str, Square]]:
+    """The present allies of `mover_id`, itself left out, and its present enemies, each keyed by id."""
+    mine = _is_member(session, mover_id)
+    allies = {cid: sq for cid, sq in present.items() if cid != mover_id and _is_member(session, cid) == mine}
+    enemies = {cid: sq for cid, sq in present.items() if _is_member(session, cid) != mine}
+    return allies, enemies
+
+
+def _able(session, combatant_id: str) -> bool:
+    """Whether a combatant is in the fight: not dead, paralysed, turned to stone, or asleep."""
+    creature = _creature(session, combatant_id)
+    return creature is not None and not incapacitated(creature)
+
+
+def _neighbours(battlefield: Battlefield, square: Square) -> list[Square]:
+    """The squares next to `square` in melee reach, clockwise from north (see `adjacent`)."""
+    found = []
+    for facing in Facing:
+        dx, dy = facing.vector
+        other = (square[0] + dx, square[1] + dy)
+        if battlefield.in_bounds(other) and _kernel.adjacent(battlefield, square, other):
+            found.append(other)
+    return found
+
+
+def _side_sees(session, grid: TacticalBattle, viewer_id: str) -> frozenset[str]:
+    """The ids of the present enemies of `viewer_id` that its side can see.
+
+    The party sees a monster when a member sees it, by the test `_members_seeing` runs, which is the range track's
+    test for an unseen creature measured on the grid. The monsters see every member who isn't invisible.
+    """
+    present = _present(session, grid)
+    if _is_member(session, viewer_id):
+        return _seen_monsters(session, grid)
+    members = _members_by_id(session)
+    return frozenset(
+        member_id
+        for member_id in present
+        if member_id in members and not has_condition(members[member_id], Condition.INVISIBLE)
+    )
+
+
+def _visible_enemies(session, grid: TacticalBattle, mover_id: str, present: dict[str, Square]) -> dict[str, Square]:
+    """The present enemies of `mover_id` its side can see, keyed by id, in the order of `positions`."""
+    _, enemies = _sides(session, present, mover_id)
+    seen = _side_sees(session, grid, mover_id)
+    return {enemy: square for enemy, square in enemies.items() if enemy in seen}
+
+
+def _engaged_with(session, grid: TacticalBattle, combatant_id: str, present: dict[str, Square]) -> list[str]:
+    """The ids of the able enemies next to the combatant that its side can see, in the order of `positions`.
+
+    An enemy the combatant's side can't see doesn't put it in melee.
+    """
+    here = present.get(combatant_id)
+    if here is None:
+        return []
+    return [
+        enemy
+        for enemy, square in _visible_enemies(session, grid, combatant_id, present).items()
+        if _able(session, enemy) and _kernel.adjacent(grid.battlefield, here, square)
+    ]
+
+
+def _stopping_squares(
+    session, grid: TacticalBattle, enemies: dict[str, Square], leaving: Iterable[str] = ()
+) -> frozenset[Square]:
+    """The squares next to an able enemy, where a move ends, except next to the enemies in `leaving`.
+
+    A fighting withdrawal or a retreat breaks off from the enemies the mover stood next to, so squares next to those
+    enemies alone don't stop it.
+    """
+    skip = set(leaving)
+    squares: set[Square] = set()
+    for enemy, square in enemies.items():
+        if enemy in skip or not _able(session, enemy):
+            continue
+        squares.update(_neighbours(grid.battlefield, square))
+    return frozenset(squares)
+
+
+def _budget(session, combatant_id: str, declared: str | None) -> int:
+    """The movement points the combatant spends in a round.
+
+    The rate is its encounter rate, doubled by *haste* and halved for a fighting withdrawal, as the range track's
+    `_fall_back_feet` reads it.
+    """
+    from osrlib.crawl.battle import _encounter_rate, _haste_multiplier
+
+    creature = _creature(session, combatant_id)
+    if creature is None:
+        return 0
+    rate = _encounter_rate(creature, session)
+    if declared == "fighting_withdrawal":
+        rate //= 2
+    return _kernel.movement_points(rate * _haste_multiplier(session, combatant_id, "movement_multiplier"))
+
+
+def _declared_move(grid: TacticalBattle, member_id: str) -> str | None:
+    """The melee movement the member declared for the open round, or `None`."""
+    round_ = grid.round
+    declaration = round_.declarations.get(member_id) if round_ is not None else None
+    return declaration.move if declaration is not None else None
+
+
+def _movement_left(session, grid: TacticalBattle, member_id: str) -> int:
+    """The points a member has left this round, or their whole budget between rounds."""
+    round_ = grid.round
+    declared = _declared_move(grid, member_id)
+    spent = round_.movement_spent.get(member_id, 0) if round_ is not None else 0
+    return max(0, _budget(session, member_id, declared) - spent)
+
+
+# ---------------------------------------------------------------------- sight
+
+
+class _One:
+    """One monster standing in for its group, so the range track's light helpers measure to it alone."""
+
+    def __init__(self, monster_id: str) -> None:
+        self.monster_ids = (monster_id,)
+
+
+class _GridGeometry:
+    """The battle helpers' geometry on a grid: distances in feet between squares, along lines of sight.
+
+    It measures a member to a group as the nearest of the group's present monsters the member has line of sight
+    to, and two members by the squares they stand on. A combatant off the field, or out of sight, is too far for any
+    light or infravision. A member is in a group's front rank when they stand next to one of its monsters.
+    """
+
+    def __init__(self, session, grid: TacticalBattle) -> None:
+        self._grid = grid
+        self._present = _present(session, grid)
+
+    def _feet(self, a: str, b: str) -> int:
+        here, there = self._present.get(a), self._present.get(b)
+        if here is None or there is None or not _kernel.has_line_of_sight(self._grid.battlefield, here, there):
+            return _FAR
+        return _kernel.distance_feet(here, there)
+
+    def distance(self, member_id: str, group) -> int:
+        return min((self._feet(member_id, monster_id) for monster_id in group.monster_ids), default=_FAR)
+
+    def between(self, member_id: str, other_id: str) -> int:
+        return self._feet(member_id, other_id)
+
+    def in_front_rank(self, member_id: str, group) -> bool:
+        here = self._present.get(member_id)
+        return here is not None and any(
+            (there := self._present.get(monster_id)) is not None
+            and _kernel.adjacent(self._grid.battlefield, here, there)
+            for monster_id in group.monster_ids
+        )
+
+
+def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:
+    """The members on the field who see the monster, in marching order.
+
+    A member sees a monster on the field that isn't invisible when the member isn't blind, has line of sight to its
+    square, and either the party's light reaches the monster or the monster is within the member's infravision,
+    which a darkness effect can stop. That is the range track's sight test (see `battle._group_sight`), measured
+    along lines of sight on the grid.
+    """
+    from osrlib.crawl.battle import _group_lit, _infravision_feet
+
+    geometry = _GridGeometry(session, grid)
+    monster = session.combatant(monster_id)
+    if monster_id not in geometry._present or monster is None or has_condition(monster, Condition.INVISIBLE):
+        return ()
+    lit = _group_lit(session, _One(monster_id), geometry)
+    _, infravision_works = session.party_light()
+    seeing = []
+    for member in session.party.living_members():
+        if has_condition(member, Condition.BLIND):
+            continue
+        feet = geometry.between(member.id, monster_id)
+        if feet >= _FAR:
+            continue
+        if lit or (infravision_works and 0 < feet <= _infravision_feet(session, member)):
+            seeing.append(member.id)
+    return tuple(seeing)
+
+
+def _seen_monsters(session, grid: TacticalBattle) -> frozenset[str]:
+    """The ids of the monsters on the field that some member sees."""
+    members = _members_by_id(session)
+    return frozenset(
+        combatant_id
+        for combatant_id in _present(session, grid)
+        if combatant_id not in members and _members_seeing(session, grid, combatant_id)
+    )
+
+
+def _unseen_creatures(session, grid: TacticalBattle) -> frozenset[str]:
+    """The ids of the encounter's creatures the party can't see: every one that isn't on the field and seen."""
+    seen = _seen_monsters(session, grid)
+    return frozenset(
+        monster_id for group in session.encounter.groups for monster_id in group.monster_ids if monster_id not in seen
+    )
+
+
+def _group_sight(session, grid: TacticalBattle, group) -> tuple[bool, tuple[str, ...]]:
+    """Whether the party's light reaches one of the group's monsters, and the members who see one of them."""
+    from osrlib.crawl.battle import _group_lit
+
+    lit = _group_lit(session, group, _GridGeometry(session, grid))
+    seeing: set[str] = set()
+    for monster_id in group.monster_ids:
+        seeing.update(_members_seeing(session, grid, monster_id))
+    return lit, tuple(member.id for member in session.party.living_members() if member.id in seeing)
+
+
+def _visibility(session, grid: TacticalBattle, combatant_id: str, *, seen_before: bool = False) -> Visibility:
+    """Player visibility for an event about a member, or about a monster the party sees now or saw before."""
+    if _is_member(session, combatant_id) or seen_before or _members_seeing(session, grid, combatant_id):
+        return Visibility.PLAYER
+    return Visibility.REFEREE
+
+
+def _naming(session, combatant_id: str) -> dict:
+    """The `group_id` and `label` fields of an event about a combatant: empty for a member."""
+    group = _group_of(session, combatant_id)
+    if group is None:
+        return {"group_id": None, "label": ""}
+    return {"group_id": group.id, "label": _group_fields(session, group)["label"]}
+
+
+def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
+    """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
+
+    They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
+    and the squares of the members and of the monsters a member sees.
+    """
+    field = grid.field
+    if field is None:
+        return None
+    location = session.dungeon_state.location
+    key = f"{location.dungeon_id}:{location.level_number}"
+    memory = session.dungeon_state
+    cells = {tuple(cell) for source in (memory.explored, memory.seen) for cell in source.get(key, ())}
+    squares: set[Square] = set()
+    for cell in sorted(cells):
+        try:
+            squares.update(field.squares_of(cell))
+        except ValueError:
+            continue
+    shown = set(_members_by_id(session)) | set(_seen_monsters(session, grid))
+    squares.update(where.square for combatant_id, where in grid.positions.items() if combatant_id in shown)
+    return frozenset(squares)
+
+
+def _remember(session, grid: TacticalBattle, squares: Iterable[Square]) -> None:
+    """Add the cells under squares a member stands on to the party's map memory, on a derived battlefield.
+
+    The cells join the cells the party has walked into. Nothing else a step into a cell does happens: no trap, no
+    area entry, and no keyed encounter.
+    """
+    field = grid.field
+    location = session.dungeon_state.location
+    if field is None or location.kind != "dungeon":
+        return
+    for square in squares:
+        if grid.battlefield.in_bounds(square):
+            cell = field.cell_of(square)
+            session.dungeon_state.mark_explored(location.dungeon_id, location.level_number, cell)
+
+
+def _remember_members(session, grid: TacticalBattle) -> None:
+    """Add the cells under every member on the field to the party's map memory."""
+    members = _members_by_id(session)
+    _remember(session, grid, [where.square for member_id, where in grid.positions.items() if member_id in members])
+
+
+# ---------------------------------------------------------------------- opening the field
+
+
+def _area_cells(session, level) -> tuple | None:
+    """The cells of the keyed area the encounter belongs to, or `None` for an encounter of no area on this level."""
+    state = session.encounter
+    if state is None or state.area_ref is None:
+        return None
+    location = session.dungeon_state.location
+    prefix = f"{location.dungeon_id}:{location.level_number}:"
+    if not state.area_ref.startswith(prefix):
+        return None
+    area_id = state.area_ref[len(prefix) :]
+    area = next((candidate for candidate in level.areas if candidate.id == area_id), None)
+    return tuple(area.cells) if area is not None else None
+
+
+def _encounter_distance(session) -> int:
+    """The distance the field has to reach: the nearest group's distance from the party, in feet."""
+    return min((group.distance_feet for group in session.encounter.groups if not group.fled), default=0)
+
+
+def _derive(session) -> tuple[DerivedField, Square, Square, frozenset[Square] | None]:
+    """Build the field from the dungeon map around the party, its anchors, and the squares the monsters may take."""
+    location = session.dungeon_state.location
+    level = session.adventure.dungeon(location.dungeon_id).level(location.level_number)
+    opened, found = door_edges(session.dungeon_state, location.dungeon_id, level)
+    distance = _encounter_distance(session)
+    field = derive_field(
+        level,
+        location.dungeon_id,
+        location.position,
+        distance_feet=distance,
+        open_doors=opened,
+        known_secret_doors=found,
+    )
+    cells = _area_cells(session, level)
+    party_anchor, monster_anchor = choose_anchors(
+        field, location.position, location.facing, distance_feet=distance, area_cells=cells
+    )
+    squares: frozenset[Square] | None = None
+    if cells is not None:
+        inside: set[Square] = set()
+        for cell in cells:
+            try:
+                inside.update(field.squares_of(cell))
+            except ValueError:
+                continue
+        squares = frozenset(inside)
+    return field, party_anchor, monster_anchor, squares
+
+
+def _place(
+    session, battlefield: Battlefield, party_anchor: Square, monster_anchor: Square, monster_squares
+) -> tuple[dict[str, CombatantSquare], list[str]]:
+    """Place the living members in marching order and the monsters of the groups that haven't fled."""
+    members = [member.id for member in session.party.living_members()]
+    groups = [
+        (group.id, [monster_id for monster_id in group.monster_ids if _alive(session, monster_id)])
+        for group in session.encounter.groups
+        if not group.fled
+    ]
+    placement = place_combatants(
+        battlefield,
+        party_anchor,
+        monster_anchor,
+        members,
+        groups,
+        columns=session.party.columns,
+        monster_squares=monster_squares,
+    )
+    positions = {placed.id: CombatantSquare(square=placed.square, facing=placed.facing) for placed in placement.placed}
+    return positions, list(placement.unplaced)
+
+
+def _alive(session, combatant_id: str) -> bool:
+    creature = _creature(session, combatant_id)
+    return creature is not None and not has_condition(creature, Condition.DEAD)
+
+
+def _placed_events(session, grid: TacticalBattle, code: str = "tactical.combatant.placed") -> list[Event]:
+    return [
+        CombatantPlacedEvent(
+            code=code,
+            combatant_id=combatant_id,
+            square=where.square,
+            facing=where.facing.value,
+            visibility=_visibility(session, grid, combatant_id),
+            **_naming(session, combatant_id),
+        )
+        for combatant_id, where in grid.positions.items()
+    ]
+
+
+def _open_field(session) -> list[Event]:
+    """Build the grid of a battle that opens now, place everyone on it, and return the events.
+
+    The field is the one a referee supplied for the encounter, or else one derived from the dungeon map. The call
+    takes no draw.
+    """
+    supplied = session.encounter.supplied_field
+    if supplied is not None:
+        battlefield, field = supplied.battlefield, None
+        party_anchor, monster_anchor, monster_squares = supplied.party_anchor, supplied.monster_anchor, None
+        code = "tactical.field.supplied"
+    else:
+        field, party_anchor, monster_anchor, monster_squares = _derive(session)
+        battlefield = field.battlefield
+        code = "tactical.field.derived"
+    positions, waiting = _place(session, battlefield, party_anchor, monster_anchor, monster_squares)
+    grid = TacticalBattle(
+        battlefield=battlefield,
+        field=field,
+        party_anchor=party_anchor,
+        monster_anchor=monster_anchor,
+        positions=positions,
+        waiting=waiting,
+    )
+    session.battle.grid = grid
+    _remember_members(session, grid)
+    return [
+        BattlefieldSetEvent(code=code, width=battlefield.width, height=battlefield.height),
+        *_placed_events(session, grid),
+    ]
+
+
+def _supplied_field_rejections(session, battlefield: Battlefield, party_anchor, monster_anchor) -> list[Rejection]:
+    """The refusals of a `SetBattlefield` whose anchors the battlefield can't take."""
+    blocked = set(battlefield.blocked)
+    rejections = []
+    for name, anchor in (("party", party_anchor), ("monsters", monster_anchor)):
+        if not battlefield.in_bounds(anchor) or anchor in blocked:
+            rejections.append(Rejection(code="tactical.field.bad_anchor", params={"anchor": name}))
+    if not rejections and party_anchor == monster_anchor:
+        rejections.append(Rejection(code="tactical.field.same_anchors"))
+    return rejections
+
+
+def _handle_set_battlefield(session, command) -> tuple[list[Rejection], list[Event]]:
+    if session.encounter is None:
+        return [Rejection(code="encounter.none_active")], []
+    tactical = session.mode is SessionMode.TACTICAL
+    grid = _grid(session)
+    if not tactical and session.ruleset.combat_mode != "tactical":
+        return [Rejection(code="tactical.field.range_track")], []
+    if tactical and (grid is None or grid.round is not None or session.battle.round > 0):
+        return [Rejection(code="tactical.field.round_declared")], []
+    party_anchor, monster_anchor = tuple(command.party_anchor), tuple(command.monster_anchor)
+    rejections = _supplied_field_rejections(session, command.battlefield, party_anchor, monster_anchor)
+    if rejections:
+        return rejections, []
+    supplied = SuppliedField(battlefield=command.battlefield, party_anchor=party_anchor, monster_anchor=monster_anchor)
+    session.encounter.supplied_field = supplied
+    battlefield = supplied.battlefield
+    if not tactical:
+        return [], [
+            BattlefieldSetEvent(code="tactical.field.stored", width=battlefield.width, height=battlefield.height)
+        ]
+    positions, waiting = _place(session, battlefield, supplied.party_anchor, supplied.monster_anchor, None)
+    grid = TacticalBattle(
+        battlefield=battlefield,
+        party_anchor=supplied.party_anchor,
+        monster_anchor=supplied.monster_anchor,
+        positions=positions,
+        waiting=waiting,
+    )
+    session.battle.grid = grid
+    return [], [
+        BattlefieldSetEvent(code="tactical.field.supplied", width=battlefield.width, height=battlefield.height),
+        *_placed_events(session, grid),
+    ]
+
+
+# ---------------------------------------------------------------------- entering the field
+
+
+def _entry_squares(battlefield: Battlefield, anchor: Square, toward: Square) -> list[Square]:
+    """The anchor, then the squares one step from it, clockwise from the direction of `toward`."""
+    squares = [anchor]
+    start = list(Facing).index(_kernel.facing_toward(anchor, toward)) if anchor != toward else 0
+    facings = list(Facing)
+    for index in range(8):
+        facing = facings[(start + index) % 8]
+        if _kernel.check_step(battlefield, anchor, facing) is None:
+            dx, dy = facing.vector
+            squares.append((anchor[0] + dx, anchor[1] + dy))
+    return squares
+
+
+def _enter_waiting(session, grid: TacticalBattle) -> list[Event]:
+    """Bring each waiting combatant that can come on onto the field, in order, and return the events.
+
+    A combatant that died or whose group fled while it waited leaves the queue. The rest each take the first free
+    square of `_entry_squares` from their side's anchor, facing the other side's anchor, or wait on.
+    """
+    events: list[Event] = []
+    still: list[str] = []
+    for combatant_id in grid.waiting:
+        member = _is_member(session, combatant_id)
+        group = None if member else _group_of(session, combatant_id)
+        if not _alive(session, combatant_id) or (not member and (group is None or group.fled)):
+            continue
+        anchor, other = (grid.party_anchor, grid.monster_anchor) if member else (grid.monster_anchor, grid.party_anchor)
+        taken = set(_present(session, grid).values())
+        square = next((sq for sq in _entry_squares(grid.battlefield, anchor, other) if sq not in taken), None)
+        if square is None:
+            still.append(combatant_id)
+            continue
+        facing = _kernel.facing_toward(square, other) if square != other else Facing.NORTH
+        positions = dict(grid.positions)
+        positions[combatant_id] = CombatantSquare(square=square, facing=facing)
+        grid.positions = positions
+        if member:
+            _remember(session, grid, [square])
+        events.append(
+            CombatantPlacedEvent(
+                code="tactical.combatant.entered",
+                combatant_id=combatant_id,
+                square=square,
+                facing=facing.value,
+                visibility=_visibility(session, grid, combatant_id),
+                **_naming(session, combatant_id),
+            )
+        )
+    grid.waiting = still
+    return events
+
+
+def _note_arrivals(session, group) -> None:
+    """Queue a group that joins an open tactical battle, such as from a spawn, to enter at the next round."""
+    grid = _grid(session)
+    if grid is None:
+        return
+    grid.waiting = [
+        *grid.waiting,
+        *(monster_id for monster_id in group.monster_ids if monster_id not in grid.positions),
+    ]
+
+
+# ---------------------------------------------------------------------- leaving the field
+
+
+def _exit_squares(battlefield: Battlefield, key: str) -> list[Square]:
+    """The squares of the field beside an exit, a combatant stands on to cross it."""
+    match = _EDGE.fullmatch(key)
+    if match is None:
+        return []
+    x, y = int(match[1]), int(match[2])
+    beside = [(x, y), (x, y - 1) if match[3] == "north" else (x - 1, y)]
+    blocked = set(battlefield.blocked)
+    return [square for square in beside if battlefield.in_bounds(square) and square not in blocked]
+
+
+def _flight_gap(session, grid: TacticalBattle, group, exit_key: str) -> int:
+    """How far the group is from the exit, in feet: its nearest present monster's walk to the exit, and across it.
+
+    The walk ignores everyone on the field. A group with no monster on the field measures from the monsters' anchor,
+    and a group that can't walk to the exit at all measures in a straight line.
+    """
+    present = _present(session, grid)
+    starts = [present[monster_id] for monster_id in group.monster_ids if monster_id in present] or [grid.monster_anchor]
+    targets = _exit_squares(grid.battlefield, exit_key)
+    best = None
+    for start in starts:
+        costs = dict(_kernel.reachable(grid.battlefield, start))
+        for target in targets:
+            cost = costs.get(target)
+            if cost is None:
+                cost = _kernel.distance_points(start, target)
+            if best is None or cost < best:
+                best = cost
+    points = (best if best is not None else 0) + _kernel.STRAIGHT_STEP_COST
+    return points * _kernel.SQUARE_FEET // _kernel.STRAIGHT_STEP_COST
+
+
+def _party_fled(session, grid: TacticalBattle) -> bool:
+    """Whether the party has fled: a member has left, and no member who can still move stands on the field."""
+    members = _members_by_id(session)
+    if not any(left.id in members for left in grid.left):
+        return False
+    present = _present(session, grid)
+    return not any(combatant_id in members and not cannot_move(members[combatant_id]) for combatant_id in present)
+
+
+def _flee(session, grid: TacticalBattle) -> list[Event]:
+    """Start the party's flight through the exit the last member to leave crossed, and return the events.
+
+    On a derived field the party goes to the cell inside the exit, facing out, and flees in the exit's direction.
+    The member who left from there walked into that cell, so it's already in the party's map memory, and the party's
+    arrival on it runs nothing else, as the start of an `Evade` runs nothing for the party's cell. The cell beyond the
+    exit gets the whole arrival of a step when the flight ends, from `encounter._leave_through_door`.
+    A supplied field has no cells, so the party stays where it is and flees in no direction. Every group's gap is
+    its walk to that exit (see `_flight_gap`). The members still on the field, who can't move, are carried, as an
+    `Evade` carries them, and nothing is dropped.
+    """
+    from osrlib.crawl import encounter as encounter_module
+
+    members = _members_by_id(session)
+    exit_key = next(left.exit for left in reversed(grid.left) if left.id in members)
+    distances = {
+        group.id: _flight_gap(session, grid, group, exit_key) for group in session.encounter.groups if not group.fled
+    }
+    events: list[Event] = []
+    direction = None
+    if grid.field is not None:
+        record = next((found for found in grid.field.exits if exit_key in found.square_edges), None)
+        if record is not None:
+            direction = record.direction
+            location = session.dungeon_state.location
+            if location.position != record.cell or location.facing != direction:
+                session.dungeon_state.location = PartyLocation(
+                    kind="dungeon",
+                    dungeon_id=location.dungeon_id,
+                    level_number=location.level_number,
+                    position=record.cell,
+                    facing=direction,
+                )
+                events.append(
+                    PartyMovedEvent(
+                        code="exploration.party.moved", x=record.cell[0], y=record.cell[1], facing=direction.value
+                    )
+                )
+    events.extend(encounter_module._start_flight(session, distances, fled_through=direction))
+    return events

@@ -179,6 +179,7 @@ from osrlib.crawl.events import (
     SurpriseRolledEvent,
 )
 from osrlib.crawl.party import _anyone_standing
+from osrlib.crawl.tactical import SuppliedField
 
 __all__ = [
     "EncounterGroup",
@@ -457,6 +458,13 @@ class EncounterState(_Model):
     beyond the door instead of back to `entered_from`. It goes back to None when the pursuers catch the party
     or the party turns to fight with [`EngageBattle`][osrlib.crawl.commands.EngageBattle], because the party
     then stands where the flight began. An encounter saved before the field existed loads with it None."""
+    supplied_field: SuppliedField | None = None
+    """The battlefield a referee supplied for the encounter's tactical battles with
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], or None.
+
+    While it's set, a tactical battle the encounter opens is fought on it instead of on a battlefield built from the
+    dungeon map, and a battle that opens again after a pursuit catches the party is fought on it too. It ends with the
+    encounter. An encounter saved before tactical battles existed loads with it None."""
 
 
 def _monsters(session, state: EncounterState | None = None) -> list:
@@ -1008,6 +1016,9 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
 
         battle_module._note_side_triggers(session, group)
         events.extend(battle_module._flee_if_unwilling(session, group))
+        from osrlib.crawl import _tactical_battle
+
+        _tactical_battle._note_arrivals(session, group)
     return events
 
 
@@ -1934,11 +1945,16 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
       player `DoorEvent` at `exploration.door.opened`, because the player view shows the door open from then on. An
       open door does nothing.
 
-    No player event names a pursuer or says why the door held or gave way. The call draws nothing.
+    No player event names a pursuer or says why the door held or gave way. The call draws nothing. When the side the
+    party fled through has no door, as when it left a tactical battle across open floor, the outcome is `"open"`
+    with no event.
     """
     from osrlib.crawl import _doors
+    from osrlib.crawl.dungeon import EdgeKind
     from osrlib.crawl.events import DoorEvent
 
+    if _party_location._level(session).edge(_party_location._position(session), direction).kind is not EdgeKind.DOOR:
+        return "open", []
     door = _doors._door_state(session, _party_location._position(session), direction)
     if door.open:
         return "open", []
@@ -2346,7 +2362,7 @@ def end_encounter(session, outcome: str) -> list[Event]:
         _record_keyed_survivors(session, state, standing, all_defeated)
     session.encounter = None
     session.odometer_thirds = 0
-    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE):
+    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL):
         session.mode = SessionMode.EXPLORING
     if outcome in _GOT_AWAY and state.fled_through is not None:
         events.extend(_leave_through_door(session, state.fled_through))

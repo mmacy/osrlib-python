@@ -21,7 +21,7 @@ into a command. It returns `None` for a `command_type` it doesn't recognize.
 
 Which commands the session accepts depends on where the party is. A
 [`SessionMode`][osrlib.crawl.commands.SessionMode] is one of these states: `town`, `exploring`,
-`encounter`, and `battle` while play goes on, and `game_over` or `victory` once the session
+`encounter`, `battle`, and `tactical` while play goes on, and `game_over` or `victory` once the session
 has ended. Each command class lists the modes it's legal in as its `allowed_modes` class
 attribute. The session refuses a command sent in any other mode with
 `session.command.wrong_mode`, before it runs any other check.
@@ -42,14 +42,16 @@ Most referee commands are legal in every mode. These are the exceptions:
   `game_over`. It can't move the party out of an open encounter, and in `victory` it would
   restart play.
 - [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] is legal only in `exploring`,
-  `encounter`, and `battle`, because an encounter needs the party on a dungeon cell.
+  `encounter`, `battle`, and `tactical`, because an encounter needs the party on a dungeon cell.
   [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty] is legal only in `exploring`, because
   it opens a new encounter. Neither is legal once the session has ended, because it would
   restart play.
-- [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is legal only in `encounter` and
-  `battle`, because it closes the open encounter.
-- [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] is legal only in `encounter` and
-  `battle`, because it rules on a group of the open encounter.
+- [`EndEncounter`][osrlib.crawl.commands.EndEncounter] is legal only in `encounter`,
+  `battle`, and `tactical`, because it closes the open encounter.
+- [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale] is legal only in `encounter`,
+  `battle`, and `tactical`, because it rules on a group of the open encounter.
+- [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] is legal only in `encounter` and
+  `tactical`, because it gives the open encounter's fight its map.
 - [`AddMember`][osrlib.crawl.commands.AddMember] and
   [`RemoveMember`][osrlib.crawl.commands.RemoveMember] are legal only in `town` and `exploring`.
 
@@ -103,6 +105,11 @@ The commands, grouped by what the party is doing:
   with one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] per member. It's
   the only play command in `battle`. Most referee commands, including
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter], work in `battle` too.
+- Fighting on a grid (`tactical`): [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
+  [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
+  [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn], when the ruleset's
+  [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. The referee command
+  [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] supplies the map.
 - Referee commands: [`GrantItem`][osrlib.crawl.commands.GrantItem],
   [`GrantCoins`][osrlib.crawl.commands.GrantCoins],
   [`GrantValuable`][osrlib.crawl.commands.GrantValuable],
@@ -128,6 +135,7 @@ The commands, grouped by what the party is doing:
   [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty],
   [`EndEncounter`][osrlib.crawl.commands.EndEncounter],
   [`SetGroupMorale`][osrlib.crawl.commands.SetGroupMorale],
+  [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield],
   [`RecordNote`][osrlib.crawl.commands.RecordNote],
   [`AddJournalEntry`][osrlib.crawl.commands.AddJournalEntry],
   [`MarkTriggerFired`][osrlib.crawl.commands.MarkTriggerFired], and the quest commands
@@ -216,6 +224,7 @@ from osrlib.core.items import Coins
 from osrlib.core.monsters import Element
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult, _spawn_count_dice
+from osrlib.core.tactical import Battlefield
 from osrlib.core.validation import Rejection
 from osrlib.crawl.dungeon import Direction, PartyLocation
 from osrlib.errors import ContentValidationError
@@ -241,8 +250,10 @@ __all__ = [
     "CompleteQuest",
     "ConsequenceCommand",
     "DamageMember",
+    "DeclareTacticalRound",
     "DropItems",
     "EndEncounter",
+    "EndTacticalTurn",
     "EngageBattle",
     "EnterDungeon",
     "EquipItem",
@@ -263,6 +274,7 @@ __all__ = [
     "LightSource",
     "ListenAtDoor",
     "MarkTriggerFired",
+    "MoveCombatant",
     "MoveParty",
     "OpenDoor",
     "Parley",
@@ -284,6 +296,7 @@ __all__ = [
     "RollDice",
     "Search",
     "SessionMode",
+    "SetBattlefield",
     "SetCarryingTreasure",
     "SetDoorState",
     "SellTreasure",
@@ -295,6 +308,7 @@ __all__ = [
     "SetTrapState",
     "SpawnMonsters",
     "SpawnNpcParty",
+    "TacticalDeclaration",
     "TakeItems",
     "TakeTreasure",
     "TravelToTown",
@@ -320,8 +334,8 @@ class SessionMode(_StrEnum):
     `session.command.wrong_mode`.
 
     The values are lowercase strings, and saves contain them, so a value never changes
-    within one `schema_version`. `town`, `exploring`, `encounter`, and `battle` are the modes of
-    a game in progress.
+    within one `schema_version`. `town`, `exploring`, `encounter`, `battle`, and `tactical` are the
+    modes of a game in progress.
 
     A play command is an action the players choose, like
     [`MoveParty`][osrlib.crawl.commands.MoveParty]. A referee command is an action game logic
@@ -377,6 +391,17 @@ class SessionMode(_StrEnum):
     session refuses play commands and never leaves this mode, so show the game's final
     screen. [`CompleteQuest`][osrlib.crawl.commands.CompleteQuest] is the only command
     that enters it."""
+
+    TACTICAL = "tactical"
+    """A fight is underway on a grid of 5-foot squares, because the ruleset's
+    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and the party is in a dungeon.
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens each round, and
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, one combatant's turn at a time. The session
+    refuses [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] here, and refuses the tactical commands
+    in `battle`. `session.battle` is set as in `battle`, and its
+    [`grid`][osrlib.crawl.battle.BattleState.grid] holds the squares. The session leaves this mode when the battle
+    ends, as it leaves `battle`."""
 
     @property
     def terminal(self) -> bool:
@@ -2554,7 +2579,7 @@ class IdentifyItem(Command):
     curse already revealed, emits no event, and the command still succeeds.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4600,6 +4625,391 @@ class ResolveBattleRound(Command):
     where anyone moves either, because each member's move is their own."""
 
 
+_TacticalSquare = tuple[StrictInt, StrictInt]
+
+
+class TacticalDeclaration(_Model):
+    """What one party member declares before initiative in a round of a tactical battle.
+
+    The SRD's Combat page says "Players must inform the referee if they intend to cast a spell or move when in melee.
+    Other actions need not be declared." Send one of these in
+    [`DeclareTacticalRound.declarations`][osrlib.crawl.commands.DeclareTacticalRound.declarations] for each member
+    who declares something, and none for a member who declares nothing. A member who declares nothing can still move
+    and act on their turn, except that a member next to an able enemy can't move at all without a declared `move`.
+
+    The model is frozen. Each field is optional, so a declaration states only what the member declares.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalDeclaration
+
+        backing_off = TacticalDeclaration(character_id="character-0001", move="fighting_withdrawal")
+        print(backing_off.move)
+        # fighting_withdrawal
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    character_id: str = Field(min_length=1)
+    """The id of the party member who declares, a living member on the battlefield."""
+    move: Literal["fighting_withdrawal", "retreat"] | None = None
+    """How the member moves away from melee this round, or `None` for no such move.
+
+    The SRD's Combat page says "When in melee with a foe, only the following forms of movement are possible", and
+    names these two. The member has to stand next to an able enemy when the round is declared:
+
+    - `"fighting_withdrawal"`: "The combatant moves backwards at up to half their encounter movement rate." On the
+      grid the member's budget is half its encounter rate.
+    - `"retreat"`: "The combatant turns and flees from melee, moving up to their full encounter movement rate." The
+      member moves at its full rate.
+
+    Both are held to the enemies the member stood next to at their first move of the round, as
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] says. A member who declares neither and stands next to an
+    able enemy can't move this round."""
+
+
+class DeclareTacticalRound(Command):
+    """Open a round of a tactical battle with the party's declarations, and roll initiative.
+
+    A tactical battle is a battle the session fights on a grid of 5-foot squares, because the ruleset's
+    [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Each round starts with this command.
+    The session posts the declarations, rolls initiative with
+    [`roll_initiative`][osrlib.core.combat.roll_initiative] for every party member and monster on the field, and
+    then hands out the turns:
+
+    - Under side initiative, the side that wins takes its turn first. The party's members share the party's turn as
+      the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] says.
+    - Under individual initiative, each combatant takes a whole turn in the rolled order.
+    - A combatant whose stat block fixes its place, such as a zombie's "Always lose (no roll).", takes its turn first or
+      last whatever the roll.
+
+    When the monsters' turns come first, they run inside this command, so the result already holds their moves. The
+    party then plays its turns with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn]. When every turn of the round is over, the round ends,
+    and the next command for the battle is a new `DeclareTacticalRound`.
+
+    When the party surprised the monsters, the monsters take no turn in the first round, as the SRD's Encounters page
+    says: "The surprised side cannot act that round." Before the order is rolled, each combatant waiting off the
+    field enters it when there's room (see [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting]).
+
+    Modes:
+        `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no tactical battle is underway.
+        - `tactical.round.already_open` - a round is open and has turns left. Finish it with `EndTacticalTurn`.
+        - `tactical.declaration.unknown_member` - a declaration names no member standing on the battlefield.
+        - `tactical.declaration.duplicate` - two declarations name the same member.
+        - `tactical.declaration.not_in_melee` - a `move` is declared for a member who stands next to no able enemy the
+          party can see.
+        - `tactical.declaration.cannot_move` - a `move` is declared for a member who can't move, because they are
+          paralysed, turned to stone, asleep, or caught in a *web*.
+
+    Events:
+        A [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] that opens the round, a
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each combatant that enters the field,
+        and the [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent]. Then a
+        [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] for each turn that starts or ends, and, when
+        the monsters act first, each monster's
+        [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent]. When the round ends inside the command, a
+        `TacticalRoundEvent` ends it, after the clock's round, and the battle's end can follow, with a
+        [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent].
+
+    Examples:
+        A fighter meets a goblin in a hall 40' long, moves two squares toward it, and ends the turn, and the goblin
+        closes in on its own turn:
+
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EndTacticalTurn,
+            EngageBattle,
+            EnterDungeon,
+            MoveCombatant,
+            SetBattlefield,
+            SpawnMonsters,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.messages import format_message
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        hall = Battlefield(width=8, height=1)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(0, 0), monster_anchor=(7, 0)))
+        session.execute(EngageBattle())
+        print(session.mode.value)
+        result = session.execute(DeclareTacticalRound())
+        for event in result.events:
+            print(format_message(event))
+        step = MoveCombatant(character_id="character-0001", path=((0, 0), (1, 0), (2, 0)))
+        print(format_message(session.execute(step).events[0]))
+        for event in session.execute(EndTacticalTurn()).events:
+            print(format_message(event))
+        # tactical
+        # Round 1 begins on the battlefield.
+        # Initiative (side): party 3, monsters 2. Order: character-0001, monster-0001.
+        # character-0001 may act.
+        # character-0001 moves to (2, 0), facing east.
+        # character-0001 is done for the round.
+        # The goblin monster-0001 may act.
+        # The goblin monster-0001 moves to (3, 0), facing west.
+        # The goblin monster-0001 is done for the round.
+        # Round 1 ends.
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+
+    command_type: Literal["declare_tactical_round"] = "declare_tactical_round"
+    declarations: tuple[TacticalDeclaration, ...] = Field(default=(), max_length=64)
+    """One [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration] for each member who declares something
+    this round, in any order, and none for a member who declares nothing."""
+
+
+class MoveCombatant(Command):
+    """Move a party member along a path of squares in a tactical battle, and leave the field by an exit if you like.
+
+    The path lists the squares the member moves through, starting with the square they stand on. Each step goes to
+    one of the eight neighbouring squares: a straight step costs 2 movement points and a diagonal step 3, as
+    [`check_path`][osrlib.core.tactical.check_path] counts them. A member's budget for the round is
+    [`movement_points`][osrlib.core.tactical.movement_points] of their encounter movement rate, doubled under
+    *haste*, and a member can spend it over several moves. The move follows these rules:
+
+    - A diagonal step can't cut the corner of a wall or a blocked square.
+    - The member can cross a living ally's square but can't stop in it. The square of an enemy the party can see
+      blocks the way.
+    - The move ends when the member steps next to an able enemy the party can see, one who isn't dead, paralysed,
+      turned to stone, or asleep. The SRD's Combat page says "When in melee with a foe, only the following forms of
+      movement are possible", so a member who stands next to such an enemy can move only by the fighting withdrawal
+      or the retreat they declared in [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound].
+    - At the first move of the round of a member who declared a fighting withdrawal or a retreat, the session
+      records the square the member stands on and the able enemies the party can see next to it. For the rest of the
+      round, no step of the member's comes nearer, in movement points, to any of those enemies' current squares than
+      the step before, and every move ends out of their reach, on a square next to none of them. A member who can't
+      end out of reach has no clear path, as the SRD's "There must be a clear path for this movement" requires, and
+      the move is refused. A fighting withdrawal spends half the member's rate, and a retreat the full rate.
+    - An enemy the party can't see, such as an invisible one, doesn't count in these rules. When the path steps onto
+      its square, the member stops on the last square before it where nobody stands, spends the movement up to
+      there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
+      so. No rejection names a creature the party can't see.
+    - The member ends the move facing the way of their last step.
+    - With `exit`, the member then crosses an exit beside the last square and leaves the battle. Crossing costs a
+      straight step. When every party member who can still move has left, the party flees the battle, and a pursuit
+      can follow, as when a range-track battle ends in a retreat.
+
+    The session checks the whole path before it moves anyone. A refused move costs nothing, and its rejection says
+    which step failed and why. Whose turn it is decides who may move:
+
+    - Under side initiative and the ruleset's `tactical_side_turns` of `"phases"`, any member of the party's run in
+      the order whose turn isn't over may move, in any order.
+    - Under `"combatants"`, the first command for a member starts their turn, and nobody else on the side may act
+      until it ends.
+    - Under individual initiative, only the member whose turn it is may move.
+
+    Modes:
+        `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no tactical battle is underway.
+        - `tactical.round.not_open` - no round is open. Send `DeclareTacticalRound` first.
+        - `tactical.actor.unknown` - `character_id` names nobody in the battle.
+        - `tactical.actor.monster` - `character_id` names a monster.
+        - `tactical.actor.cannot_act` - the member is dead, or paralysed, turned to stone, or asleep.
+        - `tactical.actor.left_field` - the member left the battle by an exit.
+        - `tactical.actor.waiting` - the member is waiting off the field to enter it.
+        - `tactical.actor.not_on_field` - the member has no square on the field and isn't waiting or gone.
+        - `tactical.turn.not_yours` - it isn't the member's turn: the other side is acting, the member's place in
+          the order hasn't come, or under `"combatants"` another member's turn has started.
+        - `tactical.turn.finished` - the member's turn is over for this round.
+        - `tactical.move.cannot_move` - the member is caught in a *web*.
+        - `tactical.move.in_melee` - the member stands next to an able enemy the party can see and declared no
+          fighting withdrawal or retreat this round.
+        - `tactical.move.wrong_start` - the path doesn't start on the member's square.
+        - `tactical.move.no_steps` - the path has only the member's square and `exit` is `None`.
+        - `tactical.move.illegal_step` - a step isn't allowed. The `step` param is the position in the path of the
+          square the step would enter, counting the start as 0, and `problem` is a
+          [`MoveProblem`][osrlib.core.tactical.MoveProblem] value, such as `wall` or `occupied`.
+        - `tactical.move.over_budget` - the path costs more than the member has left. The `step` param is the
+          position in the path of the first square the member can't pay for, counting the start as 0, or the length
+          of the path when the member can pay for every square but not the exit crossing. `left` is the points the
+          member has left.
+        - `tactical.move.nearer_enemy` - a fighting withdrawal or retreat takes a step nearer an enemy the member
+          stood next to at their first move of the round. The `step` param is the position in the path of the
+          square the step enters, and `enemy` the enemy's id.
+        - `tactical.move.no_clear_path` - a fighting withdrawal or retreat ends next to an enemy the member stood
+          next to at their first move of the round. The `enemy` param is the enemy's id.
+        - `tactical.move.no_exit` - `exit` isn't an exit beside the path's last square.
+
+    Events:
+        A [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] when the move starts the member's turn, then
+        a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] unless an unseen creature stood on the
+        first step, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] when one stopped the
+        move. With `exit`, a
+        [`CombatantLeftEvent`][osrlib.crawl.events.CombatantLeftEvent] and the `TacticalTurnEvent` that ends the
+        member's turn, then the turns that follow. When the last member who can move has left, the flight's events:
+        a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], then an
+        [`EvasionEvent`][osrlib.crawl.events.EvasionEvent] and the encounter's end, or a pursuit.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import MoveCombatant
+
+        # Two squares east, then out through the exit on the east side of (2, 0).
+        leave = MoveCombatant(character_id="character-0001", path=((0, 0), (1, 0), (2, 0)), exit="3,0:west")
+        print(leave.path[-1], leave.exit)
+        # (2, 0) 3,0:west
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+
+    command_type: Literal["move_combatant"] = "move_combatant"
+    character_id: str = Field(min_length=1)
+    """The id of the party member who moves."""
+    path: tuple[_TacticalSquare, ...] = Field(min_length=1, max_length=512)
+    """The squares of the move, `(x, y)` on the battlefield, starting with the square the member stands on. To leave
+    the field from where the member stands, give that square alone and set `exit`. A path lists at most 512
+    squares, which is far more than any budget covers in a round."""
+    exit: str | None = None
+    """An exit beside the path's last square, as a key from [`edge_key`][osrlib.core.tactical.edge_key], which the
+    member crosses to leave the battle, or `None` to stay on the field.
+    [`exits_from`][osrlib.core.tactical.exits_from] lists the exits beside a square."""
+
+
+class EndTacticalTurn(Command):
+    """End a party member's turn in a tactical battle, or put it off to the end of the round.
+
+    With `character_id`, the command ends that member's turn. With no `character_id`, it ends the turn of every party
+    member who may act now, which passes the rest of the party's part of the order. When the party's part of the
+    order is over, the monsters' turns that follow run inside this command, until a party member's turn comes up or
+    the round ends.
+
+    With `delay`, the member doesn't end their turn but moves to the end of the round's order, to act after everyone
+    who comes later now. Only individual initiative allows a delay. A member can delay once a round, and only before
+    doing anything in their turn. Delaying needs a `character_id`.
+
+    Modes:
+        `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no tactical battle is underway.
+        - `tactical.round.not_open` - no round is open. Send `DeclareTacticalRound` first.
+        - `tactical.turn.delay_side_initiative` - `delay` is set under side initiative.
+        - `tactical.turn.delay_needs_actor` - `delay` is set with no `character_id`.
+        - `tactical.turn.nobody_acting` - there's no `character_id` and no party member may act now.
+        - `tactical.actor.unknown` - `character_id` names nobody in the battle.
+        - `tactical.actor.monster` - `character_id` names a monster.
+        - `tactical.actor.cannot_act` - the member is dead, or paralysed, turned to stone, or asleep.
+        - `tactical.actor.left_field` - the member left the battle by an exit.
+        - `tactical.actor.waiting` - the member is waiting off the field to enter it.
+        - `tactical.actor.not_on_field` - the member has no square on the field and isn't waiting or gone.
+        - `tactical.turn.not_yours` - it isn't the member's turn.
+        - `tactical.turn.finished` - the member's turn is over for this round.
+        - `tactical.turn.already_delayed` - the member has delayed once this round.
+        - `tactical.turn.already_acting` - the member has moved or acted this turn, so it's too late to delay.
+
+    Events:
+        A [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] for each turn that ends or is delayed, and for
+        each turn that starts after it. Then the monsters' turns that follow, each with its
+        [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent]. When the round ends, the clock's round and a
+        [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent], and when the battle ends, a
+        [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] and the encounter's end.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import EndTacticalTurn
+
+        wait = EndTacticalTurn(character_id="character-0002", delay=True)
+        everyone = EndTacticalTurn()
+        print(wait.delay, everyone.character_id)
+        # True None
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.TACTICAL})
+
+    command_type: Literal["end_tactical_turn"] = "end_tactical_turn"
+    character_id: str | None = Field(default=None, min_length=1)
+    """The id of the party member whose turn ends, or `None` to end the turn of every member who may act now."""
+    delay: bool = False
+    """Whether to move the member to the end of the round's order instead of ending their turn."""
+
+
+class SetBattlefield(Command):
+    """Referee: give the fight a battlefield of your own, instead of the one the session builds from the map.
+
+    In a tactical battle the session builds the battlefield from the dungeon level around the party, as
+    [`derive_field`][osrlib.crawl.tactical.derive_field] does. Send this command to fight on a map you supply, such
+    as a set piece your game draws, with the square the party forms up on and the square the monsters gather round.
+    Positions are placed as [`place_combatants`][osrlib.crawl.tactical.place_combatants] places them, which takes
+    no draws.
+
+    - In `encounter`, the battlefield is stored on the encounter, and the next tactical battle of the encounter is
+      fought on it. The ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] has to be `"tactical"`.
+    - In `tactical`, before the first round is declared, the battlefield replaces the one the battle opened on, and
+      everyone is placed again. It's refused once a round has been declared, or after the monsters' free round.
+
+    A supplied battlefield has no cells of the dungeon level under it. So when the party flees from it through an
+    exit, the flight has no direction, and the party stays on its cell.
+
+    Modes:
+        `encounter`, `tactical`
+
+    Rejections:
+        - `session.command.wrong_mode` - no encounter or tactical battle is open.
+        - `tactical.field.range_track` - in `encounter`, the ruleset's `combat_mode` isn't `"tactical"`.
+        - `tactical.field.round_declared` - in `tactical`, a round has been declared, or the monsters had a free
+          round.
+        - `tactical.field.bad_anchor` - an anchor is off the battlefield or on a blocked square. The `anchor` param
+          says which: `party` or `monsters`.
+        - `tactical.field.same_anchors` - the two anchors are the same square.
+
+    Events:
+        A [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent]. In `tactical`, a
+        [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each combatant placed on it.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.commands import SetBattlefield
+
+        # A hall 40' by 10' with a pillar in the middle and a way out at the west end.
+        hall = Battlefield(width=8, height=2, blocked=((4, 0),), exits=("0,0:west", "0,1:west"))
+        command = SetBattlefield(battlefield=hall, party_anchor=(1, 0), monster_anchor=(7, 1))
+        print(command.battlefield.width, command.monster_anchor)
+        # 8 (7, 1)
+        ```
+    """
+
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.TACTICAL})
+
+    command_type: Literal["set_battlefield"] = "set_battlefield"
+    battlefield: Battlefield
+    """The map, a [`Battlefield`][osrlib.core.tactical.Battlefield]."""
+    party_anchor: _TacticalSquare
+    """The square the party forms up on, `(x, y)` on the battlefield, facing `monster_anchor`."""
+    monster_anchor: _TacticalSquare
+    """The square the monsters gather round, `(x, y)` on the battlefield. It isn't `party_anchor`."""
+
+
 class GrantItem(Command):
     """Referee: put an item straight into a member's pack.
 
@@ -4617,7 +5027,7 @@ class GrantItem(Command):
     draws none for its spells.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4690,7 +5100,7 @@ class GrantCoins(Command):
     `coins` draws nothing.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4768,7 +5178,7 @@ class GrantValuable(Command):
     has passed.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4836,7 +5246,7 @@ class RemoveItem(Command):
     off. The command makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4890,7 +5300,7 @@ class RemoveCoins(Command):
     This command is legal in every mode, `game_over` and `victory` included. It makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -4955,7 +5365,7 @@ class SetCarryingTreasure(Command):
     `game_over` and `victory` included. It makes no draws and takes no time.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5006,7 +5416,7 @@ class DamageMember(Command):
     in every mode, `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5090,7 +5500,7 @@ class HealMember(Command):
     and `victory` included. Set exactly one of `amount` and `amount_dice`.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5246,7 +5656,7 @@ class SetMemberCondition(Command):
     read that from the member's `conditions` in the view after the command.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5307,7 +5717,7 @@ class ClearMemberCondition(Command):
     know whether the condition is gone.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5540,7 +5950,7 @@ class AwardXP(Command):
     and the award can raise the character a level.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_member` - `character_id` matches no party member.
@@ -5577,7 +5987,7 @@ class SetFlag(Command):
     a door that opens once the lever has been pulled.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -5612,7 +6022,7 @@ class IncrementFlag(Command):
     [`SetFlag`][osrlib.crawl.commands.SetFlag] is.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.flag_not_a_count` - the flag holds a string or a `bool`, not a whole
@@ -5686,12 +6096,15 @@ class SpawnMonsters(Command):
       monsters already there, and they can't act for a round, the new group can't act either.
     - The command takes no time and runs no round. The group first acts in the next round,
       when the monster side acts.
+    - In `tactical`, the group's monsters wait off the field and enter it at the start of the next round, on the
+      squares nearest the monsters' anchor, as
+      [`TacticalBattle.waiting`][osrlib.crawl.tactical.TacticalBattle.waiting] describes.
     - The session refuses the command during a pursuit. The SRD's pursuit rules give no way
       for a new group to join a chase, so a chase keeps the groups the encounter had when it
       started.
 
     Modes:
-        `exploring`, `encounter`, `battle`
+        `exploring`, `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` - the party is in town, or the session has ended.
@@ -5723,7 +6136,7 @@ class SpawnMonsters(Command):
     """
 
     allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
-        {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE}
+        {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
     )
 
     command_type: Literal["spawn_monsters"] = "spawn_monsters"
@@ -5867,7 +6280,7 @@ class EndEncounter(Command):
     - Effects on the encounter's monsters end.
     - The clock advances, so the encounter costs at least one turn.
 
-    In `battle`, the command closes the battle too, so `session.battle` is `None` afterward. It
+    In `battle` and `tactical`, the command closes the battle too, so `session.battle` is `None` afterward. It
     emits no [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], because the
     `EncounterEndedEvent` closes both. To know the fight is over, check the session's mode.
 
@@ -5886,7 +6299,7 @@ class EndEncounter(Command):
     area when a flag records that the party paid the toll.
 
     Modes:
-        `encounter`, `battle`
+        `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` or `encounter.none_active` - no encounter is open.
@@ -5903,7 +6316,9 @@ class EndEncounter(Command):
         command's `outcome`, and the events of the clock advance.
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    )
 
     command_type: Literal["end_encounter"] = "end_encounter"
     outcome: Literal["parley", "departed"]
@@ -5931,7 +6346,7 @@ class SetDoorState(Command):
     `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -6072,7 +6487,7 @@ class SetTrapState(Command):
     set a trap's state when a flag is set.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -6136,7 +6551,7 @@ class SetHiddenState(Command):
     when a flag is set.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or
@@ -6279,7 +6694,7 @@ class AdvanceTime(Command):
     nothing for its length.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -6348,7 +6763,7 @@ class RollDice(Command):
     session and makes no random roll.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -6393,7 +6808,7 @@ class MarkTriggerFired(Command):
     accept only the ids of quests the adventure defines.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -6441,7 +6856,7 @@ class AddJournalEntry(Command):
     can add a closing line after the adventure has ended.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -6475,7 +6890,7 @@ class RecordNote(Command):
     and why. This command is legal in every mode, `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         None.
@@ -6520,7 +6935,7 @@ class ActivateQuest(Command):
     This command is legal in every mode, `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -6619,7 +7034,7 @@ class RevealObjective(Command):
     every mode, `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -6663,7 +7078,7 @@ class CompleteObjective(Command):
     This command is legal in every mode, `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -6737,7 +7152,7 @@ class CompleteQuest(Command):
     `game_over` and `victory` included.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_quest` - `quest_id` matches no quest of the
@@ -6797,7 +7212,7 @@ class ResolveArea(Command):
     room before the party reaches it, such as when a flag records that the party freed the prisoners.
 
     Modes:
-        `town`, `exploring`, `encounter`, `battle`, `game_over`, `victory`
+        `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`
 
     Rejections:
         - `session.command.unknown_location` - `dungeon_id` matches no dungeon, or `level_number`
@@ -6859,7 +7274,7 @@ class SetGroupMorale(Command):
     the encounter. The command rolls nothing and spends no time.
 
     Modes:
-        `encounter`, `battle`
+        `encounter`, `battle`, `tactical`
 
     Rejections:
         - `session.command.wrong_mode` or `encounter.none_active` - no encounter is open.
@@ -6882,7 +7297,9 @@ class SetGroupMorale(Command):
         ```
     """
 
-    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE})
+    allowed_modes: ClassVar[frozenset[SessionMode]] = frozenset(
+        {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+    )
 
     command_type: Literal["set_group_morale"] = "set_group_morale"
     group_id: str = Field(min_length=1)
@@ -6967,6 +7384,10 @@ ALL_COMMAND_CLASSES: tuple[type[Command], ...] = (
     GrantValuable,
     SetGroupMorale,
     WakeMember,
+    DeclareTacticalRound,
+    MoveCombatant,
+    EndTacticalTurn,
+    SetBattlefield,
 )
 """Every command class, in a fixed order. These are the members of the
 [`AnyCommand`][osrlib.crawl.commands.AnyCommand] union.

@@ -210,6 +210,24 @@ def sample_event(event_class, code):
         ),
         "GroupMoraleSetEvent": dict(group_id="group-0001", score=8),
         "JointSpellEvent": dict(caster_ids=("monster-0001", "monster-0002"), target_id="character-0001"),
+        "TacticalRoundEvent": dict(round=2, moves={"character-0001": "retreat"}),
+        "TacticalInitiativeRolledEvent": dict(
+            mode="individual",
+            entries=(
+                InitiativeRoll(key="character-0001", rolls=(4,), total=4),
+                InitiativeRoll(key="monster-0001", rolls=(2,), total=2),
+            ),
+            order=("character-0001", "monster-0001"),
+            unseen=("monster-0001",),
+        ),
+        "CombatantBlockedEvent": dict(combatant_id="character-0001", square=(3, 1)),
+        "TacticalTurnEvent": dict(combatant_id="monster-0001", group_id="group-0001", label="goblin"),
+        "CombatantMovedEvent": dict(
+            combatant_id="character-0001", path=((1, 0), (2, 1)), facing="southeast", cost=3, movement_left=13
+        ),
+        "CombatantPlacedEvent": dict(combatant_id="character-0001", square=(1, 0), facing="east"),
+        "CombatantLeftEvent": dict(combatant_id="character-0001", exit="0,0:west"),
+        "BattlefieldSetEvent": dict(width=12, height=4),
     }
     fields = samples[event_class.__name__]
     if event_class is DawnDuskEvent:

@@ -70,15 +70,22 @@ from pydantic import ConfigDict, Field, model_validator
 from osrlib.core import tactical as _kernel
 from osrlib.core.frozen import _Model
 from osrlib.core.tactical import Battlefield, Facing, Square
+from osrlib.crawl.commands import TacticalDeclaration
 from osrlib.crawl.dungeon import Direction, DungeonState, EdgeKind, LevelSpec, Position, edge_key, edge_ref, step
 
 __all__ = [
     "CORRIDOR_MARGIN_FEET",
+    "CombatantSquare",
     "DerivedField",
+    "Disengagement",
     "FieldDoor",
     "FieldExit",
+    "LeftField",
     "PlacedCombatant",
     "Placement",
+    "SuppliedField",
+    "TacticalBattle",
+    "TacticalRound",
     "choose_anchors",
     "derive_field",
     "door_edges",
@@ -1175,3 +1182,251 @@ def _dungeon_id(value: object) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError(f"dungeon_id has to be a non-empty string, got {value!r}")
     return value
+
+
+# ---------------------------------------------------------------------- the state of a tactical battle
+
+
+class CombatantSquare(_Model):
+    """Where one combatant stands on the battlefield of a tactical battle, and which way it faces.
+
+    [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions] holds one for each combatant on the
+    field. The model is frozen: a move replaces it.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Facing
+        from osrlib.crawl.tactical import CombatantSquare
+
+        where = CombatantSquare(square=(3, 1), facing=Facing.EAST)
+        print(where.model_dump(mode="json"))
+        # {'square': [3, 1], 'facing': 'east'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    square: Square
+    """The combatant's square, `(x, y)` on the battlefield."""
+    facing: Facing
+    """The way the combatant faces. A combatant faces the way of its last step, and starts the battle facing the
+    other side."""
+
+
+class LeftField(_Model):
+    """A combatant that has left a tactical battle by crossing an exit.
+
+    [`TacticalBattle.left`][osrlib.crawl.tactical.TacticalBattle.left] lists one for each, in the order they left.
+    The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import LeftField
+
+        gone = LeftField(id="character-0002", exit="0,1:west")
+        print(gone.id, gone.exit)
+        # character-0002 0,1:west
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str = Field(min_length=1)
+    """The id of the party member or monster that left."""
+    exit: str
+    """The exit it crossed, as a key from [`edge_key`][osrlib.core.tactical.edge_key]."""
+
+
+class SuppliedField(_Model):
+    """A battlefield a referee supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield].
+
+    [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field] keeps one for the
+    encounter's next tactical battle. The model is frozen.
+
+    Raises:
+        pydantic.ValidationError: If an anchor is off the battlefield or blocked, or the two anchors are the same
+            square.
+
+    Examples:
+        ```python
+        from pydantic import ValidationError
+
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.tactical import SuppliedField
+
+        hall = Battlefield(width=6, height=2)
+        print(SuppliedField(battlefield=hall, party_anchor=(0, 0), monster_anchor=(5, 1)).monster_anchor)
+        # (5, 1)
+        try:
+            SuppliedField(battlefield=hall, party_anchor=(0, 0), monster_anchor=(9, 1))
+        except ValidationError:
+            print("refused")
+        # refused
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    battlefield: Battlefield
+    """The map."""
+    party_anchor: Square
+    """The square the party forms up on."""
+    monster_anchor: Square
+    """The square the monsters gather round."""
+
+    @model_validator(mode="after")
+    def _anchors_stand_on_the_map(self) -> Self:
+        blocked = set(self.battlefield.blocked)
+        for name, anchor in (("party_anchor", self.party_anchor), ("monster_anchor", self.monster_anchor)):
+            if not self.battlefield.in_bounds(anchor) or anchor in blocked:
+                raise ValueError(f"{name} {anchor} isn't a square of the battlefield a combatant can stand on")
+        if self.party_anchor == self.monster_anchor:
+            raise ValueError(f"the anchors are the same square, {self.party_anchor}")
+        return self
+
+
+class Disengagement(_Model):
+    """Where a member who declared a fighting withdrawal or a retreat stood at their first move of the round.
+
+    [`TacticalRound.disengaging`][osrlib.crawl.tactical.TacticalRound.disengaging] keeps one for each such member who
+    has moved. For the rest of the round, no step of the member's comes nearer, in movement points, to any of
+    `enemies` than the step before, and every move ends out of their reach. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import Disengagement
+
+        backing_off = Disengagement(square=(5, 1), enemies=("monster-0001",))
+        print(backing_off.square, backing_off.enemies)
+        # (5, 1) ('monster-0001',)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    square: Square
+    """The square the member stood on at their first move of the round."""
+    enemies: tuple[str, ...] = ()
+    """The ids of the able enemies the member's side could see next to that square, in the order of
+    [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions]."""
+
+
+class TacticalRound(_Model):
+    """One round of a tactical battle in progress: the order, whose turns are over, and what each member has spent.
+
+    A round spans many commands. [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] opens it,
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] and
+    [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] play it, and the round ends when every turn in
+    `order` is over. A save can fall between any two of those commands, so this model holds everything the round
+    carries from one command to the next, and the session saves it with the battle. Read it to show the round. To
+    change it, execute commands.
+
+    Who may act now follows from `order` and `finished`. The first combatant in `order` whose turn isn't over leads.
+    Under individual initiative, only that combatant may act. Under side initiative, every combatant of the same side
+    that follows it in `order`, before the first of the other side, may act, and the ruleset's
+    [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] decides how they share the turn.
+    The player view lists them in [`TacticalView.acting`][osrlib.crawl.views.TacticalView.acting].
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import TacticalRound
+
+        rolled = TacticalRound(order=["character-0001", "monster-0001"])
+        print(rolled.finished, rolled.acting)
+        # [] None
+        ```
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    order: list[Annotated[str, Field(min_length=1)]]
+    """The ids of the party members and monsters in the round, in the order they act, from the initiative roll.
+
+    Under side initiative it's the winning side's combatants, then the other side's, with a combatant whose stat
+    block fixes its place first or last. A member who delays moves to the end of it."""
+    finished: list[str] = []
+    """The ids of the combatants whose turn in this round is over, in the order their turns ended. A combatant who
+    can't act, such as one asleep, dead, or off the field, counts as finished as soon as its place comes up."""
+    started: list[str] = []
+    """The ids of the combatants whose turn has started, in the order they started.
+
+    Under side initiative with `"phases"`, every member of the party's run starts together when the run comes up.
+    Under `"combatants"`, a member's turn starts with their first command. Under individual initiative, and for
+    every monster, a turn starts when the combatant's place in `order` comes up."""
+    acting: str | None = None
+    """Under side initiative with `"combatants"`, the member whose turn has started and not ended, or `None`. Until
+    that turn ends, no other member may act."""
+    delayed: list[str] = []
+    """The ids of the members who delayed this round with `EndTacticalTurn(delay=True)`, which only individual
+    initiative allows. A member delays once a round."""
+    movement_spent: dict[str, int] = {}
+    """The movement points each combatant has spent this round, keyed by id. A combatant with no entry has spent
+    none. The budget is [`movement_points`][osrlib.core.tactical.movement_points] of the combatant's encounter rate,
+    halved for a fighting withdrawal."""
+    declarations: dict[str, TacticalDeclaration] = {}
+    """What each member declared for the round, keyed by member id, as the
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] that opened it gave it. A member with no
+    entry declared nothing."""
+    disengaging: dict[str, Disengagement] = {}
+    """Each member who declared a fighting withdrawal or a retreat and has moved this round, keyed by member id: the
+    square they stood on at their first move, and the enemies they stood next to there. The rest of the member's
+    moves this round are held to those enemies (see
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant])."""
+    monsters_held: bool = False
+    """Whether the monsters take no turn this round, because the party surprised them."""
+
+
+class TacticalBattle(_Model):
+    """A tactical battle's grid: the battlefield, where each combatant stands, who has left, and the round.
+
+    [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] holds one while a battle is fought on a grid, which
+    the session does when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and
+    the party is in a dungeon. The rest of the battle's bookkeeping, such as morale, stays on
+    [`BattleState`][osrlib.crawl.battle.BattleState]. The session saves this with the battle and changes it as the
+    commands play. Read it to draw the fight, or read
+    [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical], which withholds what the party can't see.
+
+    Examples:
+        ```python
+        from osrlib.core.tactical import Battlefield, Facing
+        from osrlib.crawl.tactical import CombatantSquare, TacticalBattle
+
+        grid = TacticalBattle(
+            battlefield=Battlefield(width=6, height=2),
+            party_anchor=(1, 0),
+            monster_anchor=(4, 0),
+            positions={"character-0001": CombatantSquare(square=(1, 0), facing=Facing.EAST)},
+        )
+        print(grid.positions["character-0001"].square, grid.round)
+        # (1, 0) None
+        ```
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    battlefield: Battlefield
+    """The map the battle is fought on, as it stands now."""
+    field: DerivedField | None = None
+    """The record of the dungeon cells under the battlefield, when the session built it from the level, or `None`
+    for a battlefield a referee supplied. Its exits name the cell and direction a fleeing party leaves by."""
+    party_anchor: Square
+    """The square the party formed up on, where a member waiting off the field enters."""
+    monster_anchor: Square
+    """The square the monsters gathered round, where a monster waiting off the field enters."""
+    positions: dict[str, CombatantSquare] = {}
+    """Where each combatant on the field stands, keyed by its id, in the order they came onto the field: at the
+    battle's opening the members in marching order and then the monsters group by group, and after them each
+    combatant that entered later, in the order it entered. A combatant that leaves by an exit loses its entry. A
+    combatant that dies keeps its entry, and no longer stops anyone moving through or into its square."""
+    waiting: list[str] = []
+    """The ids of the combatants waiting off the field, in the order they enter.
+
+    A combatant waits when the placement found no room for it on its side's ground, or when it joined the battle
+    later, such as a group a [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] adds. At the start of each round,
+    before initiative, each waiting combatant in turn enters on the free square nearest its side's anchor: the anchor,
+    or else the open square a straight or diagonal step from it that comes first clockwise from the direction of the
+    other side's anchor. A combatant that finds none of those squares free waits for the next round."""
+    left: list[LeftField] = []
+    """The combatants that left the battle by an exit, in the order they left."""
+    round: TacticalRound | None = None
+    """The round in progress, or `None` between rounds, before the first round is declared and after a round ends."""

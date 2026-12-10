@@ -239,6 +239,8 @@ from osrlib.crawl.session import (
 )
 
 __all__ = [
+    "TacticalCombatantView",
+    "TacticalView",
     "DoorTargetView",
     "DungeonNameView",
     "EdgeView",
@@ -1461,7 +1463,8 @@ class EncounterGroupView(_Model):
     group that has dropped out. A view built by osrlib 2.12.0 or earlier validates with the flag false."""
     member_distance_feet: dict[str, int] = {}
     """Each living party member's distance to this group, in feet, keyed by member id. Empty outside a
-    battle.
+    battle, and in a tactical battle, while [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical]
+    is set.
 
     A battle measures each group's `distance_feet` from the party line, where the party stood when
     the encounter opened or where the line has moved back to since, and each member stands at their
@@ -1473,8 +1476,9 @@ class EncounterGroupView(_Model):
     from this distance."""
     front_rank: tuple[str, ...] = ()
     """The members who can make a melee attack on this group this round without moving, and whom this
-    group's melee reaches, in marching order. Empty outside a battle, and empty while nobody stands
-    within 5' of the group.
+    group's melee reaches, in marching order. Empty outside a battle, empty while nobody stands
+    within 5' of the group, and empty in a tactical battle, while
+    [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] is set.
 
     These are the members in the party's front rank toward this group who stand within 5' of it. The
     ranks toward a group are the living members sorted by their distance to it, nearest first, and cut
@@ -1594,9 +1598,10 @@ class EncounterView(_Model):
     """Every member who has to declare this round, in marching order: the ones living and
     able to act. A [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] with any
     other roster, a slept or paralysed member included, is rejected whole with
-    `battle.declaration.roster_mismatch`."""
+    `battle.declaration.roster_mismatch`. Empty in a tactical battle, while `tactical` is set."""
     front_rank: tuple[str, ...] = ()
-    """The first row of the party's ranks toward the nearest group, in marching order.
+    """The first row of the party's ranks toward the nearest group, in marching order. Empty in a tactical battle,
+    while `tactical` is set.
 
     The nearest group is the group that hasn't fled and has a living member, and that stands closest
     to any living member. When two are equally near, it's the one that comes first in `groups`. The
@@ -1626,7 +1631,8 @@ class EncounterView(_Model):
     """The declarers who can declare `hide` this round, in marching order: those whose class has
     thief skills, as the thief's does, who aren't afraid, and who don't stand in the party's front
     rank, the first row of the ranks toward any group that hasn't fled and has a living member. Empty
-    outside a battle. It comes from the checks the round runs on a `hide`.
+    outside a battle, and in a tactical battle, while `tactical` is set. It comes from the checks the round runs on a
+    `hide`.
 
     It reads the battle as it stands, as each group's `front_rank` does. The session judges a
     `hide` where the members will stand once the round's declared moves are made, so a member in
@@ -1656,7 +1662,7 @@ class EncounterView(_Model):
     [`BattleDeclaration.back_stab`][osrlib.crawl.commands.BattleDeclaration.back_stab] this round, in
     marching order: those whose class has the `back_stab` ability, as the thief's does, who aren't
     afraid, in the party's free round (see `party_free_round`) or while they're in `hiding`. Empty
-    outside a battle.
+    outside a battle, and in a tactical battle, while `tactical` is set.
 
     The session refuses a back-stab by any other declarer with `battle.declaration.member_afraid`,
     `battle.declaration.back_stab_no_ability`, or `battle.declaration.back_stab_target_aware`, and
@@ -1678,7 +1684,8 @@ class EncounterView(_Model):
     [`BattleRoundPreview.can_back_stab`][osrlib.crawl.battle.BattleRoundPreview.can_back_stab]."""
     ranks: tuple[tuple[str, ...], ...] = ()
     """Every row of the party's ranks toward the nearest group, nearest first, each row in marching
-    order. The first row is `front_rank`, and the two come from the same code, so they always agree.
+    order. The first row is `front_rank`, and the two come from the same code, so they always agree. Empty in a
+    tactical battle, while `tactical` is set.
 
     The nearest group is the one `front_rank` measures toward. The rows are the living members sorted
     by their distance to that group, and cut into rows of at most
@@ -1709,7 +1716,7 @@ class EncounterView(_Model):
     leaves it. A view built by osrlib 2.15.0 or earlier validates with it empty."""
     advance_feet: dict[str, int] = {}
     """Each living member's place on the range track, keyed by member id, in feet forward of the party
-    line. Empty outside a battle.
+    line. Empty outside a battle, and in a tactical battle, while `tactical` is set.
 
     The party line is where the party stood when the encounter opened. Each group's `distance_feet`
     is measured from it. Every member starts a battle on the line, at zero. A member who closes on a
@@ -1841,6 +1848,93 @@ class EncounterView(_Model):
     reaction to it each round. The tuple is
     empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
+    tactical: TacticalView | None = None
+    """The battle on the grid, while the session is in `tactical` mode, or `None` in any other mode, a range-track
+    battle included. While it's set, `declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`, and
+    `advance_feet`, and each group's `member_distance_feet` and `front_rank`, are empty."""
+
+
+class TacticalCombatantView(_Model):
+    """One combatant on the battlefield of a tactical battle, as the party sees it: its square and facing.
+
+    [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists one for each member on the field and
+    each monster on the field that a member can see. The model is frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The member's or monster's id."""
+    group_id: str | None = None
+    """The id of the monster's encounter group, or `None` for a party member."""
+    square: tuple[int, int]
+    """The combatant's square, `(x, y)` on the battlefield."""
+    facing: str
+    """The way the combatant faces, as a [`Facing`][osrlib.core.tactical.Facing] value such as `"east"`."""
+
+
+class TacticalView(_Model):
+    """A tactical battle as the party sees it: the map it has seen, who stands where, and whose turn it is.
+
+    You get one from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in
+    `tactical` mode. Draw the squares in `seen`, put each combatant on its square, and offer the members in `acting`
+    the tactical commands. A monster no member can see isn't listed, as the range-track view withholds a group no
+    member can see.
+
+    On a battlefield the session built from the dungeon map, the view shows only the squares of cells in the party's
+    map memory, the cells it has walked into or its light has shown it, so the battle never gives away the map beyond
+    them. The walls, blocked squares, and exits it lists are the ones that touch a seen square, and it gives no width
+    or height, so size a drawing from the squares in `seen`. A battlefield a referee supplied with
+    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells, so the view shows all of it, with its
+    width and height, and `seen` is `None`. Every square is in the battlefield's own coordinates, `(0, 0)` at its
+    northwest corner. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalCombatantView, TacticalView
+
+        view = TacticalView(
+            width=4,
+            height=1,
+            combatants=(TacticalCombatantView(id="character-0001", square=(0, 0), facing="east"),),
+        )
+        print(view.round_open, view.combatants[0].square)
+        # False (0, 0)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    width: int | None = None
+    """The width in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map.
+    Columns run from 0 at the west."""
+    height: int | None = None
+    """The height in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map. Rows
+    run from 0 at the north."""
+    seen: tuple[tuple[int, int], ...] | None = None
+    """The squares the party has seen, ordered by `y`, then `x`, or `None` when it can see the whole battlefield."""
+    blocked: tuple[tuple[int, int], ...] = ()
+    """The seen squares nobody can enter."""
+    walls: tuple[str, ...] = ()
+    """The walls beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]."""
+    exits: tuple[str, ...] = ()
+    """The exits beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]. A member who stands
+    beside one can leave the battle across it with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant]."""
+    combatants: tuple[TacticalCombatantView, ...] = ()
+    """Each member on the field in marching order, then each monster on the field a member can see, in the
+    encounter's order. A slain monster isn't listed."""
+    waiting: tuple[str, ...] = ()
+    """The members waiting off the field to enter, in the order they enter."""
+    left: tuple[str, ...] = ()
+    """The members who left the battle by an exit, in the order they left."""
+    round_open: bool = False
+    """Whether a round is in progress. Between rounds, send
+    [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound]."""
+    acting: tuple[str, ...] = ()
+    """The members who may act now, in the round's order. Empty between rounds and while the monsters act."""
+    movement_left: dict[str, int] = {}
+    """The movement points each member on the field has left this round, keyed by member id, or their whole
+    budget between rounds. A straight step costs 2 and a diagonal step 3."""
 
 
 class ObjectiveView(_Model):
@@ -4227,6 +4321,7 @@ def _encounter_rate_feet(session, member) -> int:
 
 def _encounter_view(session) -> EncounterView | None:
     from osrlib.core.combat import cannot_move
+    from osrlib.crawl._tactical_battle import _group_sight as _tactical_group_sight
     from osrlib.crawl.battle import (
         _able_declarers,
         _back_stabbers,
@@ -4269,7 +4364,11 @@ def _encounter_view(session) -> EncounterView | None:
         if battle is not None:
             distances = {member_id: _signed_distance(session, member_id, group) for member_id in living_ids}
             front_rank = group_front_ranks[group.id]
-            lit, seen_by = _group_sight(session, group, placement)
+            lit, seen_by = (
+                _tactical_group_sight(session, battle.grid, group)
+                if battle.grid is not None
+                else _group_sight(session, group, placement)
+            )
             if not seen_by:
                 # In a battle the players see a group's conditions only while a member can see the group.
                 held, conditions = [], []
@@ -4286,8 +4385,8 @@ def _encounter_view(session) -> EncounterView | None:
                 fled=group.fled,
                 fleeing=group.fleeing,
                 pursuing=group.id in pursuer_ids,
-                member_distance_feet=distances,
-                front_rank=front_rank,
+                member_distance_feet={} if battle is not None and battle.grid is not None else distances,
+                front_rank=() if battle is not None and battle.grid is not None else front_rank,
                 lit=lit,
                 seen_by=seen_by,
                 members=tuple(
@@ -4312,7 +4411,13 @@ def _encounter_view(session) -> EncounterView | None:
     can_back_stab: tuple[str, ...] = ()
     # `front_rank` is the first of these rows, so the two never disagree.
     ranks = tuple(tuple(row) for row in _ranks_toward_nearest(session, placement))
-    if battle is not None:
+    tactical = battle is not None and battle.grid is not None
+    immobile = tuple(member.id for member in declarers if cannot_move(member))
+    if tactical:
+        # A battle on the grid has no ranks, distances, or range-track declarations.
+        declarers = []
+        ranks = ()
+    if battle is not None and not tactical:
         # The lists come from the checks the round runs, so the view never offers what the session refuses.
         can_hide = tuple(
             member.id
@@ -4348,13 +4453,15 @@ def _encounter_view(session) -> EncounterView | None:
         declarers=tuple(member.id for member in declarers),
         front_rank=ranks[0] if ranks else (),
         ranks=ranks,
-        immobile=tuple(member.id for member in declarers if cannot_move(member)),
+        immobile=immobile,
         reloading=tuple(fired),
         can_hide=can_hide,
         hiding=hiding,
         can_back_stab=can_back_stab,
         advance_feet=(
-            {member_id: battle.advance_feet.get(member_id, 0) for member_id in living_ids} if battle is not None else {}
+            {member_id: battle.advance_feet.get(member_id, 0) for member_id in living_ids}
+            if battle is not None and not tactical
+            else {}
         ),
         formation_width=_formation_width(session),
         party_free_round=battle is not None and battle.monsters_hold_rounds > 0,
@@ -4366,6 +4473,72 @@ def _encounter_view(session) -> EncounterView | None:
         ),
         turn_undead_rejections=turnings,
         engage_rejections=(tuple(_engage_rejections(session)) if session.mode in EngageBattle.allowed_modes else ()),
+        tactical=_tactical_view(session),
+    )
+
+
+def _edge_parts(key: str) -> tuple[int, int, str]:
+    square, side = key.split(":")
+    x, y = square.split(",")
+    return int(x), int(y), side
+
+
+def _tactical_view(session) -> TacticalView | None:
+    from osrlib.crawl._tactical_battle import (
+        _grid,
+        _is_member,
+        _movement_left,
+        _present,
+        _seen_monsters,
+        _seen_squares,
+    )
+    from osrlib.crawl._tactical_turns import _acting_members
+
+    grid = _grid(session)
+    if grid is None:
+        return None
+    present = _present(session, grid)
+    seen = _seen_monsters(session, grid)
+    members = [member.id for member in session.party.members if member.id in present]
+    monsters = [
+        monster_id
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if monster_id in present and monster_id in seen
+    ]
+    combatants = []
+    for combatant_id in (*members, *monsters):
+        where = grid.positions[combatant_id]
+        group = (
+            None
+            if _is_member(session, combatant_id)
+            else next(group.id for group in session.encounter.groups if combatant_id in group.monster_ids)
+        )
+        combatants.append(
+            TacticalCombatantView(id=combatant_id, group_id=group, square=where.square, facing=where.facing.value)
+        )
+    battlefield = grid.battlefield
+    seen = _seen_squares(session, grid)
+
+    def shown(key: str) -> bool:
+        if seen is None:
+            return True
+        x, y, side = _edge_parts(key)
+        return (x, y) in seen or ((x, y - 1) if side == "north" else (x - 1, y)) in seen
+
+    return TacticalView(
+        width=battlefield.width if seen is None else None,
+        height=battlefield.height if seen is None else None,
+        seen=None if seen is None else tuple(sorted(seen, key=lambda square: (square[1], square[0]))),
+        blocked=tuple(square for square in battlefield.blocked if seen is None or square in seen),
+        walls=tuple(key for key in battlefield.walls if shown(key)),
+        exits=tuple(key for key in battlefield.exits if shown(key)),
+        combatants=tuple(combatants),
+        waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),
+        left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
+        round_open=grid.round is not None,
+        acting=_acting_members(session, grid),
+        movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
     )
 
 

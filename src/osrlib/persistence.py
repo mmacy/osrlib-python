@@ -136,6 +136,7 @@ from osrlib.crawl.session import (
     QuestState,
     _take_catalog_item_names,
 )
+from osrlib.crawl.tactical import TacticalBattle
 from osrlib.crawl.views import ExplorationCounters
 from osrlib.errors import ContentValidationError, ReplayVersionError
 from osrlib.versioning import SCHEMA_VERSION, check_document, engine_version, stamp_document
@@ -469,14 +470,22 @@ def _open_state_problems(session: GameSession) -> list[str]:
     """Return a message for each encounter or battle that the session's mode says is open and the save lacks.
 
     The session opens an encounter whenever it enters `encounter` mode, and an encounter and a battle whenever it
-    enters `battle` mode, so these come from a hand-edited or damaged save. In such a session, the encounter and
-    battle commands refuse with `encounter.none_active` or `battle.none_active`, and play can't go on.
+    enters `battle` or `tactical` mode, and only a battle in `tactical` mode has a grid, so these come from a
+    hand-edited or damaged save. The grid's own checks are those of `_grid_problems`. In such a session, the
+    encounter and battle commands refuse with `encounter.none_active` or `battle.none_active`, and play can't go on.
     """
     problems = []
-    if session.mode in (SessionMode.ENCOUNTER, SessionMode.BATTLE) and session.encounter is None:
+    if session.mode in _BATTLE_MODES + (SessionMode.ENCOUNTER,) and session.encounter is None:
         problems.append(f"mode is {session.mode.value!r}, and the save has no open encounter")
-    if session.mode is SessionMode.BATTLE and session.battle is None:
-        problems.append("mode is 'battle', and the save has no open battle")
+    if session.mode in _BATTLE_MODES and session.battle is None:
+        problems.append(f"mode is {session.mode.value!r}, and the save has no open battle")
+    if session.battle is not None:
+        if session.mode is SessionMode.TACTICAL and session.battle.grid is None:
+            problems.append("mode is 'tactical', and the save's battle has no grid")
+        if session.mode is SessionMode.BATTLE and session.battle.grid is not None:
+            problems.append("mode is 'battle', and the save's battle has a grid, which only a tactical battle has")
+        if session.battle.grid is not None and session.encounter is not None:
+            problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
     if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
     if session.encounter is not None:
@@ -501,7 +510,85 @@ def _open_state_problems(session: GameSession) -> list[str]:
     return problems
 
 
-_DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE)
+def _grid_problems(session: GameSession, encounter: EncounterState, grid: TacticalBattle) -> list[str]:
+    """Return a message for each way a tactical battle's grid disagrees with the rest of the save.
+
+    Every id the grid holds must be a party member or a monster of the open encounter, every square a combatant
+    stands on must be on the field and not blocked, and no two living combatants may share a square. The round may
+    only name combatants, its acting member must be in its order with a turn not yet over, no movement it records
+    may be below zero, and an open round must be waiting on a party member who can act now, because the session
+    settles the order after every command and never saves a round that is waiting on nobody.
+    """
+    from osrlib.crawl._tactical_battle import _present
+    from osrlib.crawl._tactical_turns import _acting_members
+
+    member_ids = {member.id for member in session.party.members}
+    combatant_ids = member_ids | {monster_id for group in encounter.groups for monster_id in group.monster_ids}
+    battlefield = grid.battlefield
+    problems = []
+
+    def unknown(where: str, ids) -> None:
+        for combatant_id in ids:
+            if combatant_id not in combatant_ids:
+                problems.append(f"battle grid {where} names {combatant_id!r}, which is no combatant of the battle")
+
+    for name, anchor in (("party", grid.party_anchor), ("monster", grid.monster_anchor)):
+        if not battlefield.in_bounds(anchor) or anchor in set(battlefield.blocked):
+            problems.append(f"battle grid {name} anchor {anchor} is off the field or blocked")
+    location = session.dungeon_state.location
+    dungeon = next((found for found in session.adventure.dungeons if found.id == location.dungeon_id), None)
+    level = (
+        next((found for found in dungeon.levels if found.number == location.level_number), None) if dungeon else None
+    )
+    if grid.field is not None and level is not None:
+        for found in grid.field.exits:
+            if not level.in_bounds(found.cell):
+                problems.append(f"battle grid field has an exit from cell {found.cell}, which is off the level")
+    unknown("positions", grid.positions)
+    unknown("waiting", grid.waiting)
+    unknown("left", [left.id for left in grid.left])
+    blocked = set(battlefield.blocked)
+    for combatant_id, where in grid.positions.items():
+        if not battlefield.in_bounds(where.square) or where.square in blocked:
+            problems.append(f"battle grid puts {combatant_id!r} on {where.square}, which is off the field or blocked")
+    if problems:
+        return problems
+    holders: dict[tuple[int, int], str] = {}
+    for combatant_id, square in _present(session, grid).items():
+        if square in holders:
+            problems.append(f"battle grid puts {holders[square]!r} and {combatant_id!r} on the same square {square}")
+        holders[square] = combatant_id
+    round_ = grid.round
+    if round_ is not None:
+        unknown("round order", round_.order)
+        unknown("round finished", round_.finished)
+        unknown("round started", round_.started)
+        unknown("round delayed", round_.delayed)
+        unknown("round movement", round_.movement_spent)
+        unknown("round declarations", round_.declarations)
+        if round_.acting is not None and (round_.acting not in member_ids or round_.acting not in round_.order):
+            problems.append(f"battle grid round has {round_.acting!r} acting, which is no member in its order")
+        unknown("round disengaging", round_.disengaging)
+        for record in round_.disengaging.values():
+            unknown("round disengaging enemies", record.enemies)
+        if round_.acting is not None and round_.acting in round_.finished:
+            problems.append(f"battle grid round has {round_.acting!r} acting, whose turn has finished")
+        if not set(round_.order) - set(round_.finished):
+            problems.append("battle grid round is open with no combatant left to act")
+        elif not _acting_members(session, grid):
+            problems.append("battle grid round is open with no party member who can act now")
+        for combatant_id, spent in round_.movement_spent.items():
+            if spent < 0:
+                problems.append(f"battle grid round has {combatant_id!r} spending {spent} movement points")
+        if len(set(round_.order)) != len(round_.order):
+            problems.append("battle grid round order names a combatant twice")
+    return problems
+
+
+_BATTLE_MODES = (SessionMode.BATTLE, SessionMode.TACTICAL)
+"""The modes the session is in only while a battle is open."""
+
+_DUNGEON_MODES = (SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL)
 """The modes the session is in only while the party stands in a dungeon."""
 
 

@@ -315,7 +315,12 @@ def test_award_immediate_xp_refuses_a_negative_amount():
 
 
 def test_spawn_monsters_lists_the_modes_it_can_be_accepted_in():
-    assert SpawnMonsters.allowed_modes == {SessionMode.EXPLORING, SessionMode.ENCOUNTER, SessionMode.BATTLE}
+    assert SpawnMonsters.allowed_modes == {
+        SessionMode.EXPLORING,
+        SessionMode.ENCOUNTER,
+        SessionMode.BATTLE,
+        SessionMode.TACTICAL,
+    }
     spawn = SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=FAR)
     in_town = session(enter=False).execute(spawn)
     assert [rejection.code for rejection in in_town.rejections] == ["session.command.wrong_mode"]

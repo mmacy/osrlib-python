@@ -316,10 +316,12 @@ class TestTheCommandModel:
 
         assert ALL_COMMAND_CLASSES.index(EndEncounter) == COMMAND_INDEX
 
-    def test_modes_are_encounter_and_battle(self):
+    def test_modes_are_encounter_and_the_two_battles(self):
         from osrlib.crawl.commands import EndEncounter
 
-        assert EndEncounter.allowed_modes == frozenset({SessionMode.ENCOUNTER, SessionMode.BATTLE})
+        assert EndEncounter.allowed_modes == frozenset(
+            {SessionMode.ENCOUNTER, SessionMode.BATTLE, SessionMode.TACTICAL}
+        )
 
 
 # ---------------------------------------------------------------------- closing an encounter
