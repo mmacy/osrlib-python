@@ -702,10 +702,13 @@ def _flee(session, grid: TacticalBattle) -> list[Event]:
     The member who left from there walked into that cell, so it's already in the party's map memory, and the party's
     arrival on it runs nothing else, as the start of an `Evade` runs nothing for the party's cell. The cell beyond the
     exit gets the whole arrival of a step when the flight ends, from `encounter._leave_through_door`.
-    A supplied field has no cells, so the party stays where it is and flees in no direction. Every group's gap is
+    An exit through a door that stands open is shut behind the party, as an `Evade` through a door shuts it, unless
+    the door is wedged, and the chase then reads the door (see `encounter._door_check`). A supplied field has no
+    cells, so the party stays where it is and flees in no direction. Every group's gap is
     its walk to that exit (see `_flight_gap`). The members still on the field, who can't move, are carried, as an
     `Evade` carries them, and nothing is dropped.
     """
+    from osrlib.crawl import _tactical_doors
     from osrlib.crawl import encounter as encounter_module
 
     members = _members_by_id(session)
@@ -733,5 +736,6 @@ def _flee(session, grid: TacticalBattle) -> list[Event]:
                         code="exploration.party.moved", x=record.cell[0], y=record.cell[1], facing=direction.value
                     )
                 )
+            events.extend(_tactical_doors._shut_behind(session, grid, record))
     events.extend(encounter_module._start_flight(session, distances, fled_through=direction))
     return events

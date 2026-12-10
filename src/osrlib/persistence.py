@@ -514,12 +514,15 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
     """Return a message for each way a tactical battle's grid disagrees with the rest of the save.
 
     Every id the grid holds must be a party member or a monster of the open encounter, and every group id a group of
-    it. Every square a combatant stands on, or a monster remembers as blocked, must be on the field, the first not
-    blocked, and no two living combatants may share a square. The round may
-    only name combatants, its acting member must be in its order with a turn not yet over, no movement it records
-    may be below zero, and an open round must be waiting on a party member who can act now, because the session
-    settles the order after every command and never saves a round that is waiting on nobody.
+    it. A field built from the dungeon map must be of the party's level, with the grid's battlefield, and its doors
+    open and shut as the dungeon's door states say (see `_tactical_doors._field_problems`). Every square a combatant
+    stands on, or a monster remembers as blocked, must be on the field, the first not blocked, and no two living
+    combatants may share a square. The round may only name combatants, its acting member must be in its order with a
+    turn not yet over, no movement it records may be below zero, and an open round must be waiting on a party member
+    who can act now, because the session settles the order after every command and never saves a round that is
+    waiting on nobody.
     """
+    from osrlib.crawl import _tactical_doors
     from osrlib.crawl._tactical_battle import _present
     from osrlib.crawl._tactical_turns import _acting_members
 
@@ -545,6 +548,7 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         for found in grid.field.exits:
             if not level.in_bounds(found.cell):
                 problems.append(f"battle grid field has an exit from cell {found.cell}, which is off the level")
+    problems.extend(_tactical_doors._field_problems(session, grid))
     unknown("positions", grid.positions)
     unknown("waiting", grid.waiting)
     unknown("left", [left.id for left in grid.left])

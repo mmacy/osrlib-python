@@ -17,8 +17,9 @@ from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import Event
 from osrlib.core.items import WeaponQuality, magic_item_template
 from osrlib.core.monsters import MonsterInstance
-from osrlib.core.tactical import Square
+from osrlib.core.tactical import Battlefield, Square
 from osrlib.core.validation import Rejection
+from osrlib.crawl import _tactical_doors
 from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl._tactical_battle import (
     _FAR,
@@ -49,7 +50,6 @@ from osrlib.crawl._tactical_turns import (
     _by_phases,
     _finish,
     _leave,
-    _monster_path,
     _path_cost,
     _relocate,
     _round,
@@ -345,8 +345,11 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
         return [refused], []
     member = _members_by_id(session)[member_id]
     plan = None
+    door = None
     if action.action == "attack":
         rejections, plan = _attack_rejections(session, grid, member, action)
+    elif action.action in _tactical_doors._ACTIONS:
+        rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
     elif action.action == "hide":
         rejections = _hide_rejections(session, grid, member)
     else:
@@ -364,6 +367,8 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
         events.extend(_resolve_attack(session, grid, member, plan))
         _note_damage(session, events[tail:])
         events.extend(_split_off_shaken(session))
+    elif door is not None:
+        events.extend(_tactical_doors._resolve_door(session, grid, member, action, door))
     elif action.action == "hide":
         declaration = BattleDeclaration(character_id=member_id, action="hide")
         events.extend(_hides(session, {member_id: (member, declaration)}))
@@ -572,13 +577,18 @@ def _monster_shoot(session, grid: TacticalBattle, monster, stream) -> list[Event
     return events
 
 
-def _flight(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Square], str] | None:
+def _flight(
+    session, grid: TacticalBattle, monster_id: str, *, battlefield: Battlefield | None = None
+) -> tuple[list[Square], str] | None:
     """The fleeing monster's way out: the path to the exit it reaches for the fewest points, and the exit's key.
 
     The walk keeps to the squares it can move through and stop on, as a move does, and may break away from the
     enemies next to it. The exit is the one whose crossing costs least, then the square with the smaller `y`, then
-    `x`, then the exit's key. A closed door is a wall, so it's no exit. `None` when no exit can be reached.
+    `x`, then the exit's key. A closed door is a wall, so it's no exit. `None` when no exit can be reached. The plan
+    is made on `battlefield`, or on the grid's when it's `None`: `_tactical_doors._monster_flight` passes the one
+    with the doors the monster can open opened.
     """
+    battlefield = grid.battlefield if battlefield is None else battlefield
     present = _present(session, grid)
     start = present[monster_id]
     allies, _ = _sides(session, present, monster_id)
@@ -587,21 +597,19 @@ def _flight(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Square
     blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies, engaged)
-    costs = dict(
-        _kernel.reachable(grid.battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping)
-    )
+    costs = dict(_kernel.reachable(battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping))
     best = None
     for square, cost in costs.items():
         if square in pass_through:
             continue
-        for key in _kernel.exits_from(grid.battlefield, square):
+        for key in _kernel.exits_from(battlefield, square):
             candidate = (cost + _kernel.STRAIGHT_STEP_COST, square[1], square[0], key, square)
             if best is None or candidate < best:
                 best = candidate
     if best is None:
         return None
     route = _kernel.shortest_path(
-        grid.battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+        battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
     )
     return (list(route), best[3]) if route is not None else None
 
@@ -623,12 +631,14 @@ def _gone(session, grid: TacticalBattle, group) -> list[Event]:
 def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], bool]:
     """Move a fleeing monster toward its exit and across it when its budget allows.
 
-    Returns the events and whether it ran: `False` when it has no exit to reach and stands its ground.
+    A monster whose way out is through a door it can open walks to the door and opens it as its action when it gets
+    there, and goes on in its next turn (see `_tactical_doors._monster_flight`). Returns the events and whether it
+    ran: `False` when it has no exit to reach and stands its ground.
     """
-    way = _flight(session, grid, monster_id)
+    way = _tactical_doors._monster_flight(session, grid, monster_id)
     if way is None:
         return [], False
-    path, exit_key = way
+    path, exit_key, door = way
     budget = _budget(session, monster_id, None) - _round(grid).movement_spent.get(monster_id, 0)
     walked = [path[0]]
     spent = 0
@@ -639,6 +649,10 @@ def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], b
         walked.append(square)
     walked, blocked = _walk(session, grid, monster_id, walked)
     events = _moved(session, grid, monster_id, walked, blocked)
+    if door is not None:
+        if blocked is None and walked[-1] == path[-1]:
+            events.extend(_tactical_doors._monster_opens(session, grid, monster_id, door))
+        return events, True
     if blocked is None and walked[-1] == path[-1] and _path_cost(walked) + _kernel.STRAIGHT_STEP_COST <= budget:
         _spend(grid, monster_id, _kernel.STRAIGHT_STEP_COST)
         group = _group_of(session, monster_id)
@@ -725,7 +739,11 @@ def _monster_begin(session, grid: TacticalBattle, monster_id: str) -> list[Event
 def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], bool]:
     """A monster's move: a run for an exit, a stand to shoot, or the default walk toward the nearest member.
 
-    Returns the events and whether the monster may still attack this turn. A monster that ran for an exit may not.
+    A monster whose way to the nearest member is through a door it can open walks to the door, and opens it as its
+    action when it gets there with no member next to it to strike (see `_tactical_doors._monster_route`).
+
+    Returns the events and whether the monster may still attack this turn. A monster that ran for an exit, or
+    opened a door, may not.
     """
     group = _group_of(session, monster_id)
     monster = session.combatant(monster_id)
@@ -739,11 +757,17 @@ def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[
     present = _present(session, grid)
     if not _engaged_with(session, grid, monster_id, present) and _has_shot(session, grid, monster):
         return [], True
-    path = _monster_path(session, grid, monster_id)
-    if path is None:
-        return [], True
-    walked, blocked = _walk(session, grid, monster_id, path)
-    return _moved(session, grid, monster_id, walked, blocked), True
+    path, door = _tactical_doors._monster_route(session, grid, monster_id)
+    events: list[Event] = []
+    arrived = True
+    if path is not None:
+        walked, blocked = _walk(session, grid, monster_id, path)
+        events = _moved(session, grid, monster_id, walked, blocked)
+        arrived = blocked is None and walked[-1] == path[-1]
+    if door is not None and arrived and not _melee_targets(session, grid, monster):
+        events.extend(_tactical_doors._monster_opens(session, grid, monster_id, door))
+        return events, False
+    return events, True
 
 
 def _monster_attack(session, grid: TacticalBattle, monster_id: str, *, shots: bool, blows: bool) -> list[Event]:

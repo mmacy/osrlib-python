@@ -4965,7 +4965,7 @@ class EndTacticalTurn(Command):
 
 
 class TacticalAction(_Model):
-    """One party member's action on their turn in a tactical battle: an attack, a hide, or no action.
+    """One party member's action on their turn in a tactical battle: an attack, a hide, a door, or no action.
 
     Send one in a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]. The fields have the names and the
     meanings of [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]'s, and the session judges the action
@@ -4985,7 +4985,7 @@ class TacticalAction(_Model):
 
     character_id: str = Field(min_length=1)
     """The id of the party member who acts."""
-    action: Literal["attack", "hide", "hold"]
+    action: Literal["attack", "hide", "hold", "open_door", "close_door"]
     """What the member does:
 
     - `"attack"`: attack the creature in `targets` with a weapon, in melee or with a missile. A melee attack needs
@@ -4994,10 +4994,14 @@ class TacticalAction(_Model):
       sight.
     - `"hide"`: hide in shadows, for a member whose class has thief skills and who stands next to no able enemy the
       party can see.
-    - `"hold"`: take no action, and end the turn."""
+    - `"hold"`: take no action, and end the turn.
+    - `"open_door"`: open the closed door on the `door_side` side of the member's square, as an
+      [`OpenDoor`][osrlib.crawl.commands.OpenDoor] would open it.
+    - `"close_door"`: close the open door on the `door_side` side of the member's square, as a
+      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] would close it."""
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """The ids of the creatures the action is aimed at. An `attack` names exactly one: a living monster on the field
-    that the party can see. A `hide` or a `hold` names none, and the session ignores any it names."""
+    that the party can see. The other actions name none, and the session ignores any they name."""
     weapon_id: str | None = None
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
@@ -5008,10 +5012,17 @@ class TacticalAction(_Model):
     the party surprised the monsters, from hiding, and on a target that another combatant has attacked in melee
     since the target's last turn, from the target's rear arc, while the ruleset's
     [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe] is on."""
+    door_side: Direction | None = None
+    """For `"open_door"` and `"close_door"`, the side of the member's square that the door is on: `north`, `east`,
+    `south`, or `west`. The member stands on one of the squares that touch the door (see
+    [`DerivedField.door_squares`][osrlib.crawl.tactical.DerivedField.door_squares]), so the door's edge is this side
+    of their square. The other actions ignore it."""
 
 
 class TakeTacticalAction(Command):
-    """Take a party member's action in a tactical battle: attack, hide, or take no action. The action ends the turn.
+    """Take a party member's action in a tactical battle: attack, hide, open or close a door, or take no action.
+
+    The action ends the member's turn.
 
     A member's turn is a move with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], then one action. The session
     judges the action with the range track's checks for a
@@ -5027,11 +5038,25 @@ class TakeTacticalAction(Command):
       sight. Range bands, ammunition, and reloading work as in a range-track battle.
     - A back-stab doubles the damage and adds +4 to hit, as the thief's class page says.
     - A hide rolls hide in shadows, as a range-track `hide` declaration does.
+    - A door action opens or closes a door on the side of the member's square that `door_side` names, on a battlefield
+      the session built from the dungeon map. It takes the checks of [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or
+      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] in their order, and changes the door as they do. In a battle
+      the member at the door turns its key and passes its *wizard lock*, so a locked door opens only for a member
+      who carries its key. A stuck door stays shut, because nobody forces a door in a battle. Only a spike keeps a
+      door from closing: a combatant in the doorway doesn't, because combatants stand on squares and a door is an
+      edge between them. Opening a door rolls its open-trigger room traps that hit one creature, on the member who
+      opened it; a trap that would hit the whole party or move it stays armed. The battlefield changes with the
+      door: an opened door between two cells of the field is
+      open floor, an opened door on the field's edge is an exit that combatants can leave by, and a closed door is a
+      wall (see [`DerivedField.open_door`][osrlib.crawl.tactical.DerivedField.open_door]). A door action draws
+      only for a trap, on the exploration stream as the trap procedure does.
 
     Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
     of `"phases"`, the party's turn moves forward through movement, missiles, and melee. A missile attack moves it to
-    missiles, and a melee attack to melee. After that, a move or a hide is refused, and after a melee attack a
-    missile attack is refused too. [`TacticalView.phase`][osrlib.crawl.views.TacticalView.phase] shows the phase.
+    missiles, and a melee attack to melee. After that, a move, a hide, or a door action is refused, and after a melee
+    attack a missile attack is refused too. A door action belongs to the movement phase and doesn't move the turn
+    on, so the members who act after it can walk through the door.
+    [`TacticalView.phase`][osrlib.crawl.views.TacticalView.phase] shows the phase.
 
     Modes:
         `tactical`
@@ -5041,7 +5066,19 @@ class TakeTacticalAction(Command):
         - `tactical.round.not_open` - no round is open.
         - The actor and turn codes that [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] lists.
         - `tactical.phase.passed` - under `"phases"`, the party's turn has moved past the phase the action belongs to.
-        - `tactical.action.retreating` - the member declared a retreat this round, so they can't attack.
+        - `tactical.action.retreating` - the member declared a retreat this round, so they can't attack or open or
+          close a door.
+        - `battle.declaration.member_afraid` - a door action by a member who is afraid, who can only retreat.
+        - `tactical.door.supplied_field` - a door action on a battlefield a referee supplied, which has no doors.
+        - `tactical.door.no_side` - a door action names no `door_side`.
+        - `exploration.door.no_door` - no door the party knows of is on that side of the member's square, which is
+          the answer for a wall and for a secret door the party hasn't found.
+        - The codes [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or [`CloseDoor`][osrlib.crawl.commands.CloseDoor]
+          gets for the door, in their order: `exploration.door.already_open`, `exploration.door.held`,
+          `exploration.door.stuck`, `exploration.door.gate_refused`, and `exploration.door.locked` for an
+          `open_door`, which also gets `exploration.door.locked` when the door's key or the member who passes its
+          *wizard lock* is another member, and `exploration.door.already_closed` and `exploration.door.wedged` for
+          a `close_door`.
         - `tactical.action.no_target` - an `attack` names no target.
         - `tactical.action.too_many_targets` - an `attack` names more than one target.
         - `tactical.target.unknown` - the target names no living monster on the field that the party can see.
@@ -5059,7 +5096,12 @@ class TakeTacticalAction(Command):
         A [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for each combatant the attack turns, then
         the attack's events, as a range-track attack has them: each
         [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death. A hide gives a
-        [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. Then the
+        [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. An `open_door` gives the events an `OpenDoor`
+        gives: an `exploration.door.unlocked` [`DoorEvent`][osrlib.crawl.events.DoorEvent]
+        when a key turns, an `exploration.door.wizard_lock_passed` one when a member passes a wizard lock, the toll
+        of a gate, the `exploration.door.opened` one, named from the member's cell, and the events of a trap that
+        springs on the member. A `close_door` gives an
+        `exploration.door.closed` one. Then the
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] that ends the turn, and the turns that follow,
         the monsters' included, up to the next member's turn, the round's end, or the battle's end.
 
@@ -5072,6 +5114,11 @@ class TakeTacticalAction(Command):
         )
         print(shot.action.action, shot.action.targets)
         # attack ('monster-0003',)
+
+        door = TacticalAction(character_id="character-0001", action="open_door", door_side="east")
+        opening = TakeTacticalAction(action=door)
+        print(opening.action.action, opening.action.door_side.value)
+        # open_door east
         ```
     """
 

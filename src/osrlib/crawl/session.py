@@ -1541,9 +1541,11 @@ class GameSession:
             events.extend(self._between_rounds(events, ranks_before))
         if self.battle is not None and self.battle.grid is not None:
             # A referee command can take out the combatant whose turn it is, so the order moves on past whoever
-            # can't act, as it does inside the tactical commands.
-            from osrlib.crawl import _tactical_turns
+            # can't act, as it does inside the tactical commands. A command that opened or shut a door changes the
+            # battlefield first, so the monsters' turns that follow see it.
+            from osrlib.crawl import _tactical_doors, _tactical_turns
 
+            _tactical_doors._sync_field(self)
             events.extend(_tactical_turns._carry_on(self))
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())

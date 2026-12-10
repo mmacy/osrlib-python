@@ -22,7 +22,7 @@ from osrlib.core.combat import (
     roll_initiative,
 )
 from osrlib.core.events import Event
-from osrlib.core.tactical import Facing, MoveProblem, Square
+from osrlib.core.tactical import Battlefield, Facing, MoveProblem, Square
 from osrlib.core.validation import Rejection
 from osrlib.crawl._tactical_battle import (
     _able,
@@ -708,7 +708,9 @@ def _handle_end_turn(session, command: EndTacticalTurn) -> tuple[list[Rejection]
 # ---------------------------------------------------------------------- the monsters' turns
 
 
-def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square] | None:
+def _monster_path(
+    session, grid: TacticalBattle, monster_id: str, *, battlefield: Battlefield | None = None, whole: bool = False
+) -> list[Square] | None:
     """The default policy's move: the cheapest walk to a square next to the nearest member the monster can see.
 
     The monster stays put when it can't move, stands next to an able member it sees already, sees no member, or has
@@ -717,7 +719,13 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
     monster's square. A square in the monster's `TacticalBattle.blocked_memory` blocks its way. Ties go to the
     member first in marching order, then to the goal square with the smaller `y`, then `x`, and the kernel's
     `shortest_path` breaks ties between paths. No draw is taken.
+
+    The walk and the line of sight are planned on `battlefield`, or on the grid's when it's `None`, and the goal is a
+    square next to the member on the grid's. `_tactical_doors._monster_route` passes the battlefield with the doors
+    the monster can open taken out of the walls, so the monster heads for a square it can strike from. With `whole`
+    set, the path is the whole way to the goal, not cut to the monster's budget, and the caller cuts it.
     """
+    battlefield = grid.battlefield if battlefield is None else battlefield
     present = _present(session, grid)
     monster = session.combatant(monster_id)
     start = present[monster_id]
@@ -729,15 +737,14 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
     blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies)
-    costs = dict(
-        _kernel.reachable(grid.battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping)
-    )
+    costs = dict(_kernel.reachable(battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping))
     taken = set(present.values())
     best: tuple[int, int, int, int, Square] | None = None
     order = [member.id for member in session.party.members]
     for member_id, square in enemies.items():
-        if not _kernel.has_line_of_sight(grid.battlefield, start, square):
+        if not _kernel.has_line_of_sight(battlefield, start, square):
             continue
+        # A goal is a square the monster could strike from, across no wall or shut door.
         for goal in _neighbours(grid.battlefield, square):
             if goal in taken or goal not in costs:
                 continue
@@ -747,10 +754,12 @@ def _monster_path(session, grid: TacticalBattle, monster_id: str) -> list[Square
     if best is None:
         return None
     route = _kernel.shortest_path(
-        grid.battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+        battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
     )
     if route is None:
         return None
+    if whole:
+        return list(route)
     budget = _budget(session, monster_id, None)
     walked = [route[0]]
     spent = 0
