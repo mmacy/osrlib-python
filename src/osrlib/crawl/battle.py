@@ -41,9 +41,9 @@ The battle reference uses these terms:
 - **Marching order** is the order of the party's members, front first, as
   [`Party.members`][osrlib.crawl.party.Party.members] lists them.
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty] changes it outside a fight.
-- **Distance** in an abstract battle is measured in feet, in the style of The Bard's Tale. Each
-  monster group has a distance in feet from the **party line**, the place where the party stood
-  when the encounter opened. Each member has an **advance**, their place in feet forward of that
+- **Distance** in an abstract battle is measured from the **party line**, in the style of The
+  Bard's Tale: each monster group has a distance in feet from that line, the place where the party
+  stood when the encounter opened. Each member has an **advance**, their place in feet forward of that
   line, in [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet]. When every
   member the monsters can see has fallen back behind the line, the line moves back to the foremost
   of them, as `advance_feet` describes. A member's
@@ -93,7 +93,8 @@ The battle reference uses these terms:
   record of timed effects, like a spell's, and the conditions they put on creatures.
 
 Several of these rules are adaptations, places where osrlib commits to one reading of a rule the
-OSE SRD leaves open. The abstract battle is one. The
+OSE SRD leaves open. Measuring each group's distance, and each member's advance, from one party
+line is one. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
 There's no command to end a battle. A round of an abstract battle, or any command in a tactical

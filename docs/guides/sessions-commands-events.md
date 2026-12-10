@@ -53,7 +53,7 @@ Lookup failures inside referee commands (for example, `GrantItem` with a stale `
 
 ## Session modes and allowed commands
 
-[`SessionMode`][osrlib.crawl.commands.SessionMode] defines the game phases: `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, and `victory`. An abstract battle, the default, is in `battle`, and a battle is in `tactical` when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Every [`Command`][osrlib.crawl.commands.Command] subclass declares the modes in which it is legal on its `allowed_modes` class attribute, which you can inspect directly:
+[`SessionMode`][osrlib.crawl.commands.SessionMode] defines the game phases: `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, and `victory`. The session is in `battle` during an abstract battle, the default, and in `tactical` during a battle when the ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`. Every [`Command`][osrlib.crawl.commands.Command] subclass declares the modes in which it is legal on its `allowed_modes` class attribute, which you can inspect directly:
 
 ```{.python .no-run}
 # Each command declares its legal modes as data - MoveParty works only while exploring.

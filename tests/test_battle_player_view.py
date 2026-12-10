@@ -538,8 +538,8 @@ class TestAnHdBudgetSpellAimedAtAGroup:
 def _goblins_breaking(stage: str) -> GameSession:
     """Two goblins and six hobgoblins at melee range. The front rank cuts at the goblins until they break.
 
-    `stage` is `"fleeing"` for the first state in which the goblins are running but still on the range
-    track, or `"fled"` for the first in which they have run past `FLEE_EXIT_FEET` and left the fight. In
+    `stage` is `"fleeing"` for the first state in which the goblins are running but still in the battle,
+    or `"fled"` for the first in which they have run past `FLEE_EXIT_FEET` and left the fight. In
     both, the battle goes on against the hobgoblins, which have not broken.
     """
     for seed in range(1, 41):

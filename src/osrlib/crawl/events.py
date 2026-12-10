@@ -1986,7 +1986,7 @@ class GroupMovedEvent(Event):
 class MemberMovedEvent(Event):
     """A party member moved by themselves in an abstract battle, closing on a group or falling back.
 
-    An abstract battle measures distance in feet. Each group stands at a distance from the
+    In an abstract battle, each group stands at a distance from the
     party line, the place where the party stood when the encounter opened. Each member stands at
     an advance, in feet, forward of that line toward the monsters. Every member starts the battle
     on the line, at an advance of zero.

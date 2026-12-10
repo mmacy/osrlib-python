@@ -1,9 +1,9 @@
 """Grid geometry for tactical combat: movement, distance, line of sight, facing, and areas of effect.
 
-A tactical battle is fought on a map of 5-foot squares, in the style of SSI's Gold Box games, where an abstract battle,
-which [`osrlib.crawl.battle`][osrlib.crawl.battle] runs, has no map. This module is the geometry of that map. It has no
-game session, no creatures, and no random numbers: every function takes the map and some squares, and returns the same
-answer every time. Use it to show a player where a combatant can move, whether an archer sees its target, or which
+A tactical battle is fought on a map of 5-foot squares, in the style of SSI's Gold Box games. An abstract battle,
+which [`osrlib.crawl.battle`][osrlib.crawl.battle] runs, has no map. This module is the geometry of the tactical map. It
+has no game session, no creatures, and no random numbers: every function takes the map and some squares, and returns the
+same answer every time. Use it to show a player where a combatant can move, whether an archer sees its target, or which
 squares a *fire ball* fills, and to check a move or an attack before your game applies it.
 
 The map is a [`Battlefield`][osrlib.core.tactical.Battlefield]: a rectangle of squares, some squares blocked outright,

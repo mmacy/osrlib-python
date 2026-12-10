@@ -4593,7 +4593,7 @@ def _encounter_view(session) -> EncounterView | None:
     tactical = battle is not None and battle.grid is not None
     immobile = tuple(member.id for member in declarers if cannot_move(member))
     if tactical:
-        # A battle on the grid has no ranks, distances, or battle declarations.
+        # A battle on the grid has no ranks, distances, or declarers for a `ResolveBattleRound`.
         declarers = []
         ranks = ()
     if battle is not None and not tactical:

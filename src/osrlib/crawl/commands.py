@@ -3960,7 +3960,7 @@ class BattleDeclaration(_Model):
     """Which movement this member makes this round, with a `move` action or, for `close` only, with an
     `attack`.
 
-    An abstract battle measures distance in feet. Each group stands at a distance from the party
+    In an abstract battle, each group stands at a distance from the party
     line, where the party stood when the encounter opened. Each member stands at an advance forward
     of that line, in [`EncounterView.advance_feet`][osrlib.crawl.views.EncounterView.advance_feet],
     and starts the battle on it. A member's distance to a group is the group's distance minus their
