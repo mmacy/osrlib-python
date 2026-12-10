@@ -196,11 +196,17 @@ def _attack_rejections(session, grid: TacticalBattle, member, action: TacticalAc
     empty = _Plan(BattleDeclaration(character_id=member.id, action="hold"), None, None, missile=False, unaware=False)
     if _declared_move(grid, member.id) == "retreat":
         return [Rejection(code="tactical.action.retreating", params=params)], empty
-    if action.target_id is None:
+    targets = list(action.targets)
+    if not targets:
         return [Rejection(code="tactical.action.no_target", params=params)], empty
-    seen = _seen_target(session, grid, action.target_id)
+    if len(targets) > 1:
+        return [
+            Rejection(code="tactical.action.too_many_targets", params={**params, "supplied": len(action.targets)})
+        ], empty
+    target_id = targets[0]
+    seen = _seen_target(session, grid, target_id)
     if seen is None:
-        return [Rejection(code="tactical.target.unknown", params={**params, "target": action.target_id})], empty
+        return [Rejection(code="tactical.target.unknown", params={**params, "target": target_id})], empty
     target, group = seen
     unaware = action.back_stab and (_round(grid).monsters_held or _engaged_route(session, grid, member.id, target.id))
     declaration = BattleDeclaration(
@@ -234,7 +240,10 @@ def _attack_rejections(session, grid: TacticalBattle, member, action: TacticalAc
             else None
         )
         if _slow(weapon) and not _slow(declared_weapon):
-            return [Rejection(code="tactical.action.slow_weapon_undeclared", params=params)], empty
+            refused_weapon = declaration.weapon_id or ""
+            return [
+                Rejection(code="tactical.action.slow_weapon_undeclared", params={**params, "item": refused_weapon})
+            ], empty
         refused = _phase_rejection(session, grid, member.id, "missiles" if missile else "melee")
         if refused is not None:
             return [refused], empty
@@ -772,6 +781,10 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
             events.extend(_monster_begin(session, grid, monster_id))
             moved, free[monster_id] = _monster_move(session, grid, monster_id)
             events.extend(moved)
+            end = _settle(session)
+            if end is not None:
+                events.extend(end)
+                return events, True
         acting = [monster_id for monster_id in block if free.get(monster_id)]
         shooters = [monster_id for monster_id in acting if not _will_strike(session, grid, monster_id)]
         fighters = [monster_id for monster_id in acting if monster_id not in shooters]
@@ -786,6 +799,10 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
         for monster_id in block:
             if session.battle is not None and grid.round is not None:
                 events.extend(_finish(session, grid, monster_id, announce=True))
+        end = _settle(session)
+        if end is not None:
+            events.extend(end)
+            return events, True
         return events, False
     for monster_id in block:
         events.extend(_monster_begin(session, grid, monster_id))

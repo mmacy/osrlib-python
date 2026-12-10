@@ -165,7 +165,7 @@ def sample_command(command_class):
         "DeclareTacticalRound": dict(declarations=({"character_id": "pc-1", "move": "retreat"},)),
         "MoveCombatant": dict(character_id="pc-1", path=((1, 0), (2, 0)), exit=None),
         "EndTacticalTurn": dict(character_id="pc-1", delay=True),
-        "TakeTacticalAction": dict(action={"character_id": "pc-1", "action": "attack", "target_id": "monster-0001"}),
+        "TakeTacticalAction": dict(action={"character_id": "pc-1", "action": "attack", "targets": ("monster-0001",)}),
         "SetBattlefield": dict(battlefield={"width": 6, "height": 2}, party_anchor=(0, 0), monster_anchor=(5, 1)),
         "SellTreasure": dict(item_ids=("valuable-0001",)),
         "PurchaseHealing": dict(character_id="character-0001", service="cure_light_wounds"),

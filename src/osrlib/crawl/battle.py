@@ -3990,7 +3990,8 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
     done = all(group.fled or not _living_monsters(session, group) or _all_routed(session, group) for group in groups)
     if done:
         # A wholly turned or afraid group past FLEE_EXIT_FEET has got away too, even when its own move never took it
-        # out, so it ends the battle marked fled, as it would have after its next move.
+        # out, so it ends the battle marked fled, as it would have after its next move. On the grid that's a group
+        # whose living monsters have all left by an exit while another of it died on the field.
         escaped: list[Event] = []
         for group in groups:
             if not group.fled and _all_routed(session, group):
@@ -4013,9 +4014,13 @@ def _check_ends(session, *, party_retreating: bool) -> list[Event] | None:
 
 
 def _all_routed(session, group) -> bool:
-    if session.battle is not None and session.battle.grid is not None:
-        return False  # on the grid a routed group is gone only once it crosses an exit
     living = _living_monsters(session, group)
+    grid = session.battle.grid if session.battle is not None else None
+    if grid is not None:
+        # On the grid a group is gone once every living monster of it has crossed an exit, however the last one on
+        # the field stopped being there.
+        left = {entry.id for entry in grid.left}
+        return bool(living) and all(monster.id in left for monster in living)
     return (
         bool(living)
         and all(_shaken(monster) for monster in living)

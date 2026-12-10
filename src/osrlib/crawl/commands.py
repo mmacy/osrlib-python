@@ -4975,9 +4975,9 @@ class TacticalAction(_Model):
         ```python
         from osrlib.crawl.commands import TacticalAction
 
-        swing = TacticalAction(character_id="character-0001", action="attack", target_id="monster-0001")
-        print(swing.action, swing.target_id, swing.back_stab)
-        # attack monster-0001 False
+        swing = TacticalAction(character_id="character-0001", action="attack", targets=("monster-0001",))
+        print(swing.action, swing.targets, swing.back_stab)
+        # attack ('monster-0001',) False
         ```
     """
 
@@ -4988,15 +4988,16 @@ class TacticalAction(_Model):
     action: Literal["attack", "hide", "hold"]
     """What the member does:
 
-    - `"attack"`: attack the creature in `target_id` with a weapon, in melee or with a missile. A melee attack needs
+    - `"attack"`: attack the creature in `targets` with a weapon, in melee or with a missile. A melee attack needs
       the target on one of the eight squares next to the member, with no wall between them and no corner cut. A
       missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
       sight.
     - `"hide"`: hide in shadows, for a member whose class has thief skills and who stands next to no able enemy the
       party can see.
     - `"hold"`: take no action, and end the turn."""
-    target_id: str | None = None
-    """The id of the monster an `attack` strikes, one the party can see. A fallen monster's body can be struck."""
+    targets: tuple[str, ...] = Field(default=(), max_length=64)
+    """The ids of the creatures the action is aimed at. An `attack` names exactly one: a living monster on the field
+    that the party can see. A `hide` or a `hold` names none, and the session ignores any it names."""
     weapon_id: str | None = None
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
@@ -5042,7 +5043,8 @@ class TakeTacticalAction(Command):
         - `tactical.phase.passed` - under `"phases"`, the party's turn has moved past the phase the action belongs to.
         - `tactical.action.retreating` - the member declared a retreat this round, so they can't attack.
         - `tactical.action.no_target` - an `attack` names no target.
-        - `tactical.target.unknown` - `target_id` names no monster on the field that the party can see.
+        - `tactical.action.too_many_targets` - an `attack` names more than one target.
+        - `tactical.target.unknown` - the target names no living monster on the field that the party can see.
         - `tactical.action.not_adjacent` - a melee attack names a target that isn't next to the member.
         - `tactical.action.missile_adjacent` - a missile attack names a target next to the member.
         - `tactical.action.out_of_sight` - a missile attack names a target the member has no line of sight to.
@@ -5066,10 +5068,10 @@ class TakeTacticalAction(Command):
         from osrlib.crawl.commands import TacticalAction, TakeTacticalAction
 
         shot = TakeTacticalAction(
-            action=TacticalAction(character_id="character-0002", action="attack", target_id="monster-0003")
+            action=TacticalAction(character_id="character-0002", action="attack", targets=("monster-0003",))
         )
-        print(shot.action.action, shot.action.target_id)
-        # attack monster-0003
+        print(shot.action.action, shot.action.targets)
+        # attack ('monster-0003',)
         ```
     """
 

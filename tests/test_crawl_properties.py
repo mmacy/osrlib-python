@@ -417,7 +417,7 @@ def command_strategy(*, include_pending: bool = False):
                 TacticalAction,
                 character_id=st.sampled_from(CHARACTER_IDS),
                 action=st.sampled_from(["attack", "hide", "hold"]),
-                target_id=st.sampled_from([None, "monster-0001", "monster-0002"]),
+                targets=st.sampled_from([(), ("monster-0001",), ("monster-0002",), ("monster-0001", "monster-0002")]),
                 weapon_id=st.sampled_from([None, "sword", "short_bow"]),
                 back_stab=st.booleans(),
             )
@@ -1168,7 +1168,7 @@ def tactical_command(draw, session: GameSession):
             action=TacticalAction(
                 character_id=member,
                 action=draw(st.sampled_from(["attack", "attack", "attack", "hide", "hold"])),
-                target_id=draw(st.sampled_from([None, "monster-9999", *monsters])),
+                targets=draw(st.sampled_from([(), ("monster-9999",), *((monster,) for monster in monsters)])),
                 weapon_id=draw(st.sampled_from([None, None, "sword", "dagger", "short_bow", "two_handed_sword"])),
                 back_stab=draw(st.booleans()),
             )

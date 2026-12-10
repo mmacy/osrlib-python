@@ -10,7 +10,7 @@ import json
 import pytest
 
 from osrlib.core.character import party_to_document
-from osrlib.core.effects import Condition
+from osrlib.core.effects import Condition, EffectDefinition
 from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.ruleset import Ruleset
@@ -55,10 +55,12 @@ from test_tactical_battle import (
     COMBATANTS,
     FIGHTER,
     INDIVIDUAL,
+    MAGIC_USER,
     PHASES,
     RULESET_IDS,
     THIEF,
     GameSession_new,
+    afflict,
     corridor_adventure,
     monster_ids,
     park,
@@ -89,7 +91,8 @@ def armed_session(
     session = GameSession_new(ruleset, seed)
     for member_id, items in arms.items():
         for item_id in items:
-            assert session.execute(GrantItem(character_id=member_id, item_id=item_id)).accepted
+            quantity = 20 if item_id in ("arrows", "crossbow_bolts") else 1
+            assert session.execute(GrantItem(character_id=member_id, item_id=item_id, quantity=quantity)).accepted
             if item_id not in ("arrows", "crossbow_bolts"):
                 result = session.execute(EquipItem(character_id=member_id, item_id=item_id))
                 assert result.accepted, result.rejections
@@ -187,7 +190,7 @@ class TestMelee:
         stand(session, target, (6, 2))
         open_round(session)
         until_acting(session, FIGHTER)
-        result = act(session, FIGHTER, target_id=target, weapon_id="sword")
+        result = act(session, FIGHTER, targets=(target,), weapon_id="sword")
         assert result.accepted, result.rejections
         rolled = attacks(result)
         assert [(event.attacker_id, event.defender_id) for event in rolled] == [(FIGHTER, target)]
@@ -200,7 +203,9 @@ class TestMelee:
         open_round(session)
         refused_without_change(
             session,
-            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", target_id=goblin(session))),
+            TakeTacticalAction(
+                action=TacticalAction(character_id=FIGHTER, action="attack", targets=(goblin(session),))
+            ),
             "tactical.action.not_adjacent",
         )
 
@@ -213,7 +218,9 @@ class TestMelee:
         open_round(session)
         refused_without_change(
             session,
-            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", target_id=goblin(session))),
+            TakeTacticalAction(
+                action=TacticalAction(character_id=FIGHTER, action="attack", targets=(goblin(session),))
+            ),
             "tactical.action.not_adjacent",
         )
 
@@ -224,7 +231,7 @@ class TestMelee:
         open_round(session)
         rejection = refused_without_change(
             session,
-            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", target_id="monster-9999")),
+            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", targets=("monster-9999",))),
             "tactical.target.unknown",
         )
         assert rejection.params == {"character": FIGHTER, "target": "monster-9999"}
@@ -254,7 +261,7 @@ class TestMissiles:
         arrows = session.member(THIEF).inventory.items
         before = sum(item.quantity for item in arrows if item.template.id == "arrows")
         open_round(session)
-        result = act(session, THIEF, target_id=goblin(session), weapon_id="short_bow")
+        result = act(session, THIEF, targets=(goblin(session),), weapon_id="short_bow")
         assert result.accepted, result.rejections
         assert len(attacks(result)) == 1
         after = sum(item.quantity for item in session.member(THIEF).inventory.items if item.template.id == "arrows")
@@ -269,7 +276,7 @@ class TestMissiles:
             session,
             TakeTacticalAction(
                 action=TacticalAction(
-                    character_id=THIEF, action="attack", target_id=goblin(session), weapon_id="short_bow"
+                    character_id=THIEF, action="attack", targets=(goblin(session),), weapon_id="short_bow"
                 )
             ),
             "tactical.action.missile_adjacent",
@@ -282,7 +289,7 @@ class TestMissiles:
         stand(session, goblin(session), (39, 1))
         put(session, cleric=(38, 2))  # the cleric's torch shows the goblin, 195' from the thief
         open_round(session)
-        rejection = act(session, THIEF, target_id=goblin(session), weapon_id="short_bow")
+        rejection = act(session, THIEF, targets=(goblin(session),), weapon_id="short_bow")
         assert rejection_codes(rejection) == ["combat.attack.out_of_range"]
 
     def test_a_shot_with_no_line_of_sight_is_refused(self):
@@ -299,7 +306,7 @@ class TestMissiles:
             session,
             TakeTacticalAction(
                 action=TacticalAction(
-                    character_id=THIEF, action="attack", target_id=goblin(session), weapon_id="short_bow"
+                    character_id=THIEF, action="attack", targets=(goblin(session),), weapon_id="short_bow"
                 )
             ),
             "tactical.action.out_of_sight",
@@ -315,7 +322,7 @@ class TestPhases:
         stand(session, FIGHTER, (5, 1))
         stand(session, goblin(session), (6, 1))
         open_round(session)
-        assert act(session, FIGHTER, target_id=goblin(session), weapon_id="sword").accepted
+        assert act(session, FIGHTER, targets=(goblin(session),), weapon_id="sword").accepted
         assert session.view(Visibility.PLAYER).encounter.tactical.phase == "melee"
         rejection = refused_without_change(
             session, MoveCombatant(character_id=THIEF, path=((2, 1), (3, 1))), "tactical.phase.passed"
@@ -331,14 +338,14 @@ class TestPhases:
         stand(session, FIGHTER, (5, 3))
         stand(session, second, (6, 3))
         open_round(session)
-        assert act(session, THIEF, target_id=first, weapon_id="short_bow").accepted
+        assert act(session, THIEF, targets=(first,), weapon_id="short_bow").accepted
         assert session.battle.grid.round.phase == "missiles"
         refused_without_change(
             session,
             TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="hide")),
             "tactical.phase.passed",
         )
-        assert act(session, FIGHTER, target_id=second, weapon_id="sword").accepted
+        assert act(session, FIGHTER, targets=(second,), weapon_id="sword").accepted
         assert session.battle.grid.round.phase == "melee"
 
     def test_the_view_shows_the_phase_only_under_phases(self):
@@ -357,7 +364,7 @@ class TestPhases:
         open_round(session)
         until_acting(session, FIGHTER)
         assert session.execute(MoveCombatant(character_id=FIGHTER, path=((4, 1), (5, 1)))).accepted
-        assert act(session, FIGHTER, target_id=goblin(session), weapon_id="sword").accepted
+        assert act(session, FIGHTER, targets=(goblin(session),), weapon_id="sword").accepted
         result = session.execute(MoveCombatant(character_id=FIGHTER, path=((5, 1), (5, 0))))
         assert rejection_codes(result) == ["tactical.turn.finished"]
 
@@ -373,7 +380,7 @@ class TestFacing:
         face(session, FIGHTER, Facing.NORTH)
         face(session, goblin(session), Facing.SOUTHWEST)
         open_round(session)
-        result = act(session, FIGHTER, target_id=goblin(session), weapon_id="sword")
+        result = act(session, FIGHTER, targets=(goblin(session),), weapon_id="sword")
         turned = [event for event in result.events if isinstance(event, CombatantFacedEvent)]
         assert turned[0].combatant_id == FIGHTER and turned[0].facing == "southeast"
         if session.battle is not None and not has_died(session, goblin(session)):
@@ -386,7 +393,7 @@ class TestFacing:
         stand(session, goblin(session), (6, 1))
         face(session, goblin(session), Facing.EAST)
         open_round(session)
-        assert act(session, FIGHTER, target_id=goblin(session), weapon_id="sword").accepted
+        assert act(session, FIGHTER, targets=(goblin(session),), weapon_id="sword").accepted
         assert facing_of(session, goblin(session)) is Facing.EAST
         assert contexts[0][2].behind_target
 
@@ -399,11 +406,11 @@ class TestFacing:
         face(session, target, Facing.EAST)
         open_round(session)
         # The thief strikes from the front, and the goblin turns east to face them; then the fighter is behind it.
-        assert act(session, THIEF, target_id=target, weapon_id="short_sword").accepted
+        assert act(session, THIEF, targets=(target,), weapon_id="short_sword").accepted
         if session.battle is None or has_died(session, target):
             pytest.skip("the goblin fell to the first blow")
         assert facing_of(session, target) is Facing.EAST
-        assert act(session, FIGHTER, target_id=target, weapon_id="sword").accepted
+        assert act(session, FIGHTER, targets=(target,), weapon_id="sword").accepted
         assert [context.behind_target for _, _, context in contexts] == [False, True]
 
     def test_a_shieldless_rear_attack_on_a_member_by_a_monster(self, contexts):
@@ -435,7 +442,7 @@ class TestBackStab:
         stand(session, THIEF, (5, 1))
         stand(session, target, (6, 1))
         open_round(session)
-        result = act(session, THIEF, target_id=target, weapon_id="short_sword", back_stab=True)
+        result = act(session, THIEF, targets=(target,), weapon_id="short_sword", back_stab=True)
         assert result.accepted, result.rejections
         assert attacks(result)[0].back_stab
 
@@ -449,7 +456,7 @@ class TestBackStab:
         open_round(session)
         if THIEF not in session.view(Visibility.PLAYER).encounter.tactical.acting:
             pytest.skip("the monsters act first")
-        result = act(session, THIEF, target_id=target, weapon_id="short_sword", back_stab=True)
+        result = act(session, THIEF, targets=(target,), weapon_id="short_sword", back_stab=True)
         assert result.accepted, result.rejections
         assert attacks(result)[0].back_stab
         assert THIEF not in session.battle.hiding
@@ -466,7 +473,7 @@ class TestBackStab:
         open_round(session)
         session.battle.grid.round.monsters_held = False  # the free round's own route is tested on its own
         session.battle.grid.struck_at = {target: [FIGHTER]}
-        result = act(session, THIEF, target_id=target, weapon_id="short_sword", back_stab=True)
+        result = act(session, THIEF, targets=(target,), weapon_id="short_sword", back_stab=True)
         if flag:
             assert result.accepted, result.rejections
             assert attacks(result)[0].back_stab
@@ -479,7 +486,7 @@ class TestBackStab:
         stand(session, FIGHTER, (5, 1))
         stand(session, target, (6, 1))
         open_round(session)
-        result = act(session, FIGHTER, target_id=target, weapon_id="sword")
+        result = act(session, FIGHTER, targets=(target,), weapon_id="sword")
         assert result.accepted
         assert session.battle is None or session.battle.grid.struck_at.get(target) == [FIGHTER]
 
@@ -508,7 +515,9 @@ class TestDeclarations:
         open_round(session, TacticalDeclaration(character_id=FIGHTER, move="retreat"))
         refused_without_change(
             session,
-            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", target_id=goblin(session))),
+            TakeTacticalAction(
+                action=TacticalAction(character_id=FIGHTER, action="attack", targets=(goblin(session),))
+            ),
             "tactical.action.retreating",
         )
 
@@ -565,7 +574,7 @@ class TestDeclarations:
             session,
             TakeTacticalAction(
                 action=TacticalAction(
-                    character_id=FIGHTER, action="attack", target_id=goblin(session), weapon_id="two_handed_sword"
+                    character_id=FIGHTER, action="attack", targets=(goblin(session),), weapon_id="two_handed_sword"
                 )
             ),
             "tactical.action.slow_weapon_undeclared",
@@ -693,7 +702,7 @@ def won_battle(seed: int = 4, ruleset=PHASES):
         acted = False
         for member in session.view(Visibility.PLAYER).encounter.tactical.acting:
             for monster_id in grid.positions:
-                result = act(session, member, target_id=monster_id)
+                result = act(session, member, targets=(monster_id,))
                 if result.accepted:
                     acted = True
                     break
@@ -765,3 +774,224 @@ class TestSaves:
         grid.blocked_memory = {goblin(session): [(4, 1)]}
         restored = load_game(json.loads(json.dumps(save_game(session))))
         assert session_state(restored) == session_state(session)
+
+
+# ---------------------------------------------------------------------- the fix round's cases
+
+
+EAST = Battlefield(width=12, height=4, exits=("0,1:west", "12,1:west", "12,2:west"))
+"""The room with a second way out, on its east side."""
+
+
+def toughen(creature, hit_points: int) -> None:
+    """Give a creature enough hit points to outlast the test."""
+    creature.max_hp = hit_points
+    creature.current_hp = hit_points
+
+
+def hasten(session, combatant_id: str) -> None:
+    definition = EffectDefinition(kind="haste", params={"attacks_multiplier": 2, "movement_multiplier": 2})
+    session.ledger.attach(
+        definition, combatant_id, clock=session.clock, allocator=session.allocator, registry=session.registry()
+    )
+
+
+def play_out(session, rounds: int = 6) -> list:
+    """End turns, and open rounds, until the battle ends or `rounds` rounds pass, and return every event."""
+    events = []
+    for _ in range(rounds * 6):
+        if session.mode is not SessionMode.TACTICAL:
+            break
+        if session.battle.grid.round is None:
+            rounds -= 1
+            if rounds < 0:
+                break
+            result = session.execute(DeclareTacticalRound())
+        else:
+            result = session.execute(EndTacticalTurn())
+        assert result.accepted, result.rejections
+        events.extend(result.events)
+    return events
+
+
+class TestEndings:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_group_partly_gone_and_partly_dead_ends_the_battle(self, ruleset):
+        session = armed_session(ruleset, count=2, field=EAST, hold=False)
+        runner, cornered = monster_ids(session)
+        put(session, fighter=(5, 1), **{runner.replace("-", "_"): (11, 1), cornered.replace("-", "_"): (6, 1)})
+        afflict(session.combatant(cornered), Condition.PARALYSED)
+        session.encounter.groups[0].fleeing = True
+        events = []
+        for _ in range(30):
+            if session.mode is not SessionMode.TACTICAL:
+                break
+            grid = session.battle.grid
+            left = [entry.id for entry in grid.left]
+            if grid.round is None:
+                result = session.execute(DeclareTacticalRound())
+            elif runner in left and FIGHTER in session.view(Visibility.PLAYER).encounter.tactical.acting:
+                result = act(session, FIGHTER, targets=(cornered,), weapon_id="sword")
+            else:
+                result = session.execute(EndTacticalTurn())
+            assert result.accepted, result.rejections
+            events.extend(result.events)
+        assert session.mode is SessionMode.EXPLORING
+        assert [event.code for event in events if event.code.startswith("battle.ended")] == ["battle.ended.victory"]
+        assert any(isinstance(event, MonsterEscapedEvent) for event in events)
+        records = {record.monster_id: record.outcome for record in session.defeated_monsters}
+        assert records == {runner: "routed", cornered: "slain"}
+
+    def test_monsters_that_flee_in_their_move_phase_end_the_battle_at_once(self):
+        for seed in range(1, 40):
+            session = armed_session(PHASES, count=1, field=EAST, hold=False, seed=seed)
+            (runner,) = monster_ids(session)
+            put(session, **{runner.replace("-", "_"): (11, 1)})
+            session.encounter.groups[0].fleeing = True
+            result = session.execute(DeclareTacticalRound())
+            rolled = next(event for event in result.events if event.code == "combat.initiative.rolled")
+            if not rolled.order[0].startswith("monster"):
+                continue
+            codes = [event.code for event in result.events]
+            ended = codes.index("battle.ended.victory")
+            assert "tactical.turn.started" not in codes[codes.index("tactical.combatant.left") : ended]
+            assert session.mode is SessionMode.EXPLORING
+            return
+        raise AssertionError("no seed gave the monsters the first turn")
+
+
+class TestHaste:
+    def test_a_hasted_member_swings_twice(self):
+        session = armed_session(template="ogre", count=1)
+        hasten(session, FIGHTER)
+        stand(session, FIGHTER, (5, 1))
+        stand(session, goblin(session), (6, 1))
+        toughen(session.combatant(goblin(session)), 200)
+        open_round(session)
+        result = act(session, FIGHTER, targets=(goblin(session),), weapon_id="sword")
+        assert [event.attacker_id for event in attacks(result)] == [FIGHTER, FIGHTER]
+
+    def test_the_second_swing_isn_t_made_when_the_first_kills_the_last_monster(self):
+        for seed in range(1, 40):
+            session = armed_session(count=1, seed=seed)
+            target = goblin(session)
+            hasten(session, FIGHTER)
+            stand(session, FIGHTER, (5, 1))
+            stand(session, target, (6, 1))
+            session.combatant(target).current_hp = 1
+            open_round(session)
+            result = act(session, FIGHTER, targets=(target,), weapon_id="sword")
+            if not attacks(result)[0].code.endswith("hit"):
+                continue
+            assert len(attacks(result)) == 1
+            assert session.mode is SessionMode.EXPLORING
+            assert "battle.ended.victory" in [event.code for event in result.events]
+            return
+        raise AssertionError("no seed gave a first hit")
+
+    def test_a_hasted_monster_strikes_twice(self):
+        session = armed_session(hold=False)
+        target = goblin(session)
+        hasten(session, target)
+        stand(session, FIGHTER, (5, 1))
+        stand(session, target, (6, 1))
+        toughen(session.member(FIGHTER), 200)
+        open_round(session)
+        events = []
+        for _ in range(6):
+            if session.battle is None or session.battle.grid.round is None:
+                break
+            events.extend(session.execute(EndTacticalTurn()).events)
+        assert [event.attacker_id for event in events if isinstance(event, AttackRolledEvent)] == [target, target]
+
+
+class TestMoreRules:
+    def test_a_crossbow_fired_last_round_needs_a_round_to_reload(self):
+        rules = Ruleset(combat_mode="tactical", weapon_reload=True)
+        arms = {**ARMS, THIEF: ("crossbow", "crossbow_bolts")}
+        session = armed_session(rules, arms=arms, count=2)
+        target = goblin(session)
+        stand(session, THIEF, (2, 1))
+        stand(session, target, (7, 1))
+        toughen(session.combatant(target), 200)
+        session.battle.monsters_hold_rounds = 2
+        crossbow = TacticalDeclaration(character_id=THIEF, weapon_id="crossbow")
+        open_round(session, crossbow)
+        until_acting(session, THIEF)
+        assert act(session, THIEF, targets=(target,), weapon_id="crossbow").accepted
+        # The thief's slow turn comes last, so the shot ends the round.
+        while session.battle.grid.round is not None:
+            assert session.execute(EndTacticalTurn()).accepted
+        assert session.battle.fired_last_round == [THIEF]
+        open_round(session, crossbow)
+        until_acting(session, THIEF)
+        result = act(session, THIEF, targets=(target,), weapon_id="crossbow")
+        assert rejection_codes(result) == ["combat.attack.reload"]
+
+    def test_a_member_in_a_fighting_withdrawal_can_attack(self):
+        session = armed_session(count=2)
+        target = goblin(session)
+        stand(session, FIGHTER, (5, 1))
+        stand(session, target, (6, 1))
+        open_round(session, TacticalDeclaration(character_id=FIGHTER, move="fighting_withdrawal"))
+        result = act(session, FIGHTER, targets=(target,), weapon_id="sword")
+        assert result.accepted, result.rejections
+        assert attacks(result)[0].attacker_id == FIGHTER
+
+    def test_a_missile_back_stab_is_refused(self):
+        session = armed_session(arms={**ARMS, THIEF: ("short_bow", "arrows")})
+        stand(session, THIEF, (2, 1))
+        stand(session, goblin(session), (7, 1))
+        open_round(session)
+        refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(
+                    character_id=THIEF,
+                    action="attack",
+                    targets=(goblin(session),),
+                    weapon_id="short_bow",
+                    back_stab=True,
+                )
+            ),
+            "battle.declaration.back_stab_not_melee",
+        )
+
+    def test_an_attack_names_one_target(self):
+        session = armed_session(count=2)
+        open_round(session)
+        rejection = refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(character_id=FIGHTER, action="attack", targets=tuple(monster_ids(session)))
+            ),
+            "tactical.action.too_many_targets",
+        )
+        assert rejection.params == {"character": FIGHTER, "supplied": 2}
+
+    def test_an_undeclared_slow_weapon_names_the_weapon(self):
+        session = armed_session(arms={**ARMS, FIGHTER: ("two_handed_sword",)}, count=2)
+        stand(session, FIGHTER, (5, 1))
+        stand(session, goblin(session), (6, 1))
+        open_round(session)
+        result = act(session, FIGHTER, targets=(goblin(session),), weapon_id="two_handed_sword")
+        assert result.rejections[0].params == {"character": FIGHTER, "item": "two_handed_sword"}
+
+    def test_under_phases_the_monsters_move_then_shoot_then_strike(self):
+        field = Battlefield(width=30, height=4, exits=("0,1:west",))
+        session = armed_session(PHASES, template="cyclops", count=2, field=field, hold=False)
+        striker, shooter = monster_ids(session)
+        for member_id in (FIGHTER, THIEF, CLERIC, MAGIC_USER):
+            toughen(session.member(member_id), 500)
+        stand(session, FIGHTER, (5, 1))
+        stand(session, striker, (6, 1))
+        stand(session, shooter, (25, 1))
+        open_round(session)
+        events = []
+        for _ in range(6):
+            if session.battle is None or session.battle.grid.round is None:
+                break
+            events.extend(session.execute(EndTacticalTurn()).events)
+        monster_attacks = [event.attacker_id for event in events if isinstance(event, AttackRolledEvent)]
+        assert monster_attacks and monster_attacks[0] == shooter
+        assert striker in monster_attacks
