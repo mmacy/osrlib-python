@@ -5752,6 +5752,12 @@ class DamageMember(Command):
     damage leaves nobody standing, a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent] with the code
     `battle.ended.defeat` comes before the [`GameOverEvent`][osrlib.crawl.events.GameOverEvent].
 
+    In a tactical battle with a round open, the session settles the turn order after this command, as it does
+    after every accepted command. When the damage kills the member whose turn it is, the turn passes on, and the
+    monsters' turns that follow run inside this command. When nobody left in the round can act, the round ends
+    inside this command: the clock advances a round, and the end-of-round rules run. The events of those turns
+    and of the round's end follow the command's own.
+
     The command takes no time. It draws nothing, except that `amount_dice` draws its dice from
     [`ADJUDICATION_STREAM`][osrlib.crawl.session.ADJUDICATION_STREAM], and that when a destructive source kills a
     member who carries magic items and the ruleset's
@@ -5999,6 +6005,13 @@ class SetMemberCondition(Command):
     member whom a ghoul already paralysed emits a `ConditionGainedEvent` for the referee's effect, and the member
     stays paralysed when either effect ends. The events don't say whether the member still has the condition, so
     read that from the member's `conditions` in the view after the command.
+
+    In a tactical battle with a round open, the session settles the turn order after this command, as it does
+    after every accepted command. When the condition leaves the member whose turn it is unable to act, as
+    `paralysed`, `asleep`, and `petrified` do, the turn passes on, and the monsters' turns that follow run inside
+    this command. When nobody left in the round can act, the round ends inside this command: the clock advances a
+    round, and the end-of-round rules run. The events of those turns and of the round's end follow the command's
+    own.
 
     Modes:
         `town`, `exploring`, `encounter`, `battle`, `tactical`, `game_over`, `victory`

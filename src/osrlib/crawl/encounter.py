@@ -4,7 +4,13 @@ An encounter is the part of play between the moment the party and a group of mon
 each other and the first blow. The functions in this module open an encounter, run it round by
 round, and close it. They work on a [`GameSession`][osrlib.crawl.session.GameSession] whose party
 is in a dungeon, with monster instances the session has already spawned. When a fight starts,
-[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over.
+[`osrlib.crawl.battle`][osrlib.crawl.battle] takes over, on the range track or, when the ruleset's
+[`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"`, on a grid of 5-foot
+squares that [`osrlib.crawl.tactical`][osrlib.crawl.tactical] describes. The encounter's rules,
+surprise, distance, reaction, and the chase after a party that runs, are the same in both modes.
+The rolled distance places the monsters on the grid, and a party that flees a tactical battle
+across an exit starts the same chase as one that retreats from the range track, from the cell
+inside that exit.
 
 [`start_encounter`][osrlib.crawl.encounter.start_encounter] opens an encounter and puts the
 session in `encounter` mode. From there, you drive it with the encounter commands:
@@ -18,6 +24,9 @@ session in `encounter` mode. From there, you drive it with the encounter command
 - [`TurnUndead`][osrlib.crawl.commands.TurnUndead] ends the encounter when every monster is
   turned or destroyed, and otherwise starts a battle.
 - [`EngageBattle`][osrlib.crawl.commands.EngageBattle] starts a battle.
+- [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield], a referee command, stores a battlefield
+  of your own in [`EncounterState.supplied_field`][osrlib.crawl.encounter.EncounterState.supplied_field]
+  for a tactical battle that follows.
 - [`EndEncounter`][osrlib.crawl.commands.EndEncounter] ends the encounter when the party talks
   its way past or walks away. It's a referee command, one your game logic issues rather than a
   player.
