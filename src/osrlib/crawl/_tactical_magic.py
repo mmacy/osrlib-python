@@ -587,13 +587,15 @@ def _declaration_rejections(
     try:
         spell = session.effective_spells.get(spell_id)
     except ValueError:
-        return [Rejection(code="magic.cast.unknown_spell", params={"spell": spell_id})]
+        return [Rejection(code="magic.cast.unknown_spell", params={**params, "spell": spell_id})]
     if declaration.reversed and spell.reversed_form is None:
-        return [Rejection(code="magic.cast.not_reversible", params={"spell": spell.id})]
+        return [Rejection(code="magic.cast.not_reversible", params={**params, "spell": spell.id})]
     profile = caster_profile(member.definition)
     if profile is None or (holdings and _memorized_index(member, spell, declaration.reversed, profile) is None):
         return [
-            Rejection(code="magic.cast.not_memorized", params={"spell": spell.id, "reversed": declaration.reversed})
+            Rejection(
+                code="magic.cast.not_memorized", params={**params, "spell": spell.id, "reversed": declaration.reversed}
+            )
         ]
     return []
 

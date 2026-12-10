@@ -4758,6 +4758,9 @@ class DeclareTacticalRound(Command):
         `tactical`
 
     Rejections:
+        Each rejection of one member's declaration, every code below but the first two, has that member's id in its
+        `character` param, so you can tell whose declaration was refused.
+
         - `session.command.wrong_mode` - no tactical battle is underway.
         - `tactical.round.already_open` - a round is open and has turns left. Finish it with `EndTacticalTurn`.
         - `tactical.declaration.unknown_member` - a declaration names no member standing on the battlefield.
@@ -4766,6 +4769,10 @@ class DeclareTacticalRound(Command):
           turned to stone, and so can't act. Its params give the `condition`.
         - `combat.attack.attacker_incapacitated` - a `weapon_id` is declared for a member who can't act, as above.
         - `tactical.actor.cannot_act` - a `gaze_defense` is declared for a member who can't act, as above.
+        - `battle.declaration.weapon_not_wielded` - `weapon_id` names a weapon the member doesn't wield. Its params
+          give the `item`.
+        - `battle.declaration.no_mirror` - a `gaze_defense` of `mirror` is declared for a member who carries no
+          mirror.
         - `tactical.declaration.not_in_melee` - a `move` is declared for a member who stands next to no able enemy the
           party can see.
         - `tactical.declaration.cannot_move` - a `move` is declared for a member who can't move, because they are

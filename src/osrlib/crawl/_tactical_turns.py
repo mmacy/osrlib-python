@@ -331,7 +331,11 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
             continue
         weapon_id = declaration.weapon_id
         if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
-            rejections.append(Rejection(code="battle.declaration.weapon_not_wielded", params={"item": weapon_id}))
+            rejections.append(
+                Rejection(
+                    code="battle.declaration.weapon_not_wielded", params={"character": member_id, "item": weapon_id}
+                )
+            )
             continue
         casting = _tactical_magic._declaration_rejections(session, members[member_id], declaration)
         if casting:

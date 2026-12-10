@@ -45,6 +45,7 @@ from osrlib.crawl.tactical import (
     TacticalAreaPreview,
     TacticalAttackOption,
     TacticalBattle,
+    TacticalBodyAttackOption,
     TacticalDeclarationOption,
     TacticalDeclarationPreview,
     TacticalDoorOption,
@@ -59,6 +60,7 @@ _BANDS: dict[int | None, Literal["short", "medium", "long"]] = {1: "short", 0: "
 """The range band of a missile attack, by the modifier `_range_band_modifier` gives it."""
 
 _MOVES = ("fighting_withdrawal", "retreat")
+_GAZE_DEFENSES: tuple[Literal["avert_eyes", "mirror"], ...] = ("avert_eyes", "mirror")
 """The moves a member may declare for a round, in the order the preview lists them."""
 
 
@@ -399,6 +401,25 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
     return tuple(options)
 
 
+def _body_attacks(session, grid: TacticalBattle, member) -> tuple[TacticalBodyAttackOption, ...]:
+    """Every blow the member can strike now at a body the party sees, by the attack's own checks."""
+    from osrlib.crawl import _tactical_monsters
+
+    options: list[TacticalBodyAttackOption] = []
+    for body_id in _tactical_monsters._seen_bodies(session, grid):
+        chosen_ids: list[str | None] = []
+        for weapon_id in (None, *_weapon_ids(session, member)):
+            action = TacticalAction(character_id=member.id, action="attack", targets=(body_id,), weapon_id=weapon_id)
+            rejections, plan, _, _ = _judge(session, grid, member, action)
+            if rejections or plan is None or not plan.body:
+                continue
+            chosen = plan.declaration.weapon_id
+            if chosen not in chosen_ids:
+                chosen_ids.append(chosen)
+                options.append(TacticalBodyAttackOption(target_id=body_id, weapon_id=chosen))
+    return tuple(options)
+
+
 def _doors(session, grid: TacticalBattle, member) -> tuple[TacticalDoorOption, ...]:
     """The doors the member can open or close from their square, by the side of the square each is on."""
     if grid.field is None:
@@ -708,6 +729,7 @@ def _preview_turn_now(session, character_id: str) -> TacticalTurnPreview:
         passes=passes,
         exits=exits,
         attacks=_attacks(session, grid, member),
+        body_attacks=_body_attacks(session, grid, member),
         can_hide=not _judge(session, grid, member, hide)[0],
         doors=_doors(session, grid, member),
         declared=declared,
@@ -763,6 +785,11 @@ def _preview_declaration_now(session) -> TacticalDeclarationPreview:
             and magic_item_template(item).category is MagicItemCategory.SCROLL
             and accepted(TacticalDeclaration(character_id=member.id, item_id=item.instance_id))
         )
+        gaze_defenses: tuple[Literal["avert_eyes", "mirror"], ...] = tuple(
+            defense
+            for defense in _GAZE_DEFENSES
+            if accepted(TacticalDeclaration(character_id=member.id, gaze_defense=defense))
+        )
         options.append(
             TacticalDeclarationOption(
                 character_id=member.id,
@@ -771,6 +798,7 @@ def _preview_declaration_now(session) -> TacticalDeclarationPreview:
                 slow_weapons=slow,
                 spells=tuple(spells),
                 scrolls=scrolls,
+                gaze_defenses=gaze_defenses,
             )
         )
     return TacticalDeclarationPreview(members=tuple(options))

@@ -1615,3 +1615,79 @@ class TestDeclarationsOfAMemberWhoCannotAct:
         afflict(session.member(MAGIC_USER), Condition.ASLEEP)
         result = session.execute(DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER),)))
         assert result.accepted, result.rejections
+
+
+# ---------------------------------------------------------------------- whose declaration was refused (#748)
+
+
+class TestEveryDeclarationRejectionNamesTheMember:
+    """Each rejection of one member's declaration carries that member's id as `character`."""
+
+    def cases(self):
+        from test_tactical_magic import MAGIC_USER as MAGE
+
+        spell = {"spell_id": "sleep"}
+        return {
+            "tactical.declaration.unknown_member": ("character-9999", [{}]),
+            "tactical.declaration.duplicate": (FIGHTER, [{}, {}]),
+            "magic.cast.caster_incapacitated": (CLERIC, [{"spell_id": "bless"}]),
+            "combat.attack.attacker_incapacitated": (CLERIC, [{"weapon_id": "torch"}]),
+            "tactical.actor.cannot_act": (CLERIC, [{"gaze_defense": "avert_eyes"}]),
+            "battle.declaration.weapon_not_wielded": (MAGE, [{"weapon_id": "sword"}]),
+            "battle.declaration.no_mirror": (MAGE, [{"gaze_defense": "mirror"}]),
+            "tactical.declaration.not_in_melee": (MAGE, [{"move": "retreat"}]),
+            "tactical.declaration.cannot_move": (THIEF, [{"move": "retreat"}]),
+            "battle.declaration.cast_cannot_move": (MAGE, [{**spell, "move": "retreat"}]),
+            "tactical.declaration.cast_with_weapon": (MAGE, [{**spell, "weapon_id": "dagger"}]),
+            "magic.cast.unknown_spell": (MAGE, [{"spell_id": "no_such_spell"}]),
+            "magic.cast.not_reversible": (MAGE, [{"spell_id": "sleep", "reversed": True}]),
+            "magic.cast.not_memorized": (MAGE, [{"spell_id": "magic_missile"}]),
+            "tactical.declaration.not_a_scroll": (MAGE, [{"item_id": "magic-item-9999"}]),
+        }
+
+    def test_the_cases_cover_every_declaration_code_the_command_documents(self):
+        import re
+
+        documented = re.findall(r"^\s*- `([a-z_.]+)` - ", DeclareTacticalRound.__doc__ or "", re.MULTILINE)
+        round_level = {"session.command.wrong_mode", "tactical.round.already_open"}
+        assert set(documented) - round_level == set(self.cases())
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "tactical.declaration.unknown_member",
+            "tactical.declaration.duplicate",
+            "magic.cast.caster_incapacitated",
+            "combat.attack.attacker_incapacitated",
+            "tactical.actor.cannot_act",
+            "battle.declaration.weapon_not_wielded",
+            "battle.declaration.no_mirror",
+            "tactical.declaration.not_in_melee",
+            "tactical.declaration.cannot_move",
+            "battle.declaration.cast_cannot_move",
+            "tactical.declaration.cast_with_weapon",
+            "magic.cast.unknown_spell",
+            "magic.cast.not_reversible",
+            "magic.cast.not_memorized",
+            "tactical.declaration.not_a_scroll",
+        ],
+    )
+    def test_the_rejection_names_the_declaring_member(self, code):
+        from test_tactical_magic import magic_session
+
+        session = magic_session()
+        park(session)
+        afflict(session.member(CLERIC), Condition.ASLEEP)
+        afflict(session.member(THIEF), Condition.PARALYSED)
+        member_id, fields = self.cases()[code]
+        declarations = tuple(TacticalDeclaration(character_id=member_id, **each) for each in fields)
+        # A second member's good declaration comes first, so the refusal has to say whose declaration it was.
+        result = session.execute(
+            DeclareTacticalRound(
+                declarations=(TacticalDeclaration(character_id=FIGHTER, weapon_id="sword"), *declarations)
+            )
+            if member_id != FIGHTER
+            else DeclareTacticalRound(declarations=declarations)
+        )
+        assert rejection_codes(result) == [code]
+        assert result.rejections[0].params["character"] == member_id
