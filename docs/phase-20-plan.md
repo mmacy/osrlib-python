@@ -184,7 +184,8 @@ Each chunk is one pull request cut from `origin/main`, with its tests, its `docs
 | `phase-20-characterization` | A session command-log golden covering the range-track battle's rules, with no source change. | Parallel with the kernel |
 | `phase-20-seams` | The seams under "Reuse", with every golden, save fixture, and battle test unchanged. | After the characterization |
 | `phase-20-kernel-geometry` | `osrlib.core.tactical` with property tests. | Parallel with the characterization |
-| `phase-20-skeleton` | `combat_mode`, `SessionMode.TACTICAL`, `BattleState.grid`, derivation and placement, the explicit-field referee command, `DeclareTacticalRound`, `MoveCombatant`, `EndTacticalTurn`, initiative, `tactical_side_turns` with both orderings for both sides, monsters that move, exits and flight, save checks, and a minimal view. | After the seams and the kernel |
+| `phase-20-field` | Battlefield derivation from the dungeon map, the reader of door states, the anchors, and placement in `osrlib.crawl.tactical`, as pure functions with property tests over generated levels. | After the kernel |
+| `phase-20-skeleton` | `combat_mode`, `SessionMode.TACTICAL`, `BattleState.grid`, the explicit-field referee command, `DeclareTacticalRound`, `MoveCombatant`, `EndTacticalTurn`, initiative, `tactical_side_turns` with both orderings for both sides, monsters that move, exits and flight, save checks, and a minimal view. | After the seams and the field |
 | `phase-20-attacks` | `TakeTacticalAction` with melee and missile attacks, facing, the rear arc, the three back-stab routes, withdrawal and retreat, hide, and monster melee and shots. | Next |
 | `phase-20-magic` | Cast, turn undead, use and give an item, and wake, with shape placement and line-of-sight targeting. | Next |
 | `phase-20-monsters` | NPC party declarations and turns, breath, gaze, curse, morale flight, and shaken splits. | Next |
