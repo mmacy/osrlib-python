@@ -767,6 +767,7 @@ TACTICAL_VIEW_KEYS = {
     "side_acting",
     "doors",
     "effects",
+    "bodies",
 }
 
 
@@ -1132,14 +1133,26 @@ ARMED = {
 """What each member wields in an armed tactical fuzz battle."""
 
 
+TACTICAL_FOES = ("goblin", "white_dragon", "basilisk", "troll", "npc")
+"""The foes of a fuzzed tactical battle: goblins, a dragon, a gazer, a regenerating monster, or an NPC band."""
+
+
 def tactical_battle_session(
-    seed: int, ruleset: Ruleset, supplied: bool, invisible: bool, doors: bool = False, armed: bool = False
+    seed: int,
+    ruleset: Ruleset,
+    supplied: bool,
+    invisible: bool,
+    doors: bool = False,
+    armed: bool = False,
+    foes: str = "goblin",
 ) -> GameSession:
-    """A lit party in a tactical battle with two goblins, on a supplied field or one built from the map.
+    """A lit party in a tactical battle with two of `foes`, on a supplied field or one built from the map.
 
     With `doors` set, and no supplied field, the battle is fought in the loop of `test_tactical_doors`, whose field has
     a door between two of its cells and a door exit. With `armed` set, the members wield weapons, two of them missile
-    weapons, and the fighter a slow one.
+    weapons, and the fighter a slow one. With `foes` of `"npc"`, the battle is against a basic band of three NPC
+    adventurers, whose casters hold *fire ball* and *magic missile* and whose first member carries a potion of
+    healing.
     """
     from test_tactical_doors import loop_adventure
 
@@ -1186,7 +1199,23 @@ def tactical_battle_session(
         MagicItemInstance(instance_id="magic-item-9003", template_id="potion_of_healing", identified=True)
     )
     session.execute(GrantItem(character_id="character-0002", item_id="oil_flask", quantity=2))
-    goblins = session.spawn("goblin", 2)
+    session.execute(GrantItem(character_id="character-0003", item_id="mirror"))
+    if foes == "npc":
+        from osrlib.crawl import _treasure
+
+        band, _, _ = _treasure._field_npc_party(session, "basic", 3)
+        goblins = list(band.members)
+        label = encounter_module._group_labels(session, goblins)[0]
+        for npc in goblins:
+            if npc.class_id in ("magic_user", "elf"):
+                npc.level = 5
+                npc.memorized_spells = (MemorizedSpell(spell_id="fire_ball"), MemorizedSpell(spell_id="magic_missile"))
+        goblins[0].inventory.items.append(
+            MagicItemInstance(instance_id="magic-item-9201", template_id="potion_of_healing", identified=True)
+        )
+    else:
+        label = foes
+        goblins = session.spawn(foes, 2)
     if invisible:
         goblins[0].conditions = (
             *goblins[0].conditions,
@@ -1194,7 +1223,7 @@ def tactical_battle_session(
         )
     encounter_module.start_encounter(
         session,
-        groups=[("goblin", goblins)],
+        groups=[(label, goblins)],
         kind="spawned",
         distance_feet=150 if doors else 40,
         monsters_roll_surprise=False,
@@ -1262,7 +1291,10 @@ def tactical_command(draw, session: GameSession):
         moves = draw(st.lists(st.sampled_from(MEMBER_IDS), max_size=2, unique=True))
         move = draw(st.sampled_from(["fighting_withdrawal", "retreat", None]))
         weapon = draw(st.sampled_from([None, None, None, "sword", "two_handed_sword"]))
-        declarations = [TacticalDeclaration(character_id=mover, move=move, weapon_id=weapon) for mover in moves]
+        guard = draw(st.sampled_from([None, None, "avert_eyes", "mirror"]))
+        declarations = [
+            TacticalDeclaration(character_id=mover, move=move, weapon_id=weapon, gaze_defense=guard) for mover in moves
+        ]
         spell = draw(st.sampled_from([None, *_FUZZ_SPELLS]))
         scroll = draw(st.sampled_from([None, None, None, "magic-item-9002", "magic-item-9001"]))
         if spell is not None or scroll is not None:
@@ -1385,6 +1417,7 @@ def tactical_command(draw, session: GameSession):
 def check_tactical_view(session: GameSession) -> None:
     """The player view of a tactical battle has the reviewed keys and shows no monster the party can't see."""
     from osrlib.crawl._tactical_battle import _seen_monsters
+    from osrlib.crawl._tactical_monsters import _seen_bodies
 
     parsed = json.loads(session.view(Visibility.PLAYER).model_dump_json())
     tactical = parsed["encounter"]["tactical"]
@@ -1428,6 +1461,14 @@ def check_tactical_view(session: GameSession) -> None:
                 assert ref is not None and grid.field.door_is_open(ref) is door["open"]
         for effect in tactical["effects"]:
             assert {tuple(square) for square in effect["squares"]} <= shown_squares
+    bodies = _seen_bodies(session, grid)
+    for body in tactical["bodies"]:
+        # A body is listed only on a square a member sees, where the creature fell.
+        assert set(body) == {"id", "group_id", "square"}
+        assert tuple(body["square"]) == bodies[body["id"]] == grid.positions[body["id"]].square
+    members = {member.id for member in session.party.members}
+    for caster_id in tactical["disrupted"]:
+        assert caster_id in members or caster_id in seen
     if tactical["seen"] is None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
         assert tuple(tactical["origin"]) == grid.battlefield.origin
@@ -1442,7 +1483,7 @@ def check_tactical_view(session: GameSession) -> None:
             for source in (session.dungeon_state.explored, session.dungeon_state.seen)
             for cell in source.get(key, ())
         }
-        shown = {tuple(combatant["square"]) for combatant in tactical["combatants"]}
+        shown = {tuple(combatant["square"]) for combatant in (*tactical["combatants"], *tactical["bodies"])}
         for square in map(tuple, tactical["seen"]):
             # Squares are numbered on the level, two to a cell.
             assert grid.field.cell_of(square) == (square[0] // 2, square[1] // 2)
@@ -1458,9 +1499,12 @@ def check_tactical_view(session: GameSession) -> None:
     supplied=st.booleans(),
     invisible=st.booleans(),
     doors=st.booleans(),
+    foes=st.sampled_from(TACTICAL_FOES),
     data=st.data(),
 )
-def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, ruleset, supplied, invisible, doors, data):
+def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(
+    seed, ruleset, supplied, invisible, doors, foes, data
+):
     """Fuzzed tactical and referee commands never raise, and after each one the battle's player view keeps its keys.
 
     The fuzz above rarely opens a tactical battle, because a battle needs a dungeon, monsters, and an engagement in
@@ -1470,7 +1514,7 @@ def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, rules
     from osrlib.crawl._tactical_doors import _field_problems
     from osrlib.persistence import load_game, save_game, session_state
 
-    session = tactical_battle_session(seed, ruleset, supplied, invisible, doors)
+    session = tactical_battle_session(seed, ruleset, supplied, invisible, doors, foes=foes)
     assert session.mode is SessionMode.TACTICAL
     for _ in range(data.draw(st.integers(1, 25))):
         if session.mode is not SessionMode.TACTICAL:

@@ -2333,6 +2333,9 @@ def _resolve_curse(session, group, casters, target) -> list[Event]:
     events.extend(result.events)
     if not result.passed:
         events.append(HitEffectDueEvent(monster_id=lead.id, target_id=target.id, attack_name="curse", effect="curse"))
+    # The curse is the casters' attack, so it ends their invisibility.
+    for caster in casters:
+        events.extend(_break_invisibility(session, caster))
     return events
 
 
@@ -7458,35 +7461,18 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
         return []
     body = named if named is not None and member.id not in session._struck_alive else None
     if body is not None:
-        events: list[Event] = []
-        blows: list[list[Event]] = []
-        shots: list[list[Event]] = []
-        swings = _haste_multiplier(session, member.id, "attacks_multiplier")
-        named_stack = _named_ammunition(declaration, member)
-        # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
-        stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
-        needs = missile and _needs_ammunition(session, weapon)
-        context = AttackContext(distance_feet=distance if missile else MELEE_RANGE_FEET)
-        for _ in range(swings):
-            unit = _shot_unit(session, member, declaration, weapon, context)
-            if needs and unit is None:
-                # A second shot under *haste* with nothing left to fire isn't made.
-                break
-            # A shot at a body takes no attack roll, so it doesn't identify the stack, and an unidentified stack
-            # deals plain damage, as an unidentified magic weapon does (see `_strike_fallen`).
-            shown = unit is not None and (not isinstance(unit, MagicItemInstance) or unit.identified)
-            shot = context.model_copy(update={"ammunition": unit}) if shown else context
-            blow = _strike_fallen(session, member, body, group, weapon, shot, missile=missile)
-            _spend_unit(member, unit, stack, blow, shots)
-            blows.append(blow)
-            events.extend(blow)
-            _note_fire(blow, group, fire_damaged)
-        events.extend(
-            _after_party_attack(
-                session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots
-            )
+        return _strike_body(
+            session,
+            member,
+            declaration,
+            weapon,
+            body,
+            group,
+            distance_feet=distance if missile else MELEE_RANGE_FEET,
+            missile=missile,
+            fired=fired,
+            fire_damaged=fire_damaged,
         )
-        return events
 
     def next_target() -> tuple[Any, bool] | None:
         # The named creature while it can take the blow, as a second swing under *haste* finds it, and otherwise the
@@ -7511,6 +7497,55 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
         fired=fired,
         fire_damaged=fire_damaged,
     )
+
+
+def _strike_body(
+    session,
+    member,
+    declaration: BattleDeclaration,
+    weapon,
+    body,
+    group,
+    *,
+    distance_feet: int,
+    missile: bool,
+    fired: list[str],
+    fire_damaged: set[str],
+) -> list[Event]:
+    """Resolve a party member's attack at a fallen creature of `group`: each blow, then what the attack does.
+
+    The member strikes once, or twice under *haste*, each time through `_strike_fallen`, at `distance_feet`. A shot
+    with nothing left to fire isn't made. Fire or acid a blow deals marks the group in `fire_damaged`, and
+    `_after_party_attack` follows the last blow, with `fired`. The range track measures the distance from the ranks,
+    and a tactical battle from the grid.
+    """
+    events: list[Event] = []
+    blows: list[list[Event]] = []
+    shots: list[list[Event]] = []
+    swings = _haste_multiplier(session, member.id, "attacks_multiplier")
+    named_stack = _named_ammunition(declaration, member)
+    # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
+    stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
+    needs = missile and _needs_ammunition(session, weapon)
+    context = AttackContext(distance_feet=distance_feet)
+    for _ in range(swings):
+        unit = _shot_unit(session, member, declaration, weapon, context)
+        if needs and unit is None:
+            # A second shot under *haste* with nothing left to fire isn't made.
+            break
+        # A shot at a body takes no attack roll, so it doesn't identify the stack, and an unidentified stack
+        # deals plain damage, as an unidentified magic weapon does (see `_strike_fallen`).
+        shown = unit is not None and (not isinstance(unit, MagicItemInstance) or unit.identified)
+        shot = context.model_copy(update={"ammunition": unit}) if shown else context
+        blow = _strike_fallen(session, member, body, group, weapon, shot, missile=missile)
+        _spend_unit(member, unit, stack, blow, shots)
+        blows.append(blow)
+        events.extend(blow)
+        _note_fire(blow, group, fire_damaged)
+    events.extend(
+        _after_party_attack(session, member, weapon, blows, missile=missile, fired=fired, ammunition=stack, shots=shots)
+    )
+    return events
 
 
 def _party_attack(
@@ -8033,6 +8068,11 @@ def _note_fire(events, group, fire_damaged) -> None:
 
 
 def _break_invisibility(session, member) -> list[Event]:
+    """End the creature's *invisibility*, a spell's, a potion's, or a ring's, as its attack or cast does.
+
+    It releases each effect of the kind `invisibility` on the creature, a member, a monster, or an NPC adventurer.
+    A creature that is invisible by nature has no such effect, so it stays unseen. The call takes no draw.
+    """
     events: list[Event] = []
     for effect in list(session.ledger.active_on(member.id, "invisibility")):
         events.extend(session.ledger.release(effect.effect_id, session.registry()))
@@ -9169,15 +9209,21 @@ def _resolve_npc_attack(
     retreating: bool,
     ally_ac_bonus: int | None = None,
     behind_target: bool = False,
+    target_unaware: bool = False,
+    distance_feet: int | None = None,
 ) -> list[Event]:
     """An NPC adventurer's weapon attack, resolved through the kernel path the party uses.
 
     A missile attack resolves at the target member's own distance to the NPC's group, which sets its range band.
     A melee attack resolves at 5'. A tactical battle passes the ring bonus it measures on the grid in `ally_ac_bonus`,
-    and `behind_target` for a blow from the target's rear arc. Without `ally_ac_bonus`, the range track's ranks give
-    it (see `_ally_protection_bonus`).
+    `behind_target` for a blow from the target's rear arc, `target_unaware` for a thief's back-stab, and a shot's
+    distance on the grid in `distance_feet`. Without `ally_ac_bonus`, the range track's ranks give it (see
+    `_ally_protection_bonus`). The attack ends the NPC's invisibility, as a member's does.
     """
-    distance = _member_distance(session, target.id, group) if missile else MELEE_RANGE_FEET
+    if distance_feet is not None:
+        distance = distance_feet
+    else:
+        distance = _member_distance(session, target.id, group) if missile else MELEE_RANGE_FEET
     weapon = _npc_wielded(npc, missile=missile, distance_feet=distance if missile else None, session=session)
     events: list[Event] = []
     context = AttackContext(
@@ -9187,6 +9233,7 @@ def _resolve_npc_attack(
             _ally_protection_bonus(session, target, group) if ally_ac_bonus is None else ally_ac_bonus
         ),
         behind_target=behind_target,
+        target_unaware=target_unaware,
     )
     stack = _npc_ammunition(npc, weapon, context)
     if stack is not None:
@@ -9198,6 +9245,7 @@ def _resolve_npc_attack(
             )
         )
         _fire_unit(npc, stack)
+        events.extend(_break_invisibility(session, npc))
         return events
     result = resolve_attack(
         npc,
@@ -9215,6 +9263,7 @@ def _resolve_npc_attack(
         events.extend(_on_hit_drain(session, weapon, target))
     events.extend(_identify_worn_items(session, target))
     _fire_unit(npc, stack)
+    events.extend(_break_invisibility(session, npc))
     return events
 
 
@@ -9426,7 +9475,14 @@ def _npc_target_rejection(session, npc, target) -> Rejection | None:
 
 
 def _resolve_npc_cast(
-    session, npc, group, ready: _Ready, disrupted: set, *, retreating: Collection[str] = frozenset()
+    session,
+    npc,
+    group,
+    ready: _Ready,
+    disrupted: set,
+    *,
+    retreating: Collection[str] = frozenset(),
+    placed: tuple[list, int] | None = None,
 ) -> list[Event]:
     """Resolve (or disrupt) an NPC's declared cast through the character kernel.
 
@@ -9440,13 +9496,15 @@ def _resolve_npc_cast(
     turned invisible, or a target NPC the party killed. Then the cast fizzles, as a party member's does in the
     magic phase: the NPC loses the memorized copy, and a `SpellDisruptedEvent` at `magic.cast.fizzled` gives the first
     rejection code in `reason`.
+
+    A tactical battle passes the targets and the distance it found on the grid in `placed`, in place of the ranks'.
     """
     from osrlib.core.spells import CastContext, cast_spell
 
     spell, mode, target, profile = ready.spell, ready.mode, ready.target, ready.profile
     if npc.id in disrupted:
         return disrupt_casting(npc, spell.id, reversed=False)
-    targets, distance = _npc_cast_targets(session, npc, group, mode, target)
+    targets, distance = placed if placed is not None else _npc_cast_targets(session, npc, group, mode, target)
     context = CastContext(
         in_combat=True, distance_feet=distance, target_retreating=target is not None and target.id in retreating
     )
@@ -10216,6 +10274,7 @@ def _resolve_routine(
     """
     events: list[Event] = []
     first = True
+    attacked = False
     for attack in chosen.attacks:
         if attack.name in _UNROLLED_ATTACK_NAMES:
             continue
@@ -10243,6 +10302,7 @@ def _resolve_routine(
                         attacker_id=monster.id,
                     )
                 )
+                attacked = True
                 continue
             context = AttackContext(
                 distance_feet=distance_feet,
@@ -10266,6 +10326,11 @@ def _resolve_routine(
             if result.attack_roll.hit and not result.absorbed:
                 events.extend(_apply_hit_effects(session, monster, target, attack))
             events.extend(_identify_worn_items(session, target))
+            attacked = True
+    if attacked:
+        # An attack ends the monster's invisibility, as a member's does: "If the subject attacks or casts a spell, the
+        # invisibility is broken".
+        events.extend(_break_invisibility(session, monster))
     return events
 
 
@@ -10718,6 +10783,8 @@ def _breathe_on(session, monster, targets: list) -> list[Event]:
     )
     if monster.template.ability("breath_weapon").params.get("uses_per_day") is not None:
         monster.breath_day = session.clock.days
+    # A breath is an attack, so it ends the monster's invisibility.
+    events.extend(_break_invisibility(session, monster))
     return events
 
 

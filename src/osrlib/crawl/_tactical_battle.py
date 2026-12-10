@@ -460,7 +460,7 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
     """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
 
     They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
-    and the squares of the members and of the monsters a member sees.
+    and the squares of the members, of the monsters a member sees, and of the bodies a member sees.
     """
     field = grid.field
     if field is None:
@@ -475,8 +475,11 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
             squares.update(field.squares_of(cell))
         except ValueError:
             continue
+    from osrlib.crawl._tactical_monsters import _seen_bodies
+
     shown = set(_members_by_id(session)) | set(_seen_monsters(session, grid))
     squares.update(where.square for combatant_id, where in grid.positions.items() if combatant_id in shown)
+    squares.update(_seen_bodies(session, grid).values())
     return frozenset(squares)
 
 

@@ -178,17 +178,19 @@ def _finish(session, grid: TacticalBattle, combatant_id: str, *, announce: bool 
 
 def _settle(session) -> list[Event] | None:
     """The battle's end, when the last command or turn brought one: victory, defeat, or the party's flight."""
+    from osrlib.crawl import _tactical_monsters
     from osrlib.crawl.battle import _check_ends
 
     if session.battle is None:
         return []
-    end = _check_ends(session, party_retreating=False)
-    if end is not None:
-        return end
     grid = _grid(session)
-    if grid is not None and _party_fled(session, grid):
-        return _flee(session, grid)
-    return None
+    end = _check_ends(session, party_retreating=False)
+    if end is None and grid is not None and _party_fled(session, grid):
+        end = _flee(session, grid)
+    if end is not None and grid is not None:
+        # A guard against a gaze lasts until the round ends, and the battle's end ends the round.
+        _tactical_monsters._end_averting(session, grid)
+    return end
 
 
 def _advance(session) -> list[Event]:
@@ -263,6 +265,9 @@ def _end_round(session) -> list[Event]:
             if incapacitated(hider) or _by_table(session, hider):
                 _stop_hiding(session, member_id)
     if session.battle is not None and state.grid is not None:
+        from osrlib.crawl import _tactical_monsters
+
+        _tactical_monsters._end_averting(session, state.grid)
         state.grid.round = None
         events.append(TacticalRoundEvent(code="tactical.round.ended", round=state.round))
     end = _settle(session)
@@ -309,7 +314,7 @@ def _turn_rejection(session, grid: TacticalBattle, member_id: str) -> Rejection 
 
 
 def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacticalRound) -> list[Rejection]:
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_magic, _tactical_monsters
     from osrlib.crawl.battle import _find_wielded
 
     present = _present(session, grid)
@@ -336,6 +341,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         casting = _tactical_magic._declaration_rejections(session, members[member_id], declaration)
         if casting:
             rejections.extend(casting)
+            continue
+        mirror = _tactical_monsters._gaze_defense_rejections(session, [declaration])
+        if mirror:
+            rejections.extend(mirror)
             continue
         if declaration.move is None:
             continue
@@ -407,7 +416,7 @@ def _participants(session, grid: TacticalBattle, declarations: dict | None = Non
 
 
 def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Rejection], list[Event]]:
-    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl import _tactical_magic, _tactical_monsters
 
     grid = _grid(session)
     if grid is None or session.encounter is None:
@@ -427,6 +436,8 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     held = state.monsters_hold_rounds > 0
     if held:
         state.monsters_hold_rounds -= 1
+    npc_casts, declared = _tactical_monsters._npc_declarations(session, grid, held)
+    events.extend(declared)
     initiative = roll_initiative(
         _participants(session, grid, declarations), ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM)
     )
@@ -438,7 +449,10 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
             if event.code == "combat.initiative.rolled"
             else event
         )
-    grid.round = TacticalRound(order=list(initiative.order), declarations=declarations, monsters_held=held)
+    grid.round = TacticalRound(
+        order=list(initiative.order), declarations=declarations, monsters_held=held, npc_casts=npc_casts
+    )
+    _tactical_monsters._open_averting(session, grid)
     events.extend(_advance(session))
     return [], events
 
@@ -460,7 +474,7 @@ def _free_round(session) -> list[Event]:
         for monster_id in group.monster_ids
         if monster_id in present
     ]
-    grid.round = TacticalRound(order=order)
+    grid.round = TacticalRound(order=order, free=True)
     return [TacticalRoundEvent(code="tactical.round.opened", round=state.round), *_advance(session)]
 
 

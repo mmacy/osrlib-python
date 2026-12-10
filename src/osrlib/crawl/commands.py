@@ -4662,6 +4662,10 @@ class TacticalDeclaration(_Model):
         casting = TacticalDeclaration(character_id="character-0002", spell_id="sleep")
         print(casting.spell_id, casting.reversed, casting.item_id)
         # sleep False None
+
+        guarded = TacticalDeclaration(character_id="character-0001", gaze_defense="avert_eyes")
+        print(guarded.gaze_defense)
+        # avert_eyes
         ```
     """
 
@@ -4709,6 +4713,21 @@ class TacticalDeclaration(_Model):
 
     Reading a scroll casts the spell on it, so it's declared as a spell is. The scroll has to be a magic scroll the
     member carries."""
+    gaze_defense: Literal["avert_eyes", "mirror"] | None = None
+    """How the member guards against a petrifying gaze this round, or `None` for no guard, as
+    [`BattleDeclaration.gaze_defense`][osrlib.crawl.commands.BattleDeclaration.gaze_defense] has it.
+
+    A petrifying gaze, like a basilisk's or a medusa's, reaches each member on a square next to the gazer, in its
+    melee reach, at the start of the gazer's turn. The member saves versus paralysis or turns to stone, unless
+    they guard:
+
+    - `"avert_eyes"`: the gaze passes the member by, and the member has the `averted_eyes` condition until the round
+      ends. Every attack roll the member makes this round takes −4, and each attack a gazer makes on them gains +2.
+    - `"mirror"`: the gaze passes the member by, and every attack roll the member makes this round takes −1. The
+      member has to carry a `mirror` from the equipment catalog, or the round is refused with
+      `battle.declaration.no_mirror`.
+
+    A guard goes with any other declaration, and it makes no random roll."""
 
 
 class DeclareTacticalRound(Command):
@@ -5050,7 +5069,7 @@ class TacticalAction(_Model):
     - `"attack"`: attack the creature in `targets` with a weapon, in melee or with a missile. A melee attack needs
       the target on one of the eight squares next to the member, with no wall between them and no corner cut. A
       missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
-      sight.
+      sight. A fallen monster's body takes only a melee blow, with no attack roll.
     - `"hide"`: hide in shadows, for a member whose class has thief skills and who stands next to no able enemy the
       party can see.
     - `"hold"`: take no action, and end the turn.
@@ -5073,7 +5092,10 @@ class TacticalAction(_Model):
     """
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """The ids of the creatures the action is aimed at. An `attack`, a thrown flask, and a staff's strike name exactly
-    one: a living monster on the field that the party can see. A spell names the creatures its usage takes, each a
+    one: a living monster on the field that the party can see. An `attack` in melee can name a fallen monster's body
+    instead, on a square next to the member that the party sees, as
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists them, such as to put fire to a fallen troll.
+    A spell names the creatures its usage takes, each a
     member on the field or a living monster the party can see, in the caster's line of sight. A *sleep* names one
     creature, and takes that creature's group (see
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]). A potion given to another member, a hand-over,
