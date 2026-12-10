@@ -2,7 +2,7 @@
 
 osrlib is a Python library that implements the classic 1981 B/X (Basic/Expert) fantasy adventure game rules for turn-based, grid-based dungeon crawlers in the style of the original Bard's Tale. The rules come from the [Old-School Essentials System Reference Document](https://web.archive.org/web/20260611045813/https://oldschoolessentials.necroticgnome.com/srd/index.php/%E2%A7%BCOpen_Game_License%E2%A7%BD), an Open Game Content restatement of the B/X rules.
 
-osrlib runs in memory with no UI or I/O: you pass typed commands in, it resolves the rules and updates game state, and your application handles rendering, player input, storage, and networking. Sessions are deterministic, so executing the same commands from the same starting state and master seed under the same engine version produces the same game state and events every time. You can bundle custom monsters, items, and spells with an adventure, gate doors and stairs behind conditions, define triggers and quests on the adventure, and register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending. When you want a new dungeon each time a game starts, osrlib can generate a stocked one from a seed.
+osrlib runs in memory with no UI or I/O: you pass typed commands in, it resolves the rules and updates game state, and your application handles rendering, player input, storage, and networking. Sessions are deterministic, so executing the same commands from the same starting state and master seed under the same engine version produces the same game state and events every time. You can bundle custom monsters, items, and spells with an adventure, gate doors and stairs behind conditions, define triggers and quests on the adventure, and register the built-in [`Interpreter`][osrlib.crawl.interpreter.Interpreter] listener to evaluate triggers and advance quests to a `victory` ending. When you want a new dungeon each time a game starts, osrlib can generate a stocked one from a seed. Battles run on a one-dimensional range track by default, or on a grid of 5-foot squares built from the dungeon map, in the style of SSI's Gold Box games (see [Tactical combat](guides/tactical-combat.md)).
 
 You can use osrlib in several ways:
 
@@ -30,6 +30,7 @@ pip install osrlib
 - [Quickstart](getting-started/quickstart.md): Roll a party, build a two-cell dungeon, execute commands, format events, and save and load a session.
 - [Building an adventure](getting-started/building-an-adventure.md): Lay out a dungeon grid with doors and a keyed encounter, review the models for features, traps, treasure, and transitions, and validate the adventure.
 - [Generating dungeons](guides/dungeon-generation.md): Generate a stocked, playable dungeon from a seed, read what the dice put in each room, and use the layout and the stocking on their own.
+- [Tactical combat](guides/tactical-combat.md): Fight battles on a grid of 5-foot squares, and build a front end's turn loop from the previews.
 - [Gates, triggers, and quests](guides/gates-triggers-quests.md): Gate doors and transitions behind conditions, react to play events with triggers, and define quests that end in `victory`.
 - [Guides](guides/sessions-commands-events.md): Work with the command and event loop, player and referee visibility, deterministic saves and replay, standalone `osrlib.core` functions, custom listeners and flags, custom content catalogs, and ruleset options.
 - [Front-end walk-throughs](front-ends/tui-crawler.md) and [LLM referees](front-ends/llm-referees.md): Inspect the TUI and FastAPI example applications, or connect an LLM agent to commands and events.
@@ -47,6 +48,7 @@ osrlib uses specific API names for common RPG and game-engine concepts:
 | A door or stair requiring an item or condition | a gate | [Gates, triggers, and quests](guides/gates-triggers-quests.md#gating-a-door-or-a-stair) |
 | Narrative text attached to an authored event | beats on a narrative block | [Gates, triggers, and quests](guides/gates-triggers-quests.md#which-beat-goes-where) |
 | State safe to show to players | the player view | [Views and visibility](guides/views-and-visibility.md) |
+| Grid combat with squares, facing, and turns | the tactical battle | [Tactical combat](guides/tactical-combat.md) |
 | A random dungeon made for each new game | a generated adventure | [Generating dungeons](guides/dungeon-generation.md) |
 | Seedable random rolls | named streams and draws | [Determinism, saves, and replay](guides/determinism-saves-replay.md) |
 | A save file | a stamped save document | [Determinism, saves, and replay](guides/determinism-saves-replay.md#saves) |
