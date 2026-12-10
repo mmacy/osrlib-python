@@ -16,6 +16,7 @@ Each entry also cites the source files and test names that lock it. Those citati
 - **Effects ledger** - The [`EffectsLedger`][osrlib.core.effects.EffectsLedger] contains every running effect, like a spell, a poison, or a lit torch, and resolves each one as the game clock moves. On this page, "the ledger" means the effects ledger.
 - **Round and turn** - A round is 10 seconds and a turn is 10 minutes, as in the SRD. Battles run in rounds, and exploration runs in turns.
 - **Cell** - One 10' × 10' square of a dungeon level. An entry in a printed table is called a table entry here, not a cell.
+- **Square** - One 5' × 5' square of a tactical battle map, a [`Battlefield`][osrlib.core.tactical.Battlefield]. Two squares by two make a cell.
 - **Draw and stream** - A draw is one random number the engine takes. Every draw comes from a named stream, so one subsystem's rolls never shift another's. A step that "consumes no draw" leaves every later roll as it would have been. See [RNG streams](reference/rng-streams.md).
 - **Stable order** - When the engine sorts things that tie, it keeps them in the order it was given them, so the result never depends on chance.
 - **Kernel and session** - The kernel is `osrlib.core`, the rules functions you can call directly (see [Rules without a session](guides/rules-without-a-session.md)). The session is a [`GameSession`][osrlib.crawl.session.GameSession], which runs a whole adventure through commands and calls the kernel for you.
@@ -2501,6 +2502,66 @@ Locked by `test_generate_adventure.py`.
 The SRD says nothing about what a room behind a secret door holds. [`generate_adventure`][osrlib.crawl.generation.generate_adventure] puts treasure in every hidden room, so finding one is worth the search. A hidden room is stocked like any other room first. Then, when it has no treasure, it gets the unguarded treasure for its level, from the bands on the SRD's *Designing a Dungeon* page, which the session rolls when the party first enters. Every band gives silver, so the room always holds coins. A hidden room whose monsters keep a lair hoard gets the unguarded treasure as well, because a hoard can come up empty: some monsters keep no lair treasure type, such as wolves, and every entry of a treasure type is a percentage chance. This step draws nothing at generation time, so it moves no other draw. A hidden room can still hold monsters or a trap as well as its treasure.
 
 Locked by `test_generate_adventure.py`.
+
+### The tactical grid: 5-foot squares and a step cost of 2 or 3
+
+[`osrlib.core.tactical`][osrlib.core.tactical] measures a battle map in squares 5' on a side, two by two to a dungeon cell. The SRD gives movement and range in feet and has no grid, so the grid and its costs are osrlib's:
+
+- A step to one of the four squares that share a side costs 2 movement points, and a step to one of the four diagonal squares costs 3. A diagonal crosses about 7', so it costs half as much again as a straight step.
+- The Combat page says "Combatants can move up to their encounter movement rate each round", and the Encounters page says "a character can move up to one third of their base movement rate per round in feet". [`movement_points`][osrlib.core.tactical.movement_points] turns that rate into points: the rate in feet times 2, divided by 5, rounded down. A 40' rate is 16 points, which is 8 straight steps or 5 diagonal ones.
+- A combatant whose rate is above 0 but gives fewer than 2 points, such as the grey ooze's 3' a round, gets 2 points, one straight step. Rounding it to nothing would hold the creature still for the whole battle, which no SRD rule does.
+- Range uses the same costs. [`distance_points`][osrlib.core.tactical.distance_points] is the cost of the cheapest path on an empty map, and [`distance_feet`][osrlib.core.tactical.distance_feet] is 2.5' a point, rounded down. One diagonal square is 7' away, and two are 15'.
+
+Locked by `test_tactical.py::TestMovementCosts`.
+
+### The tactical grid: a diagonal step can't cut a corner
+
+A diagonal step passes between two squares, the ones that share a side with both its ends. The step is allowed only when both ways round the corner are open: neither of those two squares is blocked, and none of the four edges between them and the two ends is a wall. So a combatant can't slip diagonally past the end of a wall or the corner of a pillar. Other combatants don't make a corner, so a combatant can step diagonally between two enemies who stand corner to corner. The SRD has no grid, so this is osrlib's ruling. Locked by `test_tactical.py::TestDiagonalCorners`.
+
+### The tactical grid: melee reaches the eight neighbouring squares
+
+The Combat page says melee attacks "Are possible when opponents are 5’ or less from each other", and missile attacks "Are possible when opponents are more than 5’ from one another". On the grid, osrlib reads "5’ or less" as the eight squares around a combatant, the diagonal ones included, although a diagonal square is about 7' away by range. [`adjacent`][osrlib.core.tactical.adjacent] returns whether two squares are within 5' in this sense:
+
+- A wall between two squares that share a side breaks their adjacency.
+- A diagonal neighbour is adjacent only when the corner between them isn't cut, by the rule for a diagonal step above.
+- Other combatants don't break adjacency.
+
+Locked by `test_tactical.py::TestAdjacency`.
+
+### The tactical grid: line of sight runs between square centres, and a corner needs both ways open
+
+The Combat page says a spell's target "must be visible to the caster", and that a target behind complete cover "cannot be hit". It doesn't say how to decide what a creature sees on a map. [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] draws a straight line from the centre of one square to the centre of the other:
+
+- The line is blocked when it crosses a wall or passes through a blocked square.
+- When the line passes exactly through a corner where four squares meet, it goes through only when both ways round the corner are open, by the same test as a diagonal step. So a line that grazes the end of a wall or the corner of a pillar is blocked, and two diagonal neighbours see each other exactly when they're adjacent.
+- The test uses whole-number arithmetic, so it's exact, and it gives the same answer from either end.
+- Creatures never block sight in the kernel. Light, darkness, and invisibility are the caller's to apply.
+
+Locked by `test_tactical.py::TestLineOfSight` and `test_tactical_properties.py::test_line_of_sight_matches_an_exact_segment_walk`.
+
+### The tactical grid: facing and the rear arc
+
+The Thief page says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit and doubles any damage dealt." The SRD doesn't define "behind" on a map, so osrlib does:
+
+- A combatant faces one of eight directions, a [`Facing`][osrlib.core.tactical.Facing]. [`facing_toward`][osrlib.core.tactical.facing_toward] gives the direction from one square toward another. Each direction covers 45 degrees, and the boundary between two directions has a slope of tan 22.5 degrees, which is irrational, so no square lies on it and there's never a tie.
+- The rear arc is the direction opposite the defender's facing and the two directions either side of it. [`in_rear_arc`][osrlib.core.tactical.in_rear_arc] places an attacker in it when the direction from the defender to the attacker is one of those three. For an attacker next to the defender, that's the three squares behind. Farther away, it's the 135 degrees behind.
+
+Whether the defender is unaware is the caller's to decide. Locked by `test_tactical.py::TestRearArc` and `test_tactical.py::TestFacingToward`.
+
+### The tactical grid: the squares an area of effect covers
+
+The SRD sizes each area in feet, like *fire ball*'s "20’ radius sphere" or a dragon's cone, "2’ wide at the mouth, 30’ wide at far end". [`area_squares`][osrlib.core.tactical.area_squares] lists the squares an area covers on the grid. A square is covered when its centre lies inside the shape, measured from the centre of the origin square:
+
+- A `sphere`, and a `cloud` with a `diameter_feet` such as the sea dragon's "20’ diameter" spittle, covers each square whose centre is within the radius, the edge included. A 20' radius covers 49 squares.
+- A `cube` or a `square`, such as *death spell*'s "60’ cube area" or *bless*'s "20’ square area", is a block centred on the origin's centre. A centre on its north or west side is inside and one on its south or east side isn't, so the block is exactly `side_feet / 5` squares a side. A 10' cube covers the origin and the squares west, north, and northwest of it.
+- A `line`, such as *lightning bolt*'s "60’ long and 5’ wide", and a `cloud` with a length and a width, such as the gorgon's "Cloud 60’ long, 10’ wide", is a strip that starts at the origin's centre and runs its length toward the aim square. The aim can be any square, and it sets only the direction. A centre at the start is inside and one at the far end isn't, so a 60' line along a row covers 12 squares. A centre on the strip's left side, looking along it, is inside and one on its right side isn't, so a 10' strip along a row is 2 squares wide. A cloud's height is ignored, because the grid is flat.
+- A `cone` is the same strip, widening evenly from its mouth to its far end, as the SRD's "60’ long and 30’ wide at the far end" for a wand of cold. A cone that lists no mouth width starts at a point.
+- A cone is never narrower than one square, so for coverage its width at any distance is at least 5'. A dragon's 2' mouth is narrower than a square, so near the dragon the cone covers what a strip 5' wide along its axis covers, and it widens past that farther out. Without the floor, a narrow cone aimed between the eight compass directions would miss the squares next to the creature that breathes, and the squares it covers wouldn't connect to it. A line, and a cloud with a length, has the same floor, and no strip is shorter than one square either, so the squares any area covers always connect to its origin.
+- The origin square is always covered. The caller chooses it: for a breath weapon or a wand, the square of the creature that breathes or wields it, and for a spell that goes off at a point, such as *fire ball*'s "point within range", the square the caster picks.
+
+A wall stops an area. A square is covered only when the origin has line of sight to it, by the rule above, so a *fire ball* doesn't burn through a wall, and a blocked square is never covered. The rule is the same for every shape, and it's made for each square on its own: a square is covered only when the origin sees it. So a wall across the whole width of a strip ends it there, but a pillar that hides part of a wide strip leaves only the squares behind it uncovered, and the strip goes on past it on either side. *Lightning bolt*'s page also says "If the *lightning bolt* hits a solid barrier before its full length is reached, it is reflected and travels for any remaining distance of its full length in the direction of the caster." The kernel doesn't cover the reflected part, so the caller applies it.
+
+Locked by `test_tactical.py::TestAreaShapes`, `test_tactical.py::TestAreasStopAtWalls`, `test_tactical.py::TestCatalogShapes`, and `test_tactical_properties.py::test_every_covered_square_connects_to_the_origin_on_an_open_field`.
 
 ## Documented adaptations
 

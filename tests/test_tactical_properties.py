@@ -1,0 +1,359 @@
+"""Property tests for the tactical grid kernel (hypothesis).
+
+Each property compares the kernel with an oracle written here from the documented rules, not with the kernel's own
+helpers: a step rule and a relaxation search for movement, a depth-first search in clockwise order for the tie-break,
+a segment walk in exact fractions for line of sight, and the documented inclusion rule in floating point for areas.
+The fields are small and the example counts capped, so the file runs in seconds.
+"""
+
+import math
+from fractions import Fraction
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from osrlib.core.tactical import (
+    Battlefield,
+    adjacent,
+    area_squares,
+    check_path,
+    has_line_of_sight,
+    reachable,
+    shortest_path,
+    visible_squares,
+)
+
+SETTINGS = settings(max_examples=200, deadline=None)
+
+# The eight steps, clockwise from north.
+CLOCKWISE = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
+
+
+def cost_of(step: tuple[int, int]) -> int:
+    return 3 if step[0] and step[1] else 2
+
+
+@st.composite
+def fields(draw, max_side: int = 6) -> Battlefield:
+    """A small battlefield with some blocked squares and some interior walls."""
+    width = draw(st.integers(1, max_side))
+    height = draw(st.integers(1, max_side))
+    squares = [(x, y) for y in range(height) for x in range(width)]
+    blocked = draw(st.lists(st.sampled_from(squares), unique=True, max_size=len(squares) // 3))
+    interior = [f"{x},{y}:west" for y in range(height) for x in range(1, width)]
+    interior += [f"{x},{y}:north" for y in range(1, height) for x in range(width)]
+    walls = draw(st.lists(st.sampled_from(interior), unique=True, max_size=len(interior) // 3)) if interior else []
+    return Battlefield(width=width, height=height, blocked=tuple(blocked), walls=tuple(walls))
+
+
+@st.composite
+def fields_with_open_square(draw, max_side: int = 6) -> tuple[Battlefield, tuple[int, int]]:
+    field = draw(fields(max_side))
+    free = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) not in field.blocked]
+    if not free:
+        field = field.model_copy(update={"blocked": ()})
+        free = [(0, 0)]
+    return field, draw(st.sampled_from(free))
+
+
+def any_square(field: Battlefield):
+    return st.tuples(st.integers(0, field.width - 1), st.integers(0, field.height - 1))
+
+
+class Terrain:
+    """The documented terrain rules, written from the docstrings with the walls as `(x, y, side)` tuples."""
+
+    def __init__(self, field: Battlefield) -> None:
+        self.width, self.height = field.width, field.height
+        self.blocked = set(field.blocked)
+        self.walls = set()
+        for key in field.walls:
+            place, side = key.split(":")
+            x, y = (int(part) for part in place.split(","))
+            self.walls.add((x, y, side))
+
+    def standable(self, square) -> bool:
+        return 0 <= square[0] < self.width and 0 <= square[1] < self.height and square not in self.blocked
+
+    def wall(self, a, b) -> bool:
+        if a[0] != b[0]:
+            return (max(a[0], b[0]), a[1], "west") in self.walls
+        return (a[0], max(a[1], b[1]), "north") in self.walls
+
+    def step(self, here, step, enemies) -> bool:
+        there = (here[0] + step[0], here[1] + step[1])
+        if not self.standable(there) or there in enemies:
+            return False
+        if not (step[0] and step[1]):
+            return not self.wall(here, there)
+        for corner in ((there[0], here[1]), (here[0], there[1])):
+            if not self.standable(corner) or self.wall(here, corner) or self.wall(corner, there):
+                return False
+        return True
+
+    def sees(self, a, b) -> bool:
+        """Walk the segment between the centres in exact fractions, checking every square and every crossing."""
+        if a in self.blocked or b in self.blocked:
+            return False
+        ax, ay = Fraction(2 * a[0] + 1, 2), Fraction(2 * a[1] + 1, 2)
+        bx, by = Fraction(2 * b[0] + 1, 2), Fraction(2 * b[1] + 1, 2)
+        times = {Fraction(0), Fraction(1)}
+        for k in range(self.width + 1):
+            if bx != ax and 0 < (t := (k - ax) / (bx - ax)) < 1:
+                times.add(t)
+        for k in range(self.height + 1):
+            if by != ay and 0 < (t := (k - ay) / (by - ay)) < 1:
+                times.add(t)
+        ordered = sorted(times)
+
+        def point(t):
+            return ax + (bx - ax) * t, ay + (by - ay) * t
+
+        for start, end in zip(ordered, ordered[1:], strict=False):
+            x, y = point((start + end) / 2)
+            if (math.floor(x), math.floor(y)) in self.blocked:
+                return False
+        for t in ordered[1:-1]:
+            x, y = point(t)
+            on_x, on_y = x.denominator == 1, y.denominator == 1
+            if on_x and on_y:
+                cx, cy = int(x), int(y)
+                around = ((cx - 1, cy - 1), (cx, cy - 1), (cx - 1, cy), (cx, cy))
+                edges = ((cx, cy - 1, "west"), (cx, cy, "west"), (cx - 1, cy, "north"), (cx, cy, "north"))
+                if any(square in self.blocked for square in around) or any(edge in self.walls for edge in edges):
+                    return False
+            elif on_x and (int(x), math.floor(y), "west") in self.walls:
+                return False
+            elif on_y and (math.floor(x), int(y), "north") in self.walls:
+                return False
+        return True
+
+
+def relaxed_costs(terrain: Terrain, start, enemies, halts, budget) -> dict:
+    """The cheapest cost to every square a move can enter, by relaxing every allowed step until nothing changes."""
+    best = {start: 0}
+    changed = True
+    while changed:
+        changed = False
+        for here, cost in list(best.items()):
+            if here != start and here in halts:
+                continue
+            for step in CLOCKWISE:
+                if not terrain.step(here, step, enemies):
+                    continue
+                there = (here[0] + step[0], here[1] + step[1])
+                total = cost + cost_of(step)
+                if (budget is None or total <= budget) and total < best.get(there, total + 1):
+                    best[there] = total
+                    changed = True
+    return best
+
+
+def clockwise_first(terrain: Terrain, start, goal, enemies, halts, target) -> list | None:
+    """The first path of cost `target` that a depth-first search finds, trying the steps clockwise from north."""
+
+    def search(here, cost, path):
+        if here == goal and cost == target:
+            return path
+        if cost >= target or (here != start and here in halts):
+            return None
+        for step in CLOCKWISE:
+            if terrain.step(here, step, enemies):
+                there = (here[0] + step[0], here[1] + step[1])
+                found = search(there, cost + cost_of(step), [*path, there])
+                if found:
+                    return found
+        return None
+
+    return search(start, 0, [start])
+
+
+@st.composite
+def movement_case(draw):
+    """A field, a start, a budget or none, and the three occupancies, none of which is off the map."""
+    field, start = draw(fields_with_open_square(max_side=5))
+    squares = [(x, y) for y in range(field.height) for x in range(field.width)]
+    blocking = draw(st.lists(st.sampled_from(squares), unique=True, max_size=4))
+    pass_through = [s for s in draw(st.lists(st.sampled_from(squares), unique=True, max_size=4)) if s not in blocking]
+    stopping = draw(st.lists(st.sampled_from(squares), unique=True, max_size=4))
+    budget = draw(st.one_of(st.none(), st.integers(0, 14)))
+    return field, start, budget, blocking, pass_through, stopping
+
+
+@SETTINGS
+@given(st.data())
+def test_line_of_sight_matches_an_exact_segment_walk(data):
+    field = data.draw(fields(max_side=8))
+    terrain = Terrain(field)
+    a = data.draw(any_square(field))
+    b = data.draw(any_square(field))
+    assert has_line_of_sight(field, a, b) == terrain.sees(a, b) == has_line_of_sight(field, b, a)
+
+
+@settings(max_examples=60, deadline=None)
+@given(fields_with_open_square(max_side=7))
+def test_visible_squares_are_the_squares_the_segment_walk_sees(case):
+    field, origin = case
+    terrain = Terrain(field)
+    expected = tuple((x, y) for y in range(field.height) for x in range(field.width) if terrain.sees(origin, (x, y)))
+    assert visible_squares(field, origin) == expected
+
+
+@SETTINGS
+@given(st.data())
+def test_adjacent_squares_are_allowed_steps_and_see_each_other(data):
+    field = data.draw(fields())
+    terrain = Terrain(field)
+    a = data.draw(any_square(field))
+    b = data.draw(any_square(field))
+    step = (b[0] - a[0], b[1] - a[1])
+    expected = step in CLOCKWISE and terrain.standable(a) and terrain.step(a, step, ())
+    assert adjacent(field, a, b) == expected == adjacent(field, b, a)
+    if expected:
+        assert has_line_of_sight(field, a, b)
+
+
+@SETTINGS
+@given(movement_case())
+def test_reachable_is_exactly_the_squares_a_legal_path_within_budget_ends_in(case):
+    field, start, budget, blocking, pass_through, stopping = case
+    found = reachable(field, start, budget=budget, blocking=blocking, pass_through=pass_through, stopping=stopping)
+    costs = relaxed_costs(Terrain(field), start, set(blocking), set(stopping), budget)
+    expected = {square: cost for square, cost in costs.items() if square == start or square not in pass_through}
+    assert dict(found) == expected
+    assert list(found) == sorted(found, key=lambda item: (item[1], item[0][1], item[0][0]))
+
+
+@SETTINGS
+@given(movement_case(), st.data())
+def test_a_shortest_path_is_legal_cheapest_and_first_in_clockwise_order(case, data):
+    field, start, budget, blocking, pass_through, stopping = case
+    goal = data.draw(any_square(field))
+    terrain = Terrain(field)
+    costs = relaxed_costs(terrain, start, set(blocking), set(stopping), budget)
+    expected = costs.get(goal) if goal == start or goal not in pass_through else None
+    occupancy = {"blocking": blocking, "pass_through": pass_through, "stopping": stopping}
+    path = shortest_path(field, start, goal, budget=budget, **occupancy)
+    if expected is None:
+        assert path is None
+        return
+    assert path is not None
+    result = check_path(field, path, **occupancy)
+    assert result.allowed
+    assert result.cost == expected
+    if expected:
+        assert list(path) == clockwise_first(terrain, start, goal, set(blocking), set(stopping), expected)
+    # The occupancies are collections, so their order and their type don't change the path.
+    shuffled = {
+        "blocking": data.draw(st.permutations(blocking)),
+        "pass_through": frozenset(pass_through),
+        "stopping": tuple(reversed(stopping)),
+    }
+    assert shortest_path(field, start, goal, budget=budget, **shuffled) == path
+
+
+SHAPES = st.sampled_from(["sphere", "cube", "square", "line", "cone", "cloud_rect", "cloud_circle"])
+
+
+def dimensions_for(shape: str, size: int, extra: int) -> tuple[str, dict]:
+    """A shape's name and dimensions, with every size growing as `size` and `extra` grow."""
+    if shape == "sphere":
+        return "sphere", {"radius_feet": size}
+    if shape in ("cube", "square"):
+        return shape, {"side_feet": size}
+    if shape == "line":
+        return "line", {"length_feet": size, "width_feet": extra}
+    if shape == "cone":
+        return "cone", {"length_feet": 3 * size, "end_width_feet": 2 * size, "mouth_width_feet": size // 5}
+    if shape == "cloud_rect":
+        return "cloud", {"length_feet": size, "width_feet": extra, "height_feet": 20}
+    return "cloud", {"diameter_feet": size}
+
+
+def documented_inside(name: str, dimensions: dict, offset: tuple[int, int], direction: tuple[int, int] | None):
+    """Whether the documented rule covers a square's centre, or None when it's within rounding of an edge."""
+    px, py = offset[0] * 5, offset[1] * 5
+    if name == "sphere" or "diameter_feet" in dimensions:
+        radius = dimensions["radius_feet"] if name == "sphere" else dimensions["diameter_feet"] / 2
+        margin = radius - math.hypot(px, py)
+        inside, margins = margin >= 0, [margin]
+    elif name in ("cube", "square"):
+        half = dimensions["side_feet"] / 2
+        inside, margins = (-half <= px < half and -half <= py < half), []
+    else:
+        assert direction is not None
+        length = max(5, dimensions["length_feet"])
+        if name == "cone":
+            end, mouth = dimensions["end_width_feet"], dimensions.get("mouth_width_feet", 0)
+        else:
+            end = mouth = dimensions["width_feet"]
+        norm = math.hypot(*direction)
+        ux, uy = direction[0] / norm, direction[1] / norm
+        along, side = px * ux + py * uy, ux * py - uy * px
+        own = mouth / 2 + (end - mouth) * along / (2 * length)
+        half = max(2.5, own)
+        inside = 0 <= along < length and -half <= side < half
+        margins = [along, length - along, side + half, half - side, own - 2.5]
+    if any(abs(margin) < 1e-6 for margin in margins):
+        return None
+    return inside
+
+
+@SETTINGS
+@given(st.data(), SHAPES, st.integers(1, 40), st.integers(1, 20))
+def test_an_area_covers_what_the_documented_rule_and_sight_cover(data, shape, size, extra):
+    field, origin = data.draw(fields_with_open_square(max_side=8))
+    terrain = Terrain(field)
+    name, dimensions = dimensions_for(shape, size, extra)
+    needs_aim = name in ("line", "cone") or "length_feet" in dimensions
+    others = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) != origin]
+    if needs_aim and not others:
+        return
+    aim = data.draw(st.sampled_from(others)) if needs_aim else None
+    covered = set(area_squares(field, name, dimensions, origin, aim))
+    direction = (aim[0] - origin[0], aim[1] - origin[1]) if aim else None
+    for square in [(x, y) for y in range(field.height) for x in range(field.width)]:
+        offset = (square[0] - origin[0], square[1] - origin[1])
+        rule = True if square == origin else documented_inside(name, dimensions, offset, direction)
+        if rule is None:
+            continue
+        assert (square in covered) == (rule and terrain.sees(origin, square)), square
+
+
+@SETTINGS
+@given(st.data(), SHAPES, st.integers(1, 40), st.integers(0, 20), st.integers(1, 20))
+def test_an_area_lies_on_the_map_and_never_shrinks_as_it_grows(data, shape, size, growth, extra):
+    field, origin = data.draw(fields_with_open_square(max_side=8))
+    name, small = dimensions_for(shape, size, extra)
+    _, large = dimensions_for(shape, size + growth, extra + growth)
+    others = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) != origin]
+    needs_aim = name in ("line", "cone") or "length_feet" in small
+    if needs_aim and not others:
+        return
+    aim = data.draw(st.sampled_from(others)) if needs_aim else None
+    covered = area_squares(field, name, small, origin, aim)
+    assert origin in covered
+    assert all(field.in_bounds(square) and square not in field.blocked for square in covered)
+    assert set(covered) <= set(area_squares(field, name, large, origin, aim))
+
+
+OPEN = Battlefield(width=41, height=41)
+
+
+@settings(max_examples=300, deadline=None)
+@given(SHAPES, st.integers(1, 60), st.integers(1, 30), st.integers(-12, 12), st.integers(-12, 12))
+def test_every_covered_square_connects_to_the_origin_on_an_open_field(shape, size, extra, dx, dy):
+    origin = (20, 20)
+    name, dimensions = dimensions_for(shape, size, extra)
+    if (dx, dy) == (0, 0):
+        dx = 1
+    covered = set(area_squares(OPEN, name, dimensions, origin, (origin[0] + dx, origin[1] + dy)))
+    reached, frontier = {origin}, [origin]
+    while frontier:
+        here = frontier.pop()
+        for step in CLOCKWISE:
+            there = (here[0] + step[0], here[1] + step[1])
+            if there in covered and there not in reached:
+                reached.add(there)
+                frontier.append(there)
+    assert reached == covered
