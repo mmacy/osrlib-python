@@ -1987,7 +1987,7 @@ Visibility:
 
 Triggers and quests:
 
-- The interpreter issues at most 1,000 commands for one command that it didn't issue itself, its notes included, and a cascade of reactions also stops at depth 5. The SRD has no triggers, so both limits are osrlib's. The most that any adventure osrlib or osr-web ships makes the interpreter issue for one command is 12, so only a document whose triggers feed each other reaches the size limit. At the limit, the interpreter records one note and issues nothing more for that command, and every command issued before the limit stands. Locked by `test_cascade_size_limit.py`.
+- The interpreter issues at most 1,000 commands for one command that it didn't issue itself, its notes included, and a cascade of reactions also stops at depth 5. The SRD has no triggers, so both limits are osrlib's. No adventure osrlib ships makes the interpreter issue more than 12 commands for one command, so only a document whose triggers feed each other reaches the size limit. At the limit, the interpreter records one note and issues nothing more for that command, and every command issued before the limit stands. Locked by `test_cascade_size_limit.py`.
 
 Referee commands:
 
