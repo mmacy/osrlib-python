@@ -34,6 +34,7 @@ from osrlib.crawl.commands import (
     EndTacticalTurn,
     EngageBattle,
     EnterDungeon,
+    EquipItem,
     GrantItem,
     LightSource,
     MoveCombatant,
@@ -761,6 +762,11 @@ TACTICAL_VIEW_KEYS = {
     "movement_left",
     "casting",
     "disrupted",
+    "round",
+    "order",
+    "side_acting",
+    "doors",
+    "effects",
 }
 
 
@@ -1117,13 +1123,23 @@ TACTICAL_FIELD = Battlefield(width=12, height=4, blocked=((6, 0), (6, 1)), exits
 MEMBER_IDS = tuple(f"character-000{number}" for number in range(1, 5))
 
 
+ARMED = {
+    "character-0001": ("two_handed_sword",),
+    "character-0002": ("short_sword",),
+    "character-0003": ("sling", "sling_stones"),
+    "character-0004": ("dagger",),
+}
+"""What each member wields in an armed tactical fuzz battle."""
+
+
 def tactical_battle_session(
-    seed: int, ruleset: Ruleset, supplied: bool, invisible: bool, doors: bool = False
+    seed: int, ruleset: Ruleset, supplied: bool, invisible: bool, doors: bool = False, armed: bool = False
 ) -> GameSession:
     """A lit party in a tactical battle with two goblins, on a supplied field or one built from the map.
 
     With `doors` set, and no supplied field, the battle is fought in the loop of `test_tactical_doors`, whose field has
-    a door between two of its cells and a door exit.
+    a door between two of its cells and a door exit. With `armed` set, the members wield weapons, two of them missile
+    weapons, and the fighter a slow one.
     """
     from test_tactical_doors import loop_adventure
 
@@ -1131,10 +1147,20 @@ def tactical_battle_session(
     adventure = loop_adventure() if doors else build_adventure(wandering_chance=0)
     session = GameSession.new(build_party(), adventure, seed=seed, ruleset=ruleset)
     session.execute(EnterDungeon(dungeon_id="crypt" if doors else "delve"))
-    session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
-    session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
+    if armed:
+        for member_id, items in ARMED.items():
+            for item_id in items:
+                session.execute(
+                    GrantItem(character_id=member_id, item_id=item_id, quantity=20 if item_id == "sling_stones" else 1)
+                )
+                if item_id != "sling_stones":
+                    session.execute(EquipItem(character_id=member_id, item_id=item_id))
+    # The magic-user carries the light in an armed party, since a two-handed sword leaves the fighter no hand free.
+    bearer = "character-0004" if armed else "character-0001"
+    session.execute(GrantItem(character_id=bearer, item_id="torch", quantity=6))
+    session.execute(GrantItem(character_id=bearer, item_id="tinder_box"))
     for _ in range(20):
-        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
+        lit = session.execute(LightSource(character_id=bearer, item_id="torch"))
         if any(event.code == "exploration.light.lit" for event in lit.events):
             break
     # The casters hold spells of each targeting kind, and the members carry a device, a scroll, a potion, and oil.
@@ -1373,10 +1399,35 @@ def check_tactical_view(session: GameSession) -> None:
     }
     seen = _seen_monsters(session, grid)
     for combatant in tactical["combatants"]:
-        assert set(combatant) == {"id", "group_id", "square", "facing"}
+        assert set(combatant) == {"id", "group_id", "square", "facing", "side", "able", "acted"}
+        assert combatant["side"] == ("party" if combatant["group_id"] is None else "monsters")
+        assert combatant["acted"] is (grid.round is not None and combatant["id"] in grid.round.finished)
         if combatant["group_id"] is not None:
             # A monster is listed only while a member can see it, and an invisible one never.
             assert combatant["id"] in seen and combatant["id"] not in invisible
+    listed = {combatant["id"] for combatant in tactical["combatants"]}
+    assert tactical["round"] == session.battle.round
+    if grid.round is None:
+        assert tactical["order"] == [] and tactical["side_acting"] is None
+    elif session.ruleset.individual_initiative:
+        # The order names only the combatants the view lists, in the round's order.
+        assert tactical["order"] == [combatant_id for combatant_id in grid.round.order if combatant_id in listed]
+        assert tactical["side_acting"] is None
+    else:
+        assert tactical["order"] == [] and tactical["side_acting"] in ("party", "monsters", None)
+        if tactical["acting"]:
+            assert tactical["side_acting"] == "party"
+    if tactical["seen"] is None:
+        assert tactical["doors"] == [] and tactical["effects"] == []
+    else:
+        shown_squares = {tuple(square) for square in tactical["seen"]}
+        for door in tactical["doors"]:
+            assert {tuple(square) for square in door["squares"]} <= shown_squares
+            for square, side in zip(door["squares"], door["sides"], strict=True):
+                ref = grid.field.door_on(tuple(square), side)
+                assert ref is not None and grid.field.door_is_open(ref) is door["open"]
+        for effect in tactical["effects"]:
+            assert {tuple(square) for square in effect["squares"]} <= shown_squares
     if tactical["seen"] is None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
         assert tuple(tactical["origin"]) == grid.battlefield.origin

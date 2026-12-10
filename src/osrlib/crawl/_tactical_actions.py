@@ -36,10 +36,9 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
+    _members_seeing,
     _naming,
     _present,
-    _seen_monsters,
-    _seen_squares,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -146,7 +145,7 @@ def _advance_phase(session, grid: TacticalBattle, phase: str) -> None:
 def _seen_target(session, grid: TacticalBattle, target_id: str):
     """The monster with this id when it's present on the field and the party sees it, with its group, else `None`."""
     group = _group_of(session, target_id)
-    if group is None or target_id not in _present(session, grid) or target_id not in _seen_monsters(session, grid):
+    if group is None or target_id not in _present(session, grid) or not _members_seeing(session, grid, target_id):
         return None
     return session.combatant(target_id), group
 
@@ -336,6 +335,34 @@ def _resolve_attack(session, grid: TacticalBattle, member, plan: _Plan) -> list[
     return events
 
 
+def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
+    """Judge a member's action after the actor and turn checks, and return the refusals and the plan of its kind.
+
+    A member who declared a spell or a scroll read can take only that action or none. Each kind then has its own
+    checks. The result is the refusals, then the attack's, the door action's, and the magic action's plan, each
+    `None` for another kind. The call reads state and takes no draw, so the previews call it too.
+    """
+    from osrlib.crawl import _tactical_magic
+
+    refused = _tactical_magic._casting_rejection(grid, member.id, action)
+    if refused is not None:
+        return [refused], None, None, None
+    plan = None
+    door = None
+    magic = None
+    if action.action == "attack":
+        rejections, plan = _attack_rejections(session, grid, member, action)
+    elif action.action in _tactical_doors._ACTIONS:
+        rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
+    elif action.action == "hide":
+        rejections = _hide_rejections(session, grid, member)
+    elif action.action == "hold":
+        rejections = _hold_rejections(session, member)
+    else:
+        rejections, magic = _tactical_magic._magic_plan(session, grid, member, action)
+    return rejections, plan, door, magic
+
+
 def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
@@ -349,23 +376,8 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     if refused is not None:
         return [refused], []
     member = _members_by_id(session)[member_id]
-    refused = _tactical_magic._casting_rejection(grid, member_id, action)
-    if refused is not None:
-        return [refused], []
-    plan = None
-    door = None
-    magic = None
+    rejections, plan, door, magic = _judge(session, grid, member, action)
     hidden: tuple[int, frozenset[str]] | None = None
-    if action.action == "attack":
-        rejections, plan = _attack_rejections(session, grid, member, action)
-    elif action.action in _tactical_doors._ACTIONS:
-        rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
-    elif action.action == "hide":
-        rejections = _hide_rejections(session, grid, member)
-    elif action.action == "hold":
-        rejections = _hold_rejections(session, member)
-    else:
-        rejections, magic = _tactical_magic._magic_plan(session, grid, member, action)
     if rejections:
         return rejections, []
     round_ = _round(grid)
@@ -699,19 +711,14 @@ def _cell_effects(session, grid: TacticalBattle, monster_id: str, walked: list[S
 
 def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square], blocked: Square | None) -> list[Event]:
     """Carry out a monster's walk, and return its move and any block. The block goes into the monster's memory."""
-    from osrlib.crawl._tactical_battle import _members_seeing
-
     events: list[Event] = []
     seen_before = bool(_members_seeing(session, grid, monster_id))
     if len(walked) > 1:
         facing = _relocate(grid, monster_id, walked)
         _spend(grid, monster_id, _path_cost(walked))
-        seen = _seen_squares(session, grid)
-        shown = (
-            None
-            if seen is None or all(square in seen for square in walked)
-            else tuple(square for square in walked if square in seen)
-        )
+        # The players' copy keeps the squares a member could see the monster on as it stood there (issue #725).
+        seen = [square for square in walked if _members_seeing(session, grid, monster_id, at=square)]
+        shown = None if len(seen) == len(walked) else tuple(seen)
         events.append(
             CombatantMovedEvent(
                 combatant_id=monster_id,

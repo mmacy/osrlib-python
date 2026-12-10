@@ -1600,6 +1600,61 @@ class GameSession:
         _forget_ended_effects(self)
         return CommandResult(accepted=True, events=tuple(envelope))
 
+    def preview(self, command: Command) -> tuple[Rejection, ...]:
+        """Return the rejections `execute` would give a command now, without carrying it out.
+
+        Use it to grey out a choice the session would refuse, for a command no narrower preview covers, such as one
+        with fields a front end lets the player set by hand. The session runs the command on a copy of itself, made
+        from a save without the event log, so the answer is the command's own, and this session doesn't change. The
+        copy runs no listener, so a rejection can come only from the command's own checks. It costs a save and a
+        load, so call it once for a command the player is about to send, not on every cursor move. In a tactical
+        battle, [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] lists the accepted choices
+        without that cost.
+
+        Args:
+            command: The command to judge.
+
+        Returns:
+            The rejections, in the order `execute` returns them, or an empty tuple when the session accepts the
+                command now.
+
+        Raises:
+            ValueError: If the command class has no handler, as `execute` raises.
+
+        Examples:
+            ```python
+            from osrlib.core.alignment import Alignment
+            from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+            from osrlib.core.rng import RngStreams
+            from osrlib.core.ruleset import Ruleset
+            from osrlib.crawl.adventure import Adventure, TownSpec
+            from osrlib.crawl.commands import EnterDungeon, MoveParty
+            from osrlib.crawl.dungeon import Direction, DungeonSpec, LevelSpec
+            from osrlib.crawl.party import Party
+            from osrlib.crawl.session import GameSession
+
+            rules = Ruleset()
+            stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+            hero = create_character(
+                name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+            ).character
+            level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+            crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+            adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+            session = GameSession.new(Party(members=[hero]), adventure, seed=7)
+
+            # The party is in town, where there are no corridors to walk.
+            print([rejection.code for rejection in session.preview(MoveParty(direction=Direction.NORTH))])
+            # ['session.command.wrong_mode']
+            print(session.preview(EnterDungeon(dungeon_id="crypt")), session.mode.value)
+            # () town
+            ```
+        """
+        from osrlib.persistence import load_game, save_game
+
+        copy = load_game(save_game(self, include_event_log=False))
+        return tuple(copy.execute(command).rejections)
+
     def _between_rounds(self, events: Sequence[Event], ranks_before: dict) -> list[Event]:
         """Carry out what a battle needs after a command sent between its rounds, and return the events.
 

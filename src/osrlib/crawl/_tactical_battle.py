@@ -7,7 +7,9 @@ through an exit. Nothing here draws a random number.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from osrlib.core import tactical as _kernel
 from osrlib.core.combat import cannot_move, incapacitated
@@ -76,12 +78,56 @@ def _is_member(session, combatant_id: str) -> bool:
     return combatant_id in _members_by_id(session)
 
 
+_MEMO: ContextVar[dict | None] = ContextVar("_tactical_memo", default=None)
+"""The answers `_memo` keeps while a preview runs, or `None` outside one."""
+
+
+@contextmanager
+def _memoized() -> Iterator[None]:
+    """Keep the answers of `_present`, `_members_seeing`, and `_seen_monsters` for the length of the block.
+
+    A preview reads the session and changes nothing, so within one preview call each of those answers stays the same,
+    and the checks it runs a few hundred times can share them. Nothing outside a preview uses the memo, because a
+    command changes what they answer. A block inside another keeps the outer block's memo.
+    """
+    if _MEMO.get() is not None:
+        yield
+        return
+    token = _MEMO.set({})
+    try:
+        yield
+    finally:
+        _MEMO.reset(token)
+
+
+def _memo(name: str, session, grid: TacticalBattle, key, compute: Callable[[], object]):
+    """The answer `compute` gives, kept in the memo by the session, the grid, and `key` while a preview runs.
+
+    The memo holds the session and the grid it keyed each answer by, so no other object takes their ids while it
+    lasts.
+    """
+    memo = _MEMO.get()
+    if memo is None:
+        return compute()
+    slot = (name, id(session), id(grid), key)
+    kept = memo.get(slot)
+    if kept is None or kept[0] is not session or kept[1] is not grid:
+        kept = (session, grid, compute())
+        memo[slot] = kept
+    return kept[2]
+
+
 def _present(session, grid: TacticalBattle) -> dict[str, Square]:
     """The squares of the living combatants on the field, keyed by id, in the order of `positions`.
 
     A dead combatant, a monster of a group that fled, and an id that is no member and no monster of the encounter
     aren't present, so they stop nobody. A statue is present, because it still fills its square.
     """
+    return dict(_memo("present", session, grid, None, lambda: _present_now(session, grid)))  # type: ignore[arg-type]
+
+
+def _present_now(session, grid: TacticalBattle) -> dict[str, Square]:
+    """`_present`'s answer, worked out from the session."""
     members = _members_by_id(session)
     present: dict[str, Square] = {}
     for combatant_id, where in grid.positions.items():
@@ -234,9 +280,9 @@ class _GridGeometry:
     toward: Square | None = None
     """The square a line from a point runs toward, which `_tactical_magic._Cast` sets for a magic action."""
 
-    def __init__(self, session, grid: TacticalBattle) -> None:
+    def __init__(self, session, grid: TacticalBattle, moved: dict[str, Square] | None = None) -> None:
         self._grid = grid
-        self._present = _present(session, grid)
+        self._present = {**_present(session, grid), **(moved or {})}
 
     def _feet(self, a: str, b: str) -> int:
         here, there = self._present.get(a), self._present.get(b)
@@ -320,19 +366,32 @@ class _Aim(_GridGeometry):
         return self.distance(member_id, group) == _MELEE_FEET
 
 
-def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:
-    """The members on the field who see the monster, in marching order.
+def _members_seeing(session, grid: TacticalBattle, monster_id: str, at: Square | None = None) -> tuple[str, ...]:
+    """The members on the field who see the monster, in marching order, or who would see it on the square `at`.
 
     A member sees a monster on the field that isn't invisible when the member isn't blind, has line of sight to its
     square, and either the party's light reaches the monster or the monster is within the member's infravision,
     which a darkness effect can stop. That is the range track's sight test (see `battle._group_sight`), measured
-    along lines of sight on the grid.
+    along lines of sight on the grid. With `at`, the test puts the monster on that square and everyone else where
+    they stand, so a monster's move can be judged square by square.
     """
+    if at is None:
+        return _memo(  # type: ignore[return-value]
+            "seeing", session, grid, monster_id, lambda: _members_seeing_now(session, grid, monster_id, None)
+        )
+    return _members_seeing_now(session, grid, monster_id, at)
+
+
+def _members_seeing_now(session, grid: TacticalBattle, monster_id: str, at: Square | None) -> tuple[str, ...]:
+    """`_members_seeing`'s answer, worked out from the session."""
     from osrlib.crawl.battle import _group_lit, _infravision_feet
 
-    geometry = _GridGeometry(session, grid)
+    present = _present(session, grid)
+    if monster_id not in present:
+        return ()
+    geometry = _GridGeometry(session, grid, None if at is None else {monster_id: at})
     monster = session.combatant(monster_id)
-    if monster_id not in geometry._present or monster is None or has_condition(monster, Condition.INVISIBLE):
+    if monster is None or has_condition(monster, Condition.INVISIBLE):
         return ()
     lit = _group_lit(session, _One(monster_id), geometry)
     _, infravision_works = session.party_light()
@@ -350,6 +409,11 @@ def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str
 
 def _seen_monsters(session, grid: TacticalBattle) -> frozenset[str]:
     """The ids of the monsters on the field that some member sees."""
+    return _memo("seen", session, grid, None, lambda: _seen_monsters_now(session, grid))  # type: ignore[return-value]
+
+
+def _seen_monsters_now(session, grid: TacticalBattle) -> frozenset[str]:
+    """`_seen_monsters`'s answer, worked out from the session."""
     members = _members_by_id(session)
     return frozenset(
         combatant_id
