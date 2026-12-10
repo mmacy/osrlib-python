@@ -483,9 +483,9 @@ def _stationary_silence(session, spell, result, targets) -> list[Event]:
 
     On a passed save RAW leaves a stationary area the creature can step out of. As
     a documented adaptation (see the adaptations register), the effect instead
-    attaches to the party's cell (the encounter's abstract location), and
-    creatures in that cell cannot cast while it lasts. `_silence_effect` decides
-    which casts are silence, and the area takes the spell's `radius_feet` param.
+    attaches to the party's cell (the encounter's abstract location), or in a tactical battle to the cell under the
+    creature that saved (see `_silence_cell`), and creatures in that cell cannot cast while it lasts.
+    `_silence_effect` decides which casts are silence, and the area takes the spell's `radius_feet` param.
     """
     effect = _silence_effect(spell, result)
     if _location(session).kind != "dungeon" or effect is None:
@@ -505,10 +505,30 @@ def _stationary_silence(session, spell, result, targets) -> list[Event]:
         dispellable=True,
         params={**_radius_param(effect), "stationary": True},
     )
+    saver = next(target for target in targets if getattr(target, "id", None) in passed)
     _, attach_events = session.ledger.attach(
-        definition, _cell_ref(session), clock=session.clock, allocator=session.allocator, registry=session.registry()
+        definition,
+        _silence_cell(session, saver.id),
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
     )
     return attach_events
+
+
+def _silence_cell(session, creature_id: str) -> str:
+    """The cell a stationary *silence* anchors to: the party's cell, or in a tactical battle the creature's own cell.
+
+    On a battlefield derived from the dungeon map, the creature that saved stands on a square of one of the map's
+    cells, and the silence anchors there. A supplied battlefield has no cells, so the silence anchors to the party's
+    cell, as it does on the range track.
+    """
+    battle = session.battle
+    grid = battle.grid if battle is not None else None
+    where = grid.positions.get(creature_id) if grid is not None else None
+    if grid is None or grid.field is None or where is None:
+        return _cell_ref(session)
+    return _cell_ref(session, grid.field.cell_of(where.square))
 
 
 def _radius_param(effect: SpellEffect) -> dict[str, int]:

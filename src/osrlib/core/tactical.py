@@ -1464,7 +1464,9 @@ def area_squares(
         dimensions: The shape's measurements in feet, keyed by name.
         origin: The square the area starts from or is centred on. A combatant can stand on it.
         aim: For a `line`, a `cone`, or a `cloud` with a `length_feet`, the square it points toward, which isn't the
-            origin. Any square on the map works, not only the eight directions. The other shapes ignore it.
+            origin. It gives only the direction, so any square works, on the map or off it, and not only in the eight
+            directions. A shape that points off the map from its edge covers the squares it has on the map, which can
+            be the origin alone. The other shapes ignore it.
 
     Returns:
         The covered squares, ordered by `y`, then by `x`.
@@ -1474,8 +1476,8 @@ def area_squares(
             a mapping or lacks a dimension the shape needs, if a dimension isn't a whole number of feet or is below 1,
             or a `mouth_width_feet` below 0, if a cone
             has both `end_width_feet` and `width_feet` or a cloud has both `diameter_feet` and `length_feet`, if
-            `origin` is off the map or blocked, or if a shape that points somewhere has no `aim`, or an aim off the map
-            or on the origin.
+            `origin` is off the map or blocked, or if a shape that points somewhere has no `aim`, an `aim` that isn't a
+            pair of whole numbers, or an aim on the origin.
 
     Examples:
         ```python
@@ -1601,7 +1603,7 @@ def _feet(dimensions: Mapping[str, Any], key: str, kind: AreaShape, minimum: int
 def _aim(grid: _Grid, centre: Square, aim: Square | None, kind: AreaShape) -> Square:
     if aim is None:
         raise ValueError(f"the {kind.value} area points somewhere, so it needs an aim square")
-    target = _on_map(grid, aim, "aim")
+    target = _square(aim, "aim")
     if target == centre:
         raise ValueError(f"aim is the origin, {centre}, so the {kind.value} area has no direction")
     return target

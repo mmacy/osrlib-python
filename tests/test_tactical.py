@@ -741,7 +741,7 @@ class TestAreaShapes:
             ("line", {"length_feet": 60}, (5, 5), "width_feet"),
             ("line", {"length_feet": 60, "width_feet": 5}, None, "aim"),
             ("line", {"length_feet": 60, "width_feet": 5}, (2, 2), "no direction"),
-            ("line", {"length_feet": 60, "width_feet": 5}, (9, 2), "off the"),
+            ("line", {"length_feet": 60, "width_feet": 5}, (9, 2.0), "pair of whole numbers"),
             ("cone", {"length_feet": 60}, (5, 5), "end_width_feet"),
             ("cone", {"length_feet": 60, "end_width_feet": 30, "width_feet": 30}, (5, 5), "not both"),
             ("cone", {"length_feet": 60, "end_width_feet": 30, "mouth_width_feet": -1}, (5, 5), "0 or more"),

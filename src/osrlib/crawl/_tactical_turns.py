@@ -309,6 +309,7 @@ def _turn_rejection(session, grid: TacticalBattle, member_id: str) -> Rejection 
 
 
 def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacticalRound) -> list[Rejection]:
+    from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _find_wielded
 
     present = _present(session, grid)
@@ -327,6 +328,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         weapon_id = declaration.weapon_id
         if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
             rejections.append(Rejection(code="battle.declaration.weapon_not_wielded", params={"item": weapon_id}))
+            continue
+        casting = _tactical_magic._declaration_rejections(session, members[member_id], declaration)
+        if casting:
+            rejections.extend(casting)
             continue
         if declaration.move is None:
             continue
@@ -375,6 +380,8 @@ def _participants(session, grid: TacticalBattle, declarations: dict | None = Non
 
 
 def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _tactical_magic
+
     grid = _grid(session)
     if grid is None or session.encounter is None:
         return [Rejection(code="battle.none_active")], []
@@ -388,6 +395,7 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
     declarations = {declaration.character_id: declaration for declaration in command.declarations}
     moves = {member_id: declaration.move for member_id, declaration in declarations.items() if declaration.move}
     events: list[Event] = [TacticalRoundEvent(code="tactical.round.opened", round=state.round, moves=moves)]
+    events.extend(_tactical_magic._declared_events(session, command.declarations))
     events.extend(_enter_waiting(session, grid))
     held = state.monsters_hold_rounds > 0
     if held:
@@ -449,10 +457,14 @@ def _holding(session, grid: TacticalBattle, member_id: str, present: dict[str, S
 
 
 def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> list[Rejection]:
+    from osrlib.crawl import _tactical_magic
+
     member_id = command.character_id
     refused = _actor_rejection(session, grid, member_id) or _turn_rejection(session, grid, member_id)
     if refused is None and cannot_move(_members_by_id(session)[member_id]):
         refused = Rejection(code="tactical.move.cannot_move", params={"character": member_id})
+    if refused is None and _tactical_magic._casting(grid, member_id):
+        refused = Rejection(code="tactical.move.casting", params={"character": member_id})
     phase = _round(grid).phase if refused is None else None
     if phase is not None and phase != "movement" and _by_phases(session):
         refused = Rejection(code="tactical.phase.passed", params={"character": member_id, "phase": phase})
@@ -590,6 +602,9 @@ def _blocked_event(session, grid: TacticalBattle, combatant_id: str, square: Squ
 
 
 def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl.battle import _release_concentration
+
     grid = _grid(session)
     if grid is None or grid.round is None:
         return [Rejection(code="tactical.round.not_open")], []
@@ -606,8 +621,11 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     if declared is not None and member_id not in round_.disengaging:
         record, _ = _holding(session, grid, member_id, _present(session, grid))
         round_.disengaging = {**round_.disengaging, member_id: record}
-    walked, blocked = _walk(session, grid, member_id, _squares(command.path))
-    leaving = command.exit is not None and blocked is None
+    # A web stops the walk on its first square, and `_walk` then backs a walk cut short off an ally's square.
+    path = _squares(command.path)
+    caught = _tactical_magic._web_stop(session, grid, path)
+    walked, blocked = _walk(session, grid, member_id, caught)
+    leaving = command.exit is not None and blocked is None and len(caught) == len(path)
     spent = _spend(grid, member_id, _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0))
     if len(walked) > 1:
         facing = _relocate(grid, member_id, walked)
@@ -624,6 +642,8 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
         )
     if blocked is not None:
         events.append(_blocked_event(session, grid, member_id, blocked))
+    events.extend(_tactical_magic._entered(session, grid, member_id, walked))
+    events.extend(_release_concentration(session, member_id, session.battle))
     if leaving and command.exit is not None:
         events.extend(_leave(session, grid, member_id, command.exit))
         end = _settle(session)

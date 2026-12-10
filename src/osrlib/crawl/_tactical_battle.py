@@ -229,6 +229,11 @@ class _GridGeometry:
     light or infravision. A member is in a group's front rank when they stand next to one of its monsters.
     """
 
+    aim: Square | None = None
+    """The square an area is placed on, which `_tactical_magic._Cast` sets for a magic action."""
+    toward: Square | None = None
+    """The square a line from a point runs toward, which `_tactical_magic._Cast` sets for a magic action."""
+
     def __init__(self, session, grid: TacticalBattle) -> None:
         self._grid = grid
         self._present = _present(session, grid)
@@ -265,6 +270,28 @@ class _GridGeometry:
             for member_id in self._present
             if _is_member(session, member_id) and _engaged_with(session, self._grid, member_id, self._present)
         )
+
+    def cast_targets(self, session, declaration, spell, mode):
+        """A spell's targets on the grid, as `_tactical_magic._grid_cast_targets` finds them."""
+        from osrlib.crawl._tactical_magic import _grid_cast_targets
+
+        return _grid_cast_targets(session, self, declaration, spell, mode)
+
+    def device_area(self, session, declaration, member, template):
+        """The creatures on the squares a device's area covers, as `_tactical_magic._grid_device_area` finds them."""
+        from osrlib.crawl._tactical_magic import _grid_device_area
+
+        return _grid_device_area(session, self, member, template)
+
+    def turns(self, session, member_id: str, monster) -> bool:
+        """Whether the member sees the monster, which a turning on the grid needs."""
+        return member_id in _members_seeing(session, self._grid, monster.id)
+
+    def silenced(self, session, member_id: str) -> bool:
+        """Whether a stationary *silence* lies on the cell under the member's square (see `_silenced`)."""
+        from osrlib.crawl._tactical_magic import _silenced
+
+        return _silenced(session, self._grid, member_id)
 
 
 class _Aim(_GridGeometry):

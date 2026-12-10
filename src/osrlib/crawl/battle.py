@@ -1854,14 +1854,19 @@ def _living_monsters(session, group) -> list:
     ]
 
 
-def _turning_candidates(session) -> list:
+def _turning_candidates(session, geometry: _Geometry | None = None, turner_id: str | None = None) -> list:
     """The monsters a turning reaches: the living members of every group that hasn't fled.
 
     The order is the encounter's group order, then each group's monster order, so a replay passes them
-    to [`turn_undead`][osrlib.core.spells.turn_undead] in the same order.
+    to [`turn_undead`][osrlib.core.spells.turn_undead] in the same order. With `geometry` and `turner_id`, it's those
+    that `geometry.turns` says the turner's turning reaches, which on the range track is all of them.
     """
     return [
-        monster for group in session.encounter.groups if not group.fled for monster in _living_monsters(session, group)
+        monster
+        for group in session.encounter.groups
+        if not group.fled
+        for monster in _living_monsters(session, group)
+        if geometry is None or turner_id is None or geometry.turns(session, turner_id, monster)
     ]
 
 
@@ -2394,6 +2399,33 @@ class _Geometry(Protocol):
         """The ids of the members who stand where they can't hide."""
         ...
 
+    def cast_targets(self, session, declaration: BattleDeclaration, spell, mode) -> _CastTargets | None:
+        """A spell's targets, the distance its range is checked against, and its refusals, or `None` for the track's.
+
+        `_cast_targets` asks this first, after it has found the usage. The range track answers `None`, and its own
+        rules for named targets, areas, and Hit Dice budgets decide. A grid answers for every usage.
+        """
+        ...
+
+    def device_area(self, session, declaration: BattleDeclaration, member, template) -> _DeviceArea | None:
+        """The creatures a rod's, staff's, or wand's area covers, with its refusals, or `None` for the track's."""
+        ...
+
+    def turns(self, session, member_id: str, monster) -> bool:
+        """Whether the member's turning reaches this living monster of a group that hasn't fled."""
+        ...
+
+    def silenced(self, session, member_id: str) -> bool:
+        """Whether the member stands in a stationary *silence*, where nobody can cast."""
+        ...
+
+
+_CastTargets = tuple[list, int | None, list[Rejection]]
+"""What `_cast_targets` returns: the targets, the distance a spell's range is checked against, and the refusals."""
+
+_DeviceArea = tuple[list, list[Rejection]]
+"""What `_Geometry.device_area` returns: the creatures a device's area covers, and the refusals."""
+
 
 class _Placement(NamedTuple):
     """Where each party member stands on the range track, for the rules that measure distance, rank, and reach.
@@ -2451,6 +2483,22 @@ class _Placement(NamedTuple):
     def front_rows(self, session) -> frozenset[str]:
         """The members in the first row of the party's ranks toward any group still in the fight (see `_front_rows`)."""
         return _front_rows(session, self)
+
+    def cast_targets(self, session, declaration: BattleDeclaration, spell, mode) -> _CastTargets | None:
+        """`None`: the range track's own rules decide a spell's targets (see `_cast_targets`)."""
+        return None
+
+    def device_area(self, session, declaration: BattleDeclaration, member, template) -> _DeviceArea | None:
+        """`None`: a device's area on the range track covers a group's ranks (see `_area_candidates`)."""
+        return None
+
+    def turns(self, session, member_id: str, monster) -> bool:
+        """`True`: a turning on the range track reaches every living monster of a group that hasn't fled."""
+        return True
+
+    def silenced(self, session, member_id: str) -> bool:
+        """Whether a stationary *silence* lies on the party's cell, which every member stands in on the range track."""
+        return bool(session.ledger.active_on(_party_location._cell_ref(session), "silence"))
 
 
 def _reach_rejection(geometry: _Geometry, member_id: str, other_id: str) -> Rejection | None:
@@ -4510,7 +4558,7 @@ def _stabs_from_hiding(session, declaration: BattleDeclaration, member_id: str) 
 
 
 def _validate_declaration(
-    session, declaration: BattleDeclaration, member, *, placement: _Placement | None = None
+    session, declaration: BattleDeclaration, member, *, placement: _Geometry | None = None
 ) -> list[Rejection]:
     """Judge one declaration against the state it refers to, and return every reason it cannot stand.
 
@@ -4563,7 +4611,7 @@ def _validate_declaration(
 
 
 def _check_declaration(
-    session, declaration: BattleDeclaration, member, *, placement: _Placement | None = None
+    session, declaration: BattleDeclaration, member, *, placement: _Geometry | None = None
 ) -> tuple[list[Rejection], bool | None]:
     """Judge one declaration as `_validate_declaration` does, and say whether an `attack` is a missile attack.
 
@@ -4886,7 +4934,7 @@ def _fallen_damage(session, member, body, attack, context: AttackContext) -> lis
     )
 
 
-def _check_action(session, declaration: BattleDeclaration, member, placement: _Placement | None) -> list[Rejection]:
+def _check_action(session, declaration: BattleDeclaration, member, placement: _Geometry | None) -> list[Rejection]:
     """Run the own checks of a declaration that isn't an `attack`, as `_validate_declaration` describes them."""
     if declaration.action == "hold":
         return []
@@ -4939,7 +4987,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
         rejections = validate_turn_undead(member, member.definition)
         if rejections:
             return rejections
-        if not _turning_candidates(session):
+        if not _turning_candidates(session, placement, member.id):
             return [Rejection(code="battle.declaration.no_target", params={"character": member.id})]
         return []
     if declaration.action == "cast":
@@ -4949,9 +4997,10 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
             spell = session.effective_spells.get(declaration.spell_id)
         except ValueError:
             return [Rejection(code="magic.cast.unknown_spell", params={"spell": declaration.spell_id})]
-        if session.ledger.active_on(_party_location._cell_ref(session), "silence"):
+        placement = placement or _placement(session)
+        if placement.silenced(session, member.id):
             return [Rejection(code="magic.cast.silenced_area", params={"caster": member.id})]
-        targets, distance, rejections = _cast_targets(session, declaration, spell, placement or _placement(session))
+        targets, distance, rejections = _cast_targets(session, declaration, spell, placement)
         if rejections:
             return rejections
         from osrlib.core.spells import CastContext, caster_profile
@@ -4976,7 +5025,7 @@ def _check_action(session, declaration: BattleDeclaration, member, placement: _P
 
 
 def _cast_targets(
-    session, declaration: BattleDeclaration, spell, placement: _Placement
+    session, declaration: BattleDeclaration, spell, placement: _Geometry
 ) -> tuple[list, int | None, list[Rejection]]:
     """Resolve a cast declaration's targets: explicit ids, the area footprint, or a group's living members.
 
@@ -5024,6 +5073,10 @@ def _cast_targets(
         mode = spell.mode(declaration.spell_mode, reversed=declaration.reversed)
     except ValueError:
         return [], None, [Rejection(code="magic.cast.unknown_mode", params={"mode": declaration.spell_mode or ""})]
+    supplied = placement.cast_targets(session, declaration, spell, mode)
+    if supplied is not None:
+        return supplied
+    track = cast(_Placement, placement)  # only the range track's placement leaves the targets to these rules
     targeting = mode.targeting
     if targeting is not None and (
         targeting.mode is TargetingMode.AREA
@@ -5034,7 +5087,7 @@ def _cast_targets(
         )
     ):
         if targeting.mode is TargetingMode.AREA and declaration.target_group_id is None:
-            return _party_area_targets(session, declaration, mode, placement)
+            return _party_area_targets(session, declaration, mode, track)
         group = _group_by_id(session, declaration.target_group_id)
         if group is None or group.fled:
             unknown = Rejection(code="battle.declaration.unknown_group", params={"character": declaration.character_id})
@@ -5059,10 +5112,10 @@ def _cast_targets(
             )
         else:
             candidates = _living_monsters(session, group)
-        return candidates, placement.distance(declaration.character_id, group), []
+        return candidates, track.distance(declaration.character_id, group), []
     touch = spell.range_spec_for(reversed=declaration.reversed).kind == "touch"
     damaging = mode.effect is not None and mode.effect.kind == "damage"
-    return _named_cast_targets(session, declaration, placement, touch=touch, damaging=damaging)
+    return _named_cast_targets(session, declaration, track, touch=touch, damaging=damaging)
 
 
 def _named_cast_targets(
@@ -5357,7 +5410,7 @@ def _validate_magic_item_declaration(
     member,
     instance,
     *,
-    placement: _Placement | None = None,
+    placement: _Geometry | None = None,
     judge_contents: bool = False,
 ) -> list[Rejection]:
     """The `use_item` declaration widened: potions, scrolls, and devices (magic phase).
@@ -5470,6 +5523,10 @@ def _validate_magic_item_declaration(
         effect_spec = template.effect
         if _magic_items._left_to_referee(template, strikes_a_group=declaration.target_group_id is not None):
             return []
+        if effect_spec is not None and effect_spec.kind in ("damage_area", "condition_area"):
+            aimed = placement.device_area(session, declaration, member, template)
+            if aimed is not None:
+                return aimed[1]
         if effect_spec is not None and effect_spec.kind in ("damage_area", "condition_area", "striking"):
             if declaration.target_group_id is None:
                 return [
@@ -5486,7 +5543,7 @@ def _validate_magic_item_declaration(
                 if out_of_place is not None:
                     return [out_of_place]
                 if declaration.targets:
-                    return _strike_target_rejections(session, declaration, member, group)
+                    return _strike_target_rejections(session, declaration, member, group, placement)
                 if not _monster_pool(session, group):
                     return [Rejection(code="battle.declaration.no_target", params={"group": group.id})]
         if effect_spec is not None and effect_spec.kind == "healing":
@@ -5545,7 +5602,7 @@ def _unidentified_device_declaration(session, declaration: BattleDeclaration, me
     return _magic_items._unidentified_device_rejections(session, member, declaration.targets, in_battle=True)
 
 
-def _masked_device_use(session, declaration: BattleDeclaration, member, placement: _Placement | None = None) -> bool:
+def _masked_device_use(session, declaration: BattleDeclaration, member, placement: _Geometry | None = None) -> bool:
     """Whether an accepted `use_item` declaration uses a device the party hasn't identified in a way it can't be used.
 
     That's a rod, staff, or wand that isn't identified, whose own checks of `_validate_magic_item_declaration`, at
@@ -5573,12 +5630,15 @@ def _masked_device_use(session, declaration: BattleDeclaration, member, placemen
     )
 
 
-def _strike_target_rejections(session, declaration: BattleDeclaration, member, group) -> list[Rejection]:
+def _strike_target_rejections(
+    session, declaration: BattleDeclaration, member, group, geometry: _Geometry | None = None
+) -> list[Rejection]:
     """Judge the monster a staff's charged strike names in `targets`, by the melee rules an `attack` takes.
 
     The checks are `_named_target`'s and `_living_target_rejection`'s for a melee blow. A fallen creature gets
     `battle.declaration.unknown_target` with the reason `"fallen"`, because a charged strike is a blow at a living
-    foe, and a body can be struck with an `attack` instead. The call reads state and takes no draw.
+    foe, and a body can be struck with an `attack` instead. The blow's reach is measured in `geometry`, or where the
+    members stand now without it. The call reads state and takes no draw.
     """
     named_creature, refused = _named_target(session, declaration, member, group)
     if refused is None and has_condition(named_creature, Condition.DEAD):
@@ -5587,11 +5647,11 @@ def _strike_target_rejections(session, declaration: BattleDeclaration, member, g
             params={"character": member.id, "target": named_creature.id, "reason": "fallen"},
         )
     if refused is None:
-        refused = _living_target_rejection(session, member, named_creature, group, missile=False)
+        refused = _living_target_rejection(session, member, named_creature, group, missile=False, geometry=geometry)
     return [] if refused is None else [refused]
 
 
-def _drinker(session, declaration: BattleDeclaration, carrier, instance, placement: _Placement):
+def _drinker(session, declaration: BattleDeclaration, carrier, instance, placement: _Geometry):
     """Return who drinks a declared potion, with every reason they can't, as a `(drinker, rejections)` pair.
 
     The drinker is the member whose id is the one id in `targets`, or the carrier when `targets` is empty. A
@@ -5614,7 +5674,7 @@ def _drinker(session, declaration: BattleDeclaration, carrier, instance, placeme
     return drinker, []
 
 
-def _healing_touch(session, declaration: BattleDeclaration, member, instance, placement: _Placement):
+def _healing_touch(session, declaration: BattleDeclaration, member, instance, placement: _Geometry):
     """Return whom a declared staff of healing touches, with every reason it can't, as a `(target, rejections)` pair.
 
     The OSE SRD's staff "Has the power to heal those touched". The target is the creature whose id is the one
@@ -5657,20 +5717,21 @@ def _touch_rejection(session, member_id: str, monster, group, geometry: _Geometr
     attack roll is required". A touch spell and a staff of healing on a monster take this check. The member takes
     the checks of `_melee_rejection` first: `combat.attack.out_of_reach` for a member farther than 5' from the group,
     and `battle.declaration.not_in_front_rank` for a member within 5' who isn't in the party's front rank toward it.
-    Then a monster that isn't in its group's front rank (see `_in_front_rank`) gets `combat.attack.out_of_reach`,
+    Then a monster the member's blow doesn't reach (see `_Geometry.reaches`, which on the range track is the monster's
+    place in its group's front rank, `_in_front_rank`) gets `combat.attack.out_of_reach`,
     with the member's distance to the group as `distance_feet` and the monster's id as `target`. The monster can be
     an NPC adventurer. The call reads state and takes no draw.
     """
     refused = _melee_rejection(member_id, group, geometry)
     if refused is not None:
         return refused
-    if not _in_front_rank(session, monster, group):
+    if not geometry.reaches(session, member_id, monster, group):
         distance = geometry.distance(member_id, group)
         return Rejection(code="combat.attack.out_of_reach", params={"distance_feet": distance, "target": monster.id})
     return None
 
 
-def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Placement):
+def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Geometry):
     """Return who takes a declared hand-over, with every reason they can't, as a `(recipient, rejections)` pair.
 
     A `give_item` declaration moves one item, or one unit of a stack, from the giver to the member whose id
@@ -5714,7 +5775,7 @@ def _hand_over(session, declaration: BattleDeclaration, giver, placement: _Place
     return recipient, []
 
 
-def _wake_declaration(session, declaration: BattleDeclaration, waker, placement: _Placement):
+def _wake_declaration(session, declaration: BattleDeclaration, waker, placement: _Geometry):
     """Return the member a declared `wake` shakes awake, with every reason it can't, as a `(sleeper, rejections)` pair.
 
     A `wake` gives the sleeper as the one id in `targets`. It gets `battle.declaration.target_count` when `targets`
@@ -5743,15 +5804,16 @@ def _wake_declaration(session, declaration: BattleDeclaration, waker, placement:
     return sleeper, []
 
 
-def _resolve_wake(session, waker, declaration: BattleDeclaration) -> list[Event]:
+def _resolve_wake(session, waker, declaration: BattleDeclaration, placement: _Geometry | None = None) -> list[Event]:
     """Resolve a `wake` declaration in the magic phase, with the party's item uses.
 
     The declaration is judged again first, where the members stand now. When the sleeper has woken or died since, or
     the two members now stand out of reach of each other, the wake fizzles with a `DeclarationFizzledEvent` at
     `battle.wake.fizzled`, with the sleeper in `target_id` and the first rejection code of the re-check in `reason`.
-    Otherwise the sleeper wakes as [`WakeMember`][osrlib.crawl.commands.WakeMember] wakes them. It takes no draw.
+    Otherwise the sleeper wakes as [`WakeMember`][osrlib.crawl.commands.WakeMember] wakes them. It takes no draw. The
+    reach is measured in `placement`, or where the members stand now without it.
     """
-    sleeper, rejections = _wake_declaration(session, declaration, waker, _placement(session))
+    sleeper, rejections = _wake_declaration(session, declaration, waker, placement or _placement(session))
     if sleeper is None:
         return [
             DeclarationFizzledEvent(
@@ -5795,7 +5857,9 @@ def _member_fizzle(session, code: str, actor, declaration: BattleDeclaration, re
     )
 
 
-def _resolve_hand_over(session, giver, declaration: BattleDeclaration) -> list[Event]:
+def _resolve_hand_over(
+    session, giver, declaration: BattleDeclaration, placement: _Geometry | None = None
+) -> list[Event]:
     """Resolve a `give_item` declaration in the magic phase, with the party's other item uses.
 
     The declaration is judged again first, where the members stand now. When the recipient can no longer act,
@@ -5803,18 +5867,20 @@ def _resolve_hand_over(session, giver, declaration: BattleDeclaration) -> list[E
     The hand-over fizzles with a `DeclarationFizzledEvent` at `battle.give.fizzled`, with the item in `item_id`,
     the recipient in `target_id`, and the first rejection code of the re-check in `reason`. Otherwise the item
     moves as [`GiveItems`][osrlib.crawl.commands.GiveItems] moves it, with an `ItemsGivenEvent`. The hand-over
-    takes no draw either way.
+    takes no draw either way. The reach is measured in `placement`, or where the members stand now without it.
     """
     from osrlib.crawl import _items
 
-    recipient, rejections = _hand_over(session, declaration, giver, _placement(session))
+    recipient, rejections = _hand_over(session, declaration, giver, placement or _placement(session))
     if recipient is None:
         return [_member_fizzle(session, "battle.give.fizzled", giver, declaration, rejections)]
     # A declaration with no `item_id` has no recipient, because `_hand_over` finds no such item carried.
     return _items._apply_give(session, giver, recipient, (cast(str, declaration.item_id),), Coins())
 
 
-def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, state) -> list[Event]:
+def _resolve_magic_item_use(
+    session, member, declaration: BattleDeclaration, state, placement: _Geometry | None = None
+) -> list[Event]:
     """Resolve a magic-phase item declaration: drink, read, or activate.
 
     A potion is judged again first, where the members stand now (see `_drinker`). When the drinker is dead or
@@ -5841,9 +5907,12 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     accepted, other than a potion, a scroll, or a device, does nothing, with `items.item.no_effect` (see
     `_magic_items._use_unidentified_item`). That holds for a worn item that a monster's attack identified earlier in
     the round too.
+
+    Reach, targets, and areas are measured in `placement`, or where the members stand now without it.
     """
     from osrlib.crawl import _magic_items
 
+    placement = placement or _placement(session)
     instance = member.inventory.magic_item(declaration.item_id)
     if instance is None:
         return []
@@ -5851,7 +5920,7 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     category = template.category
     events: list[Event] = []
     if category is MagicItemCategory.POTION:
-        drinker, rejections = _drinker(session, declaration, member, instance, _placement(session))
+        drinker, rejections = _drinker(session, declaration, member, instance, placement)
         if drinker is None:
             return [_member_fizzle(session, "magic.potion.fizzled", member, declaration, rejections)]
         return _magic_items._use_potion(session, member, drinker, instance, template)
@@ -5862,7 +5931,7 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
             # `_unidentified_scroll_rejections`), and a read of a scroll without spells has no other checks. When one
             # of those checks fails now, the reader never reads it, so nothing is spent or identified, whatever kind
             # of scroll it is.
-            public = _validate_magic_item_declaration(session, declaration, member, instance)
+            public = _validate_magic_item_declaration(session, declaration, member, instance, placement=placement)
             if public:
                 return [
                     DeclarationFizzledEvent(
@@ -5875,9 +5944,9 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
                 ]
         if not spell_scroll:
             return _magic_items._read_scroll_without_spells(session, member, instance, template)
-        return _resolve_scroll_cast(session, member, instance, template, declaration)
+        return _resolve_scroll_cast(session, member, instance, template, declaration, placement)
     if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
-        if member.id in session._masked_device_uses or _masked_device_use(session, declaration, member):
+        if member.id in session._masked_device_uses or _masked_device_use(session, declaration, member, placement):
             # The device's own checks refused the use when the round was accepted or refuse it now, and the party
             # hasn't identified it, so the use does nothing (see `_masked_device_use`).
             return _magic_items._nothing_happens(session, member, instance, "items.device.unusable")
@@ -5898,10 +5967,15 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
         if referee:
             pass  # The session resolves nothing more. The referee runs the power from the manual text.
         elif effect_spec is not None and effect_spec.kind == "healing":
-            events.extend(_resolve_device_healing(session, member, instance, template, declaration))
+            events.extend(_resolve_device_healing(session, member, instance, template, declaration, placement))
         elif effect_spec is not None and effect_spec.kind in ("damage_area", "condition_area"):
+            aimed = placement.device_area(session, declaration, member, template)
             group = _group_by_id(session, declaration.target_group_id)
-            if group is not None and not group.fled:
+            if aimed is not None:
+                events.extend(
+                    _magic_items._device_area_events(session, member, instance, template, None, candidates=aimed[0])
+                )
+            elif group is not None and not group.fled:
                 events.extend(_magic_items._device_area_events(session, member, instance, template, group))
         _magic_items._spend_device_charge(instance, template)
         return events
@@ -5911,7 +5985,9 @@ def _resolve_magic_item_use(session, member, declaration: BattleDeclaration, sta
     return _magic_items._use_unidentified_item(session, member, instance, template)
 
 
-def _resolve_scroll_cast(session, member, instance, template, declaration: BattleDeclaration) -> list[Event]:
+def _resolve_scroll_cast(
+    session, member, instance, template, declaration: BattleDeclaration, placement: _Geometry | None = None
+) -> list[Event]:
     """Read one spell off a scroll in the magic phase, at the scroll's caster level.
 
     The declaration is judged again first, before anything is spent, and a refused one still spends the
@@ -5919,6 +5995,8 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     because the reader did read it and the scroll is used up either way. A thief reading an arcane scroll rolls
     the printed error chance after that, and a failed roll burns the spell with nothing to report: that
     miscast is a failure of the scroll, not a refused declaration, so it emits no `magic.cast.fizzled` event.
+
+    Targets and areas are measured in `placement`, or where the members stand now without it.
     """
     from osrlib.core.spells import CastContext, cast_from_scroll
     from osrlib.crawl import _magic_items
@@ -5931,7 +6009,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         # `_resolve_magic_item_use` has checked again what the players know.
         if not _magic_items._scroll_reader_can_use(member, instance):
             return _magic_items._nothing_happens(session, member, instance, "items.scroll.unusable")
-        if _validate_magic_item_declaration(session, declaration, member, instance, judge_contents=True):
+        if _validate_magic_item_declaration(
+            session, declaration, member, instance, placement=placement, judge_contents=True
+        ):
             return _magic_items._nothing_happens(session, member, instance, "items.scroll.misread")
     spell_id = declaration.spell_id or remaining[0]
     spell = _magic_items._scroll_spell(session, spell_id)
@@ -5944,7 +6024,9 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
     # The declaration is judged again, with the checks it passed at the top of the round,
     # because the phases before this one can change what those checks read (see the
     # adaptations register). The scroll is spent afterwards either way: the reader read it.
-    rejections = _validate_magic_item_declaration(session, declaration, member, instance, judge_contents=True)
+    rejections = _validate_magic_item_declaration(
+        session, declaration, member, instance, placement=placement, judge_contents=True
+    )
     left = tuple(spell_name for spell_name in remaining if spell_name != spell_id) + tuple(
         spell_id for _ in range(remaining.count(spell_id) - 1)
     )
@@ -5966,7 +6048,10 @@ def _resolve_scroll_cast(session, member, instance, template, declaration: Battl
         events.append(_fizzle_event(member.id, spell_id, reversed=declaration.reversed, reason=rejections[0].code))
         return events
     targets, distance, _ = _cast_targets(
-        session, declaration.model_copy(update={"spell_id": spell_id, "spell_mode": mode}), spell, _placement(session)
+        session,
+        declaration.model_copy(update={"spell_id": spell_id, "spell_mode": mode}),
+        spell,
+        placement or _placement(session),
     )
     definition = member.definition
     from osrlib.core.spells import caster_profile
@@ -6103,7 +6188,9 @@ def _held_staff_outcome(session, member, declaration: BattleDeclaration, engaged
     return _magic_items._nothing_happens(session, member, instance, "items.device.unusable")
 
 
-def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Event]:
+def _resolve_strike(
+    session, member, declaration: BattleDeclaration, *, target=None, behind_target: bool = False
+) -> list[Event]:
     """Resolve a staff's charged strike when it comes up: a melee attack that spends one charge for 2d6 (RAW).
 
     The staves of power, striking, and wizardry strike this way. The SRD's staff of striking is "Used as a magical
@@ -6120,6 +6207,9 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     with no attack roll and deals no damage, and it still spends the charge, as a miss does. A member who no longer
     carries the staff makes no strike, and nothing is spent. A strike that names a monster in `targets` lands on it
     while it can take the blow, as an `attack` that names one does (see `_named_or_default`).
+
+    A tactical battle passes the creature in `target`, which it has judged on the grid, and `behind_target` when the
+    member stands in the creature's rear arc, which negates the creature's shield.
     """
     from osrlib.core.combat import DamageSource, attack_roll, deal_damage
     from osrlib.crawl import _magic_items
@@ -6129,9 +6219,11 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     group = _group_by_id(session, declaration.target_group_id)
     if instance is None or group is None or group.fled:
         return []
-    named_creature = _declared_target(session, declaration) if declaration.targets else None
-    # The named monster while it can take the strike, and otherwise the first living, visible one of the front rank.
-    target = _named_or_default(session, member.id, named_creature, group, missile=False)
+    if target is None:
+        named_creature = _declared_target(session, declaration) if declaration.targets else None
+        # The named monster while it can take the strike, and otherwise the first living, visible one of the front
+        # rank.
+        target = _named_or_default(session, member.id, named_creature, group, missile=False)
     if target is None:
         return []
     template = magic_item_template(instance)
@@ -6149,6 +6241,7 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
         distance_feet=MELEE_RANGE_FEET,
         situational_modifier=_gaze_stance_modifier(member, declaration),
         defender_retreating=_group_runs(session, group),
+        behind_target=behind_target,
     )
     if session.ledger.active_on(target.id, "mirror_image"):
         # The strike destroys an image with no roll, and the charge is still spent below.
@@ -6186,7 +6279,9 @@ def _resolve_strike(session, member, declaration: BattleDeclaration) -> list[Eve
     return events
 
 
-def _resolve_device_healing(session, member, instance, template, declaration: BattleDeclaration) -> list[Event]:
+def _resolve_device_healing(
+    session, member, instance, template, declaration: BattleDeclaration, placement: _Geometry | None = None
+) -> list[Event]:
     """Heal the creature a staff of healing touches, and record the day (see `_magic_items._heal_with_device`).
 
     The magic phase's re-check has already judged the touch (see `_healing_touch`), so the target is the one
@@ -6195,7 +6290,7 @@ def _resolve_device_healing(session, member, instance, template, declaration: Ba
     """
     from osrlib.crawl import _magic_items
 
-    target, _ = _healing_touch(session, declaration, member, instance, _placement(session))
+    target, _ = _healing_touch(session, declaration, member, instance, placement or _placement(session))
     if target is None:
         return []
     return _magic_items._heal_with_device(session, instance, template, target)
@@ -7838,6 +7933,20 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
     target = _named_or_default(session, member.id, named, group, missile=True)
     if target is None:
         return []
+    return _throw_flask(
+        session, member, declaration, template, target, group, _member_distance(session, member.id, group), fire_damaged
+    )
+
+
+def _throw_flask(
+    session, member, declaration, template: GearTemplate, target, group, distance_feet: int, fire_damaged
+) -> list[Event]:
+    """Resolve a thrown flask's attack on a living creature `distance_feet` away, once it has left the member's pack.
+
+    A throw at a target under *mirror image* destroys one image with no attack roll, as every attack on that target
+    does. The flask then hits nothing, so it deals no damage on the throw and none at the next round. The throw ends
+    the member's invisibility either way. A range-track throw and a tactical battle's throw both come here.
+    """
     if session.ledger.active_on(target.id, "mirror_image"):
         # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
         events = pop_mirror_image(
@@ -7846,7 +7955,7 @@ def _resolve_use_item(session, member, declaration, fire_damaged) -> list[Event]
         events.extend(_break_invisibility(session, member))
         return events
     context = AttackContext(
-        distance_feet=_member_distance(session, member.id, group),
+        distance_feet=distance_feet,
         situational_modifier=_gaze_stance_modifier(member, declaration),
         lit=True,
         defender_retreating=_group_runs(session, group),
@@ -8137,12 +8246,13 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
     return events
 
 
-def _member_magic(session, member, declaration, placement: _Placement, disrupted, acted, state) -> list[Event]:
+def _member_magic(session, member, declaration, placement: _Geometry, disrupted, acted, state) -> list[Event]:
     """Resolve one member's magic-phase declaration: a hand-over, a wake, an item use, a turning, or a cast.
 
     `_party_magic` calls this for each such declaration in the order they were declared, and its docstring gives the
     rules. `placement` is where the members stand as the declaration comes up, which a cast's targets and the
-    distance its range is checked against are measured in (see `_cast_targets`). A member who is caught by an
+    distance its range is checked against are measured in (see `_cast_targets`), and so are the re-checks, a
+    turning's reach, an item's targets and area, and a hand-over's or a wake's reach. A member who is caught by an
     earlier *confusion* saves first, and a member who can't act, acts by the behaviour table, or is afraid does
     nothing. A disrupted caster is one in `disrupted`. Each member who acts joins `acted`, and `state` is the
     battle's state, for concentration.
@@ -8158,12 +8268,12 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
         return events
     if declaration.action == "give_item":
         _stop_hiding(session, member.id)
-        events.extend(_resolve_hand_over(session, member, declaration))
+        events.extend(_resolve_hand_over(session, member, declaration, placement))
         acted.add(member.id)
         return events
     if declaration.action == "wake":
         _stop_hiding(session, member.id)
-        events.extend(_resolve_wake(session, member, declaration))
+        events.extend(_resolve_wake(session, member, declaration, placement))
         acted.add(member.id)
         return events
     if declaration.action == "use_item":
@@ -8183,7 +8293,7 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
         if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
             # Check the device use again, as a cast is checked below. A refused use never happened,
             # so it spends no charge, identifies nothing, and breaks no invisibility.
-            recheck = _validate_declaration(session, declaration, member)
+            recheck = _validate_declaration(session, declaration, member, placement=placement)
             if recheck:
                 events.append(
                     DeclarationFizzledEvent(
@@ -8196,7 +8306,7 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
                 )
                 acted.add(member.id)
                 return events
-        used = _resolve_magic_item_use(session, member, declaration, state)
+        used = _resolve_magic_item_use(session, member, declaration, state, placement)
         events.extend(used)
         # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
         events.extend(_split_off_shaken(session))
@@ -8213,7 +8323,7 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
         # Turning resolves in the magic phase, but a hit can't disrupt it, because it's
         # a class ability, not a spell (see the adaptations register). It's still checked
         # again, and a refused turning fizzles before it draws or costs anything.
-        recheck = _validate_declaration(session, declaration, member)
+        recheck = _validate_declaration(session, declaration, member, placement=placement)
         if recheck:
             events.append(
                 DeclarationFizzledEvent(code="magic.turning.fizzled", actor_id=member.id, reason=recheck[0].code)
@@ -8223,7 +8333,7 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
             return events
         from osrlib.crawl.encounter import _shown_families, _with_turning_groups
 
-        candidates = _turning_candidates(session)
+        candidates = _turning_candidates(session, placement, member.id)
         families = _shown_families(session)
         result = turn_undead(
             member,
@@ -8249,7 +8359,7 @@ def _member_magic(session, member, declaration, placement: _Placement, disrupted
     # The declaration is judged again, with the checks it passed at the top of the
     # round, because the phases before this one can change what those checks read
     # (see the adaptations register). Nothing is spent and nothing is drawn first.
-    recheck = _validate_declaration(session, declaration, member)
+    recheck = _validate_declaration(session, declaration, member, placement=placement)
     if recheck:
         events.extend(
             _fizzle_cast(

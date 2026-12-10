@@ -510,6 +510,39 @@ def _open_state_problems(session: GameSession) -> list[str]:
     return problems
 
 
+def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
+    """The problems of an open tactical round's declared spells, disruptions, and phase.
+
+    Each stored declaration of a spell or a scroll passes the checks `DeclareTacticalRound` gives it. A member whose
+    turn is still to come and whose spell wasn't disrupted has to hold the memorized copy or carry the scroll, and the
+    others spent theirs. Each id in `disrupted` names a member who declared a spell from memory, and the round has a
+    phase only under the ruleset's `tactical_side_turns` of `"phases"` with side initiative.
+    """
+    from osrlib.crawl import _tactical_magic
+    from osrlib.crawl._tactical_battle import _members_by_id
+    from osrlib.crawl._tactical_turns import _by_phases
+
+    round_ = grid.round
+    if round_ is None:
+        return []
+    problems: list[str] = []
+    members = _members_by_id(session)
+    for member_id, declaration in round_.declarations.items():
+        member = members.get(member_id)
+        if member is None:
+            continue
+        pending = member_id not in round_.finished and member_id not in round_.disrupted
+        refused = _tactical_magic._declaration_rejections(session, member, declaration, holdings=pending)
+        if refused:
+            problems.append(f"battle grid round declaration of {member_id!r} is refused with {refused[0].code!r}")
+    for member_id in round_.disrupted:
+        if not _tactical_magic._casts_from_memory(round_.declarations.get(member_id)):
+            problems.append(f"battle grid round disrupted {member_id!r}, who declared no spell from memory")
+    if round_.phase is not None and not _by_phases(session):
+        problems.append(f"battle grid round has phase {round_.phase!r}, which only side turns by phases have")
+    return problems
+
+
 def _grid_problems(session: GameSession, encounter: EncounterState, grid: TacticalBattle) -> list[str]:
     """Return a message for each way a tactical battle's grid disagrees with the rest of the save.
 
@@ -581,6 +614,7 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         unknown("round movement", round_.movement_spent)
         unknown("round declarations", round_.declarations)
         unknown("round fired", round_.fired)
+        problems.extend(_declared_cast_problems(session, grid))
         group_ids = {group.id for group in encounter.groups}
         for group_id in (*round_.fire_damaged, *round_.groups_attacked):
             if group_id not in group_ids:
