@@ -183,7 +183,7 @@ class TestRejectionPurity:
                 )
             )
         )
-        _doors._materialize_door(session, Direction.EAST).discovered = True
+        _doors._materialize_door(session, (3, 1), Direction.EAST).discovered = True
         ref = edge_ref("delve", 1, (3, 1), Direction.EAST)
         assert session.dungeon_state.doors[ref].discovered
 

@@ -163,6 +163,7 @@ from osrlib.crawl._group_fields import _group_fields
 from osrlib.crawl.commands import DropItems, EngageBattle, Evade, Parley, SessionMode, TurnUndead, Wait
 from osrlib.crawl.dungeon import Direction, Position, TreasureBundle, _pile_goods
 from osrlib.crawl.events import (
+    BattleEndedEvent,
     EncounterEndedEvent,
     EncounterGroupJoinedEvent,
     EncounterStartedEvent,
@@ -1323,7 +1324,11 @@ def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Re
     """
     from osrlib.crawl import _doors
 
-    known = _doors._known_door(session, through) if session.dungeon_state.location.kind == "dungeon" else None
+    known = (
+        _doors._known_door(session, _party_location._position(session), through)
+        if session.dungeon_state.location.kind == "dungeon"
+        else None
+    )
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": through.value})]
     _, door = known
@@ -1467,10 +1472,10 @@ def _shut_flight_door(session, direction: Direction) -> list[Event]:
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
-    known = _doors._known_door(session, direction)
+    known = _doors._known_door(session, _party_location._position(session), direction)
     if known is None:  # unreachable: `_flight_door_rejections` found the door
         return []
-    stored = _doors._materialize_door(session, direction)
+    stored = _doors._materialize_door(session, _party_location._position(session), direction)
     stored.open = False
     _doors._learn_not_locked(known[0], stored)
     x, y = _party_location._position(session)
@@ -1488,7 +1493,7 @@ def _wedge_flight_door(session, direction: Direction) -> list[Event]:
     spike = _party_members._consume_item(carrier, "iron_spikes")
     if spike is None:  # unreachable: the carrier was found by the same lookup
         raise ValueError(f"{carrier.name} carries no iron spikes")
-    _doors._materialize_door(session, direction).wedged = True
+    _doors._materialize_door(session, _party_location._position(session), direction).wedged = True
     x, y = _party_location._position(session)
     return [
         ItemConsumedEvent(
@@ -1688,6 +1693,46 @@ def _group_pursues(session, group: EncounterGroup) -> bool:
         and (_group_morale_score(session, group) != 2 or _held_twice(group))
         and _group_can_pursue(session, group)
     )
+
+
+def _start_flight(session, distances: dict[str, int], *, fled_through: Direction | None) -> list[Event]:
+    """End the battle the party runs from, then end the encounter as evaded or open a chase.
+
+    The battle's retreat calls this once every standing member has broken off. `distances` gives each group's
+    distance, by its id, from the nearest standing member at that moment, which is where the chase measures from.
+    `fled_through` is the direction of the door the party runs through, or None when it runs through no door. It
+    becomes [`EncounterState.fled_through`][osrlib.crawl.encounter.EncounterState.fled_through], so the chase checks
+    that door and a party that gets away leaves through it.
+
+    The retreat is an evasion, so it takes the test an `Evade` takes: only a group still willing and able to pursue,
+    and as fast as the party, gives chase (see `_keeping_pace`). When none does, the evasion succeeds at once and the
+    encounter ends as evaded. Otherwise the session goes back to `encounter` mode with a `PursuitState` whose gap is
+    the nearest pursuer's distance, and each group that hasn't fled stands at its distance in `distances`. The call
+    draws nothing.
+
+    Returns:
+        `battle.ended.fled`, then the evasion's events when nobody pursues.
+    """
+    state = session.encounter
+    session.battle = None
+    state.fled_through = fled_through
+    pursuers = _keeping_pace(session, state.groups)
+    if not pursuers:
+        return [
+            BattleEndedEvent(code="battle.ended.fled"),
+            EvasionEvent(code="encounter.evasion.succeeded"),
+            *end_encounter(session, "evaded"),
+        ]
+    session.mode = SessionMode.ENCOUNTER
+    state.evading = True
+    # The party runs as one from here, so each group's distance becomes its distance from the nearest standing
+    # member, and the chase measures from there.
+    for group in state.groups:
+        if not group.fled:
+            group.distance_feet = distances[group.id]
+    gap = min(distances[group.id] for group in pursuers)
+    state.pursuit = PursuitState(gap_feet=gap, pursuer_ids=[group.id for group in pursuers])
+    return [BattleEndedEvent(code="battle.ended.fled")]
 
 
 def _keeping_pace(session, groups) -> list[EncounterGroup]:
@@ -1894,7 +1939,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
-    door = _doors._door_state(session, direction)
+    door = _doors._door_state(session, _party_location._position(session), direction)
     if door.open:
         return "open", []
     if door.wedged:
@@ -1909,7 +1954,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
         breaker = _hold_breaker(session, pursuers, door.hold_caster_level or 1)
         if breaker is None:
             return "blocked", []
-        stored = _doors._materialize_door(session, direction)
+        stored = _doors._materialize_door(session, _party_location._position(session), direction)
         _doors._end_hold(stored)
         stored.open = True
         broken = DoorEvent(
@@ -1921,7 +1966,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
             visibility=Visibility.REFEREE,
         )
         return "broken", [broken, DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
-    _doors._materialize_door(session, direction).open = True
+    _doors._materialize_door(session, _party_location._position(session), direction).open = True
     return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 
