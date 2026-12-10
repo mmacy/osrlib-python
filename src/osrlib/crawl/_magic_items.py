@@ -759,11 +759,14 @@ def _read_scroll_without_spells(session, member, instance: MagicItemInstance, te
     return events
 
 
-def _device_area_events(session, member, instance: MagicItemInstance, template, group) -> list:
-    """Resolve a device's area effect (cone or sphere) against one encounter group.
+def _device_area_events(
+    session, member, instance: MagicItemInstance, template, group, *, candidates: list | None = None
+) -> list:
+    """Resolve a device's area effect (cone or sphere) against one encounter group, or against `candidates`.
 
     Cones and spheres resolve through the battle footprint rule, and each caught
-    target saves per the item's spec. Device damage presents `magic` and is
+    target saves per the item's spec. A tactical battle passes the creatures on the area's squares in `candidates`
+    instead, and `group` is then unused. Device damage presents `magic` and is
     destructive: the SRD's equipment-destruction examples are all energy-type
     deaths.
     """
@@ -773,14 +776,15 @@ def _device_area_events(session, member, instance: MagicItemInstance, template, 
     effect_spec = template.effect
     stream = session.streams.get(MAGIC_STREAM)
     events: list[Event] = []
-    candidates = battle_module._area_candidates(
-        session,
-        group,
-        effect_spec.shape,
-        dict(effect_spec.dimensions),
-        caster_id=member.id,
-        damage_element=effect_spec.element if effect_spec.kind == "damage_area" else None,
-    )
+    if candidates is None:
+        candidates = battle_module._area_candidates(
+            session,
+            group,
+            effect_spec.shape,
+            dict(effect_spec.dimensions),
+            caster_id=member.id,
+            damage_element=effect_spec.element if effect_spec.kind == "damage_area" else None,
+        )
     for target in candidates:
         # A body in the area, such as a fallen troll under a wand of fire balls, can't save, so it takes full damage.
         body = has_condition(target, Condition.DEAD)

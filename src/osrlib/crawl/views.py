@@ -1943,8 +1943,10 @@ class TacticalView(_Model):
     phase: str | None = None
     """Under side initiative with the ruleset's
     [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns] of `"phases"`, the phase the party's turn
-    has reached: `"movement"`, `"missiles"`, or `"melee"`. A move, a hide, or a door action is allowed only in
-    `"movement"`, and a missile attack only before `"melee"`. `None` under any other ordering and between rounds."""
+    has reached: `"movement"`, `"missiles"`, `"spells"`, or `"melee"`. An action is allowed only while the phase hasn't
+    passed the action's own, as [`TacticalRound.phase`][osrlib.crawl.tactical.TacticalRound.phase] lists them, so a
+    move, a hide, or a door action is allowed only in `"movement"`, and a missile attack only before `"spells"`. `None` under any
+    other ordering and between rounds."""
 
 
 class ObjectiveView(_Model):

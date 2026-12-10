@@ -1711,13 +1711,19 @@ class TacticalRound(_Model):
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant])."""
     monsters_held: bool = False
     """Whether the monsters take no turn this round, because the party surprised them."""
-    phase: Literal["movement", "missiles", "melee"] | None = None
+    phase: Literal["movement", "missiles", "spells", "melee"] | None = None
     """Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
     of `"phases"`, the phase the party's turn has reached, or `None` under any other ordering.
 
-    Each run of the party's turns in the order starts at `"movement"`. A missile attack moves it to `"missiles"` and
-    a melee attack to `"melee"`, and it never moves back within the run. A move or a hide belongs to `"movement"`,
-    and a missile attack to `"missiles"`, so neither is allowed once the phase has passed it."""
+    Each run of the party's turns in the order starts at `"movement"`, and the phases follow the SRD's order of a
+    side's turn: movement, missiles, spells, and melee. An action moves the phase to the one it belongs to, and the
+    phase never moves back within the run, so an action of a phase already passed is refused. A move or a hide belongs
+    to `"movement"`; a missile attack or a thrown flask to `"missiles"`; a cast, a scroll read, a turning, any other
+    use of an item, a hand-over, and a wake to `"spells"`; and a melee attack or a staff's charged strike to
+    `"melee"`."""
+    disrupted: list[str] = []
+    """The ids of the members whose declared spell an attack's hit or a failed saving throw disrupted this round,
+    before they cast it. Each lost the spell when it happened, and casts nothing this round."""
     fired: list[str] = []
     """The ids of the members who fired a weapon that needs reloading this round. When the round ends, they become
     [`BattleState.fired_last_round`][osrlib.crawl.battle.BattleState.fired_last_round]."""

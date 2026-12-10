@@ -581,6 +581,9 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         unknown("round movement", round_.movement_spent)
         unknown("round declarations", round_.declarations)
         unknown("round fired", round_.fired)
+        for member_id in round_.disrupted:
+            if member_id not in member_ids:
+                problems.append(f"battle grid round disrupted {member_id!r}, which is no party member")
         group_ids = {group.id for group in encounter.groups}
         for group_id in (*round_.fire_damaged, *round_.groups_attacked):
             if group_id not in group_ids:

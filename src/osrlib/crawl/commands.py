@@ -4641,6 +4641,16 @@ class TacticalDeclaration(_Model):
 
     The model is frozen. Each field is optional, so a declaration states only what the member declares.
 
+    A spell is declared with `spell_id`, and a scroll read with `item_id`. A member who declares either can't move
+    this round, and their only action is the declared cast or read, with
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], or no action at all. The targets and the aim
+    come with the action, when the member casts, because the members and monsters move after the round is declared.
+    A declared spell is posted to the table with a
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent], and an attack that hits the caster, or a saving
+    throw the caster fails, before the cast disrupts it, as the SRD's Combat page says: "If a spell caster loses
+    initiative and is successfully attacked or fails a saving throw before their turn, the spell being cast is
+    disrupted and fails."
+
     Examples:
         ```python
         from osrlib.crawl.commands import TacticalDeclaration
@@ -4648,6 +4658,10 @@ class TacticalDeclaration(_Model):
         backing_off = TacticalDeclaration(character_id="character-0001", move="fighting_withdrawal")
         print(backing_off.move)
         # fighting_withdrawal
+
+        casting = TacticalDeclaration(character_id="character-0002", spell_id="sleep")
+        print(casting.spell_id, casting.reversed, casting.item_id)
+        # sleep False None
         ```
     """
 
@@ -4677,7 +4691,24 @@ class TacticalDeclaration(_Model):
     melee weapons (and some missile weapons—as indicated in the equipment description) always act last in the
     round, as if they had lost initiative." A member who declares a slow weapon, such as a two-handed sword or a
     crossbow, takes their whole turn after everyone who isn't slow. A member who declares no slow weapon can't
-    attack with one this round. The weapon has to be one the member wields."""
+    attack with one this round. The weapon has to be one the member wields.
+
+    A staff's charged strike is a blow with a slow weapon, so a member who means to strike with the staff of power,
+    striking, or wizardry declares the staff here, as its instance id, and wields it."""
+    spell_id: str | None = Field(default=None, min_length=1)
+    """The spell the member means to cast this round from memory, or to read from the scroll in `item_id`, or `None`.
+
+    The SRD's Combat page says "Players must inform the referee if they intend to cast a spell". A spell from memory
+    has to be one the member has memorized, in the form `reversed` names. A read with no `spell_id` reads the scroll's
+    first spell, as [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] reads it."""
+    reversed: bool = False
+    """Whether the declared spell is its reversed form, as
+    [`BattleDeclaration.reversed`][osrlib.crawl.commands.BattleDeclaration.reversed] picks it."""
+    item_id: str | None = Field(default=None, min_length=1)
+    """The instance id of the spell scroll the member means to read this round, or `None`.
+
+    Reading a scroll casts the spell on it, so it's declared as a spell is. The scroll has to be a magic scroll the
+    member carries."""
 
 
 class DeclareTacticalRound(Command):
@@ -4716,9 +4747,17 @@ class DeclareTacticalRound(Command):
           party can see.
         - `tactical.declaration.cannot_move` - a `move` is declared for a member who can't move, because they are
           paralysed, turned to stone, asleep, or caught in a *web*.
+        - `battle.declaration.cast_cannot_move` - a declaration names a spell or a scroll and a `move`.
+        - `tactical.declaration.cast_with_weapon` - a declaration names a spell or a scroll and a `weapon_id`, because
+          casting is the caster's sole action.
+        - `magic.cast.unknown_spell` - `spell_id` names no spell of the session's catalog.
+        - `magic.cast.not_reversible` - `reversed` is set for a spell with no reversed form.
+        - `magic.cast.not_memorized` - the member has no memorized copy of the declared spell in that form.
+        - `tactical.declaration.not_a_scroll` - `item_id` names no magic scroll the member carries.
 
     Events:
         A [`TacticalRoundEvent`][osrlib.crawl.events.TacticalRoundEvent] that opens the round, a
+        [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent] for each spell declared from memory, a
         [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] for each combatant that enters the field,
         and the [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent]. Then a
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] for each turn that starts or ends, and, when
@@ -4822,6 +4861,11 @@ class MoveCombatant(Command):
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
       so. No rejection names a creature the party can't see.
     - The member ends the move facing the way of their last step.
+    - On a battlefield derived from the dungeon map, each square lies in one of the map's 10-foot cells, and a
+      member who steps into a cell meets what lies on it, as when the party walks into it: a burning-oil pool deals
+      its 1d8, and a *web* that fills the cell catches the member, who stops on the first square of it they step on
+      and crosses no exit.
+    - A move releases the spell the member concentrates on, as a move does on the range track.
     - With `exit`, the member then crosses an exit beside the last square and leaves the battle. Crossing costs a
       straight step. When every party member who can still move has left, the party flees the battle, and a pursuit
       can follow, as when a range-track battle ends in a retreat.
@@ -4851,6 +4895,8 @@ class MoveCombatant(Command):
           the order hasn't come, or under `"combatants"` another member's turn has started.
         - `tactical.turn.finished` - the member's turn is over for this round.
         - `tactical.move.cannot_move` - the member is caught in a *web*.
+        - `tactical.move.casting` - the member declared a spell or a scroll read for the round. The SRD's Combat page
+          says "The spell caster cannot move and cast a spell in the same round."
         - `tactical.move.in_melee` - the member stands next to an able enemy the party can see and declared no
           fighting withdrawal or retreat this round.
         - `tactical.move.wrong_start` - the path doesn't start on the member's square.
@@ -4873,7 +4919,8 @@ class MoveCombatant(Command):
         A [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] when the move starts the member's turn, then
         a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] unless an unseen creature stood on the
         first step, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] when one stopped the
-        move. With `exit`, a
+        move. Then the damage of a burning-oil pool and the entanglement of a *web* the member stepped into, and the
+        end of any spell the member concentrated on. With `exit`, a
         [`CombatantLeftEvent`][osrlib.crawl.events.CombatantLeftEvent] and the `TacticalTurnEvent` that ends the
         member's turn, then the turns that follow. When the last member who can move has left, the flight's events:
         a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], then an
@@ -4965,11 +5012,12 @@ class EndTacticalTurn(Command):
 
 
 class TacticalAction(_Model):
-    """One party member's action on their turn in a tactical battle: an attack, a hide, a door, or no action.
+    """One party member's action on their turn in a tactical battle.
 
     Send one in a [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]. The fields have the names and the
     meanings of [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration]'s, and the session judges the action
-    with the same checks, measured on the grid. The model is frozen.
+    with the same checks, measured on the grid. Two fields are the grid's own: `aim` and `toward` place an area. The
+    model is frozen.
 
     Examples:
         ```python
@@ -4978,6 +5026,12 @@ class TacticalAction(_Model):
         swing = TacticalAction(character_id="character-0001", action="attack", targets=("monster-0001",))
         print(swing.action, swing.targets, swing.back_stab)
         # attack ('monster-0001',) False
+
+        fire_ball = TacticalAction(
+            character_id="character-0002", action="cast", spell_id="fire_ball", spell_mode="damage", aim=(9, 4)
+        )
+        print(fire_ball.spell_id, fire_ball.aim)
+        # fire_ball (9, 4)
         ```
     """
 
@@ -4985,7 +5039,9 @@ class TacticalAction(_Model):
 
     character_id: str = Field(min_length=1)
     """The id of the party member who acts."""
-    action: Literal["attack", "hide", "hold", "open_door", "close_door"]
+    action: Literal[
+        "attack", "hide", "hold", "open_door", "close_door", "cast", "turn_undead", "use_item", "give_item", "wake"
+    ]
     """What the member does:
 
     - `"attack"`: attack the creature in `targets` with a weapon, in melee or with a missile. A melee attack needs
@@ -4998,10 +5054,28 @@ class TacticalAction(_Model):
     - `"open_door"`: open the closed door on the `door_side` side of the member's square, as an
       [`OpenDoor`][osrlib.crawl.commands.OpenDoor] would open it.
     - `"close_door"`: close the open door on the `door_side` side of the member's square, as a
-      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] would close it."""
+      [`CloseDoor`][osrlib.crawl.commands.CloseDoor] would close it.
+    - `"cast"`: cast the spell the member declared for the round in
+      [`TacticalDeclaration.spell_id`][osrlib.crawl.commands.TacticalDeclaration.spell_id], with `spell_id`,
+      `spell_mode`, `reversed`, `targets`, `aim`, and `toward`.
+    - `"turn_undead"`: present a holy symbol. It reaches the living monsters on the field that the member sees.
+    - `"use_item"`: use the item `item_id` names. A member reads the scroll they declared in
+      [`TacticalDeclaration.item_id`][osrlib.crawl.commands.TacticalDeclaration.item_id] with the spell fields, as a
+      cast. A member drinks a potion, or gives it to the member in `targets` to drink. A member uses a wand, staff, or
+      rod: one whose power covers an area takes `aim`, and `toward` for a line from a point, and the staff of healing
+      touches the creature in `targets`. A staff of power, striking, or wizardry strikes the creature in `targets` for
+      a charge. A member throws a flask of oil or holy water at the creature in `targets`.
+    - `"give_item"`: hand the item `item_id` names to the member in `targets`, who stands next to the giver.
+    - `"wake"`: shake awake the member in `targets`, whom a *sleep* spell put to sleep, who stands next to the waker.
+    """
     targets: tuple[str, ...] = Field(default=(), max_length=64)
-    """The ids of the creatures the action is aimed at. An `attack` names exactly one: a living monster on the field
-    that the party can see. The other actions name none, and the session ignores any they name."""
+    """The ids of the creatures the action is aimed at. An `attack`, a thrown flask, and a staff's strike name exactly
+    one: a living monster on the field that the party can see. A spell names the creatures its usage takes, each a
+    member on the field or a living monster the party can see, in the caster's line of sight. A *sleep* names one
+    creature, and takes that creature's group (see
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]). A potion given to another member, a hand-over,
+    and a wake name the other member. A `hide`, a `hold`, or a door action names none, and the session ignores any it
+    names."""
     weapon_id: str | None = None
     """The instance id of the wielded weapon an `attack` uses, or `None` for the member's first wielded weapon that
     suits the target's distance."""
@@ -5018,16 +5092,38 @@ class TacticalAction(_Model):
     [`DerivedField.door_squares`][osrlib.crawl.tactical.DerivedField.door_squares]), so the door's edge is this side
     of their square. The other actions ignore it."""
 
+    spell_id: str | None = None
+    """The spell a `cast` casts, or a scroll read reads, as
+    [`BattleDeclaration.spell_id`][osrlib.crawl.commands.BattleDeclaration.spell_id] gives it. A `cast` has to name the
+    spell its member declared for the round."""
+    spell_mode: str | None = None
+    """The key of the spell's usage, as
+    [`BattleDeclaration.spell_mode`][osrlib.crawl.commands.BattleDeclaration.spell_mode] gives it."""
+    reversed: bool = False
+    """Whether the spell is its reversed form. A `cast` has to name the form its member declared."""
+    item_id: str | None = None
+    """The instance id of the item a `use_item` uses, or a `give_item` hands over. A thrown flask and a hand-over of
+    gear name the gear's catalog id, as on the range track."""
+    aim: _TacticalSquare | None = None
+    """The square an area is placed on, `(x, y)`, for a spell or a device whose usage covers an area.
+
+    An area that goes off at a point, such as *fire ball*'s sphere or *web*'s cube, is centred on this square, which
+    has to be open, within the usage's range, and in the user's line of sight. A cone from a wand, such as a wand of
+    cold's, starts at the user's square and points toward this square, which can be any square of the field other
+    than the user's own. An area centred on its caster, such as *protection from evil 10' radius*'s, takes no aim. A
+    *confusion* or a *haste* takes its creatures from the sphere centred here."""
+    toward: _TacticalSquare | None = None
+    """For a line that goes off at a point, such as *lightning bolt*'s, the square it runs toward from `aim`. Any square
+    of the field other than `aim` works. Every other usage ignores it."""
+
 
 class TakeTacticalAction(Command):
-    """Take a party member's action in a tactical battle: attack, hide, open or close a door, or take no action.
-
-    The action ends the member's turn.
+    """Take a party member's action in a tactical battle, such as an attack, a spell, or an item's use.
 
     A member's turn is a move with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], then one action. The session
     judges the action with the range track's checks for a
     [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration], measured on the grid, and then resolves it at
-    once:
+    once with the range track's resolvers. The action ends the member's turn.
 
     - A melee attack reaches the eight squares next to the member, across no wall and no cut corner. It comes from
       behind when the member stands in the target's rear arc (see [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]),
@@ -5035,9 +5131,23 @@ class TakeTacticalAction(Command):
       attacker, unless the attack came from its rear arc or it has turned to face another attacker since its last
       turn.
     - A missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
-      sight. Range bands, ammunition, and reloading work as in a range-track battle.
+      sight. Range bands, ammunition, and reloading work as in a range-track battle. A thrown flask of oil or holy
+      water is a missile attack too.
     - A back-stab doubles the damage and adds +4 to hit, as the thief's class page says.
     - A hide rolls hide in shadows, as a range-track `hide` declaration does.
+    - A cast or a scroll read casts the spell the member declared for the round in their
+      [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration]. A spell that names its targets needs each
+      one in range by the distance between squares and in the caster's line of sight, and a touch needs the target
+      next to the caster. An area covers the squares its shape covers from its aim (see
+      [`area_squares`][osrlib.core.tactical.area_squares]), and catches the creatures on them that its page's scope
+      names, friends included only under the ruleset's
+      [`aoe_friendly_fire`][osrlib.core.ruleset.Ruleset.aoe_friendly_fire]. *Sleep* takes the aimed creature's group,
+      weakest first, of those in range and in sight. *Confusion* and *haste* fill their count with the creatures
+      nearest the centre of their sphere.
+    - A turning reaches the living monsters on the field that the member sees.
+    - A potion given to another member, a hand-over, a wake, and a touch on another member need the two members on
+      squares next to each other.
+    - A staff's charged strike is a melee blow with a slow weapon at a creature next to the member.
     - A door action opens or closes a door on the side of the member's square that `door_side` names, on a battlefield
       the session built from the dungeon map. It takes the checks of [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or
       [`CloseDoor`][osrlib.crawl.commands.CloseDoor] in their order, and changes the door as they do. In a battle
@@ -5052,10 +5162,10 @@ class TakeTacticalAction(Command):
       only for a trap, on the exploration stream as the trap procedure does.
 
     Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
-    of `"phases"`, the party's turn moves forward through movement, missiles, and melee. A missile attack moves it to
-    missiles, and a melee attack to melee. After that, a move, a hide, or a door action is refused, and after a melee
-    attack a missile attack is refused too. A door action belongs to the movement phase and doesn't move the turn
-    on, so the members who act after it can walk through the door.
+    of `"phases"`, the party's turn moves forward through the SRD's movement, missiles, spells, and melee. An action
+    moves it to the phase it belongs to, as [`TacticalRound.phase`][osrlib.crawl.tactical.TacticalRound.phase] lists
+    them, and an action of a phase already passed is refused. A door action belongs to the movement phase and doesn't
+    move the turn on, so the members who act after it can walk through the door.
     [`TacticalView.phase`][osrlib.crawl.views.TacticalView.phase] shows the phase.
 
     Modes:
@@ -5065,6 +5175,9 @@ class TakeTacticalAction(Command):
         - `session.command.wrong_mode` - no tactical battle is underway.
         - `tactical.round.not_open` - no round is open.
         - The actor and turn codes that [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] lists.
+        - `tactical.action.casting` - the member declared a spell or a scroll read, and the action is another one.
+        - `tactical.cast.undeclared` - a cast or a scroll read that the member didn't declare, or in another form.
+        - `tactical.cast.disrupted` - a cast whose declared spell a hit or a failed saving throw has disrupted.
         - `tactical.phase.passed` - under `"phases"`, the party's turn has moved past the phase the action belongs to.
         - `tactical.action.retreating` - the member declared a retreat this round, so they can't attack or open or
           close a door.
@@ -5079,29 +5192,37 @@ class TakeTacticalAction(Command):
           `open_door`, which also gets `exploration.door.locked` when the door's key or the member who passes its
           *wizard lock* is another member, and `exploration.door.already_closed` and `exploration.door.wedged` for
           a `close_door`.
-        - `tactical.action.no_target` - an `attack` names no target.
-        - `tactical.action.too_many_targets` - an `attack` names more than one target.
-        - `tactical.target.unknown` - the target names no living monster on the field that the party can see.
-        - `tactical.action.not_adjacent` - a melee attack names a target that isn't next to the member.
-        - `tactical.action.missile_adjacent` - a missile attack names a target next to the member.
-        - `tactical.action.out_of_sight` - a missile attack names a target the member has no line of sight to.
-        - `tactical.action.slow_weapon_undeclared` - the weapon is slow and the member didn't declare it in
-          [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id].
+        - `tactical.action.no_target` - an `attack`, a thrown flask, a staff's strike, or a *sleep* names no target.
+        - `tactical.action.too_many_targets` - one of those names more than one target.
+        - `tactical.target.unknown` - a target names no living monster on the field that the party can see, and no
+          member on the field.
+        - `tactical.action.not_adjacent` - a melee attack or a staff's strike names a target that isn't next to the
+          member.
+        - `tactical.action.missile_adjacent` - a missile attack or a thrown flask names a target next to the member.
+        - `tactical.action.out_of_sight` - a missile attack, a thrown flask, or a spell names a target the member has
+          no line of sight to.
+        - `tactical.action.slow_weapon_undeclared` - the weapon is slow, or the staff strikes, and the member didn't
+          declare it in [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id].
+        - `tactical.aim.missing`, `tactical.aim.off_field`, `tactical.aim.blocked`, `tactical.aim.out_of_sight`,
+          `tactical.aim.no_direction`, and `tactical.aim.out_of_range` - an area's aim is missing, off the field, on a
+          blocked square, out of the member's sight, gives a cone or a line no direction, or puts a device's area
+          beyond its range.
         - Every code a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] of the same action can get,
           such as `battle.declaration.weapon_not_wielded`, `battle.declaration.back_stab_target_aware`,
-          `combat.attack.out_of_range`, and `battle.declaration.hide_in_front_rank`, which on the grid means the
-          member stands next to an able enemy the party can see.
+          `combat.attack.out_of_range`, `battle.declaration.hide_in_front_rank`, which on the grid means the
+          member stands next to an able enemy the party can see, `magic.cast.out_of_range`,
+          `magic.cast.silenced_area`, `battle.declaration.member_out_of_reach`, and `items.device.inert`.
 
     Events:
-        A [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for each combatant the attack turns, then
-        the attack's events, as a range-track attack has them: each
-        [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death. A hide gives a
-        [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. An `open_door` gives the events an `OpenDoor`
-        gives: an `exploration.door.unlocked` [`DoorEvent`][osrlib.crawl.events.DoorEvent]
-        when a key turns, an `exploration.door.wizard_lock_passed` one when a member passes a wizard lock, the toll
-        of a gate, the `exploration.door.opened` one, named from the member's cell, and the events of a trap that
-        springs on the member. A `close_door` gives an
-        `exploration.door.closed` one. Then the
+        A [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for each combatant an attack, a throw, or
+        a strike turns, then the action's events, as the range track has them: each
+        [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death; a cast's
+        [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], saves, and effects; an item's use; or a turning. A hide
+        gives a [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. A door action gives the events an
+        [`OpenDoor`][osrlib.crawl.commands.OpenDoor] or a [`CloseDoor`][osrlib.crawl.commands.CloseDoor] gives, and the
+        events of a trap that springs on the member. A declared caster that the action's area hits or fails a save
+        loses the spell, with a
+        [`SpellDisruptedEvent`][osrlib.core.events.SpellDisruptedEvent]. Then the
         [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] that ends the turn, and the turns that follow,
         the monsters' included, up to the next member's turn, the round's end, or the battle's end.
 
@@ -5119,6 +5240,19 @@ class TakeTacticalAction(Command):
         opening = TakeTacticalAction(action=door)
         print(opening.action.action, opening.action.door_side.value)
         # open_door east
+
+        bolt = TakeTacticalAction(
+            action=TacticalAction(
+                character_id="character-0004",
+                action="cast",
+                spell_id="lightning_bolt",
+                spell_mode="damage",
+                aim=(6, 2),
+                toward=(11, 2),
+            )
+        )
+        print(bolt.action.aim, bolt.action.toward)
+        # (6, 2) (11, 2)
         ```
     """
 

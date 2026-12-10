@@ -19,8 +19,9 @@ from osrlib.core.abilities import AbilityScore
 from osrlib.core.character import Character
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import Visibility
-from osrlib.core.items import Coins
+from osrlib.core.items import Coins, MagicItemInstance
 from osrlib.core.ruleset import Ruleset
+from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
 from osrlib.core.tactical import Battlefield
 from osrlib.crawl import encounter as encounter_module
@@ -1134,6 +1135,29 @@ def tactical_battle_session(
         lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
         if any(event.code == "exploration.light.lit" for event in lit.events):
             break
+    # The casters hold spells of each targeting kind, and the members carry a device, a scroll, a potion, and oil.
+    session.party.members[3].memorized_spells = [
+        MemorizedSpell(spell_id=spell_id)
+        for spell_id in ("sleep", "fire_ball", "lightning_bolt", "web", "charm_person")
+    ]
+    session.party.members[2].memorized_spells = [MemorizedSpell(spell_id="cure_light_wounds")]
+    session.party.members[3].inventory.items.extend(
+        [
+            MagicItemInstance(
+                instance_id="magic-item-9001", template_id="wand_of_cold", identified=True, charges_remaining=3
+            ),
+            MagicItemInstance(
+                instance_id="magic-item-9002",
+                template_id="spell_scroll_1",
+                identified=True,
+                state={"spell_list": "magic_user", "spells": ("sleep",)},
+            ),
+        ]
+    )
+    session.party.members[1].inventory.items.append(
+        MagicItemInstance(instance_id="magic-item-9003", template_id="potion_of_healing", identified=True)
+    )
+    session.execute(GrantItem(character_id="character-0002", item_id="oil_flask", quantity=2))
     goblins = session.spawn("goblin", 2)
     if invisible:
         goblins[0].conditions = (
@@ -1156,6 +1180,16 @@ def tactical_battle_session(
 
 
 _STEPS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)]
+
+_FUZZ_SPELLS = {
+    "sleep": "hd_budget",
+    "fire_ball": "damage",
+    "lightning_bolt": "damage",
+    "web": "entangle",
+    "charm_person": "charm",
+    "cure_light_wounds": "heal",
+}
+"""The spells the fuzzed casters hold, each with its mode: a budget, a sphere, a line, a cube, a target, a touch."""
 
 
 @st.composite
@@ -1187,18 +1221,74 @@ def tactical_command(draw, session: GameSession):
         moves = draw(st.lists(st.sampled_from(MEMBER_IDS), max_size=2, unique=True))
         move = draw(st.sampled_from(["fighting_withdrawal", "retreat", None]))
         weapon = draw(st.sampled_from([None, None, None, "sword", "two_handed_sword"]))
-        return DeclareTacticalRound(
-            declarations=tuple(TacticalDeclaration(character_id=mover, move=move, weapon_id=weapon) for mover in moves)
-        )
+        declarations = [TacticalDeclaration(character_id=mover, move=move, weapon_id=weapon) for mover in moves]
+        spell = draw(st.sampled_from([None, *_FUZZ_SPELLS]))
+        scroll = draw(st.sampled_from([None, None, None, "magic-item-9002", "magic-item-9001"]))
+        if spell is not None or scroll is not None:
+            # A caster, the magic-user most often, declares a spell or a scroll, and sometimes a move or a weapon too.
+            caster = draw(st.sampled_from(["character-0004", "character-0004", "character-0003", "character-0001"]))
+            declarations = [declaration for declaration in declarations if declaration.character_id != caster]
+            declarations.append(
+                TacticalDeclaration(
+                    character_id=caster,
+                    spell_id=spell,
+                    item_id=scroll,
+                    move=draw(st.sampled_from([None, None, None, "retreat"])),
+                    weapon_id=draw(st.sampled_from([None, None, None, "dagger"])),
+                )
+            )
+        return DeclareTacticalRound(declarations=tuple(declarations))
     if kind == "act":
         monsters = [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
+        squares = [(0, 0), (40, 40), *(where.square for where in session.battle.grid.positions.values())]
+        squares.extend((x + dx, y + dy) for x, y in squares[2:4] for dx, dy in _STEPS[:3])
+        action = draw(
+            st.sampled_from(
+                [
+                    "attack",
+                    "attack",
+                    "attack",
+                    "hide",
+                    "hold",
+                    "cast",
+                    "cast",
+                    "use_item",
+                    "turn_undead",
+                    "give_item",
+                    "wake",
+                ]
+            )
+        )
+        spell_id, spell_mode = draw(st.sampled_from([(None, None), *_FUZZ_SPELLS.items()]))
+        item_id = draw(
+            st.sampled_from(
+                [None, "magic-item-9001", "magic-item-9002", "magic-item-9003", "oil_flask", "sword", "dagger"]
+            )
+        )
+        round_ = session.battle.grid.round
+        declared = round_.declarations.get(member) if round_ is not None else None
+        if declared is not None and (declared.spell_id or declared.item_id) and draw(st.integers(0, 3)):
+            # Most of the time a declared caster casts or reads what they declared, so the casts get played.
+            action = "use_item" if declared.item_id is not None else "cast"
+            item_id = declared.item_id
+            spell_id = declared.spell_id or "sleep"
+            spell_mode = _FUZZ_SPELLS.get(spell_id, "hd_budget")
         return TakeTacticalAction(
             action=TacticalAction(
                 character_id=member,
-                action=draw(st.sampled_from(["attack", "attack", "attack", "hide", "hold"])),
-                targets=draw(st.sampled_from([(), ("monster-9999",), *((monster,) for monster in monsters)])),
+                action=action,
+                targets=draw(
+                    st.sampled_from(
+                        [(), ("monster-9999",), *((monster,) for monster in monsters), *((m,) for m in MEMBER_IDS)]
+                    )
+                ),
                 weapon_id=draw(st.sampled_from([None, None, "sword", "dagger", "short_bow", "two_handed_sword"])),
                 back_stab=draw(st.booleans()),
+                spell_id=spell_id,
+                spell_mode=spell_mode,
+                item_id=item_id,
+                aim=draw(st.sampled_from([None, *squares])),
+                toward=draw(st.sampled_from([None, *squares])),
             )
         )
     if kind == "door":

@@ -1,5 +1,8 @@
 """The actions of a tactical battle: the members' attacks and hides, and the monsters' attacks and flight.
 
+The magic actions, a cast, a turning, an item's use, a hand-over, and a wake, are judged and resolved in
+`_tactical_magic`, which this module's handler sends them to.
+
 [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] runs here. It builds the
 [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] the range track would judge, and judges it with the
 range track's checks against `_Aim`, the grid's geometry for one target. The attack then resolves through the range
@@ -63,8 +66,9 @@ from osrlib.crawl.commands import BattleDeclaration, TacticalAction, TakeTactica
 from osrlib.crawl.events import CombatantFacedEvent, CombatantMovedEvent, MonsterEscapedEvent
 from osrlib.crawl.tactical import CombatantSquare, TacticalBattle
 
-_PHASES = ("movement", "missiles", "melee")
-"""The phases of the party's turn under `"phases"`, in order."""
+_PHASES = ("movement", "missiles", "spells", "melee")
+"""The phases of the party's turn under `"phases"`, in order: the SRD's movement, missile attacks, spell casting, and
+melee attacks."""
 
 
 # ---------------------------------------------------------------------- facing
@@ -333,6 +337,7 @@ def _resolve_attack(session, grid: TacticalBattle, member, plan: _Plan) -> list[
 
 
 def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
 
     grid = _grid(session)
@@ -344,16 +349,22 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     if refused is not None:
         return [refused], []
     member = _members_by_id(session)[member_id]
+    refused = _tactical_magic._casting_rejection(grid, member_id, action)
+    if refused is not None:
+        return [refused], []
     plan = None
     door = None
+    magic = None
     if action.action == "attack":
         rejections, plan = _attack_rejections(session, grid, member, action)
     elif action.action in _tactical_doors._ACTIONS:
         rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
     elif action.action == "hide":
         rejections = _hide_rejections(session, grid, member)
-    else:
+    elif action.action == "hold":
         rejections = _hold_rejections(session, member)
+    else:
+        rejections, magic = _tactical_magic._magic_plan(session, grid, member, action)
     if rejections:
         return rejections, []
     round_ = _round(grid)
@@ -369,10 +380,17 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
         events.extend(_split_off_shaken(session))
     elif door is not None:
         events.extend(_tactical_doors._resolve_door(session, grid, member, action, door))
+        events.extend(_release_concentration(session, member_id, session.battle))
     elif action.action == "hide":
         declaration = BattleDeclaration(character_id=member_id, action="hide")
         events.extend(_hides(session, {member_id: (member, declaration)}))
         events.extend(_release_concentration(session, member_id, session.battle))
+    elif magic is not None:
+        tail = len(events)
+        events.extend(_tactical_magic._resolve(session, grid, member, magic))
+        _note_damage(session, events[tail:])
+        events.extend(_split_off_shaken(session))
+        events.extend(_tactical_magic._watch(session, grid, events[tail:], acted=(member_id,)))
     events.extend(_finish(session, grid, member_id, announce=True))
     end = _settle(session)
     if end is not None:
@@ -796,6 +814,7 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
     Under side initiative with `"phases"` every monster in the block moves first, then each that shoots acts, then
     each in melee. Otherwise each monster moves and acts in turn.
     """
+    from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _note_damage
 
     events: list[Event] = []
@@ -816,6 +835,7 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
             tail = len(events)
             events.extend(_monster_attack(session, grid, monster_id, shots=shots, blows=not shots))
             _note_damage(session, events[tail:])
+            events.extend(_tactical_magic._watch(session, grid, events[tail:]))
             end = _settle(session)
             if end is not None:
                 events.extend(end)
@@ -836,6 +856,7 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
             tail = len(events)
             events.extend(_monster_attack(session, grid, monster_id, shots=True, blows=True))
             _note_damage(session, events[tail:])
+            events.extend(_tactical_magic._watch(session, grid, events[tail:]))
         if grid.round is not None:
             events.extend(_finish(session, grid, monster_id, announce=True))
         end = _settle(session)
