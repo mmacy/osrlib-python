@@ -731,6 +731,7 @@ MAP_FEATURE_VIEW_KEYS = {
 TACTICAL_VIEW_KEYS = {
     "width",
     "height",
+    "origin",
     "seen",
     "blocked",
     "walls",
@@ -1182,10 +1183,11 @@ def check_tactical_view(session: GameSession) -> None:
             assert combatant["id"] in seen and combatant["id"] not in invisible
     if tactical["seen"] is None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
+        assert tuple(tactical["origin"]) == grid.battlefield.origin
     else:
         # A derived battlefield gives no size and shows only squares of cells in the party's map memory, and the
         # squares of the combatants it lists.
-        assert tactical["width"] is None and tactical["height"] is None
+        assert tactical["width"] is None and tactical["height"] is None and tactical["origin"] is None
         location = session.dungeon_state.location
         key = f"{location.dungeon_id}:{location.level_number}"
         memory = {
@@ -1195,6 +1197,8 @@ def check_tactical_view(session: GameSession) -> None:
         }
         shown = {tuple(combatant["square"]) for combatant in tactical["combatants"]}
         for square in map(tuple, tactical["seen"]):
+            # Squares are numbered on the level, two to a cell.
+            assert grid.field.cell_of(square) == (square[0] // 2, square[1] // 2)
             assert grid.field.cell_of(square) in memory or square in shown
         squares = {tuple(square) for square in tactical["seen"]}
         assert {tuple(square) for square in tactical["blocked"]} <= squares

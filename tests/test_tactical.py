@@ -808,3 +808,41 @@ class TestCatalogShapes:
         assert (60, 60) in covered
         assert len(covered) > 1
         assert all(field.in_bounds(square) for square in covered)
+
+
+class TestOrigin:
+    """A map numbered from a square other than (0, 0) works in those numbers everywhere."""
+
+    def test_the_squares_run_from_the_origin(self):
+        room = Battlefield(width=4, height=3, origin=(10, 6))
+        assert room.in_bounds((10, 6)) and room.in_bounds((13, 8))
+        assert not room.in_bounds((9, 6)) and not room.in_bounds((14, 8)) and not room.in_bounds((0, 0))
+        assert Battlefield.model_validate_json(room.model_dump_json()) == room
+        assert Battlefield(width=4, height=3).origin == (0, 0)
+
+    @pytest.mark.parametrize("origin", [(-1, 0), (0, -2), (1.0, 0), (True, 0), (1, 2, 3), "0,0"])
+    def test_refuses_an_origin_that_isnt_two_whole_numbers_of_0_or_more(self, origin):
+        with pytest.raises(ValueError, match="origin"):
+            Battlefield(width=2, height=2, origin=origin)
+
+    def test_the_boundary_moves_with_the_origin(self):
+        with pytest.raises(ValueError, match="boundary"):
+            Battlefield(width=4, height=3, origin=(10, 6), walls=("10,7:west",))
+        with pytest.raises(ValueError, match="boundary"):
+            Battlefield(width=4, height=3, origin=(10, 6), walls=("11,9:north",))
+        with pytest.raises(ValueError, match=r"isn't an edge of the 4 by 3 map at \(10, 6\)"):
+            Battlefield(width=4, height=3, origin=(10, 6), walls=("1,1:west",))
+        room = Battlefield(width=4, height=3, origin=(10, 6), walls=("11,7:west",), exits=("14,8:west", "12,6:north"))
+        assert exits_from(room, (13, 8)) == ("14,8:west",)
+        assert exits_from(room, (12, 6)) == ("12,6:north",)
+
+    def test_the_functions_work_in_the_map_s_numbers(self):
+        room = Battlefield(width=4, height=3, origin=(10, 6), walls=("11,7:west",))
+        assert dict(reachable(room, (10, 6)))[(13, 8)] == 8
+        assert shortest_path(room, (10, 7), (11, 7))[-1] == (11, 7)
+        assert len(shortest_path(room, (10, 7), (11, 7))) > 2
+        assert not has_line_of_sight(room, (10, 7), (12, 7))
+        assert (13, 8) in visible_squares(room, (13, 6))
+        assert area_squares(room, "sphere", {"radius_feet": 5}, (12, 6)) == ((11, 6), (12, 6), (13, 6), (12, 7))
+        with pytest.raises(ValueError, match=r"off the 4 by 3 map at \(10, 6\)"):
+            reachable(room, (0, 0))

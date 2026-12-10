@@ -14,9 +14,13 @@ from hypothesis import strategies as st
 
 from osrlib.core.tactical import (
     Battlefield,
+    Facing,
     adjacent,
     area_squares,
     check_path,
+    edge_key,
+    exits_from,
+    facing_toward,
     has_line_of_sight,
     reachable,
     shortest_path,
@@ -35,36 +39,45 @@ def cost_of(step: tuple[int, int]) -> int:
 
 @st.composite
 def fields(draw, max_side: int = 6) -> Battlefield:
-    """A small battlefield with some blocked squares and some interior walls."""
+    """A small battlefield with some blocked squares and some interior walls, numbered from (0, 0) or elsewhere."""
     width = draw(st.integers(1, max_side))
     height = draw(st.integers(1, max_side))
-    squares = [(x, y) for y in range(height) for x in range(width)]
+    ox, oy = draw(st.one_of(st.just((0, 0)), st.tuples(st.integers(0, 40), st.integers(0, 40))))
+    squares = [(x, y) for y in range(oy, oy + height) for x in range(ox, ox + width)]
     blocked = draw(st.lists(st.sampled_from(squares), unique=True, max_size=len(squares) // 3))
-    interior = [f"{x},{y}:west" for y in range(height) for x in range(1, width)]
-    interior += [f"{x},{y}:north" for y in range(1, height) for x in range(width)]
+    interior = [f"{x},{y}:west" for y in range(oy, oy + height) for x in range(ox + 1, ox + width)]
+    interior += [f"{x},{y}:north" for y in range(oy + 1, oy + height) for x in range(ox, ox + width)]
     walls = draw(st.lists(st.sampled_from(interior), unique=True, max_size=len(interior) // 3)) if interior else []
-    return Battlefield(width=width, height=height, blocked=tuple(blocked), walls=tuple(walls))
+    return Battlefield(width=width, height=height, origin=(ox, oy), blocked=tuple(blocked), walls=tuple(walls))
+
+
+def all_squares(field: Battlefield) -> list[tuple[int, int]]:
+    """Every square of a field, ordered by `y`, then `x`, from its origin."""
+    ox, oy = field.origin
+    return [(x, y) for y in range(oy, oy + field.height) for x in range(ox, ox + field.width)]
 
 
 @st.composite
 def fields_with_open_square(draw, max_side: int = 6) -> tuple[Battlefield, tuple[int, int]]:
     field = draw(fields(max_side))
-    free = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) not in field.blocked]
+    free = [square for square in all_squares(field) if square not in field.blocked]
     if not free:
         field = field.model_copy(update={"blocked": ()})
-        free = [(0, 0)]
+        free = [field.origin]
     return field, draw(st.sampled_from(free))
 
 
 def any_square(field: Battlefield):
-    return st.tuples(st.integers(0, field.width - 1), st.integers(0, field.height - 1))
+    ox, oy = field.origin
+    return st.tuples(st.integers(ox, ox + field.width - 1), st.integers(oy, oy + field.height - 1))
 
 
 class Terrain:
     """The documented terrain rules, written from the docstrings with the walls as `(x, y, side)` tuples."""
 
     def __init__(self, field: Battlefield) -> None:
-        self.width, self.height = field.width, field.height
+        self.west, self.north = field.origin
+        self.east, self.south = self.west + field.width, self.north + field.height
         self.blocked = set(field.blocked)
         self.walls = set()
         for key in field.walls:
@@ -73,7 +86,8 @@ class Terrain:
             self.walls.add((x, y, side))
 
     def standable(self, square) -> bool:
-        return 0 <= square[0] < self.width and 0 <= square[1] < self.height and square not in self.blocked
+        inside = self.west <= square[0] < self.east and self.north <= square[1] < self.south
+        return inside and square not in self.blocked
 
     def wall(self, a, b) -> bool:
         if a[0] != b[0]:
@@ -98,10 +112,10 @@ class Terrain:
         ax, ay = Fraction(2 * a[0] + 1, 2), Fraction(2 * a[1] + 1, 2)
         bx, by = Fraction(2 * b[0] + 1, 2), Fraction(2 * b[1] + 1, 2)
         times = {Fraction(0), Fraction(1)}
-        for k in range(self.width + 1):
+        for k in range(self.west, self.east + 1):
             if bx != ax and 0 < (t := (k - ax) / (bx - ax)) < 1:
                 times.add(t)
-        for k in range(self.height + 1):
+        for k in range(self.north, self.south + 1):
             if by != ay and 0 < (t := (k - ay) / (by - ay)) < 1:
                 times.add(t)
         ordered = sorted(times)
@@ -172,7 +186,7 @@ def clockwise_first(terrain: Terrain, start, goal, enemies, halts, target) -> li
 def movement_case(draw):
     """A field, a start, a budget or none, and the three occupancies, none of which is off the map."""
     field, start = draw(fields_with_open_square(max_side=5))
-    squares = [(x, y) for y in range(field.height) for x in range(field.width)]
+    squares = all_squares(field)
     blocking = draw(st.lists(st.sampled_from(squares), unique=True, max_size=4))
     pass_through = [s for s in draw(st.lists(st.sampled_from(squares), unique=True, max_size=4)) if s not in blocking]
     stopping = draw(st.lists(st.sampled_from(squares), unique=True, max_size=4))
@@ -195,7 +209,7 @@ def test_line_of_sight_matches_an_exact_segment_walk(data):
 def test_visible_squares_are_the_squares_the_segment_walk_sees(case):
     field, origin = case
     terrain = Terrain(field)
-    expected = tuple((x, y) for y in range(field.height) for x in range(field.width) if terrain.sees(origin, (x, y)))
+    expected = tuple(square for square in all_squares(field) if terrain.sees(origin, square))
     assert visible_squares(field, origin) == expected
 
 
@@ -306,13 +320,13 @@ def test_an_area_covers_what_the_documented_rule_and_sight_cover(data, shape, si
     terrain = Terrain(field)
     name, dimensions = dimensions_for(shape, size, extra)
     needs_aim = name in ("line", "cone") or "length_feet" in dimensions
-    others = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) != origin]
+    others = [square for square in all_squares(field) if square != origin]
     if needs_aim and not others:
         return
     aim = data.draw(st.sampled_from(others)) if needs_aim else None
     covered = set(area_squares(field, name, dimensions, origin, aim))
     direction = (aim[0] - origin[0], aim[1] - origin[1]) if aim else None
-    for square in [(x, y) for y in range(field.height) for x in range(field.width)]:
+    for square in all_squares(field):
         offset = (square[0] - origin[0], square[1] - origin[1])
         rule = True if square == origin else documented_inside(name, dimensions, offset, direction)
         if rule is None:
@@ -326,7 +340,7 @@ def test_an_area_lies_on_the_map_and_never_shrinks_as_it_grows(data, shape, size
     field, origin = data.draw(fields_with_open_square(max_side=8))
     name, small = dimensions_for(shape, size, extra)
     _, large = dimensions_for(shape, size + growth, extra + growth)
-    others = [(x, y) for y in range(field.height) for x in range(field.width) if (x, y) != origin]
+    others = [square for square in all_squares(field) if square != origin]
     needs_aim = name in ("line", "cone") or "length_feet" in small
     if needs_aim and not others:
         return
@@ -357,3 +371,60 @@ def test_every_covered_square_connects_to_the_origin_on_an_open_field(shape, siz
                 reached.add(there)
                 frontier.append(there)
     assert reached == covered
+
+
+def moved_key(key: str, shift: tuple[int, int]) -> str:
+    place, side = key.split(":")
+    x, y = (int(part) for part in place.split(","))
+    return f"{x + shift[0]},{y + shift[1]}:{side}"
+
+
+def moved(square: tuple[int, int], shift: tuple[int, int]) -> tuple[int, int]:
+    return (square[0] + shift[0], square[1] + shift[1])
+
+
+@settings(max_examples=150, deadline=None)
+@given(fields_with_open_square(max_side=6), st.tuples(st.integers(0, 30), st.integers(0, 30)), st.data())
+def test_a_field_numbered_elsewhere_gives_the_same_answers_moved(case, shift, data):
+    """Moving a field's origin moves every answer by the same amount and changes nothing else."""
+    field, start = case
+    ox, oy = field.origin
+    exits = (f"{ox},{oy}:west",) if (ox, oy) not in field.blocked else ()
+    field = field.model_copy(update={"exits": exits})
+    other = Battlefield(
+        width=field.width,
+        height=field.height,
+        origin=moved(field.origin, shift),
+        blocked=tuple(moved(square, shift) for square in field.blocked),
+        walls=tuple(moved_key(key, shift) for key in field.walls),
+        exits=tuple(moved_key(key, shift) for key in field.exits),
+    )
+    assert Battlefield.model_validate_json(other.model_dump_json()) == other
+    goal = data.draw(any_square(field))
+    there = moved(start, shift)
+
+    def moved_all(squares):
+        return tuple(moved(square, shift) for square in squares)
+
+    assert has_line_of_sight(other, there, moved(goal, shift)) == has_line_of_sight(field, start, goal)
+    assert adjacent(other, there, moved(goal, shift)) == adjacent(field, start, goal)
+    assert visible_squares(other, there) == moved_all(visible_squares(field, start))
+    assert reachable(other, there) == tuple((moved(square, shift), cost) for square, cost in reachable(field, start))
+    path = shortest_path(field, start, goal)
+    other_path = shortest_path(other, there, moved(goal, shift))
+    assert other_path == (None if path is None else moved_all(path))
+    if path is not None:
+        assert check_path(other, other_path) == check_path(field, path)
+    assert exits_from(other, there) == tuple(moved_key(key, shift) for key in exits_from(field, start))
+    if goal != start:
+        assert facing_toward(there, moved(goal, shift)) is facing_toward(start, goal)
+    for side in (Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST):
+        assert edge_key(there, side) == moved_key(edge_key(start, side), shift)
+    assert area_squares(other, "sphere", {"radius_feet": 10}, there) == moved_all(
+        area_squares(field, "sphere", {"radius_feet": 10}, start)
+    )
+    if goal != start:
+        line = {"length_feet": 20, "width_feet": 5}
+        assert area_squares(other, "line", line, there, moved(goal, shift)) == moved_all(
+            area_squares(field, "line", line, start, goal)
+        )

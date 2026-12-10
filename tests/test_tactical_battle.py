@@ -775,6 +775,18 @@ def corridor_session(template: str, ruleset=PHASES, seed=3):
     return session
 
 
+def at(session, x: int, y: int) -> tuple[int, int]:
+    """The square `x` squares east and `y` squares south of the battlefield's northwest square."""
+    ox, oy = session.battle.grid.battlefield.origin
+    return (ox + x, oy + y)
+
+
+def west_exit(session, y: int = 0) -> str:
+    """The key of the west edge of the battlefield's westernmost square in row `y` from its north edge."""
+    ox, oy = session.battle.grid.battlefield.origin
+    return f"{ox},{oy + y}:west"
+
+
 def exit_cell(session, key: str) -> tuple[int, int]:
     return next(found.cell for found in session.battle.grid.field.exits if key in found.square_edges)
 
@@ -785,8 +797,9 @@ def run_west(session, exit_side: str = "west"):
     results = []
     for member in [member.id for member in session.party.members if member.id in grid.positions]:
         x, y = where(session, member)
-        path = tuple((column, y) for column in range(x, -1, -1))
-        results.append(session.execute(MoveCombatant(character_id=member, path=path, exit=f"0,{y}:{exit_side}")))
+        west = grid.battlefield.origin[0]
+        path = tuple((column, y) for column in range(x, west - 1, -1))
+        results.append(session.execute(MoveCombatant(character_id=member, path=path, exit=f"{west},{y}:{exit_side}")))
         if session.battle is None:
             break
     return results
@@ -796,8 +809,9 @@ class TestLeaving:
     def test_a_member_leaves_the_field_by_an_exit(self):
         session = corridor_session("goblin")
         declare(session)
-        put(session, fighter=(1, 0))
-        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((1, 0), (0, 0)), exit="0,0:west"))
+        put(session, fighter=at(session, 1, 0))
+        path = (at(session, 1, 0), at(session, 0, 0))
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=path, exit=west_exit(session)))
         assert result.accepted, result.rejections
         assert codes(result)[:3] == ["tactical.combatant.moved", "tactical.combatant.left", "tactical.turn.ended"]
         assert FIGHTER not in session.battle.grid.positions
@@ -806,17 +820,19 @@ class TestLeaving:
     def test_an_exit_must_be_beside_the_last_square(self):
         session = corridor_session("goblin")
         declare(session)
-        put(session, fighter=(1, 0))
+        put(session, fighter=at(session, 1, 0))
         refused_without_change(
-            session, MoveCombatant(character_id=FIGHTER, path=((1, 0),), exit="0,0:west"), "tactical.move.no_exit"
+            session,
+            MoveCombatant(character_id=FIGHTER, path=(at(session, 1, 0),), exit=west_exit(session)),
+            "tactical.move.no_exit",
         )
 
     def test_when_every_able_member_has_left_the_party_flees_and_evades_slower_monsters(self):
         session = corridor_session("goblin")
         declare(session)
         for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
-            put(session, **{member.replace("-", "_"): square})
-        cell = exit_cell(session, "0,0:west")
+            put(session, **{member.replace("-", "_"): at(session, *square)})
+        cell = exit_cell(session, west_exit(session))
         results = run_west(session)
         assert "encounter.evasion.succeeded" in codes(results[-1])
         assert session.mode is SessionMode.EXPLORING
@@ -827,8 +843,8 @@ class TestLeaving:
         session = corridor_session("normal_wolf")
         declare(session)
         for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
-            put(session, **{member.replace("-", "_"): square})
-        cell = exit_cell(session, "0,0:west")
+            put(session, **{member.replace("-", "_"): at(session, *square)})
+        cell = exit_cell(session, west_exit(session))
         results = run_west(session)
         assert session.mode is SessionMode.ENCOUNTER
         assert session.battle is None
@@ -962,16 +978,17 @@ def scripted_battle(seed: int = 11):
             assert session.execute(DeclareTacticalRound(declarations=tuple(withdrawals))).accepted
             continue
         acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        west = grid.battlefield.origin[0]
         moved = False
         for member in acting:
             x, y = where(session, member)
             left = movement_left(session, member)
-            steps = min(x, left // 2)
-            if steps == 0 and x == 0:
-                result = session.execute(MoveCombatant(character_id=member, path=((x, y),), exit=f"0,{y}:west"))
+            steps = min(x - west, left // 2)
+            if steps == 0 and x == west:
+                result = session.execute(MoveCombatant(character_id=member, path=((x, y),), exit=f"{west},{y}:west"))
             else:
                 path = tuple((x - step, y) for step in range(steps + 1))
-                exit_key = f"0,{y}:west" if steps == x and left >= 2 * steps + 2 else None
+                exit_key = f"{west},{y}:west" if steps == x - west and left >= 2 * steps + 2 else None
                 result = session.execute(MoveCombatant(character_id=member, path=path, exit=exit_key))
             if result.accepted:
                 moved = True
@@ -1107,8 +1124,9 @@ class TestActorsAndDeclarations:
     def test_a_member_who_left_or_waits_is_refused_with_their_own_code(self):
         session = corridor_session("goblin")
         declare(session)
-        put(session, fighter=(1, 0))
-        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((1, 0), (0, 0)), exit="0,0:west")).accepted
+        put(session, fighter=at(session, 1, 0))
+        path = (at(session, 1, 0), at(session, 0, 0))
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=path, exit=west_exit(session))).accepted
         refused_without_change(session, EndTacticalTurn(character_id=FIGHTER), "tactical.actor.left_field")
         corridor = Battlefield(width=3, height=1)
         session = tactical_session(field=corridor, party_anchor=(0, 0), monster_anchor=(2, 0), count=1, hold=True)
@@ -1448,11 +1466,11 @@ class TestTheChase:
         session = corridor_session("normal_wolf")
         declare(session)
         for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
-            put(session, **{member.replace("-", "_"): square})
+            put(session, **{member.replace("-", "_"): at(session, *square)})
         grid = session.battle.grid
         wolf = where(session, monster_ids(session)[0])
         # The magic-user leaves last, from (0, 1), so the party flees through that square's exit.
-        walk = dict(kernel.reachable(grid.battlefield, wolf))[(0, 1)]
+        walk = dict(kernel.reachable(grid.battlefield, wolf))[at(session, 0, 1)]
         expected = (walk + kernel.STRAIGHT_STEP_COST) * kernel.SQUARE_FEET // kernel.STRAIGHT_STEP_COST
         run_west(session)
         assert session.encounter.groups[0].distance_feet == expected
@@ -1462,7 +1480,7 @@ class TestTheChase:
         session = corridor_session("normal_wolf")
         declare(session)
         for member, square in zip((FIGHTER, THIEF, CLERIC, MAGIC_USER), [(1, 0), (0, 0), (1, 1), (0, 1)], strict=True):
-            put(session, **{member.replace("-", "_"): square})
+            put(session, **{member.replace("-", "_"): at(session, *square)})
         run_west(session)
         assert session.encounter.pursuit is not None and session.encounter.fled_through is Direction.WEST
         result = session.execute(Wait())

@@ -95,8 +95,8 @@ def taken(field: DerivedField) -> set[Position]:
     blocked = set(field.battlefield.blocked)
     return {
         field.cell_of((x, y))
-        for y in range(0, field.battlefield.height, 2)
-        for x in range(0, field.battlefield.width, 2)
+        for y in range(field.battlefield.origin[1], field.battlefield.origin[1] + field.battlefield.height, 2)
+        for x in range(field.battlefield.origin[0], field.battlefield.origin[0] + field.battlefield.width, 2)
         if (x, y) not in blocked
     }
 
@@ -180,9 +180,20 @@ def test_the_flood_takes_exactly_the_documented_cells(scenario):
 @given(scenarios())
 def test_squares_map_to_cells_and_back(scenario):
     field = derive(*scenario)
-    for y in range(field.battlefield.height):
-        for x in range(field.battlefield.width):
-            assert (x, y) in field.squares_of(field.cell_of((x, y)))
+    ox, oy = field.battlefield.origin
+    assert ox % 2 == 0 and oy % 2 == 0
+    for y in range(oy, oy + field.battlefield.height):
+        for x in range(ox, ox + field.battlefield.width):
+            # Squares are numbered on the level, two to a cell, whatever ground the flood took.
+            assert field.cell_of((x, y)) == (x // 2, y // 2)
+            assert (x, y) in field.squares_of((x // 2, y // 2))
+    for cell in taken(field):
+        assert field.squares_of(cell) == (
+            (2 * cell[0], 2 * cell[1]),
+            (2 * cell[0] + 1, 2 * cell[1]),
+            (2 * cell[0], 2 * cell[1] + 1),
+            (2 * cell[0] + 1, 2 * cell[1] + 1),
+        )
 
 
 @SETTINGS
@@ -265,7 +276,9 @@ def path_costs(field: Battlefield, start: tuple[int, int]) -> dict[tuple[int, in
     walls = set(field.walls)
 
     def open_square(square):
-        return 0 <= square[0] < field.width and 0 <= square[1] < field.height and square not in blocked
+        ox, oy = field.origin
+        inside = ox <= square[0] < ox + field.width and oy <= square[1] < oy + field.height
+        return inside and square not in blocked
 
     def wall(a, b):
         if a[0] != b[0]:

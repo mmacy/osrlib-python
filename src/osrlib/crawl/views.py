@@ -1883,11 +1883,13 @@ class TacticalView(_Model):
 
     On a battlefield the session built from the dungeon map, the view shows only the squares of cells in the party's
     map memory, the cells it has walked into or its light has shown it, so the battle never gives away the map beyond
-    them. The walls, blocked squares, and exits it lists are the ones that touch a seen square, and it gives no width
-    or height, so size a drawing from the squares in `seen`. A battlefield a referee supplied with
-    [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells, so the view shows all of it, with its
-    width and height, and `seen` is `None`. Every square is in the battlefield's own coordinates, `(0, 0)` at its
-    northwest corner. The model is frozen.
+    them. The walls, blocked squares, and exits it lists are the ones that touch a seen square, and it gives no width,
+    height, or origin, so size a drawing from the squares in `seen`. Its squares are numbered on the dungeon level, two
+    to a 10-foot cell: cell `(x, y)` holds the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so you can
+    draw the battle over your dungeon map without an offset, and no square's numbers depend on ground the party hasn't
+    seen. A battlefield a referee supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells,
+    so the view shows all of it, with its width, height, and origin, and `seen` is `None`. Its squares are numbered as
+    the referee numbered them, from its [`origin`][osrlib.core.tactical.Battlefield.origin]. The model is frozen.
 
     Examples:
         ```python
@@ -1907,10 +1909,13 @@ class TacticalView(_Model):
 
     width: int | None = None
     """The width in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map.
-    Columns run from 0 at the west."""
+    Columns run east from the origin's `x`."""
     height: int | None = None
     """The height in 5-foot squares of a battlefield a referee supplied, or `None` for one built from the map. Rows
-    run from 0 at the north."""
+    run south from the origin's `y`."""
+    origin: tuple[int, int] | None = None
+    """The northwest square of a battlefield a referee supplied, its
+    [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin], or `None` for one built from the map."""
     seen: tuple[tuple[int, int], ...] | None = None
     """The squares the party has seen, ordered by `y`, then `x`, or `None` when it can see the whole battlefield."""
     blocked: tuple[tuple[int, int], ...] = ()
@@ -4529,6 +4534,7 @@ def _tactical_view(session) -> TacticalView | None:
     return TacticalView(
         width=battlefield.width if seen is None else None,
         height=battlefield.height if seen is None else None,
+        origin=battlefield.origin if seen is None else None,
         seen=None if seen is None else tuple(sorted(seen, key=lambda square: (square[1], square[0]))),
         blocked=tuple(square for square in battlefield.blocked if seen is None or square in seen),
         walls=tuple(key for key in battlefield.walls if shown(key)),

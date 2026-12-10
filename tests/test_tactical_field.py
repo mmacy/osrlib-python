@@ -69,7 +69,9 @@ def taken_cells(field: DerivedField) -> set[Position]:
     return {
         field.cell_of(square)
         for square in (
-            (x, y) for y in range(0, field.battlefield.height, 2) for x in range(0, field.battlefield.width, 2)
+            (x, y)
+            for y in range(field.battlefield.origin[1], field.battlefield.origin[1] + field.battlefield.height, 2)
+            for x in range(field.battlefield.origin[0], field.battlefield.origin[0] + field.battlefield.width, 2)
         )
         if square not in blocked
     }
@@ -92,7 +94,7 @@ class TestCorridor:
         field = derive_field(corridor_level(), "crypt", (10, 0), distance_feet=30)
         reach = (30 + CORRIDOR_MARGIN_FEET) // 10
         assert taken_cells(field) == {(x, 0) for x in range(10 - reach, 10 + reach + 1)}
-        assert field.origin == (4, 0)
+        assert field.battlefield.origin == (8, 0)
         assert (field.battlefield.width, field.battlefield.height) == (26, 2)
         assert field.battlefield.blocked == ()
         assert field.battlefield.walls == ()
@@ -100,10 +102,10 @@ class TestCorridor:
     def test_each_cut_end_is_an_exit_on_the_boundary(self):
         field = derive_field(corridor_level(), "crypt", (10, 0), distance_feet=30)
         assert field.exits == (
-            FieldExit(cell=(4, 0), direction=Direction.WEST, square_edges=("0,0:west", "0,1:west")),
-            FieldExit(cell=(16, 0), direction=Direction.EAST, square_edges=("26,0:west", "26,1:west")),
+            FieldExit(cell=(4, 0), direction=Direction.WEST, square_edges=("8,0:west", "8,1:west")),
+            FieldExit(cell=(16, 0), direction=Direction.EAST, square_edges=("34,0:west", "34,1:west")),
         )
-        assert field.battlefield.exits == ("0,0:west", "26,0:west", "0,1:west", "26,1:west")
+        assert field.battlefield.exits == ("8,0:west", "34,0:west", "8,1:west", "34,1:west")
         assert field.door_exits == field.closed_doors == field.open_doors == ()
 
     def test_a_reach_that_isnt_whole_cells_rounds_up(self):
@@ -112,12 +114,14 @@ class TestCorridor:
 
     def test_cells_map_to_squares_and_back(self):
         field = derive_field(corridor_level(), "crypt", (10, 0), distance_feet=30)
-        assert field.squares_of((5, 0)) == ((2, 0), (3, 0), (2, 1), (3, 1))
+        assert field.squares_of((5, 0)) == ((10, 0), (11, 0), (10, 1), (11, 1))
         assert all(field.cell_of(square) == (5, 0) for square in field.squares_of((5, 0)))
         with pytest.raises(ValueError, match="outside the field"):
             field.squares_of((3, 0))
+        with pytest.raises(ValueError, match=r"off the 26 by 2 battlefield from square \(8, 0\)"):
+            field.cell_of((34, 0))
         with pytest.raises(ValueError, match="off the 26 by 2"):
-            field.cell_of((26, 0))
+            field.cell_of((7, 0))
 
 
 class TestDeadEnd:
@@ -256,7 +260,7 @@ class TestLevelEdge:
         cells = rectangle(0, 0, 2, 2)
         level = LevelSpec(number=1, width=3, height=3, edges=block(0, 0, 2, 2), areas=(AreaSpec(id="1", cells=cells),))
         field = derive_field(level, "crypt", (1, 1), distance_feet=60)
-        assert field.origin == (0, 0)
+        assert field.battlefield.origin == (0, 0)
         assert (field.battlefield.width, field.battlefield.height) == (6, 6)
         assert field.battlefield.walls == field.battlefield.blocked == field.battlefield.exits == ()
 
@@ -268,13 +272,13 @@ class TestRoomTooLarge:
             number=1, width=80, height=80, edges=block(0, 0, 79, 79), areas=(AreaSpec(id="hall", cells=cells),)
         )
         field = derive_field(level, "crypt", (40, 40), distance_feet=0)
-        assert field.origin == (8, 8)
+        assert field.battlefield.origin == (16, 16)
         assert (field.battlefield.width, field.battlefield.height) == (128, 128)
         assert field.battlefield.blocked == field.battlefield.walls == ()
         assert len(field.exits) == 4 * 64
         assert len(field.battlefield.exits) == 4 * 128
         assert field.exits[0] == FieldExit(
-            cell=(8, 8), direction=Direction.NORTH, square_edges=("0,0:north", "1,0:north")
+            cell=(8, 8), direction=Direction.NORTH, square_edges=("16,16:north", "17,16:north")
         )
 
     def test_the_window_shifts_to_stay_on_the_level(self):
@@ -283,7 +287,7 @@ class TestRoomTooLarge:
             number=1, width=80, height=80, edges=block(0, 0, 79, 79), areas=(AreaSpec(id="hall", cells=cells),)
         )
         field = derive_field(level, "crypt", (2, 78), distance_feet=0)
-        assert field.origin == (0, 16)
+        assert field.battlefield.origin == (0, 32)
         assert {exit.direction for exit in field.exits} == {Direction.NORTH, Direction.EAST}
 
 
@@ -397,7 +401,9 @@ class TestSavedFieldRefusals:
 
     def test_exit_records_without_exit_edges(self):
         with pytest.raises(ValueError, match="aren't exactly the edges of the exit records"):
-            DerivedField.model_validate(edited(corridor_field(), battlefield=Battlefield(width=26, height=2)))
+            DerivedField.model_validate(
+                edited(corridor_field(), battlefield=Battlefield(width=26, height=2, origin=(8, 0)))
+            )
 
     def test_an_exit_off_the_field(self):
         dump = edited(corridor_field())
@@ -417,9 +423,16 @@ class TestSavedFieldRefusals:
         with pytest.raises(ValueError, match="belongs to two records"):
             DerivedField.model_validate(dump)
 
-    def test_a_negative_origin(self):
-        with pytest.raises(ValueError, match="negative"):
-            DerivedField.model_validate(edited(corridor_field(), origin=[-3, -7]))
+    def test_a_battlefield_not_numbered_on_the_level(self):
+        for origin in ((9, 0), (8, 1)):
+            with pytest.raises(ValueError, match="whole cells"):
+                DerivedField(
+                    battlefield=Battlefield(width=4, height=2, origin=origin), dungeon_id="crypt", level_number=1
+                )
+        moved = edited(corridor_field())
+        moved["battlefield"]["origin"] = [-8, 0]
+        with pytest.raises(ValueError, match="0 or more"):
+            DerivedField.model_validate(moved)
 
     def test_a_door_exit_with_edges_far_off_the_map(self):
         dump = edited(door_exit_field())
@@ -609,7 +622,9 @@ def path_costs(field: Battlefield, start: tuple[int, int]) -> dict[tuple[int, in
     walls = set(field.walls)
 
     def open_square(square):
-        return 0 <= square[0] < field.width and 0 <= square[1] < field.height and square not in blocked
+        ox, oy = field.origin
+        inside = ox <= square[0] < ox + field.width and oy <= square[1] < oy + field.height
+        return inside and square not in blocked
 
     def wall(a, b):
         if a[0] != b[0]:
