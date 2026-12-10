@@ -75,7 +75,7 @@ The SRD's combat procedure is written for a table with miniatures or a map, and 
 - Walls are thin edges between squares, as in the dungeon model, and a door is an edge too. A square can also be blocked.
 - **The derived field.** The session floods from the party's cell through open edges and open doors. It takes whole rooms and cuts only at corridors and doors, and it stops at a cell cap large enough to include the encounter distance. An edge where the flood was cut is an *exit*, a way off the field. A closed door on the boundary is a *door exit*.
 - **The explicit field.** A referee command hands the open encounter a `Battlefield`, which replaces derivation for that fight. An authored battlefield on `KeyedEncounter` is deferred (see "Left out").
-- **Placement takes no draws.** The party stands on and behind its cell in marching order, facing the monsters. The monsters fill squares in a fixed spiral around an anchor at the rolled encounter distance along the sight line. For a keyed encounter the spiral stays inside the area's cells.
+- **Placement takes no draws.** The party forms ranks in marching order from an anchor in its cell, back from the monsters and never ahead of its front rank, as many abreast as `Party.columns` allows, facing the monsters. The monsters fill squares by walking cost from an anchor at the rolled encounter distance in the party's sight. Each side keeps to the squares nearer its own anchor by walking cost, so nobody starts across a wall from their side. For a keyed encounter the session limits the monsters to the area's squares.
 
 ## The round
 
