@@ -64,9 +64,9 @@ def _example():
         sys.path.insert(0, str(REPO_ROOT))
     from examples.tui_crawler.__main__ import _dispatch
     from examples.tui_crawler.content import build_adventure
-    from examples.tui_crawler.create import scripted_party
+    from examples.tui_crawler.create import prebuilt_party
 
-    return _dispatch, build_adventure, scripted_party
+    return _dispatch, build_adventure, prebuilt_party
 
 
 # ------------------------------------------------------------------ hoards
@@ -134,10 +134,10 @@ def milestone_session(seed: int, *, interpreting: bool) -> tuple[GameSession, di
     """
     from osrlib.crawl.interpreter import Interpreter
 
-    _, build_adventure, scripted_party = _example()
+    _, build_adventure, prebuilt_party = _example()
     ruleset = Ruleset()
     streams = RngStreams(master_seed=seed)
-    party = scripted_party(streams.get(CHARACTER_CREATION_STREAM), ruleset)
+    party = prebuilt_party(streams.get(CHARACTER_CREATION_STREAM), ruleset)
     party_document = party_to_document(party.members)
     session = GameSession.new(party, build_adventure(), seed=seed, ruleset=ruleset)
     session.streams.restore_states(streams.export_states())

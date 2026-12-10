@@ -30,12 +30,12 @@ def _import_example():
         sys.path.insert(0, str(REPO_ROOT))
     from examples.fastapi_crawler import app
     from examples.fastapi_crawler.app import _saves, _sessions
-    from examples.tui_crawler.create import scripted_party
+    from examples.tui_crawler.create import prebuilt_party
 
-    return app, _saves, _sessions, scripted_party
+    return app, _saves, _sessions, prebuilt_party
 
 
-app, _saves, _sessions, scripted_party = _import_example()
+app, _saves, _sessions, prebuilt_party = _import_example()
 
 # 13+ digit seed: its decimal rendering can't collide with content numbers, so
 # "the seed never crosses the wire" is assertable on raw response text.
@@ -58,7 +58,7 @@ def client():
 
 def build_party_document(seed: int = 1) -> dict:
     streams = RngStreams(master_seed=seed)
-    party = scripted_party(streams.get(CHARACTER_CREATION_STREAM), Ruleset())
+    party = prebuilt_party(streams.get(CHARACTER_CREATION_STREAM), Ruleset())
     return party_to_document(party.members)
 
 

@@ -95,7 +95,7 @@ class TestMilestonePlaythrough:
             sys.path.insert(0, str(REPO_ROOT))
         from examples.tui_crawler.__main__ import _dispatch
         from examples.tui_crawler.content import build_adventure
-        from examples.tui_crawler.create import scripted_party
+        from examples.tui_crawler.create import prebuilt_party
 
         from osrlib.core.character import CHARACTER_CREATION_STREAM
         from osrlib.core.rng import RngStreams
@@ -103,7 +103,7 @@ class TestMilestonePlaythrough:
         from osrlib.crawl.session import GameSession
 
         ruleset = Ruleset()
-        party = scripted_party(RngStreams(master_seed=1).get(CHARACTER_CREATION_STREAM), ruleset)
+        party = prebuilt_party(RngStreams(master_seed=1).get(CHARACTER_CREATION_STREAM), ruleset)
         session = GameSession.new(party, build_adventure(), seed=1, ruleset=ruleset)
         assert _dispatch(session, "move sideways") is True
         assert "(invalid command:" in capsys.readouterr().out

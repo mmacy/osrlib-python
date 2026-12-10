@@ -1,5 +1,5 @@
 # The milestone playthrough: creation and outfitting happen before the loop
-# (the scripted party buys its kit from starting gold). Two trips, because the
+# (the prebuilt party buys its kit from starting gold). Two trips, because the
 # quest ends the adventure the moment the idol comes home: the first trip is the
 # delve and the town business, the second is the errand itself.
 #

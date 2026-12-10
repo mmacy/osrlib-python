@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The [tactical battle](https://mmacy.github.io/osrlib-python/front-ends/tactical-battle/) example is a terminal app in which a player fights a tactical battle on a drawn map, with a turn loop built from the tactical previews and the player view ([#755](https://github.com/mmacy/osrlib-python/pull/755)).
+
 ### Changed
 
 - [`Ruleset.combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] takes `"abstract"` in place of `"range_track"`, and the docs call the default mode the abstract battle: combat without a map, where osrlib tracks the party's ranks and each monster group's distance in feet. Code that sets `combat_mode="range_track"` must set `combat_mode="abstract"`, because the old value now fails validation ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
