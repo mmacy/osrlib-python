@@ -620,6 +620,34 @@ class TestMonsters:
             session.execute(EndTacticalTurn())
         assert where(session, "monster-0001") in {(3, 0), (3, 1)}
 
+    def test_the_monsters_turns_do_the_same_work_on_a_bigger_field(self, monkeypatch):
+        # The search for a monster's move stops at its target, so a field four times as wide costs no more steps
+        # checked. Counting terrain checks, not time, keeps the test exact on any machine (#760).
+        def round_on(side: int) -> tuple[int, dict]:
+            walls = ("12,6:west", "12,7:west", "12,8:west", "12,9:west")
+            field = Battlefield(width=side, height=side, walls=walls)
+            session = tactical_session(PHASES, count=6, field=field, party_anchor=(6, 8), monster_anchor=(18, 8))
+            checked = 0
+            original = kernel._Grid.step_problem
+
+            def counted(grid, square, facing):
+                nonlocal checked
+                checked += 1
+                return original(grid, square, facing)
+
+            monkeypatch.setattr(kernel._Grid, "step_problem", counted)
+            declare(session)
+            while session.battle.grid.round is not None:
+                assert session.execute(EndTacticalTurn()).accepted
+            monkeypatch.setattr(kernel._Grid, "step_problem", original)
+            return checked, {monster: where(session, monster) for monster in monster_ids(session)}
+
+        small, small_squares = round_on(32)
+        large, large_squares = round_on(128)
+        assert small_squares == large_squares
+        assert any(square[0] < 18 for square in small_squares.values())
+        assert large == small
+
 
 # ---------------------------------------------------------------------- surprise
 

@@ -6,6 +6,7 @@ a segment walk in exact fractions for line of sight, and the documented inclusio
 The fields are small and the example counts capped, so the file runs in seconds.
 """
 
+import heapq
 import math
 from fractions import Fraction
 
@@ -23,6 +24,7 @@ from osrlib.core.tactical import (
     exits_from,
     facing_toward,
     has_line_of_sight,
+    nearest,
     reachable,
     shortest_path,
     visible_squares,
@@ -267,6 +269,92 @@ def test_a_shortest_path_is_legal_cheapest_and_first_in_clockwise_order(case, da
     assert shortest_path(field, start, goal, budget=budget, **shuffled) == path
 
 
+def flooded_shortest_path(field: Battlefield, start, goal, budget, blocking, pass_through, stopping):
+    """`shortest_path` worked out from the cost to `goal` of every square on the map.
+
+    A backward search floods the whole map from `goal`, and the path then takes, from `start`, the first step
+    clockwise from north whose square is one step's cost nearer to `goal`. `shortest_path` must give the same path
+    while it settles only the squares it needs.
+    """
+    terrain = Terrain(field)
+    enemies, allies, halts = set(blocking), set(pass_through), set(stopping)
+    if goal == start:
+        return (start,)
+    if goal in terrain.blocked or goal in enemies or goal in allies:
+        return None
+    remaining = {goal: 0}
+    heap = [(0, goal)]
+    while heap:
+        cost, there = heapq.heappop(heap)
+        if cost > remaining[there]:
+            continue
+        for step in CLOCKWISE:
+            here = (there[0] - step[0], there[1] - step[1])
+            if not terrain.standable(here) or (here != start and (here in halts or here in enemies)):
+                continue
+            if not terrain.step(here, step, ()):
+                continue
+            total = cost + cost_of(step)
+            if total < remaining.get(here, total + 1):
+                remaining[here] = total
+                heapq.heappush(heap, (total, here))
+    total = remaining.get(start)
+    if total is None or (budget is not None and total > budget):
+        return None
+    path = [start]
+    while path[-1] != goal:
+        here = path[-1]
+        for step in CLOCKWISE:
+            there = (here[0] + step[0], here[1] + step[1])
+            left = remaining.get(there)
+            if left is not None and left + cost_of(step) == remaining[here] and terrain.step(here, step, enemies):
+                path.append(there)
+                break
+    return tuple(path)
+
+
+@st.composite
+def wide_movement_case(draw):
+    """A field of up to 12 squares a side, a start, a goal, a budget or none, and the three occupancies."""
+    field, start = draw(fields_with_open_square(max_side=12))
+    squares = all_squares(field)
+    blocking = draw(st.lists(st.sampled_from(squares), unique=True, max_size=8))
+    pass_through = [s for s in draw(st.lists(st.sampled_from(squares), unique=True, max_size=8)) if s not in blocking]
+    stopping = draw(st.lists(st.sampled_from(squares), unique=True, max_size=8))
+    budget = draw(st.one_of(st.none(), st.integers(0, 50)))
+    goal = draw(st.sampled_from(squares))
+    return field, start, goal, budget, blocking, pass_through, stopping
+
+
+@settings(max_examples=400, deadline=None)
+@given(wide_movement_case())
+def test_a_shortest_path_is_the_one_a_whole_map_flood_finds(case):
+    field, start, goal, budget, blocking, pass_through, stopping = case
+    occupancy = {"blocking": blocking, "pass_through": pass_through, "stopping": stopping}
+    expected = flooded_shortest_path(field, start, goal, budget, blocking, pass_through, stopping)
+    assert shortest_path(field, start, goal, budget=budget, **occupancy) == expected
+
+
+@settings(max_examples=400, deadline=None)
+@given(wide_movement_case(), st.data())
+def test_nearest_is_the_cheapest_of_the_reachable_goals(case, data):
+    field, start, _, budget, blocking, pass_through, stopping = case
+    goals = data.draw(st.lists(st.sampled_from(all_squares(field)), max_size=8))
+    occupancy = {"blocking": blocking, "pass_through": pass_through, "stopping": stopping}
+    costs = dict(reachable(field, start, budget=budget, **occupancy))
+    found = {square: costs[square] for square in goals if square in costs}
+    cheapest = min(found.values(), default=None)
+    expected = tuple(
+        (square, cost)
+        for square, cost in sorted(found.items(), key=lambda item: (item[0][1], item[0][0]))
+        if cost == cheapest
+    )
+    assert nearest(field, start, goals, budget=budget, **occupancy) == expected
+    # The goals are a collection, so their order, their repeats, and their type don't change the answer.
+    shuffled = data.draw(st.permutations(goals))
+    assert nearest(field, start, frozenset(shuffled), budget=budget, **occupancy) == expected
+
+
 SHAPES = st.sampled_from(["sphere", "cube", "square", "line", "cone", "cloud_rect", "cloud_circle"])
 
 
@@ -448,6 +536,9 @@ def test_a_field_numbered_elsewhere_gives_the_same_answers_moved(case, shift, da
     assert adjacent(other, there, moved(goal, shift)) == adjacent(field, start, goal)
     assert visible_squares(other, there) == moved_all(visible_squares(field, start))
     assert reachable(other, there) == tuple((moved(square, shift), cost) for square, cost in reachable(field, start))
+    assert nearest(other, there, [moved(goal, shift)]) == tuple(
+        (moved(square, shift), cost) for square, cost in nearest(field, start, [goal])
+    )
     path = shortest_path(field, start, goal)
     other_path = shortest_path(other, there, moved(goal, shift))
     assert other_path == (None if path is None else moved_all(path))

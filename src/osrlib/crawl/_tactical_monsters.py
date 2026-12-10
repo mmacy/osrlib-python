@@ -1109,16 +1109,16 @@ def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -
         taken = {square for other, square in present.items() if other != combatant_id and other not in pending}
         if where.square not in taken:
             continue
-        costs = dict(_kernel.reachable(battlefield, where.square))
-        free = [square for square in costs if square not in taken and square not in blocked]
         open_squares = [
             (x, y)
             for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
             for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
             if (x, y) not in taken and (x, y) not in blocked
         ]
+        # `nearest` orders the cheapest free squares by `y`, then `x`, so the first is the tie-break's square.
+        free = _kernel.nearest(battlefield, where.square, open_squares)
         if free:
-            square = min(free, key=lambda found: (costs[found], found[1], found[0]))
+            square = free[0][0]
         elif open_squares:
             square = min(
                 open_squares, key=lambda found: (_kernel.distance_points(where.square, found), found[1], found[0])

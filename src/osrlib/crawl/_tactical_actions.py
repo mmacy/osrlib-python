@@ -32,6 +32,7 @@ from osrlib.crawl._tactical_battle import (
     _budget,
     _declared_move,
     _engaged_with,
+    _exit_squares,
     _grid,
     _group_of,
     _is_member,
@@ -704,21 +705,20 @@ def _flight(
     blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
     pass_through = frozenset(allies.values())
     stopping = _stopping_squares(session, grid, enemies, engaged)
-    costs = dict(_kernel.reachable(battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping))
-    best = None
-    for square, cost in costs.items():
-        if square in pass_through:
-            continue
-        for key in _kernel.exits_from(battlefield, square):
-            candidate = (cost + _kernel.STRAIGHT_STEP_COST, square[1], square[0], key, square)
-            if best is None or candidate < best:
-                best = candidate
-    if best is None:
+    beside = {square for key in battlefield.exits for square in _exit_squares(battlefield, key)} - pass_through
+    if not beside:
         return None
-    route = _kernel.shortest_path(
-        battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+    cheapest = _kernel.nearest(
+        battlefield, start, beside, blocking=blocking, pass_through=pass_through, stopping=stopping
     )
-    return (list(route), best[3]) if route is not None else None
+    if not cheapest:
+        return None
+    # `nearest` orders its squares by `y`, then `x`, so the first is the tie-break's square.
+    target = cheapest[0][0]
+    route = _kernel.shortest_path(
+        battlefield, start, target, blocking=blocking, pass_through=pass_through, stopping=stopping
+    )
+    return (list(route), min(_kernel.exits_from(battlefield, target))) if route is not None else None
 
 
 def _gone(session, grid: TacticalBattle, group) -> list[Event]:
@@ -778,6 +778,8 @@ def _cell_effects(session, grid: TacticalBattle, monster_id: str, walked: list[S
     from osrlib.crawl import _tactical_magic
 
     entered = _tactical_magic._entered(session, grid, monster_id, walked)
+    if not entered:
+        return []
     return _tactical_magic._withhold(entered, _tactical_magic._unseen_now(session, grid))
 
 
