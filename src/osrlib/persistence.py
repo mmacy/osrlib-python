@@ -112,7 +112,7 @@ from pydantic import ConfigDict
 
 from osrlib.core.character import Character
 from osrlib.core.clock import GameClock
-from osrlib.core.effects import EffectsLedger
+from osrlib.core.effects import Condition, EffectsLedger, has_condition
 from osrlib.core.frozen import _Model
 from osrlib.core.monsters import IdAllocator, MonsterInstance
 from osrlib.core.rng import RngStreams, RngStreamState
@@ -515,8 +515,10 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
 
     Each stored declaration of a spell or a scroll passes the checks `DeclareTacticalRound` gives it. A member whose
     turn is still to come and whose spell wasn't disrupted has to hold the memorized copy or carry the scroll, and the
-    others spent theirs. Each id in `disrupted` names a member who declared a spell from memory, and the round has a
-    phase only under the ruleset's `tactical_side_turns` of `"phases"` with side initiative.
+    others spent theirs. Each id in `disrupted` names a member who declared a spell from memory or an NPC adventurer
+    who declared a spell (see `_npc_cast_problems`), each id in `averting` names a member who declared `avert_eyes`
+    and has the `averted_eyes` condition, the monsters' free round holds no declarations, and the round has a phase
+    only under the ruleset's `tactical_side_turns` of `"phases"` with side initiative.
     """
     from osrlib.crawl import _tactical_magic
     from osrlib.crawl._tactical_battle import _members_by_id
@@ -535,11 +537,64 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
         refused = _tactical_magic._declaration_rejections(session, member, declaration, holdings=pending)
         if refused:
             problems.append(f"battle grid round declaration of {member_id!r} is refused with {refused[0].code!r}")
+    problems.extend(_npc_cast_problems(session, grid))
     for member_id in round_.disrupted:
+        if member_id in round_.npc_casts:
+            continue
         if not _tactical_magic._casts_from_memory(round_.declarations.get(member_id)):
             problems.append(f"battle grid round disrupted {member_id!r}, who declared no spell from memory")
+    for member_id in round_.averting:
+        member = members.get(member_id)
+        declaration = round_.declarations.get(member_id)
+        if member is None or declaration is None or declaration.gaze_defense != "avert_eyes":
+            problems.append(f"battle grid round has {member_id!r} averting, who declared no avert_eyes")
+        elif not has_condition(member, Condition.AVERTED_EYES):
+            problems.append(f"battle grid round has {member_id!r} averting, who has no averted_eyes condition")
+    if round_.free and (round_.declarations or round_.npc_casts):
+        problems.append("battle grid round is the monsters' free round, and it holds declarations")
     if round_.phase is not None and not _by_phases(session):
         problems.append(f"battle grid round has phase {round_.phase!r}, which only side turns by phases have")
+    return problems
+
+
+def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
+    """The problems of the spells the NPC adventurers declared in an open tactical round.
+
+    Each key of `npc_casts` names an NPC adventurer of the encounter, each cast names a spell and a mode of the
+    session's catalog, its `aim` is a square of the field that isn't blocked, its `target_id` names a combatant of the
+    battle, and an NPC whose turn is still to come and
+    whose spell wasn't disrupted holds a memorized copy of the spell.
+    """
+    round_ = grid.round
+    if round_ is None:
+        return []
+    encounter = session.encounter
+    npc_ids = set(session.npcs)
+    in_battle = set() if encounter is None else {m for group in encounter.groups for m in group.monster_ids}
+    combatants = in_battle | {member.id for member in session.party.members}
+    problems: list[str] = []
+    for npc_id, declared in round_.npc_casts.items():
+        if npc_id not in npc_ids or npc_id not in in_battle:
+            problems.append(f"battle grid round npc_casts names {npc_id!r}, which is no NPC adventurer of the battle")
+            continue
+        try:
+            session.effective_spells.get(declared.spell_id).mode(declared.spell_mode)
+        except ValueError:
+            unknown_spell = f"{declared.spell_id!r} in mode {declared.spell_mode!r}"
+            problems.append(f"battle grid round npc_casts gives {npc_id!r} the unknown spell {unknown_spell}")
+            continue
+        battlefield = grid.battlefield
+        if declared.aim is not None and (
+            not battlefield.in_bounds(declared.aim) or declared.aim in set(battlefield.blocked)
+        ):
+            problems.append(f"battle grid round npc_casts aims {npc_id!r} at {declared.aim}, off the field or blocked")
+        if declared.target_id is not None and declared.target_id not in combatants:
+            problems.append(f"battle grid round npc_casts aims {npc_id!r} at {declared.target_id!r}, no combatant")
+        pending = npc_id not in round_.finished and npc_id not in round_.disrupted
+        npc = session.combatant(npc_id)
+        holds = any(copy.spell_id == declared.spell_id for copy in getattr(npc, "memorized_spells", ()))
+        if pending and not holds:
+            problems.append(f"battle grid round npc_casts has {npc_id!r} casting {declared.spell_id!r}, not memorized")
     return problems
 
 
@@ -614,6 +669,8 @@ def _grid_problems(session: GameSession, encounter: EncounterState, grid: Tactic
         unknown("round movement", round_.movement_spent)
         unknown("round declarations", round_.declarations)
         unknown("round fired", round_.fired)
+        unknown("round averting", round_.averting)
+        unknown("round disrupted", round_.disrupted)
         problems.extend(_declared_cast_problems(session, grid))
         group_ids = {group.id for group in encounter.groups}
         for group_id in (*round_.fire_damaged, *round_.groups_attacked):

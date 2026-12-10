@@ -94,6 +94,7 @@ __all__ = [
     "FieldDoor",
     "FieldExit",
     "LeftField",
+    "NpcCast",
     "PlacedCombatant",
     "Placement",
     "SuppliedField",
@@ -1673,6 +1674,38 @@ class Disengagement(_Model):
     [`TacticalBattle.positions`][osrlib.crawl.tactical.TacticalBattle.positions]."""
 
 
+class NpcCast(_Model):
+    """A spell an NPC adventurer declared before a tactical round's initiative, which it casts on its turn.
+
+    [`TacticalRound.npc_casts`][osrlib.crawl.tactical.TacticalRound.npc_casts] keeps one for each NPC adventurer
+    that declared a cast this round. The NPC's policy chose it as the round opened, with the targets or the aim the
+    grid gave it, and a hit or a failed saving throw before its turn disrupts it, as it does a member's. The model is
+    frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import NpcCast
+
+        fire = NpcCast(spell_id="fire_ball", spell_mode="damage", aim=(6, 2))
+        print(fire.spell_id, fire.target_id, fire.aim)
+        # fire_ball None (6, 2)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    spell_id: str = Field(min_length=1)
+    """The spell, one the NPC holds a memorized copy of in its normal form."""
+    spell_mode: str = Field(min_length=1)
+    """The key of the spell's mode to use."""
+    target_id: str | None = None
+    """The creature a spell with one target, or a helping spell, is cast at, or `None` for an area spell."""
+    aim: Square | None = None
+    """The square an area spell is centred on or goes off at, or `None` for a spell with no area."""
+    toward: Square | None = None
+    """The square a line from `aim` runs toward, or `None` for any other shape."""
+
+
 class TacticalRound(_Model):
     """One round of a tactical battle in progress: the order, whose turns are over, and what each member has spent.
 
@@ -1747,8 +1780,8 @@ class TacticalRound(_Model):
     use of an item, a hand-over, and a wake to `"spells"`; and a melee attack or a staff's charged strike to
     `"melee"`."""
     disrupted: list[str] = []
-    """The ids of the members whose declared spell an attack's hit or a failed saving throw disrupted this round,
-    before they cast it. Each lost the spell when it happened, and casts nothing this round."""
+    """The ids of the members and NPC adventurers whose declared spell an attack's hit or a failed saving throw
+    disrupted this round, before they cast it. Each lost the spell when it happened, and casts nothing this round."""
     fired: list[str] = []
     """The ids of the members who fired a weapon that needs reloading this round. When the round ends, they become
     [`BattleState.fired_last_round`][osrlib.crawl.battle.BattleState.fired_last_round]."""
@@ -1758,6 +1791,15 @@ class TacticalRound(_Model):
     fire_damaged: list[str] = []
     """The ids of the encounter groups that fire or acid damaged this round, which a group's morale reads for a
     fear of fire."""
+    averting: list[str] = []
+    """The ids of the members whose declared
+    [`gaze_defense`][osrlib.crawl.commands.TacticalDeclaration.gaze_defense] of `"avert_eyes"` gave them the
+    `averted_eyes` condition this round. The condition goes when the round ends."""
+    npc_casts: dict[str, NpcCast] = {}
+    """The spell each NPC adventurer declared this round, keyed by the NPC's id. An NPC whose cast was disrupted keeps
+    its entry, and its id joins `disrupted`."""
+    free: bool = False
+    """Whether this is the monsters' free round after they surprised the party, in which the party takes no turn."""
 
 
 class TacticalBattle(_Model):

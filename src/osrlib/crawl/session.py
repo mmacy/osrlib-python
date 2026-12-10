@@ -1529,6 +1529,11 @@ class GameSession:
             else frozenset()
         )
         self._rolled_traps = set()
+        fallen_before = frozenset()
+        if self.battle is not None and self.battle.grid is not None:
+            from osrlib.crawl import _tactical_monsters
+
+            fallen_before = _tactical_monsters._fallen(self, self.battle.grid)
         rejections, events = handler(self, command)
         if rejections:
             return CommandResult(accepted=False, rejections=tuple(rejections))
@@ -1548,7 +1553,14 @@ class GameSession:
             from osrlib.crawl import _tactical_doors, _tactical_turns
 
             _tactical_doors._sync_field(self)
+            # A creature that came back to life during the command, however it did, takes a free square first.
+            from osrlib.crawl import _tactical_monsters
+
+            events.extend(_tactical_monsters._stand_risen(self, self.battle.grid, fallen_before))
             events.extend(_tactical_turns._carry_on(self))
+            if self.battle is not None and self.battle.grid is not None:
+                # The turns carried on may end the round, and a creature that gets up as it ends is placed too.
+                events.extend(_tactical_monsters._stand_risen(self, self.battle.grid, fallen_before))
         self._pile_saved_items(events)
         events.extend(self._settle_lantern_lights())
         events.extend(self._identify_filled_bags())
@@ -3807,7 +3819,9 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         # the same as after a party wipe. In a session that has already ended, the handler
         # advances the quest and leaves the mode unchanged.
         session.encounter = None
-        session.battle = None
+        from osrlib.crawl import _tactical_monsters
+
+        _tactical_monsters._close_battle(session)
         session.mode = SessionMode.VICTORY
         events.append(
             AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)

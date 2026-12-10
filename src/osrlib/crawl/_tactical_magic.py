@@ -638,35 +638,36 @@ def _casting_rejection(grid: TacticalBattle, member_id: str, action: TacticalAct
 def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[str, ...] = ()) -> list[Event]:
     """Disrupt each declared caster whom `events` hit with an attack or saw fail a saving throw before the cast.
 
-    It's the range track's trigger, `_watch_disruption`, over the members who declared a spell from memory and whose
-    turn isn't over, leaving out the members in `acted`, who took their action in the events. So a caster whose own
-    *fire ball* catches them has cast it already. Each disrupted caster loses the memorized copy at once, with the range
-    track's `magic.cast.disrupted` event, and releases the spell they concentrate on. The call takes no draw.
+    It's the range track's trigger, `_watch_disruption`, over the members who declared a spell from memory and the NPC
+    adventurers who declared one (see `TacticalRound.npc_casts`), whose turn isn't over, leaving out those in `acted`,
+    who took their action in the events. So a caster whose own *fire ball* catches them has cast it already. Each
+    disrupted caster loses the memorized copy at once, with the range track's `magic.cast.disrupted` event, and
+    releases the spell they concentrate on. The call takes no draw.
     """
     from osrlib.crawl.battle import _disrupted_cast, _release_concentration, _watch_disruption
 
     round_ = grid.round
     if round_ is None or session.battle is None:
         return []
-    pending = {
-        member_id: declaration
+    pending: dict[str, tuple[str, bool]] = {
+        member_id: (str(declaration.spell_id), declaration.reversed)
         for member_id, declaration in round_.declarations.items()
         if _casts_from_memory(declaration)
     }
+    pending.update({npc_id: (cast.spell_id, False) for npc_id, cast in round_.npc_casts.items()})
     if not pending:
         return []
     disrupted = set(round_.disrupted)
     before = set(disrupted)
     _watch_disruption(events, pending, disrupted, {*round_.finished, *acted})
     added: list[Event] = []
-    for member_id in pending:
-        if member_id in disrupted and member_id not in before:
-            member = _members_by_id(session)[member_id]
-            declaration = pending[member_id]
-            round_.disrupted = [*round_.disrupted, member_id]
-            added.extend(_disrupted_cast(member, str(declaration.spell_id), reversed=declaration.reversed))
-            added.extend(_release_concentration(session, member_id, session.battle))
-    return added
+    for caster_id, (spell_id, reversed_) in pending.items():
+        if caster_id in disrupted and caster_id not in before:
+            caster = _members_by_id(session).get(caster_id) or session.combatant(caster_id)
+            round_.disrupted = [*round_.disrupted, caster_id]
+            added.extend(_disrupted_cast(caster, spell_id, reversed=reversed_))
+            added.extend(_release_concentration(session, caster_id, session.battle))
+    return _withhold(added, _unseen_now(session, grid))
 
 
 # ---------------------------------------------------------------------- what the players learn

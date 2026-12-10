@@ -239,6 +239,7 @@ from osrlib.crawl.session import (
 )
 
 __all__ = [
+    "TacticalBodyView",
     "TacticalCombatantView",
     "TacticalDoorView",
     "TacticalEffectView",
@@ -1936,6 +1937,35 @@ class TacticalEffectView(_Model):
     """The seen squares the effect lies on, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
 
 
+class TacticalBodyView(_Model):
+    """A fallen creature's body on the battlefield of a tactical battle, on a square the party sees.
+
+    [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists one for each fallen monster or NPC
+    adventurer whose square a member sees. A body lies on the square where the creature fell, and it stops nobody's
+    move or sight. A member next to it can strike it with
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], such as to put fire to a fallen troll. The model
+    is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalBodyView
+
+        body = TacticalBodyView(id="monster-0003", group_id="group-0001", square=(4, 2))
+        print(body.square)
+        # (4, 2)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    """The fallen creature's id."""
+    group_id: str
+    """The id of the creature's encounter group."""
+    square: tuple[int, int]
+    """The square the body lies on, `(x, y)` on the battlefield."""
+
+
 class TacticalView(_Model):
     """A tactical battle as the party sees it: the map it has seen, who stands where, and whose turn it is.
 
@@ -2014,8 +2044,9 @@ class TacticalView(_Model):
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and the session refuses their moves and any
     other action. Empty between rounds."""
     disrupted: tuple[str, ...] = ()
-    """The members whose declared spell a hit or a failed saving throw disrupted this round, in the order it happened.
-    The spell is gone from memory, and the session refuses their cast and their moves. Empty between rounds."""
+    """The members and NPC adventurers whose declared spell a hit or a failed saving throw disrupted this round, in
+    the order it happened, leaving out an NPC the party can't see. The spell is gone from memory. The session refuses
+    a member's cast and moves, and an NPC does nothing on its turn. Empty between rounds."""
     round: int = 0
     """The number of the round in progress, or of the last round between rounds. Rounds count from 1, and a free
     round for a side that surprised the other counts as round 1. It's 0 before the first round."""
@@ -2034,6 +2065,9 @@ class TacticalView(_Model):
     """The *web* spells and pools of burning oil that lie on a seen square, in the order the session made them. An
     effect bound to a place that can't be seen, such as a stationary *silence*, isn't listed. A battlefield a referee
     supplied has none, since its squares belong to no dungeon cell."""
+    bodies: tuple[TacticalBodyView, ...] = ()
+    """The bodies of the fallen monsters and NPC adventurers on squares a member sees, in the order of the
+    battle's positions."""
 
 
 class ObjectiveView(_Model):
@@ -4583,6 +4617,7 @@ def _edge_parts(key: str) -> tuple[int, int, str]:
 
 
 def _tactical_view(session) -> TacticalView | None:
+    from osrlib.crawl import _tactical_monsters
     from osrlib.crawl._tactical_battle import (
         _able,
         _grid,
@@ -4598,7 +4633,8 @@ def _tactical_view(session) -> TacticalView | None:
     if grid is None:
         return None
     present = _present(session, grid)
-    seen = _seen_monsters(session, grid)
+    seen = seen_monsters = _seen_monsters(session, grid)
+    group_of = {monster_id: group.id for group in session.encounter.groups for monster_id in group.monster_ids}
     members = [member.id for member in session.party.members if member.id in present]
     monsters = [
         monster_id
@@ -4655,7 +4691,15 @@ def _tactical_view(session) -> TacticalView | None:
         acting=_acting_members(session, grid),
         phase=round_.phase if round_ is not None else None,
         casting=_casting_members(grid),
-        disrupted=tuple(grid.round.disrupted) if grid.round is not None else (),
+        disrupted=tuple(
+            caster_id
+            for caster_id in (grid.round.disrupted if grid.round is not None else ())
+            if _is_member(session, caster_id) or caster_id in seen_monsters
+        ),
+        bodies=tuple(
+            TacticalBodyView(id=body_id, group_id=group_of[body_id], square=square)
+            for body_id, square in _tactical_monsters._seen_bodies(session, grid).items()
+        ),
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
         round=session.battle.round,
         order=tuple(combatant_id for combatant_id in round_.order if combatant_id in listed)
