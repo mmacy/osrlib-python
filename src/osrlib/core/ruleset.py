@@ -355,8 +355,10 @@ class Ruleset(_Model):
     and a facing, moves by a path of squares, and acts on its own turn. The session is then in
     [`SessionMode.TACTICAL`][osrlib.crawl.commands.SessionMode.TACTICAL] instead of `battle`, and the battle takes
     [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound],
-    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and
+    [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant],
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], and
     [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] instead of `ResolveBattleRound`.
+    [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the mode.
 
     A battle the party fights outside a dungeon is fought on the range track whatever this says, because osrlib
     builds a grid only from a dungeon level. The SRD's combat rules are the same in both modes: the grid measures on
@@ -370,8 +372,9 @@ class Ruleset(_Model):
     It matters only when `combat_mode` is `"tactical"` and `individual_initiative` is off. Side initiative decides
     which side acts first, and this decides how the side's members take the side's turn:
 
-    - `"phases"`, the default, starts the turns of all the side's members together, and any member who hasn't
-      finished may act, in any order.
+    - `"phases"`, the default, runs the side's turn in the SRD's phases: movement, missile attacks, spell casting,
+      then melee attacks. Within a phase any member who hasn't finished may act, in any order, and a member's
+      command of a later phase closes the earlier ones.
     - `"combatants"` gives each member a whole turn before the next member starts, in the order the player chooses.
       A member's first command starts their turn, and nobody else on the side may act until
       [`EndTacticalTurn`][osrlib.crawl.commands.EndTacticalTurn] ends it.

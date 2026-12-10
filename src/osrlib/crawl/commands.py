@@ -4885,7 +4885,8 @@ class MoveCombatant(Command):
       round, no step of the member's comes nearer, in movement points, to any of those enemies' current squares than
       the step before, and every move ends out of their reach, on a square next to none of them. A member who can't
       end out of reach has no clear space to move into, which the SRD's "There must be clear space behind the
-      combatant." requires, and the move is refused. A fighting withdrawal spends half the member's rate, and a retreat the full rate.
+      combatant." requires, and the move is refused. A fighting withdrawal spends half the member's rate, and a
+      retreat the full rate.
     - An enemy the party can't see, such as an invisible one, doesn't count in these rules. When the path steps onto
       its square, the member stops on the last square before it where nobody stands, spends the movement up to
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
@@ -5142,12 +5143,12 @@ class TacticalAction(_Model):
 
     An area that goes off at a point, such as *fire ball*'s sphere or *web*'s cube, is centred on this square, which
     has to be open, within the usage's range, and in the user's line of sight. A cone from a wand, such as a wand of
-    cold's, starts at the user's square and points toward this square, which can be any square of the field other
-    than the user's own. An area centred on its caster, such as *protection from evil 10' radius*'s, takes no aim. A
-    *confusion* or a *haste* takes its creatures from the sphere centred here."""
+    cold's, starts at the user's square and points toward this square, which can be any square other than the user's
+    own, on the field or off it. An area centred on its caster, such as *protection from evil 10' radius*'s, takes no
+    aim. A *confusion* or a *haste* takes its creatures from the sphere centred here."""
     toward: _TacticalSquare | None = None
     """For a line that goes off at a point, such as *lightning bolt*'s, the square it runs toward from `aim`. Any square
-    of the field other than `aim` works. Every other usage ignores it."""
+    other than `aim` works, on the field or off it. Every other usage ignores it."""
 
 
 class TakeTacticalAction(Command):
