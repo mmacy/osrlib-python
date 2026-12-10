@@ -21,7 +21,7 @@ from osrlib.core.ruleset import Ruleset
 from osrlib.core.spells import MemorizedSpell, SpellCatalog, SpellTemplate, memorize_spells
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.adventure import Adventure, TownSpec
-from osrlib.crawl.battle import MELEE_RANGE_FEET, preview_battle_round
+from osrlib.crawl.battle import MELEE_RANGE_FEET, BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
     Command,
@@ -51,9 +51,11 @@ class ScenarioFailed(Exception):
 # ---------------------------------------------------------------------- the world
 
 
-def corridor() -> Adventure:
-    """One level: a 10' corridor two cells long, so the formation is two wide."""
-    level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+def corridor(light: str = "dark") -> Adventure:
+    """One level: a 10' corridor two cells long, so the formation is two wide. `light` is the level's light."""
+    level = LevelSpec(
+        number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)}, light=light
+    )
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(
         name="Proving ground", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,)
@@ -123,9 +125,9 @@ def build_members(roster: Iterable[Member], bundled: tuple[SpellTemplate, ...] =
         if spec.spells:
             if definition.id in ("magic_user", "elf"):
                 character.spell_book = tuple(dict.fromkeys(spec.spells))
-            memorize_spells(
-                character, definition, catalog, [MemorizedSpell(spell_id=spell_id) for spell_id in spec.spells]
-            )
+            prepared = [MemorizedSpell(spell_id=spell_id) for spell_id in spec.spells]
+            if not memorize_spells(character, definition, catalog, prepared).accepted:
+                raise ValueError(f"{spec.name} can't memorize {spec.spells}")
         characters.append(character)
     return characters
 
@@ -141,7 +143,8 @@ def events_of(events: list[dict], **fields) -> list[dict]:
 Beat = Callable[[dict], bool]
 """A check over a scenario's golden entry, true when the scenario reached what the beat names.
 
-The entry has the `event_log` and `command_log` as JSON dicts, and the `final_party` as the members' dumps.
+The entry has the `event_log` and `command_log` as JSON dicts, the `final_party` as the members' dumps, and the
+`refusals` and `previews` that `Run.refuse` and `Run.preview` recorded.
 """
 
 
@@ -194,6 +197,8 @@ class Run:
         self.party_document = party_to_document(members)
         self.session = GameSession.new(Party(members=members), adventure, seed=seed, ruleset=scenario.ruleset)
         self.checkpoints: dict[str, int] = {}
+        self.refusals: list[dict] = []
+        self.previews: list[dict] = []
 
     # -------------------------------------------------------------------------------- commands
 
@@ -203,6 +208,44 @@ class Run:
         if not result.accepted:
             codes = [(rejection.code, dict(rejection.params)) for rejection in result.rejections]
             raise ScenarioFailed(f"{command.command_type} refused: {codes}")
+        return result
+
+    def refuse(self, command: Command) -> list[str]:
+        """Execute a command the session must refuse, record the refusal, and return its rejection codes.
+
+        The record holds the command log's length at the time, the command, and the rejections, so the test can
+        send the same command at the same point of the replay and expect the same answer.
+        """
+        streams = self.session.streams.export_states()
+        result = self.session.execute(command)
+        if result.accepted:
+            raise ScenarioFailed(f"{command.command_type} was accepted, not refused")
+        if self.session.streams.export_states() != streams:
+            raise ScenarioFailed(f"the refused {command.command_type} drew from a stream")
+        rejections = [rejection.model_dump(mode="json") for rejection in result.rejections]
+        self.refusals.append(
+            {"at": len(self.session.command_log), "command": command.model_dump(mode="json"), "rejections": rejections}
+        )
+        return [rejection.code for rejection in result.rejections]
+
+    def preview(self, declarations: Iterable[BattleDeclaration], candidates: Iterable[BattleCandidate] = ()):
+        """Preview a round, record the preview beside the command log's length, and return it.
+
+        A preview takes no draw, so the scenario fails if any stream moved.
+        """
+        declarations, candidates = tuple(declarations), tuple(candidates)
+        streams = self.session.streams.export_states()
+        result = preview_battle_round(self.session, declarations, candidates)
+        if self.session.streams.export_states() != streams:
+            raise ScenarioFailed("the preview drew from a stream")
+        self.previews.append(
+            {
+                "at": len(self.session.command_log),
+                "declarations": [declaration.model_dump(mode="json") for declaration in declarations],
+                "candidates": [candidate.model_dump(mode="json") for candidate in candidates],
+                "result": result.model_dump(mode="json"),
+            }
+        )
         return result
 
     def checkpoint(self, name: str) -> None:

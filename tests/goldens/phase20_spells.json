@@ -3611,6 +3611,8 @@
         },
         "schema_version": 4
       },
+      "previews": [],
+      "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
@@ -5461,6 +5463,8 @@
         },
         "schema_version": 4
       },
+      "previews": [],
+      "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,
@@ -8699,6 +8703,8 @@
         },
         "schema_version": 4
       },
+      "previews": [],
+      "refusals": [],
       "ruleset": {
         "ability_score_method": "3d6",
         "aoe_friendly_fire": true,

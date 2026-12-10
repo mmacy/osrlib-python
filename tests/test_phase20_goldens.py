@@ -3,7 +3,9 @@
 Each golden file holds the scenarios of one theme, and each scenario is a whole battle that
 `generate_phase20_goldens.py` played through `GameSession.execute`. The test replays each scenario's command log
 from its master seed with `replay_game` and asserts the full event stream and transcript byte for byte, the final
-state of every random number stream, the clock, and the mode. At each checkpoint, a save loads back to the state
+state of every random number stream, the clock, and the mode. A command the script expected the session to refuse
+gets the same rejections at the same point of the replay, and a round preview the script took gives the same
+result, and neither moves a stream. At each checkpoint, a save loads back to the state
 of the straight run and continues identically to it. The beats are checked on the golden as well, so a scenario
 that stopped reaching its rule fails here even when the golden is regenerated.
 
@@ -18,7 +20,8 @@ import pytest
 from generate_phase20_goldens import THEMES, final_party, golden_path
 from osrlib.core.character import party_to_document
 from osrlib.core.events import Event
-from osrlib.crawl.commands import parse_command
+from osrlib.crawl.battle import BattleCandidate, preview_battle_round
+from osrlib.crawl.commands import BattleDeclaration, parse_command
 from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
 from osrlib.persistence import load_game, replay_game, save_game, session_state
@@ -133,3 +136,34 @@ def test_a_save_at_the_checkpoint_loads_back_and_continues_identically(case, che
         command = parse_command(entry)
         assert restored.execute(command).accepted, (checkpoint, command.command_type)
     assert session_state(restored) == session_state(replayed(case))
+
+
+REFUSAL_CASES = [(case, index) for case in CASES for index in range(len(golden(case)["refusals"]))]
+
+
+@pytest.mark.parametrize(("case", "index"), REFUSAL_CASES, ids=[f"{case[1]}-{index}" for case, index in REFUSAL_CASES])
+def test_a_refused_command_is_refused_again_and_changes_nothing(case, index):
+    refusal = golden(case)["refusals"][index]
+    session = replay(case, golden(case)["command_log"][: refusal["at"]])
+    before = session_state(session)
+    result = session.execute(parse_command(refusal["command"]))
+    assert not result.accepted
+    assert [rejection.model_dump(mode="json") for rejection in result.rejections] == refusal["rejections"]
+    assert session_state(session) == before
+
+
+PREVIEW_CASES = [(case, index) for case in CASES for index in range(len(golden(case)["previews"]))]
+
+
+@pytest.mark.parametrize(("case", "index"), PREVIEW_CASES, ids=[f"{case[1]}-{index}" for case, index in PREVIEW_CASES])
+def test_a_preview_gives_the_recorded_result_and_draws_nothing(case, index):
+    preview = golden(case)["previews"][index]
+    session = replay(case, golden(case)["command_log"][: preview["at"]])
+    before = session_state(session)
+    result = preview_battle_round(
+        session,
+        [BattleDeclaration.model_validate(item) for item in preview["declarations"]],
+        [BattleCandidate.model_validate(item) for item in preview["candidates"]],
+    )
+    assert canonical(result.model_dump(mode="json")) == canonical(preview["result"]), REGENERATE_HINT
+    assert session_state(session) == before

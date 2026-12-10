@@ -5,7 +5,9 @@ refactor of that module can show it changed no draw and no event. Each golden fi
 theme, and each scenario is a whole battle played through `GameSession.execute` from a fixed master seed: the
 party is outfitted by command, enters the dungeon, meets the monsters a `SpawnMonsters` brings, and
 `ResolveBattleRound` runs round after round until the battle ends. A script reads the session as it goes, the way
-a game reads the player view, and the command log it leaves is what the test replays.
+a game reads the player view, and the command log it leaves is what the test replays. A script can also send a
+command it expects the session to refuse, or preview a round, and the golden records the answer beside the point
+in the command log where it came.
 
 Each scenario lists its beats: the events that show it reached the rule it is there for. The generator refuses to
 write a golden whose scenario missed a beat, and the test checks the beats again on the golden, so a golden that
@@ -24,14 +26,19 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from osrlib.core.clock import TimeUnit
 from osrlib.core.events import Event, Visibility
 from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.battle import BattleCandidate
 from osrlib.crawl.commands import (
+    AdvanceTime,
     BattleDeclaration,
+    CastSpell,
     EndEncounter,
     EngageBattle,
+    ResolveBattleRound,
     SessionMode,
     SetGroupMorale,
     SpawnMonsters,
@@ -1409,6 +1416,432 @@ DEFEAT = Scenario(
 )
 
 
+# ---------------------------------------------------------------------- reach, touch, and the party line
+
+
+def refused(code_: str) -> Beat:
+    """A beat: the script recorded a refusal with the rejection code `code_`."""
+    return lambda golden: any(
+        rejection["code"] == code_ for refusal in golden["refusals"] for rejection in refusal["rejections"]
+    )
+
+
+GIVERS = (
+    HILD,
+    OSRIC,
+    Member("Tam", "cleric", level=3, armour="chainmail", weapons=("mace",), carried=(("oil_flask", 2),)),
+)
+
+HAND_OVER_SEED = 0
+"""Seed 0: the hand-over between Tam and Osric, who stand together, goes through, whatever the dice."""
+
+
+def play_hand_over(run: Run) -> None:
+    """Tam hands Osric a flask while Hild closes 25' on the goblins, then tries to hand Hild one and is refused."""
+    run.outfit()
+    run.spawn("goblin", 4, 30)
+    hild, osric, tam = run.id("Hild"), run.id("Osric"), run.id("Tam")
+    group = run.group()
+    run.round(
+        declare(tam, "give_item", item_id="oil_flask", targets=(osric,)),
+        declare(hild, "move", move="close", target_group_id=group),
+    )
+    planned = [
+        declare(tam, "give_item", item_id="oil_flask", targets=(hild,)),
+        *(declare(member_id) for member_id in run.declarers() if member_id != tam),
+    ]
+    run.refuse(ResolveBattleRound(declarations=tuple(planned)))
+    run.fight_on()
+
+
+HAND_OVER = Scenario(
+    name="hand_over_within_and_out_of_reach",
+    seed=HAND_OVER_SEED,
+    roster=GIVERS,
+    play=play_hand_over,
+    beats={
+        "handed_over": lambda golden: any(
+            item["template"]["id"] == "oil_flask" for item in golden["final_party"][1]["inventory"]["items"]
+        ),
+        "out_of_reach": refused("battle.declaration.member_out_of_reach"),
+    },
+)
+
+SLEEPERS = (
+    Member("Hild", "fighter", level=1, hp=8, armour="plate_mail", weapons=("sword",)),
+    Member("Osric", "fighter", level=1, hp=8, armour="plate_mail", weapons=("sword",)),
+    Member("Wren", "magic_user", level=3, hp=12, spells=("sleep",)),
+    Member("Tam", "cleric", level=3, armour="chainmail", weapons=("mace",)),
+)
+
+WAKE_SEED = 0
+"""Seed 0: Wren's *sleep* takes both fighters before the battle, and Tam and Wren shake them awake in it."""
+
+
+def play_wake(run: Run) -> None:
+    """Wren puts Hild and Osric to sleep in the corridor, the goblins come, and Tam and Wren wake them."""
+    run.outfit()
+    hild, osric, wren, tam = (run.id(name) for name in ("Hild", "Osric", "Wren", "Tam"))
+    run.x(CastSpell(character_id=wren, spell_id="sleep", mode="hd_budget", targets=(hild, osric)))
+    run.spawn("goblin", 3, 40)
+    run.round(declare(tam, "wake", targets=(hild,)), declare(wren, "wake", targets=(osric,)))
+    run.fight_on()
+
+
+WAKE = Scenario(
+    name="members_wake_sleepers",
+    seed=WAKE_SEED,
+    roster=SLEEPERS,
+    play=play_wake,
+    beats={
+        "both_asleep": lambda golden: (
+            len(
+                [
+                    event
+                    for event in events_of(golden["event_log"], code="effects.condition.gained", condition="asleep")
+                    if is_member(event["target_id"])
+                ]
+            )
+            == 2
+        ),
+        "woken": lambda golden: (
+            sorted(event["sleeper_id"] for event in events_of(golden["event_log"], code="magic.sleep.woken"))
+            == [HILD_ID, BROM_ID]
+        ),
+    },
+)
+
+TOUCHERS = (
+    Member("Tam", "cleric", level=3, armour="plate_mail", weapons=("mace",), spells=("cure_light_wounds",)),
+    HILD,
+    Member("Cleo", "cleric", level=3, armour="plate_mail", weapons=("mace",), spells=("cure_light_wounds",)),
+)
+
+TOUCH_SEED = 0
+"""Seed 0: Cleo's refusal takes no draw, and Tam's touch from the first row takes its melee attack roll, which
+misses.
+"""
+
+
+def play_touch(run: Run) -> None:
+    """Cleo, in the second row, is refused a *cause light wounds* on a goblin, and Tam, in the first row, casts it."""
+    run.outfit()
+    run.spawn("goblin", 4, 5)
+    tam, cleo = run.id("Tam"), run.id("Cleo")
+    group = run.group()
+
+    def harm(caster: str) -> BattleDeclaration:
+        target = run.living(group)[0]
+        return declare(
+            caster, "cast", spell_id="cure_light_wounds", spell_mode="harm", reversed=True, targets=(target,)
+        )
+
+    run.refuse(
+        ResolveBattleRound(
+            declarations=(harm(cleo), *(declare(member_id) for member_id in run.declarers() if member_id != cleo))
+        )
+    )
+    run.round(harm(tam), default="auto")
+    run.fight_on()
+
+
+TOUCH = Scenario(
+    name="touch_spell_on_a_monster",
+    seed=TOUCH_SEED,
+    roster=TOUCHERS,
+    play=play_touch,
+    beats={
+        "refused_behind_the_front_rank": refused("battle.declaration.not_in_front_rank"),
+        "touched_from_the_front_rank": lambda golden: bool(
+            attacks(golden["event_log"], "character-0001", attack_name="cure_light_wounds")
+        ),
+    },
+)
+
+STAFF_BEARERS = (
+    Member("Tam", "cleric", level=3, armour="plate_mail", weapons=("mace",)),
+    HILD,
+    Member("Cleo", "cleric", level=3, armour="plate_mail", weapons=("mace",)),
+)
+
+STAVES_SEED = 0
+"""Seed 0: a goblin wounds Hild in the first round, so Cleo's touch in the second heals her. Tam's first strike, with
+the staff still unidentified, comes up with the slow blows and misses, and his second, with the staff known, hits.
+"""
+
+
+def play_staves(run: Run) -> None:
+    """Tam strikes a named goblin with a staff of striking, and Cleo heals Hild with a staff of healing."""
+    run.outfit()
+    striking = run.grant("Tam", "staff_of_striking")
+    healing = run.grant("Cleo", "staff_of_healing")
+    run.spawn("goblin", 6, 5)
+    tam, cleo, hild = run.id("Tam"), run.id("Cleo"), run.id("Hild")
+    group = run.group()
+    run.round(declare(tam, "use_item", item_id=striking, target_group_id=group, targets=(run.living(group)[0],)))
+    run.round(
+        declare(tam, "use_item", item_id=striking, target_group_id=group, targets=(run.living(group)[0],)),
+        declare(cleo, "use_item", item_id=healing, targets=(hild,)),
+        default="auto",
+    )
+    run.fight_on()
+
+
+STAVES = Scenario(
+    name="staff_of_striking_and_staff_of_healing",
+    seed=STAVES_SEED,
+    roster=STAFF_BEARERS,
+    play=play_staves,
+    beats={
+        "struck_unidentified_then_known": lambda golden: (
+            len(attacks(golden["event_log"], "character-0001", attack_name="Staff of Striking")) >= 2
+        ),
+        "healed": has(code="combat.healing.applied", target_id="character-0002"),
+    },
+)
+
+BLESSERS = (
+    HILD,
+    OSRIC,
+    Member("Tam", "cleric", level=5, armour="plate_mail", weapons=("mace",), spells=("bless",)),
+    Member("Wren", "magic_user", level=5, hp=30, spells=("protection_from_evil_10_radius_mu",)),
+)
+
+PARTY_AREA_SEED = 0
+"""Seed 0: the goblins are still 30' off when Tam blesses the party and Wren wards it."""
+
+
+def play_party_area(run: Run) -> None:
+    """Tam's *bless* is centred on Hild and Wren's *protection from evil 10' radius* on herself."""
+    run.outfit()
+    run.spawn("goblin", 4, 60)
+    tam, wren = run.id("Tam"), run.id("Wren")
+    run.round(
+        declare(tam, "cast", spell_id="bless", spell_mode="battle", targets=(run.id("Hild"),)),
+        declare(wren, "cast", spell_id="protection_from_evil_10_radius_mu", spell_mode="ward"),
+    )
+    run.fight_on()
+
+
+def party_area_cast(spell_id: str) -> Beat:
+    def check(golden: dict) -> bool:
+        cast = events_of(golden["event_log"], code="magic.cast.cast", spell_id=spell_id)
+        return bool(cast) and len(cast[0]["target_ids"]) >= 2 and all(map(is_member, cast[0]["target_ids"]))
+
+    return check
+
+
+PARTY_AREA = Scenario(
+    name="area_spells_centred_on_the_party",
+    seed=PARTY_AREA_SEED,
+    roster=BLESSERS,
+    play=play_party_area,
+    beats={"bless": party_area_cast("bless"), "ward": party_area_cast("protection_from_evil_10_radius_mu")},
+)
+
+FALLEN_TROLL_SEED = 0
+"""Seed 0: a troll falls while the other still fights, so Brakk's flask and Hild's blow land on its body. The
+members are 10th level, because 3rd-level fighters can't fell a troll before the trolls kill them.
+"""
+
+
+def play_fallen_troll(run: Run) -> None:
+    """The party fights two trolls, and once one falls, Brakk throws burning oil at its body and Hild strikes it."""
+    run.outfit()
+    run.spawn("troll", 2, 5)
+    hild, brakk = run.id("Hild"), run.id("Brakk")
+    group = run.group()
+    run.x(SetGroupMorale(group_id=group, score=12))
+    for _ in range(MAX_SCRIPTED_ROUNDS):
+        if not run.in_battle():
+            raise ScenarioFailed("the battle ended before a troll fell")
+        view = next(entry for entry in run.encounter().groups if entry.id == group)
+        bodies = [entry.id for entry in view.members if entry.status != "alive"]
+        if bodies:
+            run.round(
+                declare(brakk, "use_item", item_id="oil_flask", target_group_id=group, targets=(bodies[0],)),
+                declare(hild, "attack", target_group_id=group, targets=(bodies[0],)),
+                default="auto",
+            )
+            end_after(run, 3)
+            return
+        run.round(default="auto")
+    raise ScenarioFailed("no troll fell")
+
+
+FALLEN_TROLL = Scenario(
+    name="fire_on_a_fallen_troll",
+    seed=FALLEN_TROLL_SEED,
+    roster=tuple(member.__class__(**{**member.__dict__, "hp": 150, "level": 10}) for member in FIRE_LINE),
+    play=play_fallen_troll,
+    beats={
+        "flask_on_the_body": has(code="battle.fallen.struck", character_id="character-0003"),
+        "blow_on_the_body": has(code="battle.fallen.struck", character_id=HILD_ID),
+    },
+)
+
+LINE_MOVERS = (
+    HILD,
+    OSRIC,
+    Member("Wren", "magic_user", level=5, hp=30, spells=("invisibility",)),
+)
+
+LINE_SEED = 0
+"""Seed 0: the goblins act first in the second round and are already in reach, so they don't move after the fighters
+fall back, and the line moves back at the end of the movement step.
+"""
+
+LINE_CLOSING_SEED = 4
+"""Seed 4: the party acts first in the second round, so the line moves back to the fighters before the goblins close
+on them. Seeds 0 to 3 give the goblins the initiative.
+"""
+
+
+def play_line(run: Run) -> None:
+    """Wren turns invisible, then Hild and Osric, the only members the goblins see, fall back alone."""
+    run.outfit()
+    run.spawn("goblin", 4, 20)
+    hild, osric, wren = run.id("Hild"), run.id("Osric"), run.id("Wren")
+    run.round(declare(wren, "cast", spell_id="invisibility", spell_mode="invisibility", targets=(wren,)))
+    run.round(declare(hild, "move", move="fighting_withdrawal"), declare(osric, "move", move="fighting_withdrawal"))
+    run.fight_on()
+
+
+def line_moves(golden: dict) -> list[str | None]:
+    """For each `battle.line.moved`, the code of the event right after it."""
+    log = golden["event_log"]
+    return [
+        log[index + 1].get("code") if index + 1 < len(log) else None
+        for index, event in enumerate(log)
+        if event.get("code") == "battle.line.moved"
+    ]
+
+
+LINE = Scenario(
+    name="party_line_moves_back",
+    seed=LINE_SEED,
+    roster=LINE_MOVERS,
+    play=play_line,
+    beats={
+        "line_moved_after_the_members": lambda golden: any(
+            after != "battle.group.moved" for after in line_moves(golden)
+        ),
+    },
+)
+
+LINE_CLOSING = Scenario(
+    name="group_closes_after_the_line_moves",
+    seed=LINE_CLOSING_SEED,
+    roster=LINE_MOVERS,
+    play=play_line,
+    beats={
+        "group_closes_after_the_line_moved": lambda golden: "battle.group.moved" in line_moves(golden),
+    },
+)
+
+SUN_SEED = 0
+"""Seed 0: the vampire passes its save against the sunlight in the battle's first round and fails it in the first
+round the referee passes.
+"""
+
+
+def daylit() -> Adventure:
+    """The corridor, lit by daylight at every hour."""
+    return corridor("daylight")
+
+
+def play_sunlight(run: Run) -> None:
+    """A vampire stands in a daylit corridor, and the referee passes rounds while it saves against the sun."""
+    run.outfit()
+    run.spawn("vampire_7", 1, 60)
+    run.round()
+    run.x(AdvanceTime(n=10, unit=TimeUnit.ROUND))
+    end_after(run, 0)
+
+
+SUNLIGHT = Scenario(
+    name="vampire_in_daylight",
+    seed=SUN_SEED,
+    roster=TOUGH_LINE,
+    adventure=daylit,
+    play=play_sunlight,
+    beats={"disintegrated": code("battle.monster.disintegrated")},
+)
+
+PREVIEW_SEED = 0
+"""Seed 0: the preview comes before any draw of the round, so any seed gives it."""
+
+
+def play_preview(run: Run) -> None:
+    """Before the first round, preview Wren's *magic missile* at each goblin and Hild's attack at the group."""
+    run.outfit()
+    run.spawn("goblin", 3, 20)
+    hild, wren = run.id("Hild"), run.id("Wren")
+    group = run.group()
+    missile = BattleCandidate(
+        declaration=declare(wren, "cast", spell_id="magic_missile", spell_mode="missiles"),
+        target_field="targets",
+        target_ids=tuple(run.living(group)),
+    )
+    attack = BattleCandidate(
+        declaration=declare(hild, "attack", move="close"), target_field="target_group_id", target_ids=(group,)
+    )
+    run.preview([declare(member_id) for member_id in run.declarers()], [missile, attack])
+    run.round(missile.declaration_for(run.living(group)[0]), attack.declaration_for(group), default="auto")
+    run.fight_on()
+
+
+def preview_clean(golden: dict) -> bool:
+    """The preview judged each goblin and the group with no rejection, the missile's target count left out."""
+    judged = golden["previews"][0]["result"]["candidates"]
+    return len(judged) == 2 and all(not found for entry in judged for found in entry["rejections"].values())
+
+
+PREVIEW = Scenario(
+    name="round_preview_with_candidates",
+    seed=PREVIEW_SEED,
+    roster=(HILD, WREN),
+    play=play_preview,
+    beats={"previewed": preview_clean, "cast": has(code="magic.cast.cast", spell_id="magic_missile")},
+)
+
+ANTS_SEED = 0
+"""Seed 0: the ants check morale once they are in melee, against 12, not their usual 7."""
+
+
+def play_ants(run: Run) -> None:
+    run.outfit()
+    run.spawn("driver_ant", 3, 5)
+    end_after(run, 16)
+
+
+ANTS = Scenario(
+    name="driver_ants_in_melee",
+    seed=ANTS_SEED,
+    roster=TOUGH_LINE,
+    play=play_ants,
+    beats={"morale_in_melee": has(event_type="morale_checked", score=12)},
+)
+
+NPC_AREA_SEED = 7
+"""Seed 7: the expert NPC party has a caster with *fire ball*, and the ball catches all four members. Under seeds 0 to
+6 no NPC casts a spell that covers more than one member.
+"""
+
+NPC_AREA = Scenario(
+    name="npc_area_spell_on_the_party",
+    seed=NPC_AREA_SEED,
+    roster=TOUGH_LINE,
+    play=play_npc("expert", sleep=False, hold=2),
+    beats={
+        "area_cast": lambda golden: any(
+            event["caster_id"].startswith("npc-") and len(set(event["target_ids"])) >= 2
+            for event in events_of(golden["event_log"], code="magic.cast.cast")
+        )
+    },
+)
+
+
 THEMES: dict[str, tuple[Scenario, ...]] = {
     "phase20_melee": (MELEE,),
     "phase20_missiles": (MISSILES,),
@@ -1424,6 +1857,8 @@ THEMES: dict[str, tuple[Scenario, ...]] = {
     "phase20_confusion": (CONFUSION,),
     "phase20_initiative": (SURPRISE, INDIVIDUAL, SHREWS),
     "phase20_defeat": (DEFEAT,),
+    "phase20_reach": (HAND_OVER, WAKE, TOUCH, STAVES, PARTY_AREA, LINE, LINE_CLOSING, PREVIEW),
+    "phase20_fallen": (FALLEN_TROLL, SUNLIGHT, ANTS, NPC_AREA),
 }
 """Each golden file's stem and the scenarios it holds."""
 
@@ -1447,6 +1882,8 @@ def run_scenario(scenario: Scenario, seed: int | None = None) -> tuple[Run, dict
         "beats": sorted(scenario.beats),
         "party_document": run.party_document,
         "checkpoints": run.checkpoints,
+        "refusals": run.refusals,
+        "previews": run.previews,
         "command_log": [command.model_dump(mode="json") for command in session.command_log],
         "event_log": serialize_events(session.event_log),
         "transcript": [format_message(entry) for entry in session.event_log if isinstance(entry, Event)],
