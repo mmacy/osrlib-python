@@ -1,0 +1,26 @@
+# The guardroom battle with seed 39, under the default "phases" side turns.
+# The goblins and kobolds are surprised, so round 1 is the party's free round.
+declare 4 sleep
+round
+move 3 11,4
+move 1 10,3
+move 2 11,5
+cast 4 hd_budget a
+y
+stab 3 d
+attack 1 b
+end
+# Round 2: the thief shuts the north door, and the magic-user throws her dagger at the last kobold.
+round
+move 3 10,2
+close 3 n
+move 2 12,3
+attack 4 e
+attack 2 c
+end
+# Round 3: a mace doesn't kill a sleeper outright, so the fighter and the thief finish the goblins with their swords.
+round
+move 1 11,3
+move 3 13,3
+attack 1 a
+attack 3 c
