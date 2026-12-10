@@ -8,18 +8,22 @@ each kind of option, the view's fields, and the players' copy of a monster's pat
 
 import json
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from osrlib.core import tactical as kernel
-from osrlib.core.combat import burning_oil_pool_definition
-from osrlib.core.effects import ActiveCondition, Condition
-from osrlib.core.events import Visibility
+from osrlib.core.combat import TargetingMode, burning_oil_pool_definition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
+from osrlib.core.events import SavingThrowRolledEvent, SpellCastEvent, TargetsSelectedEvent, Visibility
+from osrlib.core.items import MagicItemCategory, magic_item_template
+from osrlib.core.spells import MemorizedSpell
 from osrlib.crawl._tactical_actions import _moved
 from osrlib.crawl._tactical_battle import _present, _seen_monsters, _seen_squares, _sides, _visible_enemies
 from osrlib.crawl.commands import (
     DeclareTacticalRound,
     EndTacticalTurn,
+    GrantItem,
     MoveCombatant,
     SessionMode,
     TacticalAction,
@@ -28,6 +32,8 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import Direction, DoorSpec, cell_ref
 from osrlib.crawl.tactical import (
+    TacticalAimRule,
+    preview_tactical_area,
     preview_tactical_command,
     preview_tactical_declaration,
     preview_tactical_path,
@@ -37,6 +43,7 @@ from osrlib.persistence import load_game, save_game
 from test_crawl_properties import FUZZ_RULESETS, tactical_battle_session, tactical_command
 from test_tactical_attacks import armed_session, face, open_round, stand, until_acting
 from test_tactical_battle import (
+    ALL_RULESETS,
     CLERIC,
     COMBATANTS,
     FIGHTER,
@@ -49,8 +56,10 @@ from test_tactical_battle import (
     where,
 )
 from test_tactical_doors import declare, door_session, stage
+from test_tactical_magic import WALLED, enchant, give, magic_session
 
 MEMBERS = (FIGHTER, THIEF, CLERIC, MAGIC_USER)
+MAGIC_ROOM = kernel.Battlefield(width=12, height=4, exits=("0,1:west", "0,2:west"))
 
 
 def frozen(session) -> str:
@@ -543,3 +552,339 @@ class TestTheView:
         session = armed_session(COMBATANTS)
         view = tactical_view(session)
         assert view.doors == () and view.effects == ()
+
+
+# ---------------------------------------------------------------------- magic
+
+
+def selected_ids(events) -> set[str] | None:
+    """The creatures an executed action selected: its targets as the session chose them, before any dice decide.
+
+    A `TargetsSelectedEvent` lists them where the kernel chose, and the referee's copy after a cast with an unseen
+    target lists them all. A `SpellCastEvent` lists them otherwise. A device's area selects every creature on it, and
+    each one rolls a saving throw, so those rolls list them. `None` when the events name no selection.
+    """
+    for event in events:
+        if isinstance(event, TargetsSelectedEvent):
+            return set(event.target_ids)
+    for event in events:
+        if isinstance(event, SpellCastEvent):
+            return set(event.target_ids)
+    saves = {event.target_id for event in events if isinstance(event, SavingThrowRolledEvent)}
+    return saves or None
+
+
+def targeting_of(session, member, option):
+    """The targeting mode of an option's spell usage, or `None` for an action with no spell."""
+    from osrlib.core.items import _scroll_spells
+
+    spell_id = option.spell_id
+    if spell_id is None and option.item_id is not None:
+        instance = member.inventory.magic_item(option.item_id)
+        if instance is None or magic_item_template(instance).category is not MagicItemCategory.SCROLL:
+            return None
+        inscribed = _scroll_spells(instance)
+        spell_id = inscribed[0] if inscribed else None
+    if spell_id is None or option.spell_mode is None:
+        return None
+    mode = session.effective_spells.get(spell_id).mode(option.spell_mode, reversed=option.reversed)
+    return mode.targeting.mode if mode.targeting is not None else None
+
+
+def meets_rule(session, member_id: str, rule, square) -> bool:
+    """Whether `square` meets an aim rule as its documentation states it."""
+    grid = session.battle.grid
+    here = grid.positions[member_id].square
+    if rule.kind == "direction":
+        return square != here
+    seen = _seen_squares(session, grid)
+    if not grid.battlefield.in_bounds(square) or square in grid.battlefield.blocked:
+        return False
+    if seen is not None and square not in seen:
+        return False
+    if square != here and not kernel.has_line_of_sight(grid.battlefield, here, square):
+        return False
+    return rule.range_feet is None or square == here or kernel.distance_feet(here, square) <= rule.range_feet
+
+
+def check_area(session, member_id: str, option, action, *, compare: bool = True) -> None:
+    """The area preview gives the action's own rejections, and an accepted action's seen selection."""
+    member = session.member(member_id)
+    area = preview_tactical_area(session, action)
+    copy = load_game(save_game(session))
+    seen = _seen_monsters(session, session.battle.grid) | {other.id for other in session.party.members}
+    result = copy.execute(TakeTacticalAction(action=action))
+    assert tuple(result.rejections) == area.rejections, (action, area)
+    if result.rejections or not compare:
+        return
+    selected = selected_ids(result.events)
+    if selected is None:
+        return
+    shown = selected & seen
+    mode = targeting_of(session, member, option)
+    if mode in (TargetingMode.UP_TO_N, TargetingMode.HD_BUDGET):
+        # A count or a budget is spent on the candidates in order, and the dice decide how far it goes.
+        assert shown <= set(area.affected), (action, area, selected)
+    else:
+        assert shown == set(area.affected), (action, area, selected)
+
+
+def check_magic(session, member_id: str, data) -> None:
+    """Every magic option a member is offered is accepted, and the area preview agrees with each aim."""
+    preview = preview_tactical_turn(session, member_id)
+    grid = session.battle.grid
+    for option in preview.magic:
+        fields = {
+            "character_id": member_id,
+            "action": option.action,
+            "spell_id": option.spell_id,
+            "spell_mode": option.spell_mode,
+            "reversed": option.reversed,
+            "item_id": option.item_id,
+        }
+        base = TacticalAction(**fields)
+        if option.ready:
+            assert accepted(session, TakeTacticalAction(action=base)), option
+            check_area(session, member_id, option, base)
+        for target in option.targets[:3]:
+            action = base.model_copy(update={"targets": (target,)})
+            assert accepted(session, TakeTacticalAction(action=action)), (option, target)
+            check_area(session, member_id, option, action)
+        if option.aim is not None and option.rejection is None:
+            here = grid.positions[member_id].square
+            squares = [
+                square for square in _squares(grid.battlefield) if meets_rule(session, member_id, option.aim, square)
+            ]
+            for square in data.draw(st.lists(st.sampled_from(squares), max_size=2, unique=True)) if squares else ():
+                toward = None
+                if option.aim.kind == "line":
+                    toward = data.draw(st.sampled_from([other for other in squares if other != square] or [here]))
+                    if toward == square:
+                        continue
+                action = base.model_copy(update={"aim": square, "toward": toward})
+                area = preview_tactical_area(session, action)
+                # An aim that meets the rule is never refused for its aim or its range.
+                assert not [
+                    rejection
+                    for rejection in area.rejections
+                    if rejection.code.startswith("tactical.aim.") or rejection.code == "magic.cast.out_of_range"
+                ], (option, square, area)
+                check_area(session, member_id, option, action)
+            # A point out of sight or off the seen field is refused as the rule says.
+            off = [
+                square
+                for square in _squares(grid.battlefield)
+                if not meets_rule(session, member_id, option.aim, square)
+            ]
+            if off and option.aim.kind != "direction":
+                square = data.draw(st.sampled_from(off))
+                toward = here if option.aim.kind == "line" and here != square else None
+                action = base.model_copy(update={"aim": square, "toward": toward})
+                area = preview_tactical_area(session, action)
+                assert area.rejections, (option, square)
+                check_area(session, member_id, option, action, compare=False)
+        if not option.ready and not option.targets and option.aim is None:
+            assert option.rejection is not None
+            assert not accepted(session, TakeTacticalAction(action=base))
+
+
+def magic_battle(data):
+    """A tactical battle with full spell memories, magic items, and the combatants on drawn squares."""
+    ruleset = data.draw(st.sampled_from(ALL_RULESETS))
+    template = data.draw(st.sampled_from(["goblin", "skeleton"]))
+    count = data.draw(st.integers(1, 3))
+    field = data.draw(st.sampled_from([MAGIC_ROOM, WALLED]))
+    session = magic_session(ruleset, template=template, count=count, field=field, seed=data.draw(st.integers(0, 99)))
+    open_squares = [square for square in _squares(field) if square not in field.blocked]
+    combatants = [*MEMBERS, *monster_ids(session)]
+    squares = data.draw(
+        st.lists(st.sampled_from(open_squares), min_size=len(combatants), max_size=len(combatants), unique=True)
+    )
+    put(session, **dict(zip(combatants, squares, strict=True)))
+    if data.draw(st.booleans()):
+        give(session, MAGIC_USER, "wand_of_fire_balls", charges_remaining=5, instance_id="magic-item-9101")
+    if data.draw(st.booleans()):
+        give(session, THIEF, "wand_of_cold", charges_remaining=5, instance_id="magic-item-9102")
+    if data.draw(st.booleans()):
+        spells = data.draw(st.sampled_from([("fire_ball",), ("sleep",), ("lightning_bolt", "web")]))
+        give(
+            session,
+            MAGIC_USER,
+            "spell_scroll_1",
+            instance_id="magic-item-9103",
+            state={"spell_list": "magic_user", "spells": spells},
+        )
+    if data.draw(st.booleans()):
+        give(session, THIEF, "potion_of_healing", instance_id="magic-item-9104")
+    if data.draw(st.booleans()):
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id="oil_flask", quantity=2)).accepted
+    if data.draw(st.booleans()):
+        enchant(session, FIGHTER, EffectDefinition(kind="sleep", condition=Condition.ASLEEP))
+    if data.draw(st.booleans()):
+        monster = session.combatant(monster_ids(session)[0])
+        monster.conditions = (
+            *monster.conditions,
+            ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
+        )
+    return session
+
+
+def declare_magic(session, data) -> None:
+    """Declare a round from the declaration preview's spells and scrolls, and check it's accepted."""
+    declarations = []
+    for option in preview_tactical_declaration(session).members:
+        choices = [
+            *({"spell_id": spell.spell_id, "reversed": spell.reversed} for spell in option.spells),
+            *({"item_id": item_id} for item_id in option.scrolls),
+        ]
+        choice = data.draw(st.sampled_from([None, *choices]))
+        if choice is not None:
+            declarations.append(TacticalDeclaration(character_id=option.character_id, **choice))
+    result = session.execute(DeclareTacticalRound(declarations=tuple(declarations)))
+    assert result.accepted, result.rejections
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(data=st.data())
+def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
+    session = magic_battle(data)
+    for _ in range(data.draw(st.integers(1, 4))):
+        if session.mode is not SessionMode.TACTICAL:
+            break
+        before = frozen(session)
+        if session.battle.grid.round is None:
+            preview_tactical_declaration(session)
+            assert frozen(session) == before
+            declare_magic(session, data)
+            continue
+        acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        for member_id in acting:
+            check_magic(session, member_id, data)
+        assert frozen(session) == before
+        if acting and data.draw(st.booleans()):
+            member_id = data.draw(st.sampled_from(acting))
+            taken = [
+                option for option in preview_tactical_turn(session, member_id).magic if option.ready or option.targets
+            ]
+            if taken:
+                option = data.draw(st.sampled_from(taken))
+                action = TacticalAction(
+                    character_id=member_id,
+                    action=option.action,
+                    spell_id=option.spell_id,
+                    spell_mode=option.spell_mode,
+                    reversed=option.reversed,
+                    item_id=option.item_id,
+                    targets=() if option.ready else (option.targets[0],),
+                )
+                assert session.execute(TakeTacticalAction(action=action)).accepted
+                continue
+        session.execute(EndTacticalTurn())
+
+
+class TestTheMagicPreviews:
+    def test_the_declaration_preview_lists_memorized_spells_their_reverses_and_scrolls(self):
+        session = magic_session()
+        give(session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("sleep",)})
+        options = {option.character_id: option for option in preview_tactical_declaration(session).members}
+        cleric = {(spell.spell_id, spell.reversed) for spell in options[CLERIC].spells}
+        # A cleric chooses the form when casting, so a reversible spell is offered both ways.
+        assert {("cure_light_wounds", False), ("cure_light_wounds", True), ("silence_15_radius", False)} <= cleric
+        assert ("fire_ball", False) in {(spell.spell_id, spell.reversed) for spell in options[MAGIC_USER].spells}
+        assert options[MAGIC_USER].scrolls == ("magic-item-9001",)
+        assert options[FIGHTER].spells == () and options[FIGHTER].scrolls == ()
+
+    def test_a_declared_caster_is_offered_only_the_cast(self):
+        session = magic_session()
+        stand(session, monster_ids(session)[0], (3, 3))
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        preview = preview_tactical_turn(session, MAGIC_USER)
+        assert preview.declared.spell_id == "fire_ball" and not preview.disrupted
+        assert preview.attacks == () and not preview.can_hide
+        (fire_ball,) = [option for option in preview.magic if option.action == "cast"]
+        assert fire_ball.aim == TacticalAimRule(kind="point", range_feet=240) and fire_ball.rejection is None
+        assert preview.move_rejection.code == "tactical.move.casting"
+
+    def test_a_disrupted_caster_is_told_so(self):
+        session = magic_session()
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="sleep"))
+        until_acting(session, MAGIC_USER)
+        grid = session.battle.grid
+        grid.round = grid.round.model_copy(update={"disrupted": [MAGIC_USER]})
+        preview = preview_tactical_turn(session, MAGIC_USER)
+        assert preview.disrupted
+        assert {option.rejection.code for option in preview.magic if option.action == "cast"} == {
+            "tactical.cast.disrupted"
+        }
+
+    def test_aim_rules_follow_the_shape(self):
+        session = magic_session()
+        give(session, MAGIC_USER, "wand_of_cold", charges_remaining=5, instance_id="magic-item-9002")
+        unknown = give(session, MAGIC_USER, "wand_of_fire_balls", charges_remaining=5, instance_id="magic-item-9003")
+        unknown.identified = False
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="lightning_bolt"))
+        until_acting(session, MAGIC_USER)
+        rules = {
+            (option.action, option.item_id): option.aim for option in preview_tactical_turn(session, MAGIC_USER).magic
+        }
+        assert rules[("cast", None)] == TacticalAimRule(kind="line", range_feet=180)
+        assert rules[("use_item", "magic-item-9002")] == TacticalAimRule(kind="direction")
+        # The players don't know what an unidentified wand does, so its area isn't described.
+        assert rules[("use_item", "magic-item-9003")] is None
+
+    def test_an_area_over_only_unseen_creatures_looks_empty(self):
+        session = magic_session(count=1)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (8, 2))
+        creature = session.combatant(goblin)
+        creature.conditions = (
+            *creature.conditions,
+            ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
+        )
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        action = TacticalAction(
+            character_id=MAGIC_USER, action="cast", spell_id="fire_ball", spell_mode="damage", aim=(8, 2)
+        )
+        area = preview_tactical_area(session, action)
+        assert area.rejections == () and area.squares and area.affected == ()
+        # The cast does catch the goblin.
+        copy = load_game(save_game(session))
+        assert goblin in selected_ids(copy.execute(TakeTacticalAction(action=action)).events)
+
+    @pytest.mark.parametrize("friendly_fire", [True, False])
+    def test_friendly_fire_decides_whether_a_member_is_caught(self, friendly_fire):
+        from osrlib.core.ruleset import Ruleset
+
+        session = magic_session(Ruleset(combat_mode="tactical", aoe_friendly_fire=friendly_fire), count=1)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (5, 0))
+        stand(session, FIGHTER, (4, 0))
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        action = TacticalAction(
+            character_id=MAGIC_USER, action="cast", spell_id="fire_ball", spell_mode="damage", aim=(5, 0)
+        )
+        affected = set(preview_tactical_area(session, action).affected)
+        assert goblin in affected
+        assert (FIGHTER in affected) is friendly_fire
+
+    def test_on_a_derived_field_the_area_shows_only_seen_squares(self):
+        session = door_session()
+        stage(session)
+        session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="fire_ball")]
+        memory = session.dungeon_state
+        # The party forgets the two cells west of where it stands.
+        memory.seen["crypt:1"] = [cell for cell in memory.seen["crypt:1"] if tuple(cell) not in ((1, 0), (2, 0))]
+        memory.explored["crypt:1"] = [
+            cell for cell in memory.explored["crypt:1"] if tuple(cell) not in ((1, 0), (2, 0))
+        ]
+        open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
+        until_acting(session, MAGIC_USER)
+        action = TacticalAction(
+            character_id=MAGIC_USER, action="cast", spell_id="fire_ball", spell_mode="damage", aim=(7, 0)
+        )
+        area = preview_tactical_area(session, action)
+        assert area.squares
+        assert set(area.squares) <= _seen_squares(session, session.battle.grid)

@@ -31,10 +31,12 @@ The previews read a session in a tactical battle, for a front end that offers th
 accepts:
 
 - [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] says what each member may
-  declare before a round opens.
+  declare before a round opens, the spells and scrolls included.
 - [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] says what a member may do now: move, leave by
-  an exit, attack, hide, or open or close a door.
+  an exit, attack, hide, open or close a door, cast, use or give an item, turn undead, or wake a sleeper.
 - [`preview_tactical_path`][osrlib.crawl.tactical.preview_tactical_path] gives the path of a move it offers.
+- [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] gives the squares an area would cover and the
+  creatures it would take, for an aim the player points at.
 - [`preview_tactical_command`][osrlib.crawl.tactical.preview_tactical_command] gives the rejections any command would
   get.
 
@@ -98,19 +100,24 @@ __all__ = [
     "PlacedCombatant",
     "Placement",
     "SuppliedField",
+    "TacticalAimRule",
+    "TacticalAreaPreview",
     "TacticalAttackOption",
     "TacticalBattle",
     "TacticalDeclarationOption",
     "TacticalDeclarationPreview",
     "TacticalDoorOption",
     "TacticalExitOption",
+    "TacticalMagicOption",
     "TacticalMoveOption",
     "TacticalRound",
+    "TacticalSpellChoice",
     "TacticalTurnPreview",
     "choose_anchors",
     "derive_field",
     "door_edges",
     "place_combatants",
+    "preview_tactical_area",
     "preview_tactical_command",
     "preview_tactical_declaration",
     "preview_tactical_path",
@@ -1957,6 +1964,168 @@ class TacticalTurnPreview(_Model):
     """Whether the member can hide in shadows now."""
     doors: tuple[TacticalDoorOption, ...] = ()
     """The doors the member can open or close from their square, north, east, south, then west."""
+    declared: TacticalDeclaration | None = None
+    """The member's declaration of a spell or a scroll read for this round, when they made one: the cast or the read
+    still to take, if their turn isn't over. `None` for a member who declared neither. It's set even when `rejection`
+    is."""
+    disrupted: bool = False
+    """Whether a hit or a failed saving throw disrupted the member's declared spell this round, so it's gone and they
+    can't cast it. It's set even when `rejection` is."""
+    magic: tuple[TacticalMagicOption, ...] = ()
+    """The magic actions open to the member: the declared cast, each magic item, scroll, and thrown flask they
+    carry, the turning, each item they can hand over, and the wake. Each is listed with whether the member can take
+    it now. Casts come first, then items in the order the member carries them, then turning, giving, and waking."""
+
+
+class TacticalAimRule(_Model):
+    """What the `aim` of an area must be.
+
+    You get one from [`TacticalMagicOption.aim`][osrlib.crawl.tactical.TacticalMagicOption.aim]. A front end can check a
+    square against the rule itself, with [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] and
+    [`distance_feet`][osrlib.core.tactical.distance_feet] from the member's square, and then ask
+    [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] for the squares the area covers and the
+    creatures it takes. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import TacticalAimRule
+
+        fire_ball = TacticalAimRule(kind="point", range_feet=240)
+        print(fire_ball.kind, fire_ball.range_feet)
+        # point 240
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: Literal["point", "line", "direction"]
+    """How the area is placed:
+
+    - `point`: it goes off at `aim`, a square the party has seen, on the field and not blocked, in the member's line
+      of sight, and no farther than `range_feet` from the member.
+    - `line`: it goes off at `aim`, a square as for `point`, and runs toward
+      [`TacticalAction.toward`][osrlib.crawl.commands.TacticalAction.toward], any square other than `aim`.
+    - `direction`: it starts at the member and points toward `aim`, any square other than the member's own, on the
+      field or off it."""
+    range_feet: int | None = None
+    """For `point` and `line`, the farthest the aim can be from the member, in feet, or `None` when the action has no
+    range to check. `None` for `direction`."""
+
+
+class TacticalMagicOption(_Model):
+    """A magic action a member has the means for.
+
+    You get these from [`TacticalTurnPreview.magic`][osrlib.crawl.tactical.TacticalTurnPreview.magic]. Send it as a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action`, `spell_id`, `spell_mode`, `reversed`,
+    and `item_id`, and then:
+
+    - nothing more when `ready` is set;
+    - one creature from `targets`, in `targets`;
+    - an `aim` that meets the rule in `aim`, and a `toward` for a line.
+
+    When none of those is open, `rejection` says why. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalAction
+        from osrlib.crawl.tactical import TacticalMagicOption
+
+        option = TacticalMagicOption(action="cast", spell_id="sleep", spell_mode="hd_budget", targets=("monster-0001",))
+        fields = option.model_dump(include={"action", "spell_id", "spell_mode", "reversed", "item_id"})
+        action = TacticalAction(character_id="character-0004", targets=option.targets[:1], **fields)
+        print(action.action, action.spell_id, action.targets)
+        # cast sleep ('monster-0001',)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Literal["cast", "use_item", "turn_undead", "give_item", "wake"]
+    """The action's kind."""
+    spell_id: str | None = None
+    """The declared spell, for a cast or a scroll read. `None` for the other actions."""
+    spell_mode: str | None = None
+    """The spell's usage, one option for each usage of the form declared. `None` for an action with no spell."""
+    reversed: bool = False
+    """Whether the spell is its reversed form."""
+    item_id: str | None = None
+    """The item the action uses or hands over: a magic item's instance id, or a thrown flask's or a mundane item's
+    template id. `None` for a cast, a turning, and a wake."""
+    ready: bool = False
+    """Whether the session accepts the action now with no targets and no aim, as a turning or a spell on the caster
+    alone."""
+    targets: tuple[str, ...] = ()
+    """The creatures the action can name, each one alone: the members on the field and the living monsters the party
+    sees, in that order, that the action's checks accept, with range, line of sight, and reach measured on the
+    grid."""
+    aim: TacticalAimRule | None = None
+    """For an action that places an area, the rule its aim must meet. `None` for any other, and for a device the
+    party hasn't identified, whose area the players don't know."""
+    rejection: Rejection | None = None
+    """Why the member can't take the action now, when it isn't `ready`, names no target in `targets`, and takes no
+    aim: the rejection the action gets with no targets and no aim. `None` otherwise."""
+
+
+TacticalTurnPreview.model_rebuild()
+
+
+class TacticalSpellChoice(_Model):
+    """A spell a member may declare.
+
+    You get these from
+    [`TacticalDeclarationOption.spells`][osrlib.crawl.tactical.TacticalDeclarationOption.spells]. Send it as
+    [`TacticalDeclaration.spell_id`][osrlib.crawl.commands.TacticalDeclaration.spell_id] and
+    [`TacticalDeclaration.reversed`][osrlib.crawl.commands.TacticalDeclaration.reversed]. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import TacticalDeclaration
+        from osrlib.crawl.tactical import TacticalSpellChoice
+
+        choice = TacticalSpellChoice(spell_id="cure_light_wounds", reversed=True)
+        declaration = TacticalDeclaration(character_id="character-0003", **choice.model_dump())
+        print(declaration.spell_id, declaration.reversed)
+        # cure_light_wounds True
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    spell_id: str
+    """The spell's id."""
+    reversed: bool = False
+    """Whether it's the spell's reversed form."""
+
+
+class TacticalAreaPreview(_Model):
+    """Where an area would fall and whom it would take.
+
+    You get one from [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area]. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import TacticalAreaPreview
+
+        area = TacticalAreaPreview(squares=((6, 0), (7, 0)), affected=("monster-0001",))
+        print(area.rejections, area.affected)
+        # () ('monster-0001',)
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    rejections: tuple[Rejection, ...] = ()
+    """The rejections the action would get, in the order `execute` gives them. Empty when the session accepts it,
+    and then the other fields describe it."""
+    squares: tuple[Square, ...] = ()
+    """The squares the area covers that the party has seen, ordered by `y`, then `x`. Empty for an action that
+    places no area, and when `rejections` isn't empty."""
+    affected: tuple[str, ...] = ()
+    """The ids of the creatures the party sees that the action would take, in the order it takes them: those on the
+    area's squares that the action's scope takes under the ruleset's `aoe_friendly_fire`, or the creatures it names.
+    For a usage that takes a count, such as *confusion*'s, or spends a Hit Dice budget, such as *sleep*'s, these are
+    the candidates in the order the count or the budget is spent on them, and the dice decide how many it takes. A
+    creature the party doesn't see is never listed, so an area that would take only unseen creatures looks empty."""
 
 
 class TacticalDeclarationOption(_Model):
@@ -1981,6 +2150,13 @@ class TacticalDeclarationOption(_Model):
     slow_weapons: tuple[str, ...] = ()
     """The weapons in `weapons` that are slow, so declaring one puts the member's turn after everyone who isn't
     slow, and lets them attack with it."""
+    spells: tuple[TacticalSpellChoice, ...] = ()
+    """The spells the member may declare to cast from memory, each in the forms they can cast it, in the order they
+    memorized them. A cleric's spell with a reverse is listed in both forms."""
+    scrolls: tuple[str, ...] = ()
+    """The instance ids of the spell scrolls the member may declare to read, in
+    [`TacticalDeclaration.item_id`][osrlib.crawl.commands.TacticalDeclaration.item_id], in the order they carry
+    them."""
 
 
 class TacticalDeclarationPreview(_Model):
@@ -2158,6 +2334,91 @@ def preview_tactical_path(
     from osrlib.crawl._tactical_preview import _preview_path
 
     return _preview_path(session, character_id, (square[0], square[1]), exit)
+
+
+def preview_tactical_area(session, action) -> TacticalAreaPreview:
+    """Preview where a member's area would fall and whom it would take, for an aim the player points at.
+
+    Call it as the player moves the cursor over the field for an action whose
+    [`TacticalMagicOption.aim`][osrlib.crawl.tactical.TacticalMagicOption.aim] is set, to draw the area and mark the
+    creatures it would take before the player sends it. The answer comes from the checks and the placement the action
+    itself uses, so its `rejections` are the ones `execute` would give the action now, and with none, its `affected`
+    are the creatures the party sees that the action's targeting would take, with the ruleset's `aoe_friendly_fire`
+    applied. An action that names creatures instead of placing an area gets no squares, and its `affected` are the
+    named creatures the party sees.
+
+    The preview is the players'. Its squares are only those the party has seen, and its creatures only those it
+    sees, so an area over unseen ground, or one that would take only creatures the party can't see, shows nothing
+    there. The call reads the session and changes nothing. It takes no random number.
+
+    Args:
+        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
+        action (osrlib.crawl.commands.TacticalAction): The member's action, with its `aim`, and its `toward` for a
+            line.
+
+    Returns:
+        A [`TacticalAreaPreview`][osrlib.crawl.tactical.TacticalAreaPreview].
+
+    Raises:
+        ValueError: If no tactical battle is running.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.spells import MemorizedSpell
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EngageBattle,
+            EnterDungeon,
+            SetBattlefield,
+            SpawnMonsters,
+            TacticalAction,
+            TacticalDeclaration,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.tactical import preview_tactical_area
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        mage = create_character(
+            name="Ysolde",
+            class_id="magic_user",
+            alignment=Alignment.LAWFUL,
+            ruleset=rules,
+            stream=stream,
+            starting_spell_ids=["sleep"],
+        ).character
+        # The example gives her a fire ball to cast, whatever her level.
+        mage.memorized_spells = [MemorizedSpell(spell_id="fire_ball")]
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[mage]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        hall = Battlefield(width=16, height=3)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(0, 1), monster_anchor=(10, 1)))
+        session.execute(EngageBattle())
+        casting = TacticalDeclaration(character_id=mage.id, spell_id="fire_ball")
+        session.execute(DeclareTacticalRound(declarations=(casting,)))
+
+        spell = {"spell_id": "fire_ball", "spell_mode": "damage"}
+        blast = TacticalAction(character_id=mage.id, action="cast", aim=(10, 1), **spell)
+        area = preview_tactical_area(session, blast)
+        print(area.rejections, len(area.squares), area.affected)
+        # () 23 ('monster-0001',)
+        ```
+    """
+    from osrlib.crawl._tactical_preview import _preview_area
+
+    return _preview_area(session, action)
 
 
 def preview_tactical_declaration(session) -> TacticalDeclarationPreview:

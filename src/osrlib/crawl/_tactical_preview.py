@@ -15,8 +15,8 @@ member sees, and offers only the doors the field shows.
 from typing import Literal
 
 from osrlib.core import tactical as _kernel
-from osrlib.core.combat import AttackContext, _range_band_modifier
-from osrlib.core.items import MagicItemInstance
+from osrlib.core.combat import AttackContext, TargetingMode, _range_band_modifier
+from osrlib.core.items import MagicItemCategory, MagicItemInstance, WeaponQuality, magic_item_template
 from osrlib.core.tactical import Battlefield, MoveProblem, Square
 from osrlib.core.validation import Rejection
 from osrlib.crawl._tactical_battle import (
@@ -41,13 +41,17 @@ from osrlib.crawl.commands import (
 )
 from osrlib.crawl.dungeon import Direction
 from osrlib.crawl.tactical import (
+    TacticalAimRule,
+    TacticalAreaPreview,
     TacticalAttackOption,
     TacticalBattle,
     TacticalDeclarationOption,
     TacticalDeclarationPreview,
     TacticalDoorOption,
     TacticalExitOption,
+    TacticalMagicOption,
     TacticalMoveOption,
+    TacticalSpellChoice,
     TacticalTurnPreview,
 )
 
@@ -243,7 +247,7 @@ def _weapon_ids(session, member) -> list[str]:
 
 def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOption, ...]:
     """Every attack the member can make now: each seen monster with each weapon, and the back-stab where it's open."""
-    from osrlib.crawl._tactical_actions import _attack_rejections, _engaged_route
+    from osrlib.crawl._tactical_actions import _engaged_route
     from osrlib.crawl._tactical_battle import _group_of
     from osrlib.crawl.battle import _find_wielded
 
@@ -260,8 +264,8 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
     for target_id in targets:
         for weapon_id in (None, *_weapon_ids(session, member)):
             action = TacticalAction(character_id=member.id, action="attack", targets=(target_id,), weapon_id=weapon_id)
-            rejections, plan = _attack_rejections(session, grid, member, action)
-            if rejections:
+            rejections, plan, _, _ = _judge(session, grid, member, action)
+            if rejections or plan is None:
                 continue
             chosen = plan.declaration.weapon_id
             kind = "missile" if plan.missile else "melee"
@@ -276,7 +280,7 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
             back_stab = None
             if not plan.missile:
                 stab = action.model_copy(update={"back_stab": True, "weapon_id": chosen})
-                if not _attack_rejections(session, grid, member, stab)[0]:
+                if not _judge(session, grid, member, stab)[0]:
                     if grid.round is not None and grid.round.monsters_held:
                         back_stab = "surprise"
                     elif _engaged_route(session, grid, member.id, target_id):
@@ -293,8 +297,6 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
 
 def _doors(session, grid: TacticalBattle, member) -> tuple[TacticalDoorOption, ...]:
     """The doors the member can open or close from their square, by the side of the square each is on."""
-    from osrlib.crawl._tactical_doors import _door_rejections
-
     if grid.field is None:
         return ()
     options = []
@@ -303,33 +305,277 @@ def _doors(session, grid: TacticalBattle, member) -> tuple[TacticalDoorOption, .
             continue
         for kind in ("open_door", "close_door"):
             action = TacticalAction(character_id=member.id, action=kind, door_side=side)
-            if not _door_rejections(session, grid, member, action)[0]:
+            if not _judge(session, grid, member, action)[0]:
                 options.append(TacticalDoorOption(door_side=side.value, action=kind))
     return tuple(options)
+
+
+# ---------------------------------------------------------------------- magic
+
+
+def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
+    """`TakeTacticalAction`'s own judgement of an action, after the actor and turn checks: refusals and plans."""
+    from osrlib.crawl._tactical_actions import _judge as judge
+
+    return judge(session, grid, member, action)
+
+
+def _spell_form(session, spell_id: str | None, reversed: bool):
+    """The spell and the usages of its form, or `None` when the catalog has no such spell."""
+    if spell_id is None:
+        return None, ()
+    try:
+        spell = session.effective_spells.get(spell_id)
+    except ValueError:
+        return None, ()
+    form = spell.reversed_form if reversed and spell.reversed_form is not None else spell
+    return spell, tuple(mode.key for mode in form.modes)
+
+
+def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
+    """The magic actions the member has the means for, as `TacticalAction` fields, in the order the preview lists them.
+
+    They're the declared cast in each usage of its form, the declared scroll's read in each usage, each other magic
+    item, each flask the member can throw, the turning for a class that turns, each item the member carries to hand
+    over, and the wake.
+    """
+    from osrlib.core.items import _scroll_spells
+    from osrlib.core.spells import validate_turn_undead
+    from osrlib.crawl._tactical_magic import _casts_from_memory, _declared
+
+    declared = _declared(grid, member.id)
+    found: list[dict] = []
+    if declared is not None and _casts_from_memory(declared):
+        _, keys = _spell_form(session, declared.spell_id, declared.reversed)
+        found.extend(
+            {"action": "cast", "spell_id": declared.spell_id, "spell_mode": key, "reversed": declared.reversed}
+            for key in keys
+        )
+    for item in member.inventory.items:
+        if isinstance(item, MagicItemInstance):
+            if magic_item_template(item).category is MagicItemCategory.SCROLL:
+                if declared is None or declared.item_id != item.instance_id:
+                    continue
+                inscribed = _scroll_spells(item)
+                spell_id = declared.spell_id or (inscribed[0] if inscribed else None)
+                _, keys = _spell_form(session, spell_id, declared.reversed)
+                found.extend(
+                    {
+                        "action": "use_item",
+                        "item_id": item.instance_id,
+                        "spell_id": declared.spell_id,
+                        "spell_mode": key,
+                        "reversed": declared.reversed,
+                    }
+                    for key in keys or (None,)
+                )
+                continue
+            found.append({"action": "use_item", "item_id": item.instance_id})
+            continue
+        facet = getattr(item.template, "combat", None)
+        if facet is not None and WeaponQuality.SPLASH in facet.qualities:
+            found.append({"action": "use_item", "item_id": item.template.id})
+    if not validate_turn_undead(member, member.definition):
+        found.append({"action": "turn_undead"})
+    given: set[str] = set()
+    for item in member.inventory.items:
+        item_id = item.instance_id if isinstance(item, MagicItemInstance) else item.template.id
+        if item_id not in given:
+            given.add(item_id)
+            found.append({"action": "give_item", "item_id": item_id})
+    found.append({"action": "wake"})
+    return found
+
+
+def _nameable(session, grid: TacticalBattle) -> list[str]:
+    """The creatures an action may name: the members on the field in marching order, then the seen monsters."""
+    present = _present(session, grid)
+    seen = _seen_monsters(session, grid)
+    members = [member.id for member in session.party.members if member.id in present]
+    monsters = [
+        monster_id
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+        if monster_id in present and monster_id in seen
+    ]
+    return [*members, *monsters]
+
+
+def _aim_rule(session, member, fields: dict) -> TacticalAimRule | None:
+    """The rule an action's aim must meet, read from the spell usage's or the device's area, or `None` for no aim.
+
+    The shapes and the placement are `_tactical_magic`'s: a usage that `includes_caster` is centred on the caster and
+    takes no aim, a cone points from the user, and a line runs from its aim toward a second square. The range is the
+    one the action's checks hold the aim's distance to: the spell's at the caster's level, or at a scroll's lowest
+    casting level, and a device's own.
+    """
+    from osrlib.core._params import _flag_param
+    from osrlib.core.spells import _max_range_feet, minimum_caster_level
+    from osrlib.crawl._tactical_magic import _CONE, _LINE
+
+    def rule(shape: str, reach: int | None) -> TacticalAimRule:
+        if shape == _CONE:
+            return TacticalAimRule(kind="direction")
+        return TacticalAimRule(kind="line" if shape == _LINE else "point", range_feet=reach)
+
+    item_id = fields.get("item_id")
+    instance = member.inventory.magic_item(item_id) if item_id is not None else None
+    if fields["action"] == "cast" or (
+        instance is not None and magic_item_template(instance).category is MagicItemCategory.SCROLL
+    ):
+        spell_id = fields.get("spell_id")
+        if spell_id is None and instance is not None:
+            from osrlib.core.items import _scroll_spells
+
+            inscribed = _scroll_spells(instance)
+            spell_id = inscribed[0] if inscribed else None
+        spell, _ = _spell_form(session, spell_id, fields.get("reversed", False))
+        if spell is None or fields.get("spell_mode") is None:
+            return None
+        try:
+            mode = spell.mode(fields["spell_mode"], reversed=fields.get("reversed", False))
+        except ValueError:
+            return None
+        targeting = mode.targeting
+        params = mode.effect.params if mode.effect is not None else {}
+        if (
+            targeting is None
+            or targeting.shape is None
+            or targeting.mode not in (TargetingMode.AREA, TargetingMode.UP_TO_N, TargetingMode.HD_BUDGET)
+            or _flag_param(params, "includes_caster")
+        ):
+            return None
+        try:
+            level = minimum_caster_level(spell) if fields["action"] == "use_item" else member.level
+        except ValueError:
+            return None
+        return rule(str(targeting.shape), _max_range_feet(spell, level, reversed=fields.get("reversed", False)))
+    if instance is None or not instance.identified or fields["action"] != "use_item":
+        return None
+    template = magic_item_template(instance)
+    effect = template.effect
+    if (
+        template.category not in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND)
+        or effect is None
+        or effect.kind not in ("damage_area", "condition_area")
+        or effect.shape is None
+    ):
+        return None
+    return rule(str(effect.shape), effect.range_feet)
+
+
+def _magic(session, grid: TacticalBattle, member) -> tuple[TacticalMagicOption, ...]:
+    """Each magic action the member has the means for, judged by `TakeTacticalAction`'s own checks."""
+    options = []
+    names = _nameable(session, grid)
+    for fields in _magic_candidates(session, grid, member):
+        base = TacticalAction(character_id=member.id, **fields)
+        bare = _judge(session, grid, member, base)[0]
+        ready = not bare
+        aim = None if ready else _aim_rule(session, member, fields)
+        targets: tuple[str, ...] = ()
+        if not ready and aim is None:
+            targets = tuple(
+                name
+                for name in names
+                if not _judge(session, grid, member, base.model_copy(update={"targets": (name,)}))[0]
+            )
+        aimed = aim is not None and bare[0].code == "tactical.aim.missing"
+        if fields["action"] in ("give_item", "wake") and not (ready or targets):
+            continue
+        options.append(
+            TacticalMagicOption(
+                **fields,
+                ready=ready,
+                targets=targets,
+                aim=aim,
+                rejection=None if ready or targets or aimed else bare[0],
+            )
+        )
+    return tuple(options)
+
+
+def _area_of(session, grid: TacticalBattle, member, magic) -> tuple[tuple[Square, ...], list]:
+    """The squares an accepted magic action's area covers and the creatures it takes, as its resolution finds them."""
+    from osrlib.core.items import _scroll_spells
+    from osrlib.crawl._magic_items import _first_scroll_mode
+    from osrlib.crawl._tactical_magic import _device_area, _spell_area
+
+    declaration = magic.declaration
+    geometry = magic.geometry
+    if magic.kind in ("throw", "strike"):
+        return (), [magic.target]
+    instance = member.inventory.magic_item(declaration.item_id) if declaration.item_id is not None else None
+    template = magic_item_template(instance) if instance is not None else None
+    scroll = template is not None and template.category is MagicItemCategory.SCROLL
+    if declaration.action == "cast" or scroll:
+        spell_id = declaration.spell_id
+        if spell_id is None and instance is not None:
+            inscribed = _scroll_spells(instance)
+            spell_id = inscribed[0] if inscribed else None
+        spell, _ = _spell_form(session, spell_id, declaration.reversed)
+        if spell is None:
+            return (), []
+        key = declaration.spell_mode or _first_scroll_mode(spell, reversed=declaration.reversed)
+        mode = spell.mode(key, reversed=declaration.reversed)
+        resolved = declaration.model_copy(update={"spell_id": spell.id, "spell_mode": key})
+        creatures, _, _ = geometry.cast_targets(session, resolved, spell, mode)
+        targeting = mode.targeting
+        squares: tuple[Square, ...] = ()
+        if (
+            targeting is not None
+            and targeting.shape is not None
+            and targeting.mode
+            in (
+                TargetingMode.AREA,
+                TargetingMode.UP_TO_N,
+                TargetingMode.HD_BUDGET,
+            )
+        ):
+            squares = _spell_area(session, grid, member.id, mode, geometry.aim, geometry.toward)[0]
+        return squares, list(creatures)
+    if (
+        template is not None
+        and instance is not None
+        and instance.identified
+        and template.effect is not None
+        and template.effect.kind in ("damage_area", "condition_area")
+        and template.effect.shape is not None
+    ):
+        creatures, _ = geometry.device_area(session, declaration, member, template)
+        squares = _device_area(session, grid, member.id, template, geometry.aim, geometry.toward)[0]
+        return squares, list(creatures)
+    return (), [session.combatant(target) for target in declaration.targets if session.combatant(target) is not None]
 
 
 # ---------------------------------------------------------------------- the previews
 
 
 def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
-    from osrlib.crawl._tactical_actions import _hide_rejections
+    from osrlib.crawl._tactical_magic import _declared
 
     grid = _grid(session)
     if grid is None:
         raise ValueError("preview_tactical_turn needs a tactical battle")
+    declared = _declared(grid, character_id)
+    disrupted = grid.round is not None and character_id in grid.round.disrupted
     refused = _acting_rejection(session, grid, character_id)
     if refused is not None:
-        return TacticalTurnPreview(character_id=character_id, rejection=refused)
+        return TacticalTurnPreview(character_id=character_id, rejection=refused, declared=declared, disrupted=disrupted)
     member = _members_by_id(session)[character_id]
     move_rejection, moves, exits = _moves(session, grid, character_id)
+    hide = TacticalAction(character_id=character_id, action="hide")
     return TacticalTurnPreview(
         character_id=character_id,
         move_rejection=move_rejection,
         moves=moves,
         exits=exits,
         attacks=_attacks(session, grid, member),
-        can_hide=not _hide_rejections(session, grid, member),
+        can_hide=not _judge(session, grid, member, hide)[0],
         doors=_doors(session, grid, member),
+        declared=declared,
+        disrupted=disrupted,
+        magic=_magic(session, grid, member),
     )
 
 
@@ -386,10 +632,55 @@ def _preview_declaration(session) -> TacticalDeclarationPreview:
             if accepted(TacticalDeclaration(character_id=member.id, weapon_id=weapon_id))
         )
         slow = tuple(weapon_id for weapon_id in weapons if _slow(_find_wielded(session, member, weapon_id)))
+        spells: list[TacticalSpellChoice] = []
+        for spell_id in dict.fromkeys(copy.spell_id for copy in getattr(member, "memorized_spells", ())):
+            for reversed_form in (False, True):
+                if accepted(TacticalDeclaration(character_id=member.id, spell_id=spell_id, reversed=reversed_form)):
+                    spells.append(TacticalSpellChoice(spell_id=spell_id, reversed=reversed_form))
+        scrolls = tuple(
+            item.instance_id
+            for item in member.inventory.items
+            if isinstance(item, MagicItemInstance)
+            and magic_item_template(item).category is MagicItemCategory.SCROLL
+            and accepted(TacticalDeclaration(character_id=member.id, item_id=item.instance_id))
+        )
         options.append(
-            TacticalDeclarationOption(character_id=member.id, moves=moves, weapons=weapons, slow_weapons=slow)
+            TacticalDeclarationOption(
+                character_id=member.id,
+                moves=moves,
+                weapons=weapons,
+                slow_weapons=slow,
+                spells=tuple(spells),
+                scrolls=scrolls,
+            )
         )
     return TacticalDeclarationPreview(members=tuple(options))
+
+
+def _preview_area(session, action: TacticalAction) -> TacticalAreaPreview:
+    grid = _grid(session)
+    if grid is None:
+        raise ValueError("preview_tactical_area needs a tactical battle")
+    refused = _acting_rejection(session, grid, action.character_id)
+    if refused is not None:
+        return TacticalAreaPreview(rejections=(refused,))
+    member = _members_by_id(session)[action.character_id]
+    rejections, _, _, magic = _judge(session, grid, member, action)
+    if rejections:
+        return TacticalAreaPreview(rejections=tuple(rejections))
+    if magic is None:
+        return TacticalAreaPreview()
+    squares, creatures = _area_of(session, grid, member, magic)
+    shown = _seen_squares(session, grid)
+    seen = _seen_monsters(session, grid) | {member.id for member in session.party.members}
+    covered = sorted(
+        {square for square in squares if shown is None or square in shown}, key=lambda square: (square[1], square[0])
+    )
+    affected: list[str] = []
+    for creature in creatures:
+        if creature.id in seen and creature.id not in affected:
+            affected.append(creature.id)
+    return TacticalAreaPreview(squares=tuple(covered), affected=tuple(affected))
 
 
 def _preview_command(session, command) -> tuple[Rejection, ...]:

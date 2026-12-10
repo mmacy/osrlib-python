@@ -298,6 +298,32 @@ def _area_place(
     return _kernel.area_squares(grid.battlefield, shape, dimensions, aim), distance, None
 
 
+def _spell_area(session, grid: TacticalBattle, user_id: str, mode, aim: Square | None, toward: Square | None):
+    """The squares a spell usage with a shape covers, the distance its range is checked against, and any refusal.
+
+    A usage whose effect `includes_caster` is centred on its caster. Any other is placed at its aim (see
+    `_area_place`).
+    """
+    targeting = mode.targeting
+    params = mode.effect.params if mode.effect is not None else {}
+    return _area_place(
+        session,
+        grid,
+        user_id,
+        str(targeting.shape),
+        dict(targeting.dimensions),
+        aim,
+        toward,
+        centred=_flag_param(params, "includes_caster"),
+    )
+
+
+def _device_area(session, grid: TacticalBattle, user_id: str, template, aim: Square | None, toward: Square | None):
+    """The squares a rod's, staff's, or wand's area covers, the user's distance to its aim, and any refusal."""
+    effect = template.effect
+    return _area_place(session, grid, user_id, str(effect.shape), dict(effect.dimensions), aim, toward, centred=False)
+
+
 def _standing_on(session, grid: TacticalBattle, squares, *, element: str | None = None) -> list:
     """The creatures on `squares`: the living members in marching order, then the living monsters group by group.
 
@@ -375,15 +401,8 @@ def _area_targets(session, geometry: _GridGeometry, declaration: BattleDeclarati
     grid = geometry._grid
     targeting = mode.targeting
     params = mode.effect.params if mode.effect is not None else {}
-    squares, distance, refused = _area_place(
-        session,
-        grid,
-        declaration.character_id,
-        str(targeting.shape),
-        dict(targeting.dimensions),
-        geometry.aim,
-        geometry.toward,
-        centred=_flag_param(params, "includes_caster"),
+    squares, distance, refused = _spell_area(
+        session, grid, declaration.character_id, mode, geometry.aim, geometry.toward
     )
     if refused is not None:
         return [], None, [refused]
@@ -487,10 +506,7 @@ def _grid_device_area(session, geometry: _GridGeometry, member, template):
     """
     grid = geometry._grid
     effect = template.effect
-    shape = str(effect.shape)
-    squares, distance, refused = _area_place(
-        session, grid, member.id, shape, dict(effect.dimensions), geometry.aim, geometry.toward, centred=False
-    )
+    squares, distance, refused = _device_area(session, grid, member.id, template, geometry.aim, geometry.toward)
     if refused is not None:
         return [], [refused]
     reach = effect.range_feet

@@ -335,6 +335,34 @@ def _resolve_attack(session, grid: TacticalBattle, member, plan: _Plan) -> list[
     return events
 
 
+def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
+    """Judge a member's action after the actor and turn checks, and return the refusals and the plan of its kind.
+
+    A member who declared a spell or a scroll read can take only that action or none. Each kind then has its own
+    checks. The result is the refusals, then the attack's, the door action's, and the magic action's plan, each
+    `None` for another kind. The call reads state and takes no draw, so the previews call it too.
+    """
+    from osrlib.crawl import _tactical_magic
+
+    refused = _tactical_magic._casting_rejection(grid, member.id, action)
+    if refused is not None:
+        return [refused], None, None, None
+    plan = None
+    door = None
+    magic = None
+    if action.action == "attack":
+        rejections, plan = _attack_rejections(session, grid, member, action)
+    elif action.action in _tactical_doors._ACTIONS:
+        rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
+    elif action.action == "hide":
+        rejections = _hide_rejections(session, grid, member)
+    elif action.action == "hold":
+        rejections = _hold_rejections(session, member)
+    else:
+        rejections, magic = _tactical_magic._magic_plan(session, grid, member, action)
+    return rejections, plan, door, magic
+
+
 def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
     from osrlib.crawl import _tactical_magic
     from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
@@ -348,23 +376,8 @@ def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Reje
     if refused is not None:
         return [refused], []
     member = _members_by_id(session)[member_id]
-    refused = _tactical_magic._casting_rejection(grid, member_id, action)
-    if refused is not None:
-        return [refused], []
-    plan = None
-    door = None
-    magic = None
+    rejections, plan, door, magic = _judge(session, grid, member, action)
     hidden: tuple[int, frozenset[str]] | None = None
-    if action.action == "attack":
-        rejections, plan = _attack_rejections(session, grid, member, action)
-    elif action.action in _tactical_doors._ACTIONS:
-        rejections, door = _tactical_doors._door_rejections(session, grid, member, action)
-    elif action.action == "hide":
-        rejections = _hide_rejections(session, grid, member)
-    elif action.action == "hold":
-        rejections = _hold_rejections(session, member)
-    else:
-        rejections, magic = _tactical_magic._magic_plan(session, grid, member, action)
     if rejections:
         return rejections, []
     round_ = _round(grid)
