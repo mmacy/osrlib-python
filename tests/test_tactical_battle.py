@@ -1542,3 +1542,76 @@ class TestTwoFleeingMonsters:
                 squares = list(_present(session, session.battle.grid).values())
                 assert len(squares) == len(set(squares)), _present(session, session.battle.grid)
             assert session_state(load_game(saved(session))) == session_state(session)
+
+
+# ---------------------------------------------------------------------- leaving by an exit (#741)
+
+
+class TestLeavingByAnExit:
+    def test_the_move_s_cost_counts_the_step_across_the_exit(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, fighter=(2, 1), thief=(4, 3))
+        declare(session)
+        budget = movement_left(session, FIGHTER)
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 1), (1, 1), (0, 1)), exit="0,1:west"))
+        assert result.accepted, result.rejections
+        moved = next(event for event in result.events if isinstance(event, CombatantMovedEvent))
+        # Two straight steps on the field and the straight step across the exit.
+        assert moved.cost == 6
+        assert moved.movement_left == budget - 6
+        assert FIGHTER in [left.id for left in session.battle.grid.left]
+
+    def test_a_member_leaving_from_a_fellow_member_s_square_walks_the_whole_path(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        put(session, fighter=(2, 1), thief=(0, 1), cleric=(4, 3))
+        declare(session)
+        budget = movement_left(session, FIGHTER)
+        result = session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 1), (1, 1), (0, 1)), exit="0,1:west"))
+        assert result.accepted, result.rejections
+        moved = next(event for event in result.events if isinstance(event, CombatantMovedEvent))
+        assert moved.path == ((2, 1), (1, 1), (0, 1))
+        assert moved.cost == 6 and moved.movement_left == budget - 6
+        assert FIGHTER in [left.id for left in session.battle.grid.left]
+        assert where(session, THIEF) == (0, 1)
+
+
+# ---------------------------------------------------------------------- declarations of a member who can't act (#740)
+
+
+class TestDeclarationsOfAMemberWhoCannotAct:
+    @pytest.mark.parametrize("condition", [Condition.ASLEEP, Condition.PARALYSED, Condition.PETRIFIED])
+    @pytest.mark.parametrize(
+        ("kind", "code"),
+        [
+            ("spell", "magic.cast.caster_incapacitated"),
+            ("scroll", "magic.cast.caster_incapacitated"),
+            ("weapon", "combat.attack.attacker_incapacitated"),
+        ],
+    )
+    def test_a_declaration_of_what_they_would_do_is_refused(self, condition, kind, code):
+        from test_tactical_magic import give, magic_session
+
+        # The magic-user has a full memory and wields a dagger.
+        session = magic_session()
+        mage = session.member(MAGIC_USER)
+        scroll = give(session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("sleep",)})
+        afflict(mage, condition)
+        fields = {
+            "spell": {"spell_id": "sleep"},
+            "scroll": {"item_id": scroll.instance_id},
+            "weapon": {"weapon_id": "dagger"},
+        }
+        declaration = TacticalDeclaration(character_id=MAGIC_USER, **fields[kind])
+        result = session.execute(DeclareTacticalRound(declarations=(declaration,)))
+        assert rejection_codes(result) == [code]
+        assert result.rejections[0].params["condition"] == condition.value
+        assert result.rejections[0].params["character"] == MAGIC_USER
+
+    def test_a_round_that_leaves_them_out_is_accepted(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        afflict(session.member(MAGIC_USER), Condition.ASLEEP)
+        result = session.execute(DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER),)))
+        assert result.accepted, result.rejections

@@ -504,10 +504,14 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
 
 
 def _nameable(session, grid: TacticalBattle) -> list[str]:
-    """The creatures an action may name: the members on the field in marching order, then the seen monsters."""
+    """The creatures an action may name: the members with a square, then the seen monsters.
+
+    The members come in marching order, and a dead member's body is among them, because it's the target of *raise
+    dead*. The action's checks decide which of them each action accepts.
+    """
     present = _present(session, grid)
     seen = _seen_monsters(session, grid)
-    members = [member.id for member in session.party.members if member.id in present]
+    members = [member.id for member in session.party.members if member.id in grid.positions]
     monsters = [
         monster_id
         for group in session.encounter.groups

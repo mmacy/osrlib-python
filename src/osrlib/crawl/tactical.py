@@ -2107,7 +2107,7 @@ class TacticalMagicOption(_Model):
     targets: tuple[str, ...] = ()
     """The creatures the action can name, each one alone: the members on the field and the living monsters the party
     sees, in that order, that the action's checks accept, with range, line of sight, and reach measured on the
-    grid."""
+    grid. A dead member's body is listed only for *raise dead*."""
     aim: TacticalAimRule | None = None
     """For an action that places an area, the rule its aim must meet. `None` for any other, and for an item the party
     hasn't identified, whose area the players don't know. An unidentified item's option also names no `targets`."""

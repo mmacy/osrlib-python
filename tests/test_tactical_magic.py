@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from osrlib.core.character import party_to_document
-from osrlib.core.effects import Condition, EffectDefinition
+from osrlib.core.effects import ActiveCondition, Condition, EffectDefinition
 from osrlib.core.events import (
     AttackRolledEvent,
     ConditionGainedEvent,
@@ -1857,3 +1857,76 @@ class TestUnseenInTheEvents:
         )
         shown = [player_copy(event) for event in result.events]
         assert not [event for event in shown if event is not None and hidden in event.model_dump_json()]
+
+
+# ---------------------------------------------------------------------- a member who isn't on the field (#739)
+
+
+def kill(session, member_id: str) -> None:
+    member = session.member(member_id)
+    member.conditions = (*member.conditions, ActiveCondition(condition=Condition.DEAD, effect_id="effect-9300"))
+
+
+def take_off(session, member_id: str) -> None:
+    grid = session.battle.grid
+    grid.positions = {key: value for key, value in grid.positions.items() if key != member_id}
+
+
+class TestTargetsOffTheField:
+    @pytest.mark.parametrize(("spell_id", "mode"), [("light_mu", "illuminate"), ("sleep", "single_4_plus")])
+    def test_a_spell_can_t_name_a_dead_member(self, spell_id, mode):
+        session = magic_session()
+        kill(session, FIGHTER)
+        open_round(session, casting(MAGIC_USER, spell_id))
+        until_acting(session, MAGIC_USER)
+        refuse(
+            session,
+            MAGIC_USER,
+            "cast",
+            "tactical.target.unknown",
+            spell_id=spell_id,
+            spell_mode=mode,
+            targets=(FIGHTER,),
+        )
+
+    def test_a_cure_can_t_name_a_dead_member(self):
+        session = magic_session()
+        kill(session, FIGHTER)
+        open_round(session, casting(CLERIC, "cure_light_wounds"))
+        until_acting(session, CLERIC)
+        refuse(
+            session,
+            CLERIC,
+            "cast",
+            "tactical.target.unknown",
+            spell_id="cure_light_wounds",
+            spell_mode="heal",
+            targets=(FIGHTER,),
+        )
+
+    def test_raise_dead_names_a_body_on_the_field(self):
+        # The page of *raise dead* brings back a dead character, so its body stays a target.
+        session = magic_session()
+        session.member(CLERIC).memorized_spells = [MemorizedSpell(spell_id="raise_dead")]
+        kill(session, FIGHTER)
+        open_round(session, casting(CLERIC, "raise_dead"))
+        until_acting(session, CLERIC)
+        assert cast(session, "raise_dead", "restore_life", member_id=CLERIC, targets=(FIGHTER,)).accepted
+
+    @pytest.mark.parametrize(
+        ("member_id", "action", "fields"),
+        [
+            (MAGIC_USER, "cast", {"spell_id": "light_mu", "spell_mode": "illuminate"}),
+            (MAGIC_USER, "give_item", {"item_id": "dagger"}),
+            (MAGIC_USER, "wake", {}),
+            (THIEF, "use_item", {"item_id": "magic-item-9001"}),
+        ],
+    )
+    def test_no_action_can_name_a_member_with_no_square(self, member_id, action, fields):
+        session = magic_session()
+        give(session, THIEF, "potion_of_healing")
+        enchant(session, FIGHTER, EffectDefinition(kind="sleep", condition=Condition.ASLEEP))
+        take_off(session, FIGHTER)
+        open_round(session, *([casting(MAGIC_USER, "light_mu")] if action == "cast" else []))
+        until_acting(session, member_id)
+        refuse(session, member_id, action, "tactical.target.unknown", targets=(FIGHTER,), **fields)

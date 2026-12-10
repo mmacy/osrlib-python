@@ -1535,3 +1535,15 @@ class TestAcquisitionOrigin:
         bought = session.execute(PurchaseEquipment(character_id="character-0001", item_ids=("torch",))).events[0]
         assert (item.code, coins.code, bought.code) == ("exploration.item.acquired",) * 3
         assert (item.origin, coins.origin, bought.origin) == ("grant", "grant", "purchase")
+
+
+class TestAnArgumentThatIsNotACommand:
+    """`execute` and `preview` raise the documented `ValueError` for anything that isn't a command (#744)."""
+
+    @pytest.mark.parametrize("argument", [None, "enter_dungeon", {"command_type": "enter_dungeon"}, 7])
+    def test_execute_and_preview_raise_value_error(self, argument):
+        session = GameSession.new(build_party(), build_adventure(), seed=1)
+        with pytest.raises(ValueError, match="no handler"):
+            session.execute(argument)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="no handler"):
+            session.preview(argument)  # type: ignore[arg-type]
