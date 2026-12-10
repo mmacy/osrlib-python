@@ -8,8 +8,10 @@ squares a *fire ball* fills, and to check a move or an attack before your game a
 
 The map is a [`Battlefield`][osrlib.core.tactical.Battlefield]: a rectangle of squares, some squares blocked outright,
 and thin walls along some edges between squares. A square is a [`Square`][osrlib.core.tactical.Square], an `(x, y)`
-pair with `x` growing east and `y` growing south from `(0, 0)` in the northwest corner, as a dungeon level's cells
-are. Two squares by two make one of a dungeon level's 10-foot cells.
+pair with `x` growing east and `y` growing south, as a dungeon level's cells are. A map's squares are numbered from its
+[`origin`][osrlib.core.tactical.Battlefield.origin], its northwest square, which is `(0, 0)` unless you set it. Two
+squares by two make one of a dungeon level's 10-foot cells, and a map built from a level is numbered on the level, two
+squares to a cell.
 
 The functions, in the order a battle round uses them:
 
@@ -129,9 +131,10 @@ cells a side.
 Square = tuple[int, int]
 """A square on a [`Battlefield`][osrlib.core.tactical.Battlefield]: `(x, y)`.
 
-`x` increases to the east and `y` increases to the south, from `(0, 0)` in the battlefield's northwest corner, as on a
-dungeon level. Write a square as a plain tuple, like `(3, 0)`. A function also accepts a two-item list, as JSON gives
-it, and returns tuples. A square whose `x` is from 0 to `width - 1` and whose `y` is from 0 to `height - 1` is in
+`x` increases to the east and `y` increases to the south, as on a dungeon level. Write a square as a plain tuple, like
+`(3, 0)`. A function also accepts a two-item list, as JSON gives it, and returns tuples. A battlefield's northwest
+square is its [`origin`][osrlib.core.tactical.Battlefield.origin], `(0, 0)` unless you set it, and a square whose `x`
+is from `origin[0]` to `origin[0] + width - 1` and whose `y` is from `origin[1]` to `origin[1] + height - 1` is in
 bounds. Call [`Battlefield.in_bounds`][osrlib.core.tactical.Battlefield.in_bounds] to check one.
 """
 
@@ -322,9 +325,14 @@ class Battlefield(_Model):
     [`with_wall`][osrlib.core.tactical.Battlefield.with_wall], or with `model_copy(update=...)`, which validates the
     copy as building the model does.
 
+    The squares are numbered from `origin`, the map's northwest square, which is `(0, 0)` unless you set it. A map
+    built from a dungeon level sets it so that its squares are numbered on the level, two to a 10-foot cell, and every
+    function here works in those numbers as it does from `(0, 0)`.
+
     Building one raises `pydantic.ValidationError` when:
 
     - `width` or `height` is below 1 or above [`MAX_BATTLEFIELD_SIDE`][osrlib.core.tactical.MAX_BATTLEFIELD_SIDE].
+    - `origin` isn't a pair of whole numbers of 0 or more.
     - A blocked square is off the map, or listed twice.
     - A wall or an exit isn't an edge key in the spelling [`edge_key`][osrlib.core.tactical.edge_key] gives, isn't
       an edge of the map, or is listed twice.
@@ -356,6 +364,11 @@ class Battlefield(_Model):
     height: Annotated[int, Field(strict=True, ge=1, le=MAX_BATTLEFIELD_SIDE)]
     """How many squares the map has from north to south, from 1 to `MAX_BATTLEFIELD_SIDE`."""
 
+    origin: Square = (0, 0)
+    """The map's northwest square, where its numbering starts. The map's squares run from `origin` to
+    `(origin[0] + width - 1, origin[1] + height - 1)`. Neither coordinate is negative, so every square has an
+    [`edge_key`][osrlib.core.tactical.edge_key]."""
+
     blocked: tuple[Square, ...] = ()
     """The squares nobody can stand in, move through, or see through, like a pillar or solid rock.
 
@@ -381,6 +394,17 @@ class Battlefield(_Model):
     """
 
     _cache: _GridCache = PrivateAttr(default_factory=lambda: _GridCache())
+
+    @field_validator("origin", mode="before")
+    @classmethod
+    def _origin_is_whole_numbers(cls, value: Any) -> Any:
+        if not (
+            isinstance(value, list | tuple)
+            and len(value) == 2
+            and all(type(part) is int and part >= 0 for part in value)
+        ):
+            raise ValueError(f"the origin has to be a pair of whole numbers of 0 or more, got {value!r}")
+        return tuple(value)
 
     @field_validator("blocked", mode="before")
     @classmethod
@@ -409,7 +433,7 @@ class Battlefield(_Model):
         blocked: set[Square] = set()
         for square in self.blocked:
             if not self.in_bounds(square):
-                raise ValueError(f"the blocked square {square} is off the {self.width} by {self.height} map")
+                raise ValueError(f"the blocked square {square} is off the {_size(self)}")
             if square in blocked:
                 raise ValueError(f"the blocked square {square} is listed twice")
             blocked.add(square)
@@ -439,18 +463,19 @@ class Battlefield(_Model):
         except ValueError as error:
             raise ValueError(f"the {kind} {error}") from None
         x, y, side = edge
+        west, north = self.origin
+        east, south = west + self.width, north + self.height
         on_map = (
-            (0 <= x <= self.width and 0 <= y < self.height)
-            if side == "west"
-            else (0 <= x < self.width and 0 <= y <= self.height)
+            (west <= x <= east and north <= y < south) if side == "west" else (west <= x < east and north <= y <= south)
         )
         if not on_map:
-            raise ValueError(f"the {kind} {key!r} isn't an edge of the {self.width} by {self.height} map")
+            raise ValueError(f"the {kind} {key!r} isn't an edge of the {_size(self)}")
         return edge
 
     def _on_boundary(self, edge: _Edge) -> bool:
         x, y, side = edge
-        return x in (0, self.width) if side == "west" else y in (0, self.height)
+        west, north = self.origin
+        return x in (west, west + self.width) if side == "west" else y in (north, north + self.height)
 
     def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Battlefield:
         """Return a copy of the map, with the fields in `update` changed and validated as building the map does.
@@ -478,7 +503,8 @@ class Battlefield(_Model):
             square: The square, as a tuple or a two-item list.
 
         Returns:
-            True when `x` is from 0 to `width - 1` and `y` is from 0 to `height - 1`.
+            True when `x` is from `origin[0]` to `origin[0] + width - 1` and `y` is from `origin[1]` to
+                `origin[1] + height - 1`.
 
         Raises:
             ValueError: If `square` isn't a pair of whole numbers.
@@ -490,10 +516,16 @@ class Battlefield(_Model):
             room = Battlefield(width=4, height=3)
             print(room.in_bounds((3, 2)), room.in_bounds((4, 2)))
             # True False
+
+            # The same room, numbered from square (10, 6).
+            hall = Battlefield(width=4, height=3, origin=(10, 6))
+            print(hall.in_bounds((13, 8)), hall.in_bounds((3, 2)))
+            # True False
             ```
         """
         x, y = _square(square, "square")
-        return 0 <= x < self.width and 0 <= y < self.height
+        west, north = self.origin
+        return west <= x < west + self.width and north <= y < north + self.height
 
     def with_wall(self, key: str) -> Battlefield:
         """Return a copy of the map with a wall on one more edge, such as a door that closes.
@@ -600,16 +632,18 @@ def _edge_order(key: str) -> tuple[int, int, int, str]:
 class _Grid:
     """A battlefield's blocked squares and walls as sets."""
 
-    __slots__ = ("blocked", "height", "walls", "width")
+    __slots__ = ("blocked", "east", "north", "size", "south", "walls", "west")
 
     def __init__(self, battlefield: Battlefield) -> None:
-        self.width = battlefield.width
-        self.height = battlefield.height
+        self.west, self.north = battlefield.origin
+        self.east = self.west + battlefield.width
+        self.south = self.north + battlefield.height
+        self.size = _size(battlefield)
         self.blocked = frozenset(battlefield.blocked)
         self.walls = frozenset(_parse_edge(key) for key in battlefield.walls)
 
     def inside(self, square: Square) -> bool:
-        return 0 <= square[0] < self.width and 0 <= square[1] < self.height
+        return self.west <= square[0] < self.east and self.north <= square[1] < self.south
 
     def open(self, square: Square) -> bool:
         """Return whether a combatant can stand on the square: it's on the map and not blocked."""
@@ -967,7 +1001,7 @@ def shortest_path(
     origin = _open_square(grid, start, "start")
     target = _square(goal, "goal")
     if not grid.inside(target):
-        raise ValueError(f"goal {target} is off the {grid.width} by {grid.height} map")
+        raise ValueError(f"goal {target} is off the {grid.size}")
     limit = None if budget is None else _budget(budget)
     enemies, allies, halts = _three_occupancies(grid, blocking, pass_through, stopping)
     if target == origin:
@@ -1169,7 +1203,9 @@ def visible_squares(battlefield: Battlefield, origin: Square) -> tuple[Square, .
     here = _on_map(grid, origin, "origin")
     if here in grid.blocked:
         return ()
-    return tuple((x, y) for y in range(grid.height) for x in range(grid.width) if _sees(grid, here, (x, y)))
+    return tuple(
+        (x, y) for y in range(grid.north, grid.south) for x in range(grid.west, grid.east) if _sees(grid, here, (x, y))
+    )
 
 
 def facing_toward(a: Square, b: Square) -> Facing:
@@ -1408,8 +1444,8 @@ def area_squares(
     reach, test = _area_test(kind, dimensions, grid, centre, aim)
     covered = [
         (x, y)
-        for y in range(max(0, centre[1] - reach), min(grid.height, centre[1] + reach + 1))
-        for x in range(max(0, centre[0] - reach), min(grid.width, centre[0] + reach + 1))
+        for y in range(max(grid.north, centre[1] - reach), min(grid.south, centre[1] + reach + 1))
+        for x in range(max(grid.west, centre[0] - reach), min(grid.east, centre[0] + reach + 1))
         if ((x, y) == centre or test(x - centre[0], y - centre[1])) and _sees(grid, centre, (x, y))
     ]
     return tuple(covered)
@@ -1628,10 +1664,16 @@ def _square(value: object, name: str) -> Square:
     raise ValueError(f"{name} has to be a square, a pair of whole numbers, got {value!r}")
 
 
+def _size(battlefield: Battlefield) -> str:
+    """Describe a map's size for an error message, and its origin when that isn't `(0, 0)`."""
+    size = f"{battlefield.width} by {battlefield.height} map"
+    return size if battlefield.origin == (0, 0) else f"{size} at {battlefield.origin}"
+
+
 def _on_map(grid: _Grid, value: object, name: str) -> Square:
     square = _square(value, name)
     if not grid.inside(square):
-        raise ValueError(f"{name} {square} is off the {grid.width} by {grid.height} map")
+        raise ValueError(f"{name} {square} is off the {grid.size}")
     return square
 
 

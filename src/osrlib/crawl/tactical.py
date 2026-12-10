@@ -19,9 +19,11 @@ The functions, in the order a battle that opens uses them:
 4. [`place_combatants`][osrlib.crawl.tactical.place_combatants] puts each member and each monster on its own square,
    facing the other side. It works on any battlefield, so it also places combatants on a map your game supplies.
 
-Each 10-foot cell of the level becomes 2 squares by 2 on the battlefield, so cell `(x, y)` covers the squares from
-`(2 * (x - ox), 2 * (y - oy))` to one square east and south of it, where `(ox, oy)` is the field's
-[`origin`][osrlib.crawl.tactical.DerivedField.origin]. Doors are named the way the session names them, by
+The squares of a derived field are numbered on the level, two to a 10-foot cell: cell `(x, y)` covers the squares
+from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, and square `(x, y)` lies in cell `(x // 2, y // 2)`. The
+battlefield's [`origin`][osrlib.core.tactical.Battlefield.origin] is the northwest square of the field's northwest
+cell, so a front end draws the battle over its dungeon map without an offset, and a square's numbers say nothing about
+how far the field runs beyond what the party has seen. Doors are named the way the session names them, by
 [`edge_key`][osrlib.crawl.dungeon.edge_key] within a level and by [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in a
 record a save keeps.
 
@@ -221,7 +223,9 @@ class DerivedField(_Model):
     """A battlefield built from a dungeon level, with what ties its squares back to the level's cells.
 
     [`derive_field`][osrlib.crawl.tactical.derive_field] returns one. Each cell of the level becomes 2 squares by 2,
-    and the battlefield's northwest square is the northwest square of the cell at `origin`. A cell inside the field's
+    numbered on the level: cell `(x, y)` covers the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so the
+    battlefield's [`origin`][osrlib.core.tactical.Battlefield.origin] is twice the field's northwest cell. A cell
+    inside the field's
     rectangle that the flood didn't reach is 4 blocked squares, and every other cell in it has all 4 squares open. Call
     [`cell_of`][osrlib.crawl.tactical.DerivedField.cell_of] and
     [`squares_of`][osrlib.crawl.tactical.DerivedField.squares_of] to go between squares and cells.
@@ -230,8 +234,7 @@ class DerivedField(_Model):
     records agree with its battlefield, so a field edited by hand can't put a door or an exit where there is none.
 
     Attributes:
-        battlefield: The map the battle is fought on.
-        origin: The level cell under the battlefield's northwest square.
+        battlefield: The map the battle is fought on, numbered on the level.
         dungeon_id: The dungeon the level belongs to.
         level_number: The level's number.
         exits: The ways off the field across open floor or an open door.
@@ -242,7 +245,8 @@ class DerivedField(_Model):
     Raises:
         pydantic.ValidationError: If any of these fails:
 
-            - The battlefield's width and height are even, and `origin` has no negative coordinate.
+            - The battlefield's width, height, and both coordinates of its origin are even, so its squares are whole
+              cells numbered on the level.
             - Each cell's 4 squares are all blocked or all open.
             - Each record's `cell` is an open cell of the field, and its `square_edges` are the two square edges on
               that cell's `direction` side, in edge order.
@@ -259,15 +263,15 @@ class DerivedField(_Model):
         from osrlib.core.tactical import Battlefield
         from osrlib.crawl.tactical import DerivedField
 
-        hall = Battlefield(width=4, height=2)
-        room = DerivedField(battlefield=hall, origin=(5, 3), dungeon_id="crypt", level_number=1)
-        print(room.cell_of((3, 1)))
-        # (6, 3)
+        # Cells (5, 3) and (6, 3) of a level, as 4 squares by 2 from square (10, 6).
+        hall = Battlefield(width=4, height=2, origin=(10, 6))
+        room = DerivedField(battlefield=hall, dungeon_id="crypt", level_number=1)
+        print(room.cell_of((13, 7)), room.squares_of((6, 3)))
+        # (6, 3) ((12, 6), (13, 6), (12, 7), (13, 7))
 
         try:
             DerivedField(
-                battlefield=Battlefield(width=4, height=2, blocked=((0, 0),)),
-                origin=(5, 3),
+                battlefield=Battlefield(width=4, height=2, origin=(10, 6), blocked=((10, 6),)),
                 dungeon_id="crypt",
                 level_number=1,
             )
@@ -280,9 +284,8 @@ class DerivedField(_Model):
     model_config = ConfigDict(frozen=True)
 
     battlefield: Battlefield
-    """The map the battle is fought on. Its width and height are even, two squares to each cell."""
-    origin: Position
-    """The level cell whose northwest square is the battlefield's square `(0, 0)`. Neither coordinate is negative."""
+    """The map the battle is fought on, numbered on the level. Its width, its height, and its origin's coordinates are
+    even, two squares to each cell."""
     dungeon_id: str = Field(min_length=1)
     """The id of the dungeon the level belongs to, as the door references name it."""
     level_number: int = Field(ge=1)
@@ -304,31 +307,33 @@ class DerivedField(_Model):
     @model_validator(mode="after")
     def _records_match_the_map(self) -> Self:
         field = self.battlefield
-        if field.width % 2 or field.height % 2:
-            raise ValueError(f"a derived field is whole cells, but its battlefield is {field.width} by {field.height}")
-        if self.origin[0] < 0 or self.origin[1] < 0:
-            raise ValueError(f"the origin {self.origin} has a negative coordinate")
+        if field.width % 2 or field.height % 2 or field.origin[0] % 2 or field.origin[1] % 2:
+            raise ValueError(
+                f"a derived field is whole cells, but its battlefield is {field.width} by {field.height} from "
+                f"square {field.origin}"
+            )
         blocked = frozenset(field.blocked)
-        columns, rows = field.width // 2, field.height // 2
+        west, north = field.origin[0] // 2, field.origin[1] // 2
+        east, south = west + field.width // 2, north + field.height // 2
         open_cells: set[tuple[int, int]] = set()
-        for ry in range(rows):
-            for rx in range(columns):
-                count = sum(square in blocked for square in _cell_squares(rx, ry))
+        for cy in range(north, south):
+            for cx in range(west, east):
+                count = sum(square in blocked for square in _cell_squares(cx, cy))
                 if count not in (0, 4):
-                    raise ValueError(f"the cell at {(self.origin[0] + rx, self.origin[1] + ry)} is partly blocked")
+                    raise ValueError(f"the cell at {(cx, cy)} is partly blocked")
                 if count == 0:
-                    open_cells.add((rx, ry))
+                    open_cells.add((cx, cy))
         walls = frozenset(field.walls)
         claimed: set[str] = set()
 
         def check(record: FieldExit | FieldDoor, kind: str, inward: bool) -> tuple[int, int]:
-            rx, ry = record.cell[0] - self.origin[0], record.cell[1] - self.origin[1]
-            if (rx, ry) not in open_cells:
+            cx, cy = record.cell
+            if (cx, cy) not in open_cells:
                 raise ValueError(f"the {kind} at {record.cell} isn't on an open cell of the field")
-            if record.square_edges != _side_edges(2 * rx, 2 * ry, record.direction):
+            if record.square_edges != _side_edges(2 * cx, 2 * cy, record.direction):
                 raise ValueError(f"the {kind} at {record.cell} has square edges {record.square_edges!r}")
             dx, dy = record.direction.vector
-            if ((rx + dx, ry + dy) in open_cells) != inward:
+            if ((cx + dx, cy + dy) in open_cells) != inward:
                 beyond = "open" if inward else "blocked or off the field"
                 raise ValueError(f"the cell beyond the {kind} at {record.cell} isn't {beyond}")
             if inward and record.direction not in (Direction.NORTH, Direction.WEST):
@@ -342,7 +347,7 @@ class DerivedField(_Model):
                 if key in claimed:
                     raise ValueError(f"the square edge {key!r} belongs to two records")
                 claimed.add(key)
-            return rx + dx, ry + dy
+            return cx + dx, cy + dy
 
         for record in self.exits:
             check(record, "exit", inward=False)
@@ -350,7 +355,7 @@ class DerivedField(_Model):
             raise ValueError("the battlefield's exits aren't exactly the edges of the exit records")
         for record in self.door_exits:
             beyond = check(record, "door exit", inward=False)
-            inside = 0 <= beyond[0] < columns and 0 <= beyond[1] < rows
+            inside = west <= beyond[0] < east and north <= beyond[1] < south
             if inside and not walls.issuperset(record.square_edges):
                 raise ValueError(f"the door exit {record.edge_ref!r} isn't a wall on the battlefield")
         for record in self.closed_doors:
@@ -364,7 +369,7 @@ class DerivedField(_Model):
         return self
 
     def cell_of(self, square: Square) -> Position:
-        """Return the level cell a square of the battlefield belongs to.
+        """Return the level cell a square of the battlefield belongs to: `(x // 2, y // 2)` for square `(x, y)`.
 
         Args:
             square: A square on the battlefield, blocked or not.
@@ -382,15 +387,17 @@ class DerivedField(_Model):
 
             hall = LevelSpec(number=1, width=3, height=1, edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
             field = derive_field(hall, "crypt", (1, 0), distance_feet=10)
-            print(field.origin, field.cell_of((3, 1)))
+            print(field.battlefield.origin, field.cell_of((3, 1)))
             # (0, 0) (1, 0)
             ```
         """
         x, y = _square_on(self.battlefield, square, "square")
-        return (self.origin[0] + x // 2, self.origin[1] + y // 2)
+        return (x // 2, y // 2)
 
     def squares_of(self, cell: Position) -> tuple[Square, Square, Square, Square]:
         """Return the four squares a level cell covers on the battlefield, ordered by `y`, then by `x`.
+
+        For cell `(x, y)` they're the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`.
 
         Args:
             cell: A level cell inside the field's rectangle, whether the flood reached it or not.
@@ -413,10 +420,9 @@ class DerivedField(_Model):
             ```
         """
         x, y = _pair(cell, "cell")
-        rx, ry = 2 * (x - self.origin[0]), 2 * (y - self.origin[1])
-        if not (0 <= rx < self.battlefield.width and 0 <= ry < self.battlefield.height):
-            raise ValueError(f"the cell {(x, y)} is outside the field, which starts at {self.origin}")
-        return ((rx, ry), (rx + 1, ry), (rx, ry + 1), (rx + 1, ry + 1))
+        if not self.battlefield.in_bounds((2 * x, 2 * y)):
+            raise ValueError(f"the cell {(x, y)} is outside the field")
+        return _cell_squares(x, y)
 
 
 class PlacedCombatant(_Model):
@@ -743,7 +749,7 @@ def derive_field(
     for y in range(north, south + 1):
         for x in range(west, east + 1):
             cell = (x, y)
-            rx, ry = 2 * (x - west), 2 * (y - north)
+            rx, ry = 2 * x, 2 * y
             if cell not in taken:
                 blocked.extend(((rx, ry), (rx + 1, ry), (rx, ry + 1), (rx + 1, ry + 1)))
                 continue
@@ -795,13 +801,13 @@ def derive_field(
     battlefield = Battlefield(
         width=2 * (east - west + 1),
         height=2 * (south - north + 1),
+        origin=(2 * west, 2 * north),
         blocked=tuple(blocked),
         walls=tuple(walls),
         exits=tuple(exit_keys),
     )
     return DerivedField(
         battlefield=battlefield,
-        origin=(west, north),
         dungeon_id=dungeon_id,
         level_number=level.number,
         exits=tuple(exits),
@@ -901,8 +907,8 @@ def choose_anchors(
     blocked = frozenset(battlefield.blocked)
     candidates = [
         (x, y)
-        for y in range(battlefield.height)
-        for x in range(battlefield.width)
+        for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
+        for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
         if (x, y) not in blocked and (x, y) not in own
     ]
     # The best square in sight wins, so line of sight is tested only down the sorted list, area squares first.
@@ -1070,9 +1076,9 @@ def _side_edges(rx: int, ry: int, direction: Direction) -> tuple[str, str]:
     return (_kernel.edge_key(pair[0], side), _kernel.edge_key(pair[1], side))
 
 
-def _cell_squares(rx: int, ry: int) -> tuple[Square, Square, Square, Square]:
-    """Return the four squares of the field cell `rx` cells east and `ry` cells south of the origin."""
-    return ((2 * rx, 2 * ry), (2 * rx + 1, 2 * ry), (2 * rx, 2 * ry + 1), (2 * rx + 1, 2 * ry + 1))
+def _cell_squares(x: int, y: int) -> tuple[Square, Square, Square, Square]:
+    """Return the four squares of level cell `(x, y)`, ordered by `y`, then by `x`."""
+    return ((2 * x, 2 * y), (2 * x + 1, 2 * y), (2 * x, 2 * y + 1), (2 * x + 1, 2 * y + 1))
 
 
 def _ranks(
@@ -1139,7 +1145,10 @@ def _standable(battlefield: Battlefield, blocked: frozenset[Square], value: obje
 def _square_on(battlefield: Battlefield, value: object, name: str) -> Square:
     square = _pair(value, name)
     if not battlefield.in_bounds(square):
-        raise ValueError(f"{name} {square} is off the {battlefield.width} by {battlefield.height} battlefield")
+        raise ValueError(
+            f"{name} {square} is off the {battlefield.width} by {battlefield.height} battlefield from square "
+            f"{battlefield.origin}"
+        )
     return square
 
 
