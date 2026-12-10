@@ -10456,10 +10456,20 @@ def _resolve_breath(session, monster, group) -> list[Event]:
         targets = [session.member(member_id) for member_id in _area_rows(group, placement, shape, params)]
         if not targets:
             return []
+    return _breathe_on(session, monster, targets)
+
+
+def _breathe_on(session, monster, targets: list) -> list[Event]:
+    """Resolve a monster's breath weapon on `targets`, the creatures its caller found the breath reaches.
+
+    The caller picks the targets, ends a hiding target's attempt, and calls this only with at least one target.
+    Each target saves against the breath through `resolve_breath`, on the combat stream. A breath limited to so many
+    uses a day records today as the day the monster breathed.
+    """
     events = resolve_breath(
         monster, targets, ruleset=session.ruleset, stream=session.streams.get(COMBAT_STREAM), clock=session.clock
     )
-    if params.get("uses_per_day") is not None:
+    if monster.template.ability("breath_weapon").params.get("uses_per_day") is not None:
         monster.breath_day = session.clock.days
     return events
 
