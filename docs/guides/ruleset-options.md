@@ -80,6 +80,7 @@ Every `Ruleset` field falls into one of three categories: optional rules printed
 | `aoe_friendly_fire` | Adaptation | `bool`, `True` | Include engaged front-rank party members in area effects targeted at melee range. |
 | `formation_width_limit` | Adaptation | `bool`, `True` | Limit melee front-rank width for both sides based on room or corridor frontage. |
 | `failed_trap_removal_springs` | Adaptation | `bool`, `True` | Spring a treasure trap immediately when a thief fails [`RemoveTreasureTrap`][osrlib.crawl.commands.RemoveTreasureTrap]. |
+| `back_stab_engaged_foe` | Adaptation | `bool`, `True` | In a tactical battle, let a thief back-stab, from its rear arc, a foe that another combatant has attacked in melee since the foe's last turn. |
 | `back_stab_needs_both_skills` | Adaptation | `bool`, `True` | Require both the hide in shadows and the move silently roll for a back-stab from hiding, instead of either one. |
 
 ## Optional B/X rules

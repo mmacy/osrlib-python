@@ -1400,7 +1400,7 @@ class GameSession:
         another.
         """
         if self._handlers is None:
-            from osrlib.crawl import _tactical_turns, battle, encounter, exploration
+            from osrlib.crawl import _tactical_actions, _tactical_turns, battle, encounter, exploration
 
             self._handlers = {
                 **_REFEREE_HANDLERS,
@@ -1408,6 +1408,7 @@ class GameSession:
                 **encounter._HANDLERS,
                 **battle._HANDLERS,
                 **_tactical_turns._HANDLERS,
+                **_tactical_actions._HANDLERS,
             }
         return self._handlers
 

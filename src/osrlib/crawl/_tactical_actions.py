@@ -1,0 +1,825 @@
+"""The actions of a tactical battle: the members' attacks and hides, and the monsters' attacks and flight.
+
+[`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] runs here. It builds the
+[`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] the range track would judge, and judges it with the
+range track's checks against `_Aim`, the grid's geometry for one target. The attack then resolves through the range
+track's `_party_attack`, with the grid's distance, rear arc, and back-stab routes.
+
+The monsters' turns run here too: each monster checks its group's morale, moves or runs for an exit, and then attacks
+an enemy next to it or shoots. Every draw is on a stream the range track uses for the same thing: the attack rolls,
+the hide in shadows and move silently rolls, and the morale checks on the combat stream, and the monsters' choice of
+target and routine on the monster-action stream.
+"""
+
+from osrlib.core import tactical as _kernel
+from osrlib.core.combat import cannot_move, incapacitated
+from osrlib.core.effects import Condition, has_condition
+from osrlib.core.events import Event
+from osrlib.core.items import WeaponQuality, magic_item_template
+from osrlib.core.monsters import MonsterInstance
+from osrlib.core.tactical import Square
+from osrlib.core.validation import Rejection
+from osrlib.crawl._group_fields import _group_fields
+from osrlib.crawl._tactical_battle import (
+    _FAR,
+    _MELEE_FEET,
+    _able,
+    _Aim,
+    _budget,
+    _declared_move,
+    _engaged_with,
+    _grid,
+    _group_of,
+    _is_member,
+    _members_by_id,
+    _naming,
+    _present,
+    _seen_monsters,
+    _seen_squares,
+    _side_sees,
+    _sides,
+    _stopping_squares,
+    _visibility,
+    _visible_enemies,
+)
+from osrlib.crawl._tactical_turns import (
+    _actor_rejection,
+    _advance,
+    _blocked_event,
+    _by_phases,
+    _finish,
+    _leave,
+    _monster_path,
+    _path_cost,
+    _relocate,
+    _round,
+    _settle,
+    _spend,
+    _start,
+    _turn_rejection,
+    _walk,
+)
+from osrlib.crawl.commands import BattleDeclaration, TacticalAction, TakeTacticalAction
+from osrlib.crawl.events import CombatantFacedEvent, CombatantMovedEvent, MonsterEscapedEvent
+from osrlib.crawl.tactical import CombatantSquare, TacticalBattle
+
+_PHASES = ("movement", "missiles", "melee")
+"""The phases of the party's turn under `"phases"`, in order."""
+
+
+# ---------------------------------------------------------------------- facing
+
+
+def _face(session, grid: TacticalBattle, combatant_id: str, toward_id: str) -> list[Event]:
+    """Turn a combatant on the field to face another, and return the event, or nothing when it faces that way."""
+    here, there = grid.positions.get(combatant_id), grid.positions.get(toward_id)
+    if here is None or there is None or here.square == there.square:
+        return []
+    facing = _kernel.facing_toward(here.square, there.square)
+    if facing is here.facing:
+        return []
+    grid.positions = {**grid.positions, combatant_id: CombatantSquare(square=here.square, facing=facing)}
+    return [
+        CombatantFacedEvent(
+            combatant_id=combatant_id,
+            facing=facing.value,
+            toward_id=toward_id,
+            visibility=_visibility(session, grid, combatant_id),
+            **_naming(session, combatant_id),
+        )
+    ]
+
+
+def _from_rear(grid: TacticalBattle, attacker_id: str, target_id: str) -> bool:
+    """Whether the attacker stands in the target's rear arc, as the target faces now."""
+    where, attacker = grid.positions.get(target_id), grid.positions.get(attacker_id)
+    if where is None or attacker is None or where.square == attacker.square:
+        return False
+    return _kernel.in_rear_arc(where.square, where.facing, attacker.square)
+
+
+def _after_melee(session, grid: TacticalBattle, attacker_id: str, target_id: str, *, rear: bool) -> list[Event]:
+    """Record a melee attack on the target, and turn the target to face the attacker when the rules say it turns.
+
+    The target turns unless the attack came from its rear arc, it has turned to face another attacker since its last
+    turn started, it can't act, or its side can't see the attacker. The attack counts in `TacticalBattle.struck_at`
+    whether it hit or missed.
+    """
+    struck = grid.struck_at.get(target_id, [])
+    if attacker_id not in struck:
+        grid.struck_at = {**grid.struck_at, target_id: [*struck, attacker_id]}
+    if (
+        rear
+        or target_id in grid.turned
+        or target_id not in _present(session, grid)
+        or not _able(session, target_id)
+        or attacker_id not in _side_sees(session, grid, target_id)
+    ):
+        return []
+    events = _face(session, grid, target_id, attacker_id)
+    if events:
+        grid.turned = [*grid.turned, target_id]
+    return events
+
+
+# ---------------------------------------------------------------------- the party's actions
+
+
+def _phase_rejection(session, grid: TacticalBattle, member_id: str, phase: str) -> Rejection | None:
+    """`tactical.phase.passed` when the party's turn has moved past `phase` under `"phases"`, else `None`."""
+    current = _round(grid).phase
+    if not _by_phases(session) or current is None or _PHASES.index(current) <= _PHASES.index(phase):
+        return None
+    return Rejection(code="tactical.phase.passed", params={"character": member_id, "phase": current})
+
+
+def _advance_phase(session, grid: TacticalBattle, phase: str) -> None:
+    round_ = _round(grid)
+    if _by_phases(session) and round_.phase is not None and _PHASES.index(round_.phase) < _PHASES.index(phase):
+        round_.phase = phase  # type: ignore[assignment]
+
+
+def _seen_target(session, grid: TacticalBattle, target_id: str):
+    """The monster with this id when it's present on the field and the party sees it, with its group, else `None`."""
+    group = _group_of(session, target_id)
+    if group is None or target_id not in _present(session, grid) or target_id not in _seen_monsters(session, grid):
+        return None
+    return session.combatant(target_id), group
+
+
+def _engaged_route(session, grid: TacticalBattle, member_id: str, target_id: str) -> bool:
+    """Whether the target counts as unaware for a back-stab because another combatant is fighting it.
+
+    The ruleset's `back_stab_engaged_foe` is on, the member stands next to the target in its rear arc, and another
+    combatant has attacked the target in melee since the target's last turn started.
+    """
+    if not session.ruleset.back_stab_engaged_foe:
+        return False
+    present = _present(session, grid)
+    here, there = present.get(member_id), present.get(target_id)
+    if here is None or there is None or not _kernel.adjacent(grid.battlefield, here, there):
+        return False
+    return _from_rear(grid, member_id, target_id) and any(
+        other != member_id for other in grid.struck_at.get(target_id, [])
+    )
+
+
+def _slow(weapon) -> bool:
+    from osrlib.crawl.battle import _declaration_facet
+
+    facet = _declaration_facet(weapon) if weapon is not None else None
+    return facet is not None and WeaponQuality.SLOW in getattr(facet, "qualities", ())
+
+
+class _Plan:
+    """An accepted attack: the declaration to resolve, the target, and what the grid decided about it."""
+
+    def __init__(self, declaration: BattleDeclaration, target, group, *, missile: bool, unaware: bool) -> None:
+        self.declaration = declaration
+        self.target = target
+        self.group = group
+        self.missile = missile
+        self.unaware = unaware
+
+
+def _attack_rejections(session, grid: TacticalBattle, member, action: TacticalAction) -> tuple[list[Rejection], _Plan]:
+    """Judge an attack, and return the rejections and the plan. The plan is only good when there are none."""
+    from osrlib.crawl.battle import (
+        _check_attack,
+        _declaration_rejection,
+        _find_wielded,
+        _is_missile_declaration,
+        _with_default_weapon,
+    )
+
+    params: dict[str, int | str | tuple[int | str, ...]] = {"character": member.id}
+    empty = _Plan(BattleDeclaration(character_id=member.id, action="hold"), None, None, missile=False, unaware=False)
+    if _declared_move(grid, member.id) == "retreat":
+        return [Rejection(code="tactical.action.retreating", params=params)], empty
+    targets = list(action.targets)
+    if not targets:
+        return [Rejection(code="tactical.action.no_target", params=params)], empty
+    if len(targets) > 1:
+        return [
+            Rejection(code="tactical.action.too_many_targets", params={**params, "supplied": len(action.targets)})
+        ], empty
+    target_id = targets[0]
+    seen = _seen_target(session, grid, target_id)
+    if seen is None:
+        return [Rejection(code="tactical.target.unknown", params={**params, "target": target_id})], empty
+    target, group = seen
+    unaware = action.back_stab and (_round(grid).monsters_held or _engaged_route(session, grid, member.id, target.id))
+    declaration = BattleDeclaration(
+        character_id=member.id,
+        action="attack",
+        target_group_id=group.id,
+        targets=(target.id,),
+        weapon_id=action.weapon_id,
+        ammunition_id=action.ammunition_id,
+        back_stab=action.back_stab,
+    )
+    aim = _Aim(session, grid, target.id)
+    refused = _declaration_rejection(session, declaration, member, unaware=unaware)
+    if refused is not None:
+        return [refused], empty
+    declaration = _with_default_weapon(session, declaration, member, aim)
+    weapon = _find_wielded(session, member, declaration.weapon_id)
+    if declaration.weapon_id is None or weapon is not None:
+        distance = aim.distance(member.id, group)
+        missile = _is_missile_declaration(weapon, distance)
+        if missile and distance == _MELEE_FEET:
+            return [Rejection(code="tactical.action.missile_adjacent", params={**params, "target": target.id})], empty
+        if missile and distance >= _FAR:
+            return [Rejection(code="tactical.action.out_of_sight", params={**params, "target": target.id})], empty
+        if not missile and distance != _MELEE_FEET:
+            return [Rejection(code="tactical.action.not_adjacent", params={**params, "target": target.id})], empty
+        declared = _round(grid).declarations.get(member.id)
+        declared_weapon = (
+            _find_wielded(session, member, declared.weapon_id)
+            if declared is not None and declared.weapon_id is not None
+            else None
+        )
+        if _slow(weapon) and not _slow(declared_weapon):
+            refused_weapon = declaration.weapon_id or ""
+            return [
+                Rejection(code="tactical.action.slow_weapon_undeclared", params={**params, "item": refused_weapon})
+            ], empty
+        refused = _phase_rejection(session, grid, member.id, "missiles" if missile else "melee")
+        if refused is not None:
+            return [refused], empty
+    rejections, missile = _check_attack(session, declaration, member, aim)
+    plan = _Plan(declaration, target, group, missile=bool(missile), unaware=bool(unaware))
+    return rejections, plan
+
+
+def _hide_rejections(session, grid: TacticalBattle, member) -> list[Rejection]:
+    from osrlib.crawl._tactical_battle import _GridGeometry
+    from osrlib.crawl.battle import _declaration_rejection, _hide_rejection
+
+    declaration = BattleDeclaration(character_id=member.id, action="hide")
+    refused = (
+        _declaration_rejection(session, declaration, member)
+        or _phase_rejection(session, grid, member.id, "movement")
+        or _hide_rejection(session, member, _GridGeometry(session, grid))
+    )
+    return [] if refused is None else [refused]
+
+
+def _hold_rejections(session, member) -> list[Rejection]:
+    from osrlib.crawl.battle import _declaration_rejection
+
+    refused = _declaration_rejection(session, BattleDeclaration(character_id=member.id, action="hold"), member)
+    return [] if refused is None else [refused]
+
+
+def _resolve_attack(session, grid: TacticalBattle, member, plan: _Plan) -> list[Event]:
+    """Resolve an accepted attack: the facing, the back-stab, the swings, and what the attack leaves behind."""
+    from osrlib.crawl.battle import (
+        _back_stab_from_hiding,
+        _find_wielded,
+        _gaze_stance_modifier,
+        _group_runs,
+        _party_attack,
+        _release_concentration,
+        _stop_hiding,
+    )
+
+    state = session.battle
+    round_ = _round(grid)
+    target, group, declaration = plan.target, plan.group, plan.declaration
+    rear = not plan.missile and _from_rear(grid, member.id, target.id)
+    events: list[Event] = _face(session, grid, member.id, target.id)
+    if declaration.back_stab and not plan.unaware and member.id in state.hiding:
+        declaration, rolled = _back_stab_from_hiding(session, member, declaration)
+        events.extend(rolled)
+    _stop_hiding(session, member.id)
+    events.extend(_release_concentration(session, member.id, state))
+    stab = declaration.back_stab
+    weapon = _find_wielded(session, member, declaration.weapon_id)
+    distance = _Aim(session, grid, target.id).distance(member.id, group)
+
+    def next_target():
+        if has_condition(target, Condition.DEAD) or target.id not in _present(session, grid):
+            return None
+        return target, _group_runs(session, group)
+
+    fired = list(round_.fired)
+    fire_damaged = set(round_.fire_damaged)
+    events.extend(
+        _party_attack(
+            session,
+            member,
+            declaration,
+            weapon,
+            group,
+            next_target,
+            distance_feet=distance,
+            missile=plan.missile,
+            situational_modifier=_gaze_stance_modifier(member, declaration),
+            fired_last_round=member.id in state.fired_last_round,
+            behind_target=stab or rear,
+            target_unaware=stab,
+            fired=fired,
+            fire_damaged=fire_damaged,
+        )
+    )
+    round_.fired = fired
+    round_.fire_damaged = sorted(fire_damaged)
+    if not plan.missile:
+        if member.id not in state.fought_in_melee:
+            state.fought_in_melee.append(member.id)
+        events.extend(_after_melee(session, grid, member.id, target.id, rear=rear))
+    return events
+
+
+def _handle_take_action(session, command: TakeTacticalAction) -> tuple[list[Rejection], list[Event]]:
+    from osrlib.crawl.battle import _hides, _note_damage, _release_concentration, _split_off_shaken
+
+    grid = _grid(session)
+    if grid is None or grid.round is None:
+        return [Rejection(code="tactical.round.not_open")], []
+    action = command.action
+    member_id = action.character_id
+    refused = _actor_rejection(session, grid, member_id) or _turn_rejection(session, grid, member_id)
+    if refused is not None:
+        return [refused], []
+    member = _members_by_id(session)[member_id]
+    plan = None
+    if action.action == "attack":
+        rejections, plan = _attack_rejections(session, grid, member, action)
+    elif action.action == "hide":
+        rejections = _hide_rejections(session, grid, member)
+    else:
+        rejections = _hold_rejections(session, member)
+    if rejections:
+        return rejections, []
+    round_ = _round(grid)
+    events: list[Event] = []
+    if round_.acting is None and not _by_phases(session) and not session.ruleset.individual_initiative:
+        round_.acting = member_id
+    events.extend(_start(session, grid, member_id))
+    if plan is not None:
+        _advance_phase(session, grid, "missiles" if plan.missile else "melee")
+        tail = len(events)
+        events.extend(_resolve_attack(session, grid, member, plan))
+        _note_damage(session, events[tail:])
+        events.extend(_split_off_shaken(session))
+    elif action.action == "hide":
+        declaration = BattleDeclaration(character_id=member_id, action="hide")
+        events.extend(_hides(session, {member_id: (member, declaration)}))
+        events.extend(_release_concentration(session, member_id, session.battle))
+    events.extend(_finish(session, grid, member_id, announce=True))
+    end = _settle(session)
+    if end is not None:
+        events.extend(end)
+        return [], events
+    events.extend(_advance(session))
+    return [], events
+
+
+# ---------------------------------------------------------------------- the monsters' turns
+
+
+def _ring_bonus(session, grid: TacticalBattle, defender_id: str) -> int:
+    """The AC bonus a ring of protection 5' radius on a fellow member next to the defender gives it, 1 or 0.
+
+    The ring's "Allies within 5’" are the members on the eight squares next to the defender, across no wall.
+    """
+    present = _present(session, grid)
+    here = present.get(defender_id)
+    if here is None or not _is_member(session, defender_id):
+        return 0
+    for ally_id, square in present.items():
+        if ally_id == defender_id or not _is_member(session, ally_id):
+            continue
+        if not _kernel.adjacent(grid.battlefield, here, square):
+            continue
+        for ring in session.member(ally_id).inventory.rings:
+            if magic_item_template(ring).params.get("radius_rank"):
+                return 1
+    return 0
+
+
+def _members_by_order(session, ids) -> list:
+    wanted = set(ids)
+    return [member for member in session.party.members if member.id in wanted]
+
+
+def _melee_targets(session, grid: TacticalBattle, monster) -> list:
+    """The members next to the monster that it can see and start a melee with, in marching order, as it picks."""
+    from osrlib.crawl.battle import (
+        _passing_over_hidden,
+        _passing_over_statues,
+        _preferred_targets,
+        _reachable_targets,
+    )
+
+    present = _present(session, grid)
+    here = present.get(monster.id)
+    if here is None:
+        return []
+    near = [
+        member_id
+        for member_id, square in _visible_enemies(session, grid, monster.id, present).items()
+        if _kernel.adjacent(grid.battlefield, here, square)
+    ]
+    pool = _passing_over_hidden(session, _reachable_targets(session, monster, _members_by_order(session, near)))
+    if isinstance(monster, MonsterInstance):
+        return _preferred_targets(monster, pool)
+    return _passing_over_statues(pool)
+
+
+def _shot(session, grid: TacticalBattle, monster, stream):
+    """The default policy's shot for a monster with a ranged routine, or `None` when it has none to take.
+
+    The targets are the members the monster can see, not next to it, in its line of sight, and in range of a
+    routine, picked as the range track's `_monster_shot` picks them. A monster with no ranged routine draws nothing.
+    """
+    from osrlib.crawl.battle import _monster_shot, _passing_over_hidden
+
+    group = _group_of(session, monster.id)
+    if not isinstance(monster, MonsterInstance) or group is None:
+        return None
+    present = _present(session, grid)
+    seen = _visible_enemies(session, grid, monster.id, present)
+    candidates = _passing_over_hidden(session, _members_by_order(session, seen))
+    return _monster_shot(session, monster, group, candidates, stream, geometry=_Aim(session, grid, monster.id))
+
+
+def _has_shot(session, grid: TacticalBattle, monster) -> bool:
+    """Whether the monster has a shot from where it stands, which the session finds without a draw."""
+    from osrlib.crawl.battle import _passing_over_hidden, _ranged_routine, _shot_rejected
+
+    group = _group_of(session, monster.id)
+    if not isinstance(monster, MonsterInstance) or group is None:
+        return False
+    routines = [index for index, routine in enumerate(monster.template.attacks) if _ranged_routine(routine)]
+    if not routines:
+        return False
+    aim = _Aim(session, grid, monster.id)
+    present = _present(session, grid)
+    seen = _passing_over_hidden(
+        session, _members_by_order(session, _visible_enemies(session, grid, monster.id, present))
+    )
+    return any(not _shot_rejected(session, monster, member, group, aim, index) for member in seen for index in routines)
+
+
+def _retreating(grid: TacticalBattle, member_id: str) -> bool:
+    return _declared_move(grid, member_id) == "retreat"
+
+
+def _count_attack(session, grid: TacticalBattle, group) -> None:
+    round_ = _round(grid)
+    if group.id in round_.groups_attacked:
+        return
+    round_.groups_attacked = [*round_.groups_attacked, group.id]
+    session.battle.attack_rounds[group.id] = session.battle.attack_rounds.get(group.id, 0) + 1
+
+
+def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event]:
+    """A monster's melee attack on a member next to it, picked on the monster-action stream, and its effects."""
+    from osrlib.crawl.battle import (
+        MELEE_RANGE_FEET,
+        _haste_swings,
+        _pick_routine,
+        _resolve_npc_attack,
+        _resolve_routine,
+        _routine,
+        _stop_hiding,
+        _sun_penalty,
+    )
+
+    targets = _melee_targets(session, grid, monster)
+    if not targets:
+        return []
+    target = targets[stream.randbelow(len(targets))]
+    routine = _pick_routine(monster, stream) if isinstance(monster, MonsterInstance) else None
+    group = _group_of(session, monster.id)
+    events = _face(session, grid, monster.id, target.id)
+    rear = _from_rear(grid, monster.id, target.id)
+    state = session.battle
+    if monster.id not in state.fought_in_melee:
+        state.fought_in_melee.append(monster.id)
+    _count_attack(session, grid, group)
+    for _ in range(_haste_swings(session, monster)):
+        if has_condition(target, Condition.DEAD) or target.id not in _present(session, grid):
+            break
+        _stop_hiding(session, target.id)
+        if isinstance(monster, MonsterInstance):
+            chosen = _routine(monster, routine)
+            if chosen is None:
+                break
+            events.extend(
+                _resolve_routine(
+                    session,
+                    monster,
+                    target,
+                    chosen,
+                    distance_feet=MELEE_RANGE_FEET,
+                    retreating=_retreating(grid, target.id),
+                    sun_penalty=_sun_penalty(session, monster, group, _Aim(session, grid, monster.id)),
+                    ally_ac_bonus=_ring_bonus(session, grid, target.id),
+                    behind_target=rear,
+                )
+            )
+        else:
+            events.extend(
+                _resolve_npc_attack(
+                    session,
+                    monster,
+                    target,
+                    group,
+                    missile=False,
+                    retreating=_retreating(grid, target.id),
+                    ally_ac_bonus=_ring_bonus(session, grid, target.id),
+                    behind_target=rear,
+                )
+            )
+    events.extend(_after_melee(session, grid, monster.id, target.id, rear=rear))
+    return events
+
+
+def _monster_shoot(session, grid: TacticalBattle, monster, stream) -> list[Event]:
+    """A monster's shot at a member, through the range track's `_resolve_monster_shot`."""
+    from osrlib.crawl.battle import _haste_swings, _resolve_monster_shot, _shot_rejected, _stop_hiding
+
+    action = _shot(session, grid, monster, stream)
+    if action is None:
+        return []
+    target = session.member(action.target_id)
+    group = _group_of(session, monster.id)
+    aim = _Aim(session, grid, monster.id)
+    events = _face(session, grid, monster.id, target.id)
+    _count_attack(session, grid, group)
+    for _ in range(_haste_swings(session, monster)):
+        if has_condition(target, Condition.DEAD):
+            break
+        if _shot_rejected(session, monster, target, group, aim, action.routine):
+            break
+        _stop_hiding(session, target.id)
+        events.extend(
+            _resolve_monster_shot(
+                session,
+                monster,
+                target,
+                group,
+                aim,
+                retreating=_retreating(grid, target.id),
+                routine=action.routine,
+                ally_ac_bonus=_ring_bonus(session, grid, target.id),
+            )
+        )
+    return events
+
+
+def _flight(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Square], str] | None:
+    """The fleeing monster's way out: the path to the exit it reaches for the fewest points, and the exit's key.
+
+    The walk keeps to the squares it can move through and stop on, as a move does, and may break away from the
+    enemies next to it. The exit is the one whose crossing costs least, then the square with the smaller `y`, then
+    `x`, then the exit's key. A closed door is a wall, so it's no exit. `None` when no exit can be reached.
+    """
+    present = _present(session, grid)
+    start = present[monster_id]
+    allies, _ = _sides(session, present, monster_id)
+    enemies = _visible_enemies(session, grid, monster_id, present)
+    engaged = _engaged_with(session, grid, monster_id, present)
+    blocking = frozenset(enemies.values()) | frozenset(grid.blocked_memory.get(monster_id, []))
+    pass_through = frozenset(allies.values())
+    stopping = _stopping_squares(session, grid, enemies, engaged)
+    costs = dict(
+        _kernel.reachable(grid.battlefield, start, blocking=blocking, pass_through=pass_through, stopping=stopping)
+    )
+    best = None
+    for square, cost in costs.items():
+        if square in pass_through:
+            continue
+        for key in _kernel.exits_from(grid.battlefield, square):
+            candidate = (cost + _kernel.STRAIGHT_STEP_COST, square[1], square[0], key, square)
+            if best is None or candidate < best:
+                best = candidate
+    if best is None:
+        return None
+    route = _kernel.shortest_path(
+        grid.battlefield, start, best[4], blocking=blocking, pass_through=pass_through, stopping=stopping
+    )
+    return (list(route), best[3]) if route is not None else None
+
+
+def _gone(session, grid: TacticalBattle, group) -> list[Event]:
+    """Mark a group fled once every living monster of it has left the field across an exit."""
+    left = {entry.id for entry in grid.left}
+    living = [
+        monster_id
+        for monster_id in group.monster_ids
+        if (creature := session.combatant(monster_id)) is not None and not has_condition(creature, Condition.DEAD)
+    ]
+    if group.fled or not living or not all(monster_id in left for monster_id in living):
+        return []
+    group.fled = True
+    return [MonsterEscapedEvent(group_id=group.id, **_group_fields(session, group))]
+
+
+def _run(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], bool]:
+    """Move a fleeing monster toward its exit and across it when its budget allows.
+
+    Returns the events and whether it ran: `False` when it has no exit to reach and stands its ground.
+    """
+    way = _flight(session, grid, monster_id)
+    if way is None:
+        return [], False
+    path, exit_key = way
+    budget = _budget(session, monster_id, None) - _round(grid).movement_spent.get(monster_id, 0)
+    walked = [path[0]]
+    spent = 0
+    for square in path[1:]:
+        spent += _kernel.distance_points(walked[-1], square)
+        if spent > budget:
+            break
+        walked.append(square)
+    walked, blocked = _walk(session, grid, monster_id, walked)
+    events = _moved(session, grid, monster_id, walked, blocked)
+    if blocked is None and walked[-1] == path[-1] and _path_cost(walked) + _kernel.STRAIGHT_STEP_COST <= budget:
+        _spend(grid, monster_id, _kernel.STRAIGHT_STEP_COST)
+        group = _group_of(session, monster_id)
+        events.extend(_leave(session, grid, monster_id, exit_key))
+        if group is not None:
+            events.extend(_gone(session, grid, group))
+    return events, True
+
+
+def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square], blocked: Square | None) -> list[Event]:
+    """Carry out a monster's walk, and return its move and any block. The block goes into the monster's memory."""
+    from osrlib.crawl._tactical_battle import _members_seeing
+
+    events: list[Event] = []
+    seen_before = bool(_members_seeing(session, grid, monster_id))
+    if len(walked) > 1:
+        facing = _relocate(grid, monster_id, walked)
+        _spend(grid, monster_id, _path_cost(walked))
+        seen = _seen_squares(session, grid)
+        shown = (
+            None
+            if seen is None or all(square in seen for square in walked)
+            else tuple(square for square in walked if square in seen)
+        )
+        events.append(
+            CombatantMovedEvent(
+                combatant_id=monster_id,
+                path=tuple(walked),
+                player_path=shown,
+                facing=facing.value,
+                cost=_path_cost(walked),
+                visibility=_visibility(session, grid, monster_id, seen_before=seen_before),
+                **_naming(session, monster_id),
+            )
+        )
+    if blocked is not None:
+        memory = grid.blocked_memory.get(monster_id, [])
+        if blocked not in memory:
+            grid.blocked_memory = {**grid.blocked_memory, monster_id: [*memory, blocked]}
+        events.append(_blocked_event(session, grid, monster_id, blocked))
+    return events
+
+
+def _forget_seen(session, grid: TacticalBattle, monster_id: str) -> None:
+    """Take off the monster's memory each square where a creature its side can see now stands."""
+    memory = grid.blocked_memory.get(monster_id)
+    if not memory:
+        return
+    present = _present(session, grid)
+    seen = _side_sees(session, grid, monster_id)
+    shown = {
+        square
+        for combatant_id, square in present.items()
+        if not _is_member(session, combatant_id) or combatant_id in seen
+    }
+    kept = [square for square in memory if square not in shown]
+    if kept == memory:
+        return
+    grid.blocked_memory = {key: value for key, value in grid.blocked_memory.items() if key != monster_id} | (
+        {monster_id: kept} if kept else {}
+    )
+
+
+def _fleeing(session, group) -> bool:
+    from osrlib.crawl.battle import _group_all_shaken
+
+    return group.fleeing or _group_all_shaken(session, group)
+
+
+def _monster_begin(session, grid: TacticalBattle, monster_id: str) -> list[Event]:
+    """Start a monster's turn: the turn's event, its group's morale, and any shaken monsters splitting off."""
+    from osrlib.crawl.battle import _group_morale, _split_off_shaken
+
+    events = _start(session, grid, monster_id)
+    _forget_seen(session, grid, monster_id)
+    events.extend(_split_off_shaken(session))
+    group = _group_of(session, monster_id)
+    if group is not None:
+        fire_damaged = set(_round(grid).fire_damaged)
+        events.extend(_group_morale(session, group, fire_damaged))
+    return events
+
+
+def _monster_move(session, grid: TacticalBattle, monster_id: str) -> tuple[list[Event], bool]:
+    """A monster's move: a run for an exit, a stand to shoot, or the default walk toward the nearest member.
+
+    Returns the events and whether the monster may still attack this turn. A monster that ran for an exit may not.
+    """
+    group = _group_of(session, monster_id)
+    monster = session.combatant(monster_id)
+    if group is not None and _fleeing(session, group):
+        if cannot_move(monster):
+            return [], False
+        events, ran = _run(session, grid, monster_id)
+        if ran:
+            return events, False
+        return events, True
+    present = _present(session, grid)
+    if not _engaged_with(session, grid, monster_id, present) and _has_shot(session, grid, monster):
+        return [], True
+    path = _monster_path(session, grid, monster_id)
+    if path is None:
+        return [], True
+    walked, blocked = _walk(session, grid, monster_id, path)
+    return _moved(session, grid, monster_id, walked, blocked), True
+
+
+def _monster_attack(session, grid: TacticalBattle, monster_id: str, *, shots: bool, blows: bool) -> list[Event]:
+    """A monster's attack after its move: a blow at a member next to it, or else a shot. The choice draws."""
+    from osrlib.crawl.session import MONSTER_ACTION_STREAM
+
+    monster = session.combatant(monster_id)
+    if monster is None or incapacitated(monster) or monster_id not in _present(session, grid):
+        return []
+    stream = session.streams.get(MONSTER_ACTION_STREAM)
+    if _melee_targets(session, grid, monster):
+        return _monster_melee(session, grid, monster, stream) if blows else []
+    if shots:
+        return _monster_shoot(session, grid, monster, stream)
+    return []
+
+
+def _will_strike(session, grid: TacticalBattle, monster_id: str) -> bool:
+    monster = session.combatant(monster_id)
+    return monster is not None and bool(_melee_targets(session, grid, monster))
+
+
+def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[Event], bool]:
+    """Run the monsters' turns in `block`, and return the events and whether the battle ended.
+
+    Under side initiative with `"phases"` every monster in the block moves first, then each that shoots acts, then
+    each in melee. Otherwise each monster moves and acts in turn.
+    """
+    from osrlib.crawl.battle import _note_damage
+
+    events: list[Event] = []
+    if _by_phases(session):
+        free: dict[str, bool] = {}
+        for monster_id in block:
+            events.extend(_monster_begin(session, grid, monster_id))
+            moved, free[monster_id] = _monster_move(session, grid, monster_id)
+            events.extend(moved)
+            end = _settle(session)
+            if end is not None:
+                events.extend(end)
+                return events, True
+        acting = [monster_id for monster_id in block if free.get(monster_id)]
+        shooters = [monster_id for monster_id in acting if not _will_strike(session, grid, monster_id)]
+        fighters = [monster_id for monster_id in acting if monster_id not in shooters]
+        for monster_id, shots in [*((m, True) for m in shooters), *((m, False) for m in fighters)]:
+            tail = len(events)
+            events.extend(_monster_attack(session, grid, monster_id, shots=shots, blows=not shots))
+            _note_damage(session, events[tail:])
+            end = _settle(session)
+            if end is not None:
+                events.extend(end)
+                return events, True
+        for monster_id in block:
+            if session.battle is not None and grid.round is not None:
+                events.extend(_finish(session, grid, monster_id, announce=True))
+        end = _settle(session)
+        if end is not None:
+            events.extend(end)
+            return events, True
+        return events, False
+    for monster_id in block:
+        events.extend(_monster_begin(session, grid, monster_id))
+        moved, may_act = _monster_move(session, grid, monster_id)
+        events.extend(moved)
+        if may_act:
+            tail = len(events)
+            events.extend(_monster_attack(session, grid, monster_id, shots=True, blows=True))
+            _note_damage(session, events[tail:])
+        if grid.round is not None:
+            events.extend(_finish(session, grid, monster_id, announce=True))
+        end = _settle(session)
+        if end is not None:
+            events.extend(end)
+            return events, True
+    return events, False
+
+
+_HANDLERS = {TakeTacticalAction: _handle_take_action}
+"""The tactical battle's action command, keyed by command class, which the session merges into its handler table."""

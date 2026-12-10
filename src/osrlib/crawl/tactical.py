@@ -65,7 +65,7 @@ print(placement.placed[0].facing.value, placement.placed[3].facing.value)
 import heapq
 import re
 from collections.abc import Collection, Iterable, Mapping
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -1711,6 +1711,22 @@ class TacticalRound(_Model):
     [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant])."""
     monsters_held: bool = False
     """Whether the monsters take no turn this round, because the party surprised them."""
+    phase: Literal["movement", "missiles", "melee"] | None = None
+    """Under side initiative with the ruleset's [`tactical_side_turns`][osrlib.core.ruleset.Ruleset.tactical_side_turns]
+    of `"phases"`, the phase the party's turn has reached, or `None` under any other ordering.
+
+    Each run of the party's turns in the order starts at `"movement"`. A missile attack moves it to `"missiles"` and
+    a melee attack to `"melee"`, and it never moves back within the run. A move or a hide belongs to `"movement"`,
+    and a missile attack to `"missiles"`, so neither is allowed once the phase has passed it."""
+    fired: list[str] = []
+    """The ids of the members who fired a weapon that needs reloading this round. When the round ends, they become
+    [`BattleState.fired_last_round`][osrlib.crawl.battle.BattleState.fired_last_round]."""
+    groups_attacked: list[str] = []
+    """The ids of the encounter groups a monster of which has attacked this round, each counted once in
+    [`BattleState.attack_rounds`][osrlib.crawl.battle.BattleState.attack_rounds]."""
+    fire_damaged: list[str] = []
+    """The ids of the encounter groups that fire or acid damaged this round, which a group's morale reads for a
+    fear of fire."""
 
 
 class TacticalBattle(_Model):
@@ -1767,3 +1783,14 @@ class TacticalBattle(_Model):
     """The combatants that left the battle by an exit, in the order they left."""
     round: TacticalRound | None = None
     """The round in progress, or `None` between rounds, before the first round is declared and after a round ends."""
+    struck_at: dict[str, list[str]] = {}
+    """For each combatant, keyed by id, the ids of the combatants who have attacked it in melee since its last turn
+    started, hit or miss, in the order they first attacked. A thief's back-stab on an engaged foe reads it (see
+    [`back_stab_engaged_foe`][osrlib.core.ruleset.Ruleset.back_stab_engaged_foe])."""
+    turned: list[str] = []
+    """The ids of the combatants that a melee attack has turned to face its attacker since their last turn started.
+    Such a combatant keeps facing that attacker, and another melee attack doesn't turn it again, until its own turn
+    starts."""
+    blocked_memory: dict[str, list[Square]] = {}
+    """For each monster, keyed by id, the squares where something it couldn't see stopped its move. The monster plans
+    its moves around them until its side sees a creature standing on one, which takes that square off its list."""

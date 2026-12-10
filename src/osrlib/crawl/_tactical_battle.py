@@ -33,6 +33,9 @@ from osrlib.crawl.tactical import (
 _FAR = 10**9
 """A distance no light or infravision reaches, for a combatant the other can't see or that isn't on the field."""
 
+_MELEE_FEET = 5
+"""The reach of a melee attack, the SRD's "5’ or less", which a combatant on a square next to another has."""
+
 _EDGE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*):(north|west)")
 
 
@@ -249,6 +252,45 @@ class _GridGeometry:
             and _kernel.adjacent(self._grid.battlefield, here, there)
             for monster_id in group.monster_ids
         )
+
+    def reaches(self, session, member_id: str, creature, group) -> bool:
+        """Whether the creature stands on one of the eight squares next to the member, in melee reach."""
+        here, there = self._present.get(member_id), self._present.get(creature.id)
+        return here is not None and there is not None and _kernel.adjacent(self._grid.battlefield, here, there)
+
+    def front_rows(self, session) -> frozenset[str]:
+        """The members who stand next to an able enemy the party can see, and so can't hide."""
+        return frozenset(
+            member_id
+            for member_id in self._present
+            if _is_member(session, member_id) and _engaged_with(session, self._grid, member_id, self._present)
+        )
+
+
+class _Aim(_GridGeometry):
+    """The grid's geometry for one attack: every distance to a group is the distance to the one creature `focus_id`.
+
+    A combatant next to the creature, in melee reach, is 5' from it. Any other combatant is at least 6' from it, the
+    kernel's distance in feet along a line of sight, and out of reach of light, infravision, and missiles without
+    one. The range track's checks for an attack on a group then judge the attack on that creature.
+    """
+
+    def __init__(self, session, grid: TacticalBattle, focus_id: str) -> None:
+        super().__init__(session, grid)
+        self._focus = focus_id
+
+    def distance(self, member_id: str, group) -> int:
+        here, there = self._present.get(member_id), self._present.get(self._focus)
+        if here is None or there is None:
+            return _FAR
+        if _kernel.adjacent(self._grid.battlefield, here, there):
+            return _MELEE_FEET
+        if not _kernel.has_line_of_sight(self._grid.battlefield, here, there):
+            return _FAR
+        return max(_kernel.distance_feet(here, there), _MELEE_FEET + 1)
+
+    def in_front_rank(self, member_id: str, group) -> bool:
+        return self.distance(member_id, group) == _MELEE_FEET
 
 
 def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:

@@ -1668,7 +1668,7 @@ Locked by `test_member_reach.py`, `test_potion_target.py`, `test_review_fixes.py
 
 ### A back-stab needs surprised monsters or a hiding thief
 
-A thief back-stabs in battle in two cases: in the free round the party gets by surprising the monsters, and from hiding. The OSE SRD's thief entry says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit and doubles any damage dealt." osrlib has no facing in battle: the range track gives each group a distance from the party and no position, so no attack comes from behind by geometry. osrlib reads "an unaware opponent from behind" in two ways: as a monster the party surprised, in the round it can't act, and as a monster a hiding thief strikes without being noticed.
+A thief back-stabs in battle in two cases: in the free round the party gets by surprising the monsters, and from hiding. The OSE SRD's thief entry says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit and doubles any damage dealt." The range track has no facing: it gives each group a distance from the party and no position, so no attack comes from behind by geometry there. A battle on the grid adds a third case, from the rear arc (see [The tactical battle: three ways to back-stab](#the-tactical-battle-three-ways-to-back-stab)). osrlib reads "an unaware opponent from behind" in two ways: as a monster the party surprised, in the round it can't act, and as a monster a hiding thief strikes without being noticed.
 
 Either way, the back-stab works like this:
 
@@ -2649,9 +2649,11 @@ A monster takes its turn through a default policy inside the session. The SRD le
 - A monster that can't move, or that already stands next to an able member, stays where it is.
 - Otherwise it walks the cheapest path to a free square next to the nearest member it can see, which is a member who isn't invisible and to whom it has line of sight. It stops when it steps next to an able member it can see, as a member does, and it walks no farther than its budget. It can cross a fellow monster's square but doesn't stop on one. Ties go to the member first in marching order, then to the goal square with the smaller `y`, then `x`, and [`shortest_path`][osrlib.core.tactical.shortest_path] breaks ties between paths.
 - A monster that sees no member, or has no way to reach one, stays where it is.
+- A monster with a ranged routine that has a shot from where it stands, at a member it can see who isn't next to it, stays where it is to shoot.
+- A square where something it couldn't see stopped its move counts as blocked whenever the monster plans a move, until its side sees a creature standing there (#724). Without that memory, a monster blocked by an invisible member walked into the same square every turn.
 - An NPC adventurer of an encounter group moves the same way.
 
-The policy takes no draw, because nothing in it calls for a die, so a battle on the grid draws from the monster-action stream only where a rule needs it. A registered action policy doesn't drive a monster on the grid. Locked by `test_tactical_battle.py::TestMonsters`.
+The moves take no draw, because nothing in them calls for a die. A registered action policy doesn't drive a monster on the grid. Locked by `test_tactical_battle.py::TestMonsters` and `test_tactical_attacks.py::TestMonsters::test_a_blocked_monster_remembers_the_square_724`.
 
 ### The tactical battle: leaving by an exit
 
@@ -2669,6 +2671,54 @@ Locked by `test_tactical_battle.py::TestLeaving` and `test_tactical_battle.py::T
 
 [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] hands a battle a map of the referee's own, with the square the party forms up on and the square the monsters gather round. Sent in `encounter`, it's stored on the encounter for the battle that follows. Sent in `tactical` before any round, including the monsters' free round, it replaces the battlefield and places everyone again with [`place_combatants`][osrlib.crawl.tactical.place_combatants]. Once anyone has acted on the field it's refused, because a new map would undo moves already made. Locked by `test_tactical_battle.py::TestTheExplicitField`.
 
+### The tactical battle: an action ends the turn
+
+A member's turn on the grid is a move with `MoveCombatant` and then one action with [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction]: an attack, a hide, or `hold`, which is no action. An attack names one living monster the party can see in `targets`. The action ends the member's turn, so nobody moves after acting. The session judges the action with the range track's checks for a [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] of the same kind, measured on the grid, and resolves it at once with the range track's resolution, so every modifier the range track applies keeps its meaning: the retreat's +2 and lost shield, haste's second swing, range bands, ammunition, reloading, and the gaze stances. Every new draw is on the stream the range track uses for the same thing. Locked by `test_tactical_attacks.py::TestPhases::test_a_member_moves_then_acts_and_cannot_move_after`.
+
+### The tactical battle: the phases of the party's turn
+
+The SRD's Combat page orders a side's turn: "Movement", then "Missile attacks", then "Spell casting", then "Melee attacks". Under side initiative with `tactical_side_turns` of `"phases"`, the members share the party's turn in any order, so osrlib holds the order on the whole party instead of on each member. The turn starts in the movement phase. A missile attack moves it to the missile phase, and a melee attack to the melee phase, and it never moves back within the party's run of turns. A move or a hide belongs to the movement phase and a missile attack to the missile phase, so once the turn has passed a phase, a command of that phase is refused with `tactical.phase.passed` at no cost. [`TacticalView.phase`][osrlib.crawl.views.TacticalView.phase] shows the phase. Under `"combatants"` and under individual initiative, each combatant moves and then acts, and there is no phase.
+
+The monsters keep the same order under `"phases"`: every monster in the run moves, then the monsters with no member next to them shoot, then the monsters next to a member strike. Locked by `test_tactical_attacks.py::TestPhases`.
+
+### The tactical battle: melee and missile range
+
+The SRD's Combat page says melee attacks "Are possible when opponents are 5’ or less from each other", and missile attacks "Are possible when opponents are more than 5’ from one another." On the grid, 5' or less is the eight squares next to a combatant across no wall and no cut corner, for every weapon. No weapon in the SRD has a longer reach. A missile attack needs a target that isn't next to the attacker, within the weapon's long range by the kernel's distance, and in the attacker's line of sight, and each failure has its own code: `tactical.action.missile_adjacent`, `combat.attack.out_of_range`, and `tactical.action.out_of_sight`. A melee attack on a target that isn't next to the attacker gets `tactical.action.not_adjacent`. A weapon that works both ways, such as a dagger, is a melee attack on a target next to the member and a thrown missile otherwise. A monster shoots under the same three conditions. Locked by `test_tactical_attacks.py::TestMelee` and `test_tactical_attacks.py::TestMissiles`.
+
+### The tactical battle: a slow weapon is declared
+
+The SRD's Combat page says "Combatants attacking with two-handed melee weapons (and some missile weapons—as indicated in the equipment description) always act last in the round, as if they had lost initiative." Initiative is rolled before anyone acts, so a member who means to attack with a slow weapon declares it in [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id], and their whole turn then comes after everyone who isn't slow. An attack with a slow weapon that wasn't declared is refused with `tactical.action.slow_weapon_undeclared`. A member who declared a slow weapon may attack with another weapon, and their turn still comes last. Locked by `test_tactical_attacks.py::TestDeclarations`.
+
+### The tactical battle: facing in a fight
+
+A combatant faces the way of its last step. An attacker turns to face its target, and a melee attack turns the target to face the attacker, unless the attack came from the target's rear arc, the target can't act, or the target's side can't see the attacker. A target that has turned stays facing that attacker until its own next turn starts, and another melee attack doesn't turn it again, so a second attacker can come at it from behind. A turn that isn't part of a move gets a [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent]. The SRD has no facing, so these rules are osrlib's, in the style of SSI's Gold Box games. Locked by `test_tactical_attacks.py::TestFacing`.
+
+### The tactical battle: attacks from the rear arc
+
+The SRD's "Attacking from Behind" says "AC bonuses from shields are negated." On the grid, a melee attack from the target's rear arc, the square behind it and the two beside that (see [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]), is an attack from behind for any attacker, a monster's included, so the target's shield doesn't count. A missile attack is never from behind. Locked by `test_tactical_attacks.py::TestFacing`.
+
+### The tactical battle: three ways to back-stab
+
+The thief's class page says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit and doubles any damage dealt." A thief declares a back-stab with `back_stab` on a melee `TacticalAction`, and the session accepts it in three cases:
+
+- In the party's free round after it surprised the monsters, from any square next to the target, as on the range track.
+- From hiding, from any square next to the target. A hiding thief may move, and the move silently roll when the attack comes up covers the approach, as on the range track's close from hiding. The two rolls decide whether it's a back-stab, as the ruleset's `back_stab_needs_both_skills` says ([A back-stab needs surprised monsters or a hiding thief](#a-back-stab-needs-surprised-monsters-or-a-hiding-thief)).
+- On a foe that another combatant has attacked in melee since the foe's last turn started, from the foe's rear arc, while [`back_stab_engaged_foe`](#back_stab_engaged_foe-default-on) is on. The foe's attention is on the other attacker. A miss counts as an attack, because the foe still had to meet it. [`TacticalBattle.struck_at`][osrlib.crawl.tactical.TacticalBattle.struck_at] records the attacks, and a save keeps it.
+
+When the free round or the engaged foe accepts the back-stab, the attack is a back-stab without a roll. Otherwise the session refuses it with `battle.declaration.back_stab_target_aware`. [`AttackRolledEvent.back_stab`][osrlib.core.events.AttackRolledEvent.back_stab] marks each back-stab. Locked by `test_tactical_attacks.py::TestBackStab`.
+
+### The tactical battle: hiding
+
+A member whose class has thief skills hides with `action="hide"` when they stand next to no able enemy the party can see, which is the grid's front rank, and the session refuses it otherwise with `battle.declaration.hide_in_front_rank`. The hide resolves at once, with the range track's roll and events, and the attempt ends as on the range track: when the member attacks, takes damage, or is attacked, or can't act at the end of a round. Locked by `test_tactical_attacks.py::TestDeclarations`.
+
+### The tactical battle: the monsters' attacks
+
+After its move, a monster next to a member it can see attacks one of them, and a monster with a ranged routine and no member next to it shoots, as the range track's policy picks: the targets pass over statues and unnoticed hiding members, and a ghoul passes over the members it has paralysed. The target and the routine are drawn on the monster-action stream, and the attack rolls on the combat stream, as on the range track. A ring of protection 5' radius shields the members on the eight squares next to its wearer, which is how the grid reads the ring's "Allies within 5’". A monster that hates the sun takes its penalty from the lights within reach of it on the grid. An NPC adventurer on the grid attacks only in melee. Locked by `test_tactical_attacks.py::TestMonsters`.
+
+### The tactical battle: morale and flight
+
+A monster checks its group's morale at the start of its turn, with the range track's triggers, so each trigger is checked once. A group that fails, or whose members are all turned or afraid, runs: each of its monsters walks the cheapest path to an exit and crosses it when its budget allows, breaking away from melee as it goes, and the attacks on it get the bonus for a fleeing foe. A closed door is a wall on the battlefield, so a fleeing monster never opens one. The group has fled once every living monster of it has left the field, whether its last monster on the field crossed an exit or died there, and the monsters that left count as routed for experience, as on the range track. A fleeing monster that can reach no exit stands its ground and fights a member next to it. Victory, defeat, experience, and treasure then come from the range track's end of battle, and a member who left the field counts as the skeleton rules. Locked by `test_tactical_attacks.py::TestMonsters::test_a_group_that_fails_morale_leaves_by_an_exit`, `test_tactical_attacks.py::TestEndings`, and `test_tactical_attacks.py::TestAWonBattle`.
+
 ## Documented adaptations
 
 `Ruleset`-flagged deviations from rules-as-written. The flags `hp_reroll_at_first_level`, `encumbrance`, `variable_weapon_damage`, `individual_initiative`, `thac0_arithmetic`, `weapon_reload`, and `hd5_counts_as_magical` are SRD optional rules rather than adaptations, so this section doesn't list them. The flags `ability_score_method` and `max_hp_at_first_level` are house rules, which [House rules](#house-rules) lists.
@@ -2680,6 +2730,10 @@ With `"tactical"`, a battle in a dungeon is fought on a grid of 5-foot squares b
 ### `tactical_side_turns` (default `phases`)
 
 Under side initiative on the grid, `"phases"` starts the turns of every member of the party's run together and lets them act in any order, and `"combatants"` gives each member a whole turn before the next starts. Individual initiative ignores it. [The tactical battle: whose turn it is](#the-tactical-battle-whose-turn-it-is) has the details. Locked by `test_tactical_battle.py::TestPhases` and `test_tactical_battle.py::TestCombatants`.
+
+### `back_stab_engaged_foe` (default on)
+
+On the grid, a thief's back-stab from the rear arc of a foe that another combatant has attacked in melee since the foe's last turn counts as one on an unaware opponent. With the flag off, a back-stab on the grid needs the party's free round or a hiding thief, as on the range track. [The tactical battle: three ways to back-stab](#the-tactical-battle-three-ways-to-back-stab) has the details. Locked by `test_tactical_attacks.py::TestBackStab::test_the_engaged_foe_route_needs_the_flag`.
 
 ### `deprivation_penalties` (default off)
 

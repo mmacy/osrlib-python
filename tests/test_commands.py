@@ -165,6 +165,7 @@ def sample_command(command_class):
         "DeclareTacticalRound": dict(declarations=({"character_id": "pc-1", "move": "retreat"},)),
         "MoveCombatant": dict(character_id="pc-1", path=((1, 0), (2, 0)), exit=None),
         "EndTacticalTurn": dict(character_id="pc-1", delay=True),
+        "TakeTacticalAction": dict(action={"character_id": "pc-1", "action": "attack", "targets": ("monster-0001",)}),
         "SetBattlefield": dict(battlefield={"width": 6, "height": 2}, party_anchor=(0, 0), monster_anchor=(5, 1)),
         "SellTreasure": dict(item_ids=("valuable-0001",)),
         "PurchaseHealing": dict(character_id="character-0001", service="cure_light_wounds"),
@@ -244,7 +245,7 @@ class TestModes:
         assert ResolveBattleRound.allowed_modes == frozenset({SessionMode.BATTLE})
 
     def test_the_tactical_play_commands_are_tactical_only(self):
-        for name in ("DeclareTacticalRound", "MoveCombatant", "EndTacticalTurn"):
+        for name in ("DeclareTacticalRound", "MoveCombatant", "EndTacticalTurn", "TakeTacticalAction"):
             command_class = next(cls for cls in ALL_COMMAND_CLASSES if cls.__name__ == name)
             assert command_class.allowed_modes == frozenset({SessionMode.TACTICAL}), name
 

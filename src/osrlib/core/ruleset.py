@@ -313,6 +313,20 @@ class Ruleset(_Model):
     treasure.
     """
 
+    back_stab_engaged_foe: bool = True
+    """Let a thief back-stab a foe that another combatant is fighting, from its rear arc, in a tactical battle. An
+    adaptation, on by default.
+
+    The thief's class page says "When attacking an unaware opponent from behind, a thief receives a +4 bonus to hit
+    and doubles any damage dealt." On the grid, a thief's melee attack from the target's rear arc (see
+    [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]) counts as one on an unaware opponent when another combatant
+    has attacked the target in melee since the target's last turn, hit or miss, so its attention is on that foe.
+    The attack still needs `back_stab` set on the
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction]. Turn the flag off and a back-stab on the grid needs the
+    party's free round or a hiding thief, as on the range track. It matters only when `combat_mode` is
+    `"tactical"`. [The adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) has the reasoning.
+    """
+
     back_stab_needs_both_skills: bool = True
     """Require both of a hiding thief's skill rolls for a back-stab. An adaptation, on by default.
 

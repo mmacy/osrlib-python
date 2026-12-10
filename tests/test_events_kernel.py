@@ -221,6 +221,7 @@ def sample_event(event_class, code):
             unseen=("monster-0001",),
         ),
         "CombatantBlockedEvent": dict(combatant_id="character-0001", square=(3, 1)),
+        "CombatantFacedEvent": dict(combatant_id="character-0001", facing="north", toward_id="monster-0001"),
         "TacticalTurnEvent": dict(combatant_id="monster-0001", group_id="group-0001", label="goblin"),
         "CombatantMovedEvent": dict(
             combatant_id="character-0001", path=((1, 0), (2, 1)), facing="southeast", cost=3, movement_left=13
