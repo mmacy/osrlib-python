@@ -1,6 +1,6 @@
 # The guardroom battle
 
-A playable terminal app that fights one tactical battle on osrlib's grid of 5-foot squares, with no dependencies beyond osrlib and the standard library. A prebuilt party of four walks down a corridor, opens a door, and meets the goblins and kobolds keeping watch in the guardroom behind it. The app then draws the battlefield as text and hands the fight to you: you command every member's move and action, and the monsters take their own turns.
+This example is a playable terminal app that fights one tactical battle on osrlib's grid of 5-foot squares, with no dependencies beyond osrlib and the standard library. A prebuilt party of four walks down a corridor, opens a door, and meets the goblins and kobolds keeping watch in the guardroom behind it. The app then draws the battlefield as text and hands the fight to you: you command every member's move and action, and the monsters take their own turns.
 
 ## Running it
 
@@ -31,7 +31,8 @@ Members go by their number in marching order, `1` to `4`, and monsters by the le
 ```text
 map                     draw the battlefield again
 opts [N]                list what N, or everyone, may declare or do now
-declare N WHAT          before a round: a spell, a scroll, a slow weapon, withdraw, retreat, avert, or mirror
+declare N WHAT          before a round: a spell (add reversed for its reversed form), a scroll, a slow weapon,
+                        withdraw, retreat, avert, or mirror
 round                   open the round with the declarations made
 move N X,Y              move N to a square
 attack N T [WEAPON]     attack a monster, or strike or shoot at a body
@@ -40,7 +41,9 @@ open N [SIDE]           open the door on that side of N's square (n, e, s, or w)
 close N [SIDE]          close it
 leave N EXIT            leave the battle by an exit, such as 10,2:north
 hide N                  hide in shadows
-cast N [T | X,Y [X,Y]]  cast the declared spell at a creature, or aim it at a square
+cast N [USAGE] [T | X,Y [X,Y]]
+                        cast the declared spell at a creature, or aim it at a square; name the usage
+                        when the spell has more than one, such as hd_budget for sleep
 use N ITEM [T | X,Y]    use a magic item, scroll, or flask
 turn N                  turn undead
 give N ITEM M           hand an item to member M
@@ -50,13 +53,13 @@ delay N                 delay N's turn (individual initiative only)
 quit                    stop playing
 ```
 
-A spell with more than one usage takes the usage's name before its target, such as `cast 4 hd_budget a` for the *sleep* that takes a group of weak creatures. Before a cast or an item's use is sent, the app shows the creatures it would take, with an area's squares marked `*` on the map, and asks you to confirm.
+A spell with more than one usage takes the usage's name before its target, such as `cast 4 hd_budget a` for the *sleep* that takes a group of weak creatures. Without the name, the app lists the usages and sends nothing. To declare a spell's reversed form, add `reversed`, as in `declare 2 cure_light_wounds reversed`. Before a cast or an item's use that names a creature or aims an area is sent, the app shows the creatures it would take, with an area's squares marked `*` on the map, and asks you to confirm.
 
 ## What it demonstrates
 
 - **A battlefield built from the map.** `content.py` is an ordinary lit dungeon level with a corridor, a door, and a keyed room. Nothing in it describes a battlefield: the session builds one from the map when the battle opens, with the room whole, the corridor behind the party, and both doors on it.
-- **Drawing from the player view.** `draw.py` reads only `TacticalView`: the seen squares, which also size the drawing, the walls, doors, and exits between squares, the members and the monsters the party sees, their facing, the bodies, and any web or burning oil. Monster hit points and unseen monsters never appear.
-- **A turn loop built from the previews.** `play.py` offers the declarations that `preview_tactical_declaration` gives between rounds, and the moves, exits, attacks, doors, magic, and hiding that `preview_tactical_turn` gives during a round, and it builds every command from one of those options. Paths come from `TacticalTurnPreview.path`. The app never judges legality itself: a choice the preview doesn't offer is reported with the options to try instead, and a command the session refuses prints its rejection codes.
+- **Drawing from the player view.** `draw.py` reads only the player view: the encounter, its tactical view, and the members. It draws the seen squares, which also size the drawing, the walls, doors, and exits between squares, the members and the monsters the party sees, their facing, the bodies, and any web or burning oil. Monster hit points and unseen monsters never appear.
+- **A turn loop built from the previews.** `play.py` offers the declarations that `preview_tactical_declaration` gives between rounds, and the moves, exits, attacks, doors, magic, and hiding that `preview_tactical_turn` gives during a round, and it builds every command from one of those options. Paths come from `TacticalTurnPreview.path`. The app never judges legality itself: a choice the preview doesn't offer gets a reason and a suggestion to run `opts`, and a command the session refuses prints its rejection codes.
 - **The players' copies of events.** Every command's events, the monsters' turns that ran inside it included, are printed through `player_copy` and `format_message`.
 
-The app takes every option the previews give. It doesn't offer a hand-drawn path that the preview didn't plan, a fighting withdrawal's choice of route, or a choice between several stacks of ammunition for one weapon: it takes the first option that matches what you typed.
+The app offers every kind of option the previews give, and takes the first option that matches what you typed. It doesn't offer a hand-drawn path that the preview didn't plan, or a choice between several stacks of ammunition for one weapon.

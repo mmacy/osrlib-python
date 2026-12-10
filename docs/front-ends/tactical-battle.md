@@ -26,7 +26,7 @@ The app builds the party with `prebuilt_party` from the [TUI crawler](tui-crawle
 --8<-- "examples/tactical_battle/__main__.py:ruleset"
 ```
 
-The dungeon is an ordinary level. A corridor runs east from the entrance to a door, and the door opens into a keyed room with a second door in its north wall and a low partition wall along its south side:
+The dungeon is an ordinary level. A corridor runs east from the entrance to a door, and the door opens into a keyed room with a second door in its north wall and a short partition wall that juts into the room from its south side:
 
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/content.py:level"
@@ -46,7 +46,7 @@ Members and monsters need short names a player can type. A member goes by a numb
 --8<-- "examples/tactical_battle/draw.py:handles"
 ```
 
-`draw` reads only [`EncounterView`][osrlib.crawl.views.EncounterView] and the [`TacticalView`][osrlib.crawl.views.TacticalView] in it, so the drawing shows what the party knows and nothing more. A battlefield built from the map gives no width or height, so the drawing is sized from `seen`, with a border of rock around it. Each square is two characters wide, with a one-character edge between squares where a wall, a door, or an exit goes. Walls and exits come as edge keys such as `"10,2:north"`, and each door as the squares it touches with the side of each, so the function folds every edge onto the west or north side of a square before it draws:
+`draw` reads only the player view: the [`EncounterView`][osrlib.crawl.views.EncounterView], the [`TacticalView`][osrlib.crawl.views.TacticalView] in it, and the members, so the drawing shows what the party knows. A battlefield built from the map gives no width or height, so the drawing is sized from `seen`, with a border around it. Every square of the drawing that the party hasn't seen is drawn `#`, as rock is. Each square is two characters wide, with a one-character edge between squares where a wall, a door, or an exit goes. Walls and exits come as edge keys such as `"10,2:north"`, and each door as the squares it touches with the side of each, so the function folds every edge onto the west or north side of a square before it draws:
 
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/draw.py:draw"
@@ -75,7 +75,7 @@ With seed 39, the battle opens with this drawing. The party stands in the room's
   c goblin (monster-0003) at 13,2 facing W
   d kobold (monster-0004) at 12,3 facing W
   e kobold (monster-0005) at 13,3 facing W
-  . floor  # rock  | - wall  + closed door  ' open door  = exit  " web  ~ burning oil  * area
+  . floor  # rock or unseen  | - wall  + closed door  ' open door  = exit  " web  ~ burning oil  * area
 ```
 
 The legend names each combatant with its id, because the events name combatants by id. A member's hit points come from the player view's members. A monster's never appear, and a monster no member can see isn't in `combatants`, so it isn't drawn.
@@ -102,7 +102,7 @@ After each command, the status line shows where the round stands from [`Tactical
 
 ## Turn typed commands into tactical commands
 
-`parse` maps each verb to a method that builds the command from a preview's option. When the option isn't there, the method raises `Refusal` with a reason, and the loop prints it and reads the next line. The app never judges a choice itself, so every refusal it prints comes from a preview or from the session:
+`parse` maps each verb to a method that builds the command from a preview's option. When the option isn't there, the method raises `Refusal` with a reason, and the loop prints it and reads the next line. Every refusal of a choice comes from a preview or from the session. The parser refuses only text it can't read, such as an unknown handle or a malformed square:
 
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/play.py:parse"
@@ -126,7 +126,7 @@ An attack sends exactly what the option names, the weapon and the ammunition inc
 --8<-- "examples/tactical_battle/play.py:attack"
 ```
 
-Casting, using an item, turning undead, handing over an item, and waking a sleeper all go through one method, because each is a [`TacticalMagicOption`][osrlib.crawl.tactical.TacticalMagicOption]. Before an action that names a creature or aims an area is sent, the method asks [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] what the action would take, draws the squares of an area on the map, and waits for the player to confirm:
+Casting, using an item, turning undead, handing over an item, and waking a sleeper all go through one method, because each is a [`TacticalMagicOption`][osrlib.crawl.tactical.TacticalMagicOption]. A spell with more than one usage, such as *sleep*, needs the usage named, and the method lists the usages when the player names none. Before a cast or an item's use that names a creature or aims an area is sent, the method asks [`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] what the action would take, draws the squares of an area on the map, and waits for the player to confirm. A hand-over and a wake are sent without the preview:
 
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/play.py:magic"
@@ -189,4 +189,4 @@ The app offers every kind of option the previews give, and takes the first optio
 
 - [Tactical combat](../guides/tactical-combat.md) - the rules of the grid, the round, and the previews this app is built on.
 - [Views and visibility](../guides/views-and-visibility.md) - the player view and the players' copies of events.
-- [The TUI crawler](tui-crawler.md) - a whole adventure in the terminal, with its battles fought on the range track.
+- [The TUI crawler](tui-crawler.md) - a whole adventure in the terminal, from character creation to leveling up.
