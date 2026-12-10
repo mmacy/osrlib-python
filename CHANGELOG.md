@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- On a battlefield built from the dungeon map, a refused [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] no longer reveals unseen terrain: a path across unseen ground is accepted, the member stops on the square before the first step the terrain refuses, and [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] has a new `problem` field that says why ([#767](https://github.com/mmacy/osrlib-python/pull/767)).
+
 ## [2.24.0] - 2026-12-10
 
 ### Added
