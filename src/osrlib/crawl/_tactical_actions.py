@@ -4,12 +4,12 @@ The magic actions, a cast, a turning, an item's use, a hand-over, and a wake, ar
 `_tactical_magic`, which this module's handler sends them to.
 
 [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] runs here. It builds the
-[`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] the range track would judge, and judges it with the
-range track's checks against `_Aim`, the grid's geometry for one target. The attack then resolves through the range
-track's `_party_attack`, with the grid's distance, rear arc, and back-stab routes.
+[`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] an abstract battle would judge, and judges it with the
+abstract battle's checks against `_Aim`, the grid's geometry for one target. The attack then resolves through the
+abstract battle's `_party_attack`, with the grid's distance, rear arc, and back-stab routes.
 
 The monsters' turns run here too: each monster checks its group's morale, moves or runs for an exit, and then attacks
-an enemy next to it or shoots. Every draw is on a stream the range track uses for the same thing: the attack rolls,
+an enemy next to it or shoots. Every draw is on a stream an abstract battle uses for the same thing: the attack rolls,
 the hide in shadows and move silently rolls, and the morale checks on the combat stream, and the monsters' choice of
 target and routine on the monster-action stream.
 """
@@ -390,7 +390,7 @@ def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
 def _strike_at_body(session, grid: TacticalBattle, member, plan: _Plan) -> list[Event]:
     """Resolve an accepted attack at a fallen creature's body, a blow from a square next to it or a shot.
 
-    The blows go through the range track's `_strike_body`, with no attack roll, so fire put to a fallen troll counts
+    The blows go through the abstract battle's `_strike_body`, with no attack roll, so fire put to a fallen troll counts
     against its regeneration. The member faces the body, and the blow turns nobody. A shot is measured on the grid.
     """
     from osrlib.crawl._tactical_monsters import _BodyAim
@@ -534,7 +534,7 @@ def _shot(session, grid: TacticalBattle, monster, stream):
     """The default policy's shot for a monster with a ranged routine, or `None` when it has none to take.
 
     The targets are the members the monster can see, not next to it, in its line of sight, and in range of a
-    routine, picked as the range track's `_monster_shot` picks them. A monster with no ranged routine draws nothing.
+    routine, picked as the abstract battle's `_monster_shot` picks them. A monster with no ranged routine draws nothing.
     """
     from osrlib.crawl.battle import _monster_shot, _passing_over_hidden
 
@@ -645,7 +645,7 @@ def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event
 
 
 def _monster_shoot(session, grid: TacticalBattle, monster, stream) -> list[Event]:
-    """A monster's shot at a member, through the range track's `_resolve_monster_shot`."""
+    """A monster's shot at a member, through the abstract battle's `_resolve_monster_shot`."""
     from osrlib.crawl.battle import (
         _end_attacker_invisibility,
         _haste_swings,

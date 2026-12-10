@@ -646,7 +646,7 @@ class TestAFledGroup:
 
     The player view keeps a fled group in `EncounterView.groups`, in the encounter's order, and adds an
     `EncounterGroupView.fled` field, `False` by default, so a front end can tell it apart and stop
-    offering it. A group that is running but still on the range track is not fled, because the party
+    offering it. A group that is running but still in the battle is not fled, because the party
     can still chase it or shoot at it.
     """
 

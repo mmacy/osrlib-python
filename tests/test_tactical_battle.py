@@ -1422,7 +1422,7 @@ class TestTheFieldSize:
         supplied = [event for event in session.event_log if isinstance(event, BattlefieldSetEvent)][-1]
         assert (player_copy(supplied).width, player_copy(supplied).height) == (12, 4)
 
-    def test_the_range_track_fields_are_empty_on_the_grid(self):
+    def test_the_abstract_battle_fields_are_empty_on_the_grid(self):
         session = tactical_session(PHASES, hold=True)
         view = session.view(Visibility.PLAYER).encounter
         assert view.declarers == () and view.front_rank == () and view.ranks == ()

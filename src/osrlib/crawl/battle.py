@@ -1,4 +1,4 @@
-"""Run a battle: the state and rules both combat modes share, and the range-track round.
+"""Run a battle: the state and rules both combat modes share, and the round of an abstract battle.
 
 A battle follows an encounter from [`osrlib.crawl.encounter`][osrlib.crawl.encounter] when a fight
 starts. The session opens it for you: when the monsters attack, when pursuing monsters catch the
@@ -11,9 +11,11 @@ throw, spell, morale check, and ending.
 The ruleset's [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] decides how the battle is
 fought:
 
-- `"range_track"`, the default, fights it on the range track this module describes. The session is
-  in `battle` mode ([`SessionMode.BATTLE`][osrlib.crawl.commands.SessionMode.BATTLE]), and a
-  registered [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] can choose what the monsters do.
+- `"abstract"`, the default, fights an abstract battle: combat without a map, which tabletop players
+  call theatre of the mind. osrlib tracks the party's ranks and each monster group's distance from the
+  party in feet, as the rest of this description explains. The session is in `battle` mode
+  ([`SessionMode.BATTLE`][osrlib.crawl.commands.SessionMode.BATTLE]), and a registered
+  [`ActionPolicy`][osrlib.crawl.battle.ActionPolicy] can choose what the monsters do.
 - `"tactical"` fights a battle in a dungeon on a grid of 5-foot squares. The session is in
   `tactical` mode, [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid] contains the
   [`TacticalBattle`][osrlib.crawl.tactical.TacticalBattle], and the commands
@@ -27,7 +29,7 @@ fought:
   [Tactical combat](https://mmacy.github.io/osrlib-python/guides/tactical-combat/) describes the
   mode.
 
-The rest of this description is the range track's. Each range-track round is one
+The rest of this description is the abstract battle's. Each round of an abstract battle is one
 [`ResolveBattleRound`][osrlib.crawl.commands.ResolveBattleRound] command, with
 one [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] for each living party member who
 can act. A declaration's
@@ -39,7 +41,7 @@ The battle reference uses these terms:
 - **Marching order** is the order of the party's members, front first, as
   [`Party.members`][osrlib.crawl.party.Party.members] lists them.
   [`ReorderParty`][osrlib.crawl.commands.ReorderParty] changes it outside a fight.
-- The **range track** is how a battle measures distance, in the style of The Bard's Tale. Each
+- **Distance** in an abstract battle is measured in feet, in the style of The Bard's Tale. Each
   monster group has a distance in feet from the **party line**, the place where the party stood
   when the encounter opened. Each member has an **advance**, their place in feet forward of that
   line, in [`BattleState.advance_feet`][osrlib.crawl.battle.BattleState.advance_feet]. When every
@@ -91,10 +93,10 @@ The battle reference uses these terms:
   record of timed effects, like a spell's, and the conditions they put on creatures.
 
 Several of these rules are adaptations, places where osrlib commits to one reading of a rule the
-OSE SRD leaves open. The range track is one. The
+OSE SRD leaves open. The abstract battle is one. The
 [adaptations register](https://mmacy.github.io/osrlib-python/adaptations/) lists each one.
 
-There's no command to end a battle. A round on the range track, or any command in a tactical
+There's no command to end a battle. A round of an abstract battle, or any command in a tactical
 battle, ends it in one of three ways:
 
 - Every party member is dead or turned to stone. The battle and the encounter close, and the
@@ -566,7 +568,7 @@ declared by a member who would be farther from the group with `combat.attack.out
 every melee attack resolves at this distance. When pursuing monsters catch the party, the battle
 starts with every group at this distance and every member on the party line.
 
-The range track has no distance between this and zero, so treat the value as fixed: the session uses
+An abstract battle has no distance between this and zero, so treat the value as fixed: the session uses
 it for every reach and range check in a battle. A party member attacks a group farther away only
 with a missile weapon, and [`validate_attack`][osrlib.core.combat.validate_attack] checks the
 distance against that weapon's ranges.
@@ -673,7 +675,7 @@ class BattleState(_Model):
     - The caster's next spell is disrupted or fizzles.
     - The caster casts another concentration spell."""
     advance_feet: dict[str, int] = {}
-    """Each party member's place on the range track, in feet forward of the party line, keyed by member id.
+    """How far each party member stands forward of the party line, in feet, keyed by member id.
 
     The party line is where the party stood when the encounter opened. Each group's
     [`distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet] is measured from it. A member
@@ -729,7 +731,7 @@ class BattleState(_Model):
     [`COMBAT_STREAM`][osrlib.core.combat.COMBAT_STREAM]. The field starts empty with each battle, and a
     save from before it existed loads with nobody hiding."""
     grid: TacticalBattle | None = None
-    """The grid of a tactical battle, or `None` for a battle on the range track.
+    """The grid of a tactical battle, or `None` for an abstract battle.
 
     The session fights a battle on a grid of 5-foot squares when the ruleset's
     [`combat_mode`][osrlib.core.ruleset.Ruleset.combat_mode] is `"tactical"` and the party is in a dungeon, and the
@@ -837,8 +839,9 @@ class MonsterAction(_Model):
     - `"hold"` does nothing.
     - `"wake"` shakes awake the creature in `target_id`, a member of the acting monster's group whom a *sleep*
       spell put to sleep. The OSE SRD's Sleep page says "Enchanted creatures can be forcefully awakened (e.g. by
-      slapping)." A group stands together on the range track, so every member of it is beside the others. It's the
-      acting monster's or NPC's action for the round, and any of them can wake a sleeper, not only the front rank.
+      slapping)." A group stands together at one distance from the party, so every member of it is beside the
+      others. It's the acting monster's or NPC's action for the round, and any of them can wake a sleeper, not only
+      the front rank.
       The session skips a `"wake"` whose target isn't a member of the group, or whose target the session would refuse
       to [`WakeMember`][osrlib.crawl.commands.WakeMember] for the same reasons: dead, turned to stone, not asleep, or
       asleep from a source other than the spell, such as an effect of your own. The waking takes no draw.
@@ -1606,7 +1609,7 @@ def _monster_shot(
     The target is a member of `first_row` at whom one of them passes `_shot_rejected`, picked with equal chance, and
     then the routine is one of those that reach that member, with equal chance when there's more than one. A monster
     with no ranged routine returns None before any check, so it draws nothing here. `geometry` measures the shots,
-    and defaults to the range track's.
+    and defaults to the abstract battle's.
     """
     routines = [
         index
@@ -1884,7 +1887,7 @@ def _turning_candidates(session, geometry: _Geometry | None = None, turner_id: s
 
     The order is the encounter's group order, then each group's monster order, so a replay passes them
     to [`turn_undead`][osrlib.core.spells.turn_undead] in the same order. With `geometry` and `turner_id`, it's those
-    that `geometry.turns` says the turner's turning reaches, which on the range track is all of them.
+    that `geometry.turns` says the turner's turning reaches, which in an abstract battle is all of them.
     """
     return [
         monster
@@ -2396,15 +2399,15 @@ def _group_close_rate(session, group, mover) -> int:
     return _encounter_rate(mover, session) * _side_move_multiplier(session, _living_monsters(session, group))
 
 
-# ---------------------------------------------------------------------- positions on the range track
+# ---------------------------------------------------------------------- positions in an abstract battle
 
 
 class _Geometry(Protocol):
     """Where the combatants stand, as the rules of reach, touch, sight, and light measure it.
 
     The helpers that measure a distance between a member and a group, or between two members, and are otherwise free
-    of the range track take one of these. `_Placement` is the range track's: it measures along the track, and its
-    front rank is the party's first row toward the group.
+    of the abstract battle take one of these. `_Placement` is the abstract battle's: it measures distance in feet
+    from the party line, and its front rank is the party's first row toward the group.
     """
 
     def distance(self, member_id: str, group) -> int:
@@ -2428,15 +2431,15 @@ class _Geometry(Protocol):
         ...
 
     def cast_targets(self, session, declaration: BattleDeclaration, spell, mode) -> _CastTargets | None:
-        """A spell's targets, the distance its range is checked against, and its refusals, or `None` for the track's.
+        """A spell's targets, the distance its range is checked against, and its refusals, or `None` off the grid.
 
-        `_cast_targets` asks this first, after it has found the usage. The range track answers `None`, and its own
+        `_cast_targets` asks this first, after it has found the usage. An abstract battle answers `None`, and its own
         rules for named targets, areas, and Hit Dice budgets decide. A grid answers for every usage.
         """
         ...
 
     def device_area(self, session, declaration: BattleDeclaration, member, template) -> _DeviceArea | None:
-        """The creatures a rod's, staff's, or wand's area covers, with its refusals, or `None` for the track's."""
+        """The creatures a rod's, staff's, or wand's area covers, with its refusals, or `None` off the grid."""
         ...
 
     def turns(self, session, member_id: str, monster) -> bool:
@@ -2456,7 +2459,7 @@ _DeviceArea = tuple[list, list[Rejection]]
 
 
 class _Placement(NamedTuple):
-    """Where each party member stands on the range track, for the rules that measure distance, rank, and reach.
+    """How far forward each member stands in an abstract battle, for the rules that measure distance, rank, and reach.
 
     The round handler judges declarations against one of these, and the helpers for distance, ranks, and
     reach take one. So the same code can read the battle as it stands, or as a round's declared moves
@@ -2501,7 +2504,7 @@ class _Placement(NamedTuple):
         return member_id in _reachable_front_rank(group, self)
 
     def reaches(self, session, member_id: str, creature, group) -> bool:
-        """Whether a melee blow reaches the creature: on the range track, when it stands in its group's front rank.
+        """Whether a melee blow reaches the creature: in an abstract battle, when it stands in its group's front rank.
 
         A member's blow on the group reaches only that rank (see `_in_front_rank`), wherever the member stands in the
         party's own front row.
@@ -2513,26 +2516,26 @@ class _Placement(NamedTuple):
         return _front_rows(session, self)
 
     def cast_targets(self, session, declaration: BattleDeclaration, spell, mode) -> _CastTargets | None:
-        """`None`: the range track's own rules decide a spell's targets (see `_cast_targets`)."""
+        """`None`: the abstract battle's own rules decide a spell's targets (see `_cast_targets`)."""
         return None
 
     def device_area(self, session, declaration: BattleDeclaration, member, template) -> _DeviceArea | None:
-        """`None`: a device's area on the range track covers a group's ranks (see `_area_candidates`)."""
+        """`None`: a device's area in an abstract battle covers a group's ranks (see `_area_candidates`)."""
         return None
 
     def turns(self, session, member_id: str, monster) -> bool:
-        """`True`: a turning on the range track reaches every living monster of a group that hasn't fled."""
+        """`True`: a turning in an abstract battle reaches every living monster of a group that hasn't fled."""
         return True
 
     def silenced(self, session, member_id: str) -> bool:
-        """Whether a stationary *silence* lies on the party's cell, which every member stands in on the range track."""
+        """Whether a stationary *silence* lies on the party's cell, where every member stands in an abstract battle."""
         return bool(session.ledger.active_on(_party_location._cell_ref(session), "silence"))
 
 
 def _reach_rejection(geometry: _Geometry, member_id: str, other_id: str) -> Rejection | None:
     """Return why one member can't reach another where `geometry` puts them, or None when they can.
 
-    Two members reach each other when they stand within 5' of each other on the range track, the distance at which
+    Two members reach each other when their advances are within 5' of each other, the distance at which
     a member and a group can fight in melee. A member always reaches themselves. Outside a battle every member
     stands on the party line, so any member reaches any other. A potion given to another member, a hand-over, and a
     staff of healing's touch on another member take this check. A member out of reach gets
@@ -2995,9 +2998,9 @@ def _group_lit(session, group, geometry: _Geometry) -> bool:
     """Whether a light the party carries reaches the group, where `geometry` puts the members.
 
     The group is lit when a living member with a light effect on them, like a burning torch, stands within that
-    light's radius of the group, measured along the range track. A darkness effect that puts out the party's light,
-    as `GameSession.party_light` reports it, leaves the group unlit. On a level lit by daylight, every group is lit
-    unless such a darkness puts the light out. The call reads state and takes no draw.
+    light's radius of the group, measured by the member's distance from the group. A darkness effect that puts out
+    the party's light, as `GameSession.party_light` reports it, leaves the group unlit. On a level lit by daylight,
+    every group is lit unless such a darkness puts the light out. The call reads state and takes no draw.
     """
     lit, _ = session.party_light()
     if not lit:
@@ -4812,7 +4815,7 @@ def _living_target_rejection(
     id as `character`, the creature's id as `target`, and the reason `"out_of_reach"`. The player view shows that a
     group a member can see has an invisible member, in `visible_conditions` and `condition_counts`, and the refusal
     names which one, as a spell's refusal of an invisible target does. The front rank follows the order of the view's
-    `members`. With `geometry`, the melee blow's reach is its `reaches`, which on the range track is the same front
+    `members`. With `geometry`, the melee blow's reach is its `reaches`, which in an abstract battle is the same front
     rank. The call reads state and takes no draw.
     """
     params = {"character": member.id, "target": creature.id}
@@ -5104,7 +5107,7 @@ def _cast_targets(
     supplied = placement.cast_targets(session, declaration, spell, mode)
     if supplied is not None:
         return supplied
-    track = cast(_Placement, placement)  # only the range track's placement leaves the targets to these rules
+    track = cast(_Placement, placement)  # only the abstract battle's placement leaves the targets to these rules
     targeting = mode.targeting
     if targeting is not None and (
         targeting.mode is TargetingMode.AREA
@@ -5745,8 +5748,8 @@ def _touch_rejection(session, member_id: str, monster, group, geometry: _Geometr
     attack roll is required". A touch spell and a staff of healing on a monster take this check. The member takes
     the checks of `_melee_rejection` first: `combat.attack.out_of_reach` for a member farther than 5' from the group,
     and `battle.declaration.not_in_front_rank` for a member within 5' who isn't in the party's front rank toward it.
-    Then a monster the member's blow doesn't reach (see `_Geometry.reaches`, which on the range track is the monster's
-    place in its group's front rank, `_in_front_rank`) gets `combat.attack.out_of_reach`,
+    Then a monster the member's blow doesn't reach (see `_Geometry.reaches`, which in an abstract battle is the
+    monster's place in its group's front rank, `_in_front_rank`) gets `combat.attack.out_of_reach`,
     with the member's distance to the group as `distance_feet` and the monster's id as `target`. The monster can be
     an NPC adventurer. The call reads state and takes no draw.
     """
@@ -7541,7 +7544,7 @@ def _strike_body(
 
     The member strikes once, or twice under *haste*, each time through `_strike_fallen`, at `distance_feet`. A shot
     with nothing left to fire isn't made. Fire or acid a blow deals marks the group in `fire_damaged`, and
-    `_after_party_attack` follows the last blow, with `fired`. The range track measures the distance from the ranks,
+    `_after_party_attack` follows the last blow, with `fired`. An abstract battle measures the distance from the ranks,
     and a tactical battle from the grid.
     """
     events: list[Event] = []
@@ -8005,7 +8008,7 @@ def _throw_flask(
 
     A throw at a target under *mirror image* destroys one image with no attack roll, as every attack on that target
     does. The flask then hits nothing, so it deals no damage on the throw and none at the next round. The throw ends
-    the member's invisibility either way. A range-track throw and a tactical battle's throw both come here.
+    the member's invisibility either way. A throw in an abstract battle and one in a tactical battle both come here.
     """
     if session.ledger.active_on(target.id, "mirror_image"):
         # The throw destroys an image with no roll. Nothing is hit, so the flask deals no damage in either round.
@@ -9265,7 +9268,7 @@ def _resolve_npc_attack(
     A missile attack resolves at the target member's own distance to the NPC's group, which sets its range band.
     A melee attack resolves at 5'. A tactical battle passes the ring bonus it measures on the grid in `ally_ac_bonus`,
     `behind_target` for a blow from the target's rear arc, `target_unaware` for a thief's back-stab, and a shot's
-    distance on the grid in `distance_feet`. Without `ally_ac_bonus`, the range track's ranks give it (see
+    distance on the grid in `distance_feet`. Without `ally_ac_bonus`, the abstract battle's ranks give it (see
     `_ally_protection_bonus`). The caller ends the NPC's invisibility once its whole attack has resolved (see
     `_end_attacker_invisibility`).
     """
@@ -9391,7 +9394,7 @@ def _npc_cast_targets(session, npc, group, mode, target) -> tuple[list, int]:
     `aoe_friendly_fire` the members in melee with the group (see `_npc_group_area`), at 0'. That's the mirror of a
     party member's area spell that names no group, which is centred on the party. A spell with one target is checked
     against the target member's own distance to the group. A spell on one of the group's NPCs is checked at 0',
-    because the NPCs of a group stand together on the range track, so a cure spell, which works by touch, reaches
+    because the NPCs of a group stand together at one distance, so a cure spell, which works by touch, reaches
     any of them. A usage that takes one target per missile, such as *magic missile*'s, lists the target once for
     each missile the NPC's level gives, with `_missile_count`, the count `validate_cast` asks for. The OSE SRD's
     Magic Missile page says "Multiple missiles may be directed at a single target", and the NPC aims them all at the
@@ -9447,7 +9450,7 @@ def _area_helps(mode) -> bool:
 def _npc_group_area(session, group, mode) -> list:
     """The creatures an area spell centred on an NPC adventurer's own group covers: its NPCs, then members in melee.
 
-    The NPCs of a group stand together on the range track, so the area reaches every living one of them. A usage with
+    The NPCs of a group stand together at one distance, so the area reaches every living one of them. A usage with
     `excludes_in_melee`, as *bless*'s "Allies ... who are not yet in melee", leaves out the NPCs of the group's front
     rank while a party member stands within 5' of the group.
 
@@ -9680,8 +9683,8 @@ def _shaken(combatant) -> bool:
     """Whether a monster or NPC adventurer is turned or afraid, so it runs from the party and harms no one.
 
     Fear is `_afraid`, the one test the party's side reads too (see `_afraid_rejection`). The two sides differ on
-    purpose in what the fear makes them do: a monster's group splits and the frightened members run off the range
-    track, while a party member, whom a player controls, has to declare a retreat each round and stays on the track.
+    purpose in what the fear makes them do: a monster's group splits and the frightened members run out of the
+    fight, while a party member, whom a player controls, has to declare a retreat each round and stays in it.
     """
     return has_condition(combatant, Condition.TURNED) or _party_members._afraid(combatant)
 
@@ -9847,7 +9850,7 @@ _LEADER_CONDITIONS = frozenset({"with leader", "with king", "with chieftain", "i
 
 The OSE SRD's orc, dwarf, and elf have "with leader", the goblin and the hobgoblin "with king", the kobold "with
 chieftain", and the gnome "in sight of leader or chieftain". osrlib reads the gnome's "in sight of" as the leader's
-presence in the encounter, because the range track has no line of sight between monsters.
+presence in the encounter, because an abstract battle has no line of sight between monsters.
 """
 
 

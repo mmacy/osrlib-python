@@ -3526,7 +3526,7 @@ class BattleDeclaration(_Model):
       to strike a fallen creature, as
       [`targets`][osrlib.crawl.commands.BattleDeclaration.targets] describes.
     - [`advance_feet`][osrlib.crawl.views.EncounterView.advance_feet] on the encounter view,
-      each member's place on the range track. Two members reach each other when their advances
+      how far each member stands forward of the party line. Two members reach each other when their advances
       differ by 5' or less. A member needs to reach another to hand them an item, to give them a
       potion to drink, or to touch them with a staff of healing or a touch spell, like *cure
       light wounds*.
@@ -3672,7 +3672,7 @@ class BattleDeclaration(_Model):
     These declarations need it: an `attack`, a `close`, a thrown item, and a wand, staff, or rod
     that strikes or covers an area. A use of the staff of power or wizardry without it is one of the
     staff's other powers, not a strike. An area spell aimed at a group isn't placed at a point,
-    because the range track has no positions inside a group. It covers the group's living members
+    because an abstract battle has no positions inside a group. It covers the group's living members
     in the order they were spawned, as many as its size and the party's rank width allow. An area
     that deals damage also covers each of the group's fallen creatures that the damage still counts
     against, such as a troll's body under a *fire ball*, and never an ordinary corpse.
@@ -3960,7 +3960,7 @@ class BattleDeclaration(_Model):
     """Which movement this member makes this round, with a `move` action or, for `close` only, with an
     `attack`.
 
-    A battle measures distance on the range track. Each group stands at a distance from the party
+    An abstract battle measures distance in feet. Each group stands at a distance from the party
     line, where the party stood when the encounter opened. Each member stands at an advance forward
     of that line, in [`EncounterView.advance_feet`][osrlib.crawl.views.EncounterView.advance_feet],
     and starts the battle on it. A member's distance to a group is the group's distance minus their
@@ -4896,10 +4896,10 @@ class MoveCombatant(Command):
       member who steps into a cell meets what lies on it, as when the party walks into it: a burning-oil pool deals
       its 1d8, and a *web* that fills the cell catches the member, who stops on the first square of it they step on
       and crosses no exit.
-    - A move releases the spell the member concentrates on, as a move does on the range track.
+    - A move releases the spell the member concentrates on, as a move does in an abstract battle.
     - With `exit`, the member then crosses an exit beside the last square and leaves the battle. Crossing costs a
       straight step. When every party member who can still move has left, the party flees the battle, and a pursuit
-      can follow, as when a range-track battle ends in a retreat.
+      can follow, as when an abstract battle ends in a retreat.
 
     The session checks the whole path before it moves anyone. A refused move costs nothing, and its rejection says
     which step failed and why. Whose turn it is decides who may move:
@@ -5140,7 +5140,7 @@ class TacticalAction(_Model):
     """Whether the spell is its reversed form. A `cast` has to name the form its member declared."""
     item_id: str | None = None
     """The instance id of the item a `use_item` uses, or a `give_item` hands over. A thrown flask and a hand-over of
-    gear name the gear's catalog id, as on the range track."""
+    gear name the gear's catalog id, as in an abstract battle."""
     aim: _TacticalSquare | None = None
     """The square an area is placed on, `(x, y)`, for a spell or a device whose usage covers an area.
 
@@ -5158,9 +5158,9 @@ class TakeTacticalAction(Command):
     """Take a party member's action in a tactical battle, such as an attack, a spell, or an item's use.
 
     A member's turn is a move with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], then one action. The session
-    judges the action with the range track's checks for a
+    judges the action with the abstract battle's checks for a
     [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration], measured on the grid, and then resolves it at
-    once with the range track's resolvers. The action ends the member's turn.
+    once with the abstract battle's resolvers. The action ends the member's turn.
 
     - A melee attack reaches the eight squares next to the member, across no wall and no cut corner. It comes from
       behind when the member stands in the target's rear arc (see [`in_rear_arc`][osrlib.core.tactical.in_rear_arc]),
@@ -5168,10 +5168,10 @@ class TakeTacticalAction(Command):
       attacker, unless the attack came from its rear arc or it has turned to face another attacker since its last
       turn.
     - A missile attack needs the target farther than 5', within the weapon's long range, and in the member's line of
-      sight. Range bands, ammunition, and reloading work as in a range-track battle. A thrown flask of oil or holy
+      sight. Range bands, ammunition, and reloading work as in an abstract battle. A thrown flask of oil or holy
       water is a missile attack too.
     - A back-stab doubles the damage and adds +4 to hit, as the thief's class page says.
-    - A hide rolls hide in shadows, as a range-track `hide` declaration does.
+    - A hide rolls hide in shadows, as a `hide` declaration does in an abstract battle.
     - A cast or a scroll read casts the spell the member declared for the round in their
       [`TacticalDeclaration`][osrlib.crawl.commands.TacticalDeclaration]. A spell that names its targets needs each
       one in range by the distance between squares and in the caster's line of sight, and a touch needs the target
@@ -5254,7 +5254,7 @@ class TakeTacticalAction(Command):
 
     Events:
         A [`CombatantFacedEvent`][osrlib.crawl.events.CombatantFacedEvent] for each combatant an attack, a throw, or
-        a strike turns, then the action's events, as the range track has them: each
+        a strike turns, then the action's events, as an abstract battle has them: each
         [`AttackRolledEvent`][osrlib.core.events.AttackRolledEvent], the damage, and any death; a cast's
         [`SpellCastEvent`][osrlib.core.events.SpellCastEvent], saves, and effects; an item's use; or a turning. A hide
         gives a [`HideAttemptedEvent`][osrlib.crawl.events.HideAttemptedEvent]. A door action gives the events an

@@ -1392,7 +1392,7 @@ class EncounterGroupView(_Model):
     count: int
     """How many of the group are still alive."""
     distance_feet: int
-    """How far away the group is on the range track, in feet."""
+    """How far away the group is, in feet."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
@@ -1560,8 +1560,8 @@ class EncounterView(_Model):
     You get one from [`PlayerView.encounter`][osrlib.crawl.views.PlayerView.encounter], which
     is `None` when the party isn't in an encounter.
 
-    In a battle, each party member stands at their own place on the range track, the
-    one-dimensional measure of distance a battle uses. `advance_feet` gives each member's place, and
+    In an abstract battle, each party member stands at their own distance from the monsters.
+    `advance_feet` gives how far each member stands forward of the party line, and
     each group in `groups` gives every member's distance to it and the members who can reach it in
     melee. Read those to draw the fight and to offer each member the moves and attacks they can make.
 
@@ -1720,8 +1720,8 @@ class EncounterView(_Model):
     [`MemberMovedEvent`][osrlib.crawl.events.MemberMovedEvent], includes the same field as the move
     leaves it. A view built by osrlib 2.15.0 or earlier validates with it empty."""
     advance_feet: dict[str, int] = {}
-    """Each living member's place on the range track, keyed by member id, in feet forward of the party
-    line. Empty outside a battle, and in a tactical battle, while `tactical` is set.
+    """How far each living member stands forward of the party line, in feet, keyed by member id. Empty outside a battle,
+    and in a tactical battle, while `tactical` is set.
 
     The party line is where the party stood when the encounter opened. Each group's `distance_feet`
     is measured from it. Every member starts a battle on the line, at zero. A member who closes on a
@@ -1855,7 +1855,7 @@ class EncounterView(_Model):
     empty in a battle, where the session refuses an `EngageBattle` with `session.command.wrong_mode`, and an
     `EncounterView` that osrlib 2.18.0 built validates with it empty."""
     tactical: TacticalView | None = None
-    """The battle on the grid, while the session is in `tactical` mode, or `None` in any other mode, a range-track
+    """The battle on the grid, while the session is in `tactical` mode, or `None` in any other mode, an abstract
     battle included. While it's set, `declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`, and
     `advance_feet`, and each group's `member_distance_feet` and `front_rank`, are empty."""
 
@@ -2001,7 +2001,7 @@ class TacticalView(_Model):
 
     You get one from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in
     `tactical` mode. Draw the squares in `seen`, put each combatant on its square, and offer the members in `acting`
-    the tactical commands. A monster no member can see isn't listed, as the range-track view withholds a group no
+    the tactical commands. A monster no member can see isn't listed, as an abstract battle's view withholds a group no
     member can see. The view holds no list of legal choices. For those, call
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
     [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for a member in `acting`.
@@ -4593,7 +4593,7 @@ def _encounter_view(session) -> EncounterView | None:
     tactical = battle is not None and battle.grid is not None
     immobile = tuple(member.id for member in declarers if cannot_move(member))
     if tactical:
-        # A battle on the grid has no ranks, distances, or range-track declarations.
+        # A battle on the grid has no ranks, distances, or battle declarations.
         declarers = []
         ranks = ()
     if battle is not None and not tactical:

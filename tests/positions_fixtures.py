@@ -1,4 +1,4 @@
-"""Shared setup for the acceptance tests of member positions on the range track (issue #209).
+"""Shared setup for the acceptance tests of member positions in an abstract battle (issue #209).
 
 The battles are built by command from seeded sessions, as the other battle tests build them. The party is the one
 from the design's walk-through: two fighters and a cleric in plate (20' a round under basic encumbrance), a thief in

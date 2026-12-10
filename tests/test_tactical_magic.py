@@ -598,7 +598,7 @@ class TestNamedTargets:
         session.member(FIGHTER).current_hp = 1
         stand(session, FIGHTER, (4, 2))
         ready(session, "cure_light_wounds", CLERIC)
-        # The range track's refusal of a touch out of reach: the subject is farther than the touch's 5'.
+        # The abstract battle's refusal of a touch out of reach: the subject is farther than the touch's 5'.
         refuse(
             session,
             CLERIC,
@@ -719,7 +719,7 @@ class TestAreas:
         result = cast(session, "haste", "haste", aim=(2, 1))
         assert result.accepted, result.rejections
         hasted = {effect.target_ref for effect in session.ledger.effects if effect.definition.kind == "haste"}
-        # *Haste* names "Up to 24 creatures in a 30' radius area", so it's an area for everyone, as on the range track.
+        # *Haste* names "Up to 24 creatures in a 30' radius area", so it's an area for everyone, as in abstract battles.
         assert (target in hasted) is friendly_fire
         assert {FIGHTER, THIEF, CLERIC, MAGIC_USER} <= hasted
 

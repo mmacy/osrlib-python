@@ -257,7 +257,7 @@ class TestWhenAMonsterBreathes:
         assert dragon.breath_uses_today == 1
 
     def test_a_dragon_that_has_breathed_breathes_on_an_even_draw(self):
-        """The range track's rule: after the first breath of the day, an even chance while breaths remain."""
+        """The abstract battle's rule: after the first breath of the day, an even chance while breaths remain."""
         breathed = set()
         for seed in range(12):
             session = breath_session(PHASES, "white_dragon", seed=seed)
@@ -804,7 +804,7 @@ class TestAnInvisibleAttacker:
         assert not has_condition(session.combatant(goblin), Condition.INVISIBLE)
         assert goblin in {c.id for c in session.view(Visibility.PLAYER).encounter.tactical.combatants}
 
-    def test_a_monster_that_attacks_on_the_range_track_becomes_visible(self):
+    def test_a_monster_that_attacks_in_an_abstract_battle_becomes_visible(self):
         from osrlib.crawl.commands import ResolveBattleRound
         from test_battle import battle_session, hold_all
 
@@ -854,11 +854,11 @@ HIT_EFFECTS = {
 
 
 class TestTheInventory:
-    """Each ability the range track resolves for a monster in battle works on the grid through the shared resolvers."""
+    """Each ability an abstract battle resolves for a monster works on the grid through the shared resolvers."""
 
     @pytest.mark.parametrize("template", sorted(HIT_EFFECTS))
     @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
-    def test_a_hit_effect_lands_through_the_range_tracks_resolver(self, ruleset, template):
+    def test_a_hit_effect_lands_through_the_abstract_battles_resolver(self, ruleset, template):
         session = magic_session(ruleset, template=template, count=1, hold=False)
         toughen(session)
         for member in session.party.members:
@@ -1558,7 +1558,7 @@ class TestWhenInvisibilityEnds:
         assert len(attacks_by(events, troll)) == 6
         assert released_at(events, troll) > attacks_by(events, troll)[-1]
 
-    def test_a_hasted_monster_makes_both_routines_unseen_on_the_range_track(self):
+    def test_a_hasted_monster_makes_both_routines_unseen_in_an_abstract_battle(self):
         from osrlib.crawl.commands import ResolveBattleRound
         from test_battle import battle_session, hold_all
 
@@ -1767,7 +1767,7 @@ class TestTheGazePassesBy:
 
     @pytest.mark.parametrize("condition", [Condition.PARALYSED, Condition.ASLEEP, Condition.PETRIFIED])
     def test_a_member_who_cant_act_cant_declare_a_guard(self, condition):
-        """The range track takes no declaration from such a member, and the grid gave them `averted_eyes`."""
+        """An abstract battle takes no declaration from such a member, and the grid gave them `averted_eyes`."""
         session = gaze_session()
         afflict(session.member(FIGHTER), condition)
         session.battle.monsters_hold_rounds = 1
@@ -2000,7 +2000,7 @@ class TestAFlaskOrAShotAtABody:
             finish_round(session)
         assert has_condition(session.combatant(near), Condition.DEAD)
 
-    def test_holy_water_is_thrown_at_a_body_as_on_the_range_track(self):
+    def test_holy_water_is_thrown_at_a_body_as_in_an_abstract_battle(self):
         session, near = body_session((6, 1))
         result = act(session, THIEF, "use_item", item_id="holy_water", targets=(near,))
         assert result.accepted, result.rejections

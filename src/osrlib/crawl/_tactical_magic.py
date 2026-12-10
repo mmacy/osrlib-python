@@ -1,17 +1,17 @@
 """Magic and items in a tactical battle: declared casts, disruption, the grid's targeting, and the magic actions.
 
 [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] sends a cast, a turning, an item's use, a hand-over,
-or a wake here. Each builds the [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] the range track would
-judge, and judges and resolves it with the range track's own checks and resolvers, `_validate_declaration` and
-`_member_magic` among them, against `_Cast`, the grid's geometry for one magic action. The range track asks that
+or a wake here. Each builds the [`BattleDeclaration`][osrlib.crawl.commands.BattleDeclaration] an abstract battle
+would judge, and judges and resolves it with the abstract battle's own checks and resolvers, `_validate_declaration` and
+`_member_magic` among them, against `_Cast`, the grid's geometry for one magic action. Those rules ask that
 geometry for a spell's targets, a device's area, a turning's reach, and a stationary *silence*, so every measure is the
-grid's while every rule is the range track's.
+grid's while every rule is the abstract battle's.
 
 The rules the grid adds are here too: a declared caster's spell, its disruption by a hit or a failed saving throw before
-the cast, the aim of an area, and a 10-foot cell's effects on the squares it covers. Every draw is on the stream the
-range track uses for the same thing: a cast's on the magic and effects streams, a thrown flask's attack and a staff's
-strike on the combat stream, and a burning-oil pool's damage on the exploration stream, as when the party walks into
-it.
+the cast, the aim of an area, and a 10-foot cell's effects on the squares it covers. Every draw is on the stream an
+abstract battle uses for the same thing: a cast's on the magic and effects streams, a thrown flask's attack and a
+staff's strike on the combat stream, and a burning-oil pool's damage on the exploration stream, as when the party walks
+into it.
 """
 
 from typing import Any
@@ -129,7 +129,7 @@ def _in_sight(grid: TacticalBattle, here: Square, there: Square) -> bool:
 def _target_rejection(
     session, grid: TacticalBattle, caster_id: str, target_ref: str, *, restores_life: bool = False
 ) -> Rejection | None:
-    """Why a magic action can't name this id in `targets`, by the grid's rules, or `None` when the range track decides.
+    """Why a magic action can't name this id in `targets` on the grid, or `None` if the abstract battle's checks decide.
 
     A member has to be living and on the field, and in the caster's line of sight unless it's the caster. A dead
     member's body on the field is a target only of a usage that `restores_life`, as *raise dead*'s does, because its
@@ -137,7 +137,7 @@ def _target_rejection(
     other id that isn't a `cell:` or `door:` reference has to name a living monster on the field that the party sees,
     or it gets `tactical.target.unknown`, the code an id that names nothing gets, so the refusal never tells an unseen
     creature from no creature. A seen monster out of the caster's line of sight gets `tactical.action.out_of_sight`.
-    A reference is the range track's to judge.
+    A reference is the abstract battle's to judge.
     """
     params: dict[str, int | str | tuple[int | str, ...]] = {"character": caster_id, "target": target_ref}
     here = _square(grid, caster_id)
@@ -157,7 +157,7 @@ def _target_rejection(
 
 
 def _named_targets(session, geometry: _GridGeometry, declaration: BattleDeclaration, spell, mode):
-    """The targets a cast names, each judged as the range track judges it, measured to that one creature on the grid."""
+    """The targets a cast names, each judged as an abstract battle judges it, measured to that creature on the grid."""
     from osrlib.crawl.battle import _named_cast_targets
 
     grid = geometry._grid
@@ -333,7 +333,7 @@ def _standing_on(session, grid: TacticalBattle, squares, *, element: str | None 
     """The creatures on `squares`: the living members in marching order, then the living monsters group by group.
 
     With the `element` of an area's damage, the bodies the damage still counts against follow, as an area aimed at a
-    group covers them on the range track (see `battle._area_candidates`).
+    group covers them in an abstract battle (see `battle._area_candidates`).
     """
     from osrlib.core.combat import _damage_counts
 
@@ -414,8 +414,8 @@ def _area_targets(session, geometry: _GridGeometry, declaration: BattleDeclarati
     element = _damage_element(mode) if targeting.mode is TargetingMode.AREA else None
     standing = _standing_on(session, grid, squares, element=element)
     if mode.effect is not None and mode.effect.kind == "dispel":
-        # *Dispel magic* ends the spells on every creature in its area, friend or foe, whatever the flag, as on the
-        # range track, where a dispel names the creatures it reaches.
+        # *Dispel magic* ends the spells on every creature in its area, friend or foe, whatever the flag, as in an
+        # abstract battle, where a dispel names the creatures it reaches.
         creatures = standing
     else:
         creatures = _by_scope(
@@ -487,8 +487,8 @@ def _grid_cast_targets(session, geometry: _GridGeometry, declaration: BattleDecl
     `_cast_targets` asks for these through `_GridGeometry.cast_targets`, so a cast and a scroll read on the grid both
     come here. An area, and a count or a Hit Dice budget with a shape, takes the creatures on the squares its aim
     covers (see `_area_targets`). *Sleep*'s budget with no shape takes the aimed group (see `_group_budget`). Any other
-    usage takes the creatures `targets` names, each judged by `_target_rejection` and then by the range track's checks
-    measured to that one creature.
+    usage takes the creatures `targets` names, each judged by `_target_rejection` and then by the abstract battle's
+    checks measured to that one creature.
     """
     targeting = mode.targeting
     if targeting is not None and (
@@ -507,7 +507,7 @@ def _grid_device_area(session, geometry: _GridGeometry, member, template):
     A cone starts at the user and points toward the aim. A sphere goes off at the aim and a line at the aim toward
     `toward`, and those need the aim within the device's `range_feet`, or they get `tactical.aim.out_of_range`. The
     area covers every creature on its squares under `aoe_friendly_fire`, and otherwise only the monsters, as a device's
-    area at a group does on the range track. A device's damage takes the bodies it counts against.
+    area at a group does in an abstract battle. A device's damage takes the bodies it counts against.
     """
     grid = geometry._grid
     effect = template.effect
@@ -531,7 +531,7 @@ def _silenced(session, grid: TacticalBattle, member_id: str) -> bool:
     """Whether a stationary *silence* lies on the cell under the member's square, where nobody can cast.
 
     A field derived from the map has the map's cells under its squares. A supplied field has none, so the party's
-    cell counts, as on the range track.
+    cell counts, as in an abstract battle.
     """
     from osrlib.crawl._party_location import _cell_ref
 
@@ -601,7 +601,7 @@ def _declaration_rejections(
 
 
 def _declared_events(session, declarations) -> list[Event]:
-    """A `SpellDeclaredEvent` for each spell declared from memory, posted to the table as on the range track."""
+    """A `SpellDeclaredEvent` for each spell declared from memory, posted to the table as in an abstract battle."""
     from osrlib.crawl.events import SpellDeclaredEvent
 
     return [
@@ -640,10 +640,10 @@ def _casting_rejection(grid: TacticalBattle, member_id: str, action: TacticalAct
 def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[str, ...] = ()) -> list[Event]:
     """Disrupt each declared caster whom `events` hit with an attack or saw fail a saving throw before the cast.
 
-    It's the range track's trigger, `_watch_disruption`, over the members who declared a spell from memory and the NPC
-    adventurers who declared one (see `TacticalRound.npc_casts`), whose turn isn't over, leaving out those in `acted`,
-    who took their action in the events. So a caster whose own *fire ball* catches them has cast it already. Each
-    disrupted caster loses the memorized copy at once, with the range track's `magic.cast.disrupted` event, and
+    It's the abstract battle's trigger, `_watch_disruption`, over the members who declared a spell from memory and the
+    NPC adventurers who declared one (see `TacticalRound.npc_casts`), whose turn isn't over, leaving out those in
+    `acted`, who took their action in the events. So a caster whose own *fire ball* catches them has cast it already.
+    Each disrupted caster loses the memorized copy at once, with the abstract battle's `magic.cast.disrupted` event, and
     releases the spell they concentrate on. The call takes no draw.
     """
     from osrlib.crawl.battle import _disrupted_cast, _release_concentration, _watch_disruption
@@ -738,7 +738,7 @@ def _withhold(events: list[Event], unseen: frozenset[str]) -> list[Event]:
 class _Magic:
     """An accepted magic action: the declaration to resolve, its geometry, its phase, and how it resolves.
 
-    `kind` is `"magic"` for what the range track's `_member_magic` resolves, `"throw"` for a thrown flask, and
+    `kind` is `"magic"` for what the abstract battle's `_member_magic` resolves, `"throw"` for a thrown flask, and
     `"strike"` for a staff's charged strike. A throw and a strike have a `target` and its `group`, and `body` says a
     throw's target is a fallen creature's body.
     """
@@ -776,7 +776,7 @@ def _strikes(instance, targets, session) -> bool:
     """Whether a staff's use with these targets is a charged strike: a monster in `targets`, and a staff that strikes.
 
     A staff the party hasn't identified that names a monster counts as a strike whatever its kind, as one aimed at a
-    group does on the range track, so the players learn nothing from where its use comes in the round.
+    group does in an abstract battle, so the players learn nothing from where its use comes in the round.
     """
     template = magic_item_template(instance)
     if template.category is not MagicItemCategory.STAFF or len(targets) != 1 or _is_member(session, targets[0]):
@@ -791,7 +791,7 @@ def _creature_plan(
 ) -> tuple[Any, Any, Rejection | None]:
     """The seen monster a throw or a strike names, with its group, or the refusal: one target, its distance, sight.
 
-    A throw can name a fallen creature's body on a square a member sees instead, as a thrown flask on the range track
+    A throw can name a fallen creature's body on a square a member sees instead, as a thrown flask in an abstract battle
     can. A staff's strike can't, because it's a blow at a living foe.
     """
     from osrlib.crawl import _tactical_monsters
@@ -873,7 +873,7 @@ def _magic_plan(session, grid: TacticalBattle, member, action: TacticalAction) -
     """Judge a magic action on the grid, and return the refusals and the plan, which is good only when there are none.
 
     The grid's own refusals come first: another action by a declared caster, a cast or a read that wasn't declared, a
-    disrupted caster's cast, and a phase already passed. The range track's checks for the same declaration then run,
+    disrupted caster's cast, and a phase already passed. The abstract battle's checks for the same declaration then run,
     measured by `_Cast`.
     """
     from osrlib.crawl.battle import _validate_declaration
@@ -922,12 +922,12 @@ def _magic_plan(session, grid: TacticalBattle, member, action: TacticalAction) -
 
 
 def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]:
-    """Resolve an accepted magic action with the range track's resolvers, and return the events.
+    """Resolve an accepted magic action with the abstract battle's resolvers, and return the events.
 
     A cast, a read, a turning, an item's use, a hand-over, and a wake go through `_member_magic`. A thrown flask leaves
     the pack and attacks its target, and a staff's strike is a melee blow that turns the target as an attack does.
     Every action but a cast releases the spell the member concentrates on, as every declaration but a cast or a hold
-    does on the range track. Fire or acid damage to a group counts toward its fear of fire this round.
+    does in an abstract battle. Fire or acid damage to a group counts toward its fear of fire this round.
     """
     from osrlib.crawl import _party_members
     from osrlib.crawl.battle import (
@@ -951,7 +951,7 @@ def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]
         flask = _party_members._consume_item(member, str(declaration.item_id))
         fire_damaged = set(round_.fire_damaged)
         if plan.body:
-            # A flask at a body lands with no attack roll, as on the range track, and burns a troll for good.
+            # A flask at a body lands with no attack roll, as in an abstract battle, and burns a troll for good.
             thrown = _throw_at_fallen(
                 session,
                 member,
@@ -991,10 +991,10 @@ def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]
 
 
 def _strike(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]:
-    """A staff's charged strike at the creature next to the member, through the range track's `_resolve_strike`.
+    """A staff's charged strike at the creature next to the member, through the abstract battle's `_resolve_strike`.
 
     A staff the party hasn't identified strikes only when it's of a kind that strikes and its own checks pass, and
-    otherwise does nothing, with `items.device.unusable`, as a held staff's use does on the range track.
+    otherwise does nothing, with `items.device.unusable`, as a held staff's use does in an abstract battle.
     """
     from osrlib.crawl import _magic_items
     from osrlib.crawl.battle import _masked_device_use, _resolve_strike, _stop_hiding

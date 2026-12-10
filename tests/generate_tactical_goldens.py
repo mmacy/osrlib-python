@@ -1081,7 +1081,7 @@ THEMES: dict[str, tuple[Scenario, ...]] = {
     **{f"phase20_tactical_monsters_{name}": (monsters(name, ruleset),) for name, ruleset in ORDERINGS},
 }
 """Each golden file's stem and the run it holds. Each run has a file of its own, so that no file grows past the size
-of the largest range-track golden."""
+of the largest golden of an abstract battle."""
 
 
 def run_scenario(scenario: Scenario, seed: int | None = None) -> tuple[TacticalRun, dict]:
