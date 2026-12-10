@@ -4765,6 +4765,7 @@ class DeclareTacticalRound(Command):
         - `magic.cast.caster_incapacitated` - a spell or a scroll is declared for a member who is asleep, paralysed, or
           turned to stone, and so can't act. Its params give the `condition`.
         - `combat.attack.attacker_incapacitated` - a `weapon_id` is declared for a member who can't act, as above.
+        - `tactical.actor.cannot_act` - a `gaze_defense` is declared for a member who can't act, as above.
         - `tactical.declaration.not_in_melee` - a `move` is declared for a member who stands next to no able enemy the
           party can see.
         - `tactical.declaration.cannot_move` - a `move` is declared for a member who can't move, because they are

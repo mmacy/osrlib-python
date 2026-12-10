@@ -28,6 +28,7 @@ from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.commands import (
     ALL_COMMAND_CLASSES,
     ActivateQuest,
+    AdvanceTime,
     BattleDeclaration,
     DamageMember,
     DeclareTacticalRound,
@@ -1259,6 +1260,15 @@ _FUZZ_SPELLS = {
 """The spells the fuzzed casters hold, each with its mode: a budget, a sphere, a line, a cube, a target, a touch."""
 
 
+def _against_trolls(session: GameSession) -> bool:
+    """Whether a regenerating monster that gets back up fights in the session's battle."""
+    return any(
+        getattr(getattr(session.combatant(monster_id), "template", None), "id", None) == "troll"
+        for group in session.encounter.groups
+        for monster_id in group.monster_ids
+    )
+
+
 @st.composite
 def tactical_command(draw, session: GameSession):
     """A tactical command or a referee command, built from where the combatants stand now."""
@@ -1282,6 +1292,8 @@ def tactical_command(draw, session: GameSession):
                 "damage",
                 "sleep",
                 "set_door",
+                # The referee advances the clock, which can bring a fallen troll back to life on a taken square.
+                *(["advance"] if _against_trolls(session) else []),
             ]
         )
     )
@@ -1401,6 +1413,8 @@ def tactical_command(draw, session: GameSession):
         return EndTacticalTurn(character_id=draw(st.sampled_from([None, member])), delay=draw(st.booleans()))
     if kind == "damage":
         return DamageMember(character_id=draw(st.sampled_from(MEMBER_IDS)), amount=draw(st.integers(1, 4)))
+    if kind == "advance":
+        return AdvanceTime(n=draw(st.integers(1, 12)), unit=draw(st.sampled_from(["round", "round", "turn"])))
     if kind == "sleep":
         return SetMemberCondition(character_id=draw(st.sampled_from(MEMBER_IDS)), condition=Condition.ASLEEP)
     grid = session.battle.grid

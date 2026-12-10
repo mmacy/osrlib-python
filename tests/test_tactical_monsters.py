@@ -29,6 +29,8 @@ from osrlib.core.tactical import Battlefield, area_squares
 from osrlib.crawl import _tactical_monsters, _treasure
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl.commands import (
+    AdvanceTime,
+    ClearMemberCondition,
     DeclareTacticalRound,
     EndTacticalTurn,
     EngageBattle,
@@ -38,6 +40,7 @@ from osrlib.crawl.commands import (
     MoveCombatant,
     SessionMode,
     SetBattlefield,
+    SetMemberCondition,
     SpawnNpcParty,
     TacticalAction,
     TacticalDeclaration,
@@ -1298,6 +1301,16 @@ def troll_up(session, near: str) -> None:
     raise AssertionError("the troll never got up")
 
 
+def stand_on_body(session, troll: str) -> None:
+    """Walk the fighter onto the fallen troll's square at (3, 0), and end the round."""
+    session.battle.monsters_hold_rounds = 1
+    open_round(session)
+    until_acting(session, FIGHTER)
+    assert session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0)))).accepted
+    finish_round(session)
+    assert has_condition(session.combatant(troll), Condition.DEAD)
+
+
 class TestATrollThatGetsUp:
     def test_it_gets_up_where_it_fell_when_nobody_stands_there(self):
         session = troll_session()
@@ -1326,6 +1339,106 @@ class TestATrollThatGetsUp:
         assert where(session, near) == (2, 0)
         restored = load_game(json.loads(json.dumps(save_game(session))))
         assert session_state(restored) == session_state(session)
+
+    def test_a_referee_who_advances_the_clock_brings_it_up_on_a_free_square(self):
+        """`AdvanceTime` revived the troll on the fighter's square, and the save wouldn't load."""
+        session = troll_session()
+        near, _ = monster_ids(session)
+        fell(session, near)
+        stand_on_body(session, near)
+        for _ in range(20):
+            result = session.execute(AdvanceTime(n=1, unit="round"))
+            assert result.accepted, result.rejections
+            if not has_condition(session.combatant(near), Condition.DEAD):
+                break
+        else:
+            pytest.fail("the troll never got up")
+        assert any(event.code == "tactical.combatant.placed" for event in result.events)
+        assert where(session, near) == (2, 0) and where(session, FIGHTER) == (3, 0)
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+
+    def test_a_round_a_referee_command_ends_brings_it_up_on_a_free_square(self):
+        """The last member falls asleep, so the session ends the round after the command, and the troll gets up."""
+        session = troll_session()
+        near, _ = monster_ids(session)
+        fell(session, near)
+        stand_on_body(session, near)
+        for _ in range(20):
+            session.battle.monsters_hold_rounds = 1
+            open_round(session)
+            for member in MEMBERS:
+                result = session.execute(SetMemberCondition(character_id=member, condition=Condition.ASLEEP))
+                assert result.accepted, result.rejections
+            assert session.battle.grid.round is None
+            for member in MEMBERS:
+                assert session.execute(ClearMemberCondition(character_id=member, condition=Condition.ASLEEP)).accepted
+            if not has_condition(session.combatant(near), Condition.DEAD):
+                break
+        else:
+            pytest.fail("the troll never got up")
+        assert where(session, near) != where(session, FIGHTER)
+        load_game(json.loads(json.dumps(save_game(session))))
+
+    def test_two_trolls_that_get_up_at_once_take_two_free_squares(self):
+        session = magic_session(PHASES, template="troll", count=3, field=HALL, hold=True)
+        near, far, other = monster_ids(session)
+        stand(session, near, (3, 0))
+        stand(session, far, (3, 1))
+        stand(session, other, (30, 3))  # standing, so the battle goes on
+        fell(session, near)
+        fell(session, far)
+        session.battle.monsters_hold_rounds = 1
+        open_round(session)
+        put(session, fighter=(3, 0), thief=(3, 1))
+        finish_round(session)
+
+        result = session.execute(AdvanceTime(n=1, unit="turn"))
+
+        assert result.accepted, result.rejections
+        assert not any(has_condition(session.combatant(troll), Condition.DEAD) for troll in (near, far))
+        squares = [where(session, combatant) for combatant in (*MEMBERS, near, far, other)]
+        assert len(squares) == len(set(squares))
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+
+    def test_a_troll_with_no_free_square_waits_off_the_field_and_comes_on_later(self):
+        session = troll_session()
+        near, far = monster_ids(session)
+        fell(session, near)
+        grid = session.battle.grid
+        # Only the squares the party, the other troll, and the body stand on are open.
+        opens = {(0, 0), (0, 1), (0, 2), (3, 0), (12, 1)}
+        grid.battlefield = Battlefield(
+            width=40,
+            height=4,
+            exits=("0,1:west",),
+            blocked=tuple((x, y) for x in range(40) for y in range(4) if (x, y) not in opens),
+        )
+        grid.party_anchor, grid.monster_anchor = (0, 1), (12, 1)
+        put(session, fighter=(3, 0), thief=(0, 0), cleric=(0, 1), magic_user=(0, 2))
+        stand(session, far, (12, 1))
+
+        for _ in range(20):
+            assert session.execute(AdvanceTime(n=1, unit="round")).accepted
+            if not has_condition(session.combatant(near), Condition.DEAD):
+                break
+        else:
+            pytest.fail("the troll never got up")
+        assert near not in grid.positions and grid.waiting == [near]
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+
+        # The other troll leaves its square, so the waiting troll comes on at the monsters' anchor as a round opens.
+        grid.positions = {key: value for key, value in grid.positions.items() if key != far}
+        afflict(session.combatant(far), Condition.DEAD)
+        session.battle.monsters_hold_rounds = 1
+        opened = open_round(session)
+        assert where(session, near) == (12, 1)
+        assert any(
+            event.code == "tactical.combatant.entered" and getattr(event, "combatant_id", None) == near
+            for event in opened
+        )
 
     def test_the_nearest_free_square_is_the_nearest_by_walk_not_across_a_wall(self):
         from osrlib.crawl.tactical import CombatantSquare
@@ -1597,6 +1710,27 @@ class TestTheNpcsOrderOfChoices:
         assert fighter.current_hp > 1
         assert where(session, NPC_CLERIC) == (12, 1)
 
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    @pytest.mark.parametrize("fate", ["killed", "disrupted"])
+    def test_the_target_holds_only_while_the_cure_can_still_come(self, ruleset, fate):
+        """The fighter held its square after the cleric who declared the cure was dead."""
+        session = npc_session(ruleset)
+        cleric = session.combatant(NPC_CLERIC)
+        cleric.memorized_spells = (MemorizedSpell(spell_id="cure_light_wounds"),)
+        session.combatant(NPC_FIGHTER).current_hp = 1
+        stand(session, NPC_CLERIC, (12, 1))
+        stand(session, NPC_FIGHTER, (13, 1))
+        open_round(session)
+        grid = session.battle.grid
+        assert _tactical_monsters._held_for_cure(session, grid, NPC_FIGHTER)
+
+        if fate == "killed":
+            afflict(cleric, Condition.DEAD)
+        else:
+            grid.round.disrupted = [*grid.round.disrupted, NPC_CLERIC]
+
+        assert not _tactical_monsters._held_for_cure(session, grid, NPC_FIGHTER)
+
     def test_an_npc_with_nobody_to_strike_wakes_a_sleeping_band_mate(self):
         walled = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"8,{y}:west" for y in range(4)))
         session = npc_session(field=walled)
@@ -1628,6 +1762,19 @@ class TestTheGazePassesBy:
         afflict(session.member(CLERIC), Condition.PETRIFIED)
         put(session, magic_user=(4, 1))
         assert set(gaze_saves(session)) == {MAGIC_USER}
+
+    @pytest.mark.parametrize("condition", [Condition.PARALYSED, Condition.ASLEEP, Condition.PETRIFIED])
+    def test_a_member_who_cant_act_cant_declare_a_guard(self, condition):
+        """The range track takes no declaration from such a member, and the grid gave them `averted_eyes`."""
+        session = gaze_session()
+        afflict(session.member(FIGHTER), condition)
+        session.battle.monsters_hold_rounds = 1
+        rejection = refused_without_change(
+            session,
+            DeclareTacticalRound(declarations=(TacticalDeclaration(character_id=FIGHTER, gaze_defense="avert_eyes"),)),
+            "tactical.actor.cannot_act",
+        )
+        assert rejection.params == {"character": FIGHTER}
 
     def test_a_cut_corner_keeps_the_gaze_off(self):
         cornered = Battlefield(width=12, height=4, exits=("0,1:west",), walls=("3,1:north",))

@@ -246,18 +246,14 @@ def _carry_on(session) -> list[Event]:
 
 def _end_round(session) -> list[Event]:
     """End the round: the clock's round, the round's end, and the battle's end if the round brought one."""
+    from osrlib.crawl import _tactical_monsters
     from osrlib.crawl.battle import _by_table, _note_damage, _round_passes, _stop_hiding
 
     state = session.battle
-    from osrlib.crawl import _tactical_monsters
-
-    fallen = _tactical_monsters._fallen(session, state.grid) if state.grid is not None else frozenset()
     if state.grid is not None and state.grid.round is not None:
         state.fired_last_round = list(state.grid.round.fired)
     tail_events = _round_passes(session)
     events = tail_events
-    if session.battle is not None and state.grid is not None:
-        events.extend(_tactical_monsters._stand_risen(session, state.grid, fallen))
     if session.battle is not None:
         _note_damage(session, tail_events)
         # A member who can't act, or is confused, at the end of the round stops hiding, as on the range track.
@@ -360,7 +356,9 @@ def _unable_rejection(member, declaration) -> Rejection | None:
     A member who is asleep, paralysed, or turned to stone takes no part in the round, so a declaration of what they
     would do is refused with the check the cast, the read, or the attack itself makes: `magic.cast.caster_incapacitated`
     for a spell or a scroll, and `combat.attack.attacker_incapacitated` for a weapon, each with the `condition` and
-    the member's id as `character`. A `move` gets `tactical.declaration.cannot_move` from its own check.
+    the member's id as `character`. A `gaze_defense` gets `tactical.actor.cannot_act`, with the member's id as
+    `character`, because the range track takes no declaration from such a member. A `move` gets
+    `tactical.declaration.cannot_move` from its own check.
     """
     from osrlib.core.combat import _CANNOT_ACT
     from osrlib.core.effects import has_condition
@@ -374,6 +372,9 @@ def _unable_rejection(member, declaration) -> Rejection | None:
     if declaration.weapon_id is not None:
         params = {"attacker": member.id, "condition": condition.value, "character": member.id}
         return Rejection(code="combat.attack.attacker_incapacitated", params=params)
+    if declaration.gaze_defense is not None:
+        # The range track takes no declaration at all from a member who can't act, so no guard against a gaze either.
+        return Rejection(code="tactical.actor.cannot_act", params={"character": member.id})
     return None
 
 

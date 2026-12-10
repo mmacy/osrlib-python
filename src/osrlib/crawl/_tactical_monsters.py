@@ -795,16 +795,30 @@ def _npc_plan(session, grid: TacticalBattle, npc, stream) -> _Special | None:
 
 
 def _held_for_cure(session, grid: TacticalBattle, npc_id: str) -> bool:
-    """Whether a band-mate's declared cure, not yet cast or disrupted, names this NPC, so it holds its square.
+    """Whether a band-mate's declared cure is still to come at this NPC, so it holds its square.
 
     The cure is cast by touch, and the target stands next to the caster when the cure is declared, so the target
-    stays put that round, as the caster does, and the touch still reaches it on the caster's turn.
+    stays put that round, as the caster does, and the touch still reaches it on the caster's turn. The hold lasts
+    only while the cure can still come: the caster is on the field, can act, isn't confused, its band isn't running,
+    its turn isn't over, its cast wasn't disrupted, and it still holds the spell.
     """
+    from osrlib.crawl._tactical_actions import _fleeing
+    from osrlib.crawl.battle import _by_table
+
     round_ = _round(grid)
+    present = _present(session, grid)
     for caster_id, cast in round_.npc_casts.items():
-        if caster_id == npc_id or cast.target_id != npc_id or caster_id in round_.disrupted:
+        if caster_id == npc_id or cast.target_id != npc_id or not _heals(session, cast):
             continue
-        if caster_id in round_.finished or not _heals(session, cast):
+        if caster_id in round_.disrupted or caster_id in round_.finished or caster_id not in present:
+            continue
+        caster = session.combatant(caster_id)
+        group = _group_of(session, caster_id)
+        if caster is None or group is None or incapacitated(caster) or _by_table(session, caster):
+            continue
+        if _fleeing(session, group) or not any(
+            copy.spell_id == cast.spell_id and not copy.reversed for copy in caster.memorized_spells
+        ):
             continue
         return True
     return False
@@ -1062,46 +1076,60 @@ def _fallen(session, grid: TacticalBattle) -> frozenset[str]:
 def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -> list[Event]:
     """Stand each creature that got up since `fallen_before` on a free square, and return the events of any move.
 
-    A regenerating monster, such as a troll, gets up where it fell, and a member or another monster may stand on its
-    body by then. A creature that gets up keeps its square when nobody else stands there. Otherwise it stands on the
-    nearest free square it could walk to from its body, the squares the field's walls and doors let it reach, ignoring
-    who stands in the way. A tie goes to the square with the smaller `y`, then `x`. When no free square can be walked
-    to, it takes the nearest free square of the field in a straight line, with the same tie order. A
-    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] reports a move, and the call takes no draw.
+    `GameSession.execute` calls this after every accepted command in a tactical battle, with the creatures that lay
+    dead before the command, so a creature is placed however it came back to life: a troll that regenerates as a
+    round ends or as a referee advances the clock, or a member raised by *raise dead*. A member or a monster may stand
+    on its body by then. Each creature that got up is placed in the order of the battle's positions. It keeps its
+    square when nobody else stands there, leaving out the creatures that got up and come later in that order. Otherwise
+    it stands on the nearest free square it could walk to from its body, the squares the field's walls and doors let it
+    reach, ignoring who stands in the way. A tie goes to the square with the smaller `y`, then `x`. When no free square
+    can be walked to, it takes the nearest free square of the field in a straight line, with the same tie order. A
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] reports a move. When the field has no free
+    square at all, the creature leaves the field with no event and waits off it, as a combatant that didn't fit as
+    the battle opened does, and it comes on by the rule that brings waiting combatants on (see
+    `TacticalBattle.waiting`). The call takes no draw.
     """
-    from osrlib.crawl._tactical_battle import _naming, _visibility
+    from osrlib.crawl._tactical_battle import _naming, _remember, _visibility
     from osrlib.crawl.events import CombatantPlacedEvent
     from osrlib.crawl.tactical import CombatantSquare
 
-    risen = [combatant_id for combatant_id in fallen_before if combatant_id in _present(session, grid)]
-    if not risen:
+    present = _present(session, grid)
+    pending = [
+        combatant_id for combatant_id in grid.positions if combatant_id in fallen_before and combatant_id in present
+    ]
+    if not pending:
         return []
     events: list[Event] = []
     battlefield = grid.battlefield
     blocked = set(battlefield.blocked)
-    for combatant_id in [combatant_id for combatant_id in grid.positions if combatant_id in risen]:
+    for combatant_id in list(pending):
+        pending.remove(combatant_id)
         present = _present(session, grid)
         where = grid.positions[combatant_id]
-        taken = {square for other, square in present.items() if other != combatant_id}
+        taken = {square for other, square in present.items() if other != combatant_id and other not in pending}
         if where.square not in taken:
             continue
         costs = dict(_kernel.reachable(battlefield, where.square))
         free = [square for square in costs if square not in taken and square not in blocked]
+        open_squares = [
+            (x, y)
+            for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
+            for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
+            if (x, y) not in taken and (x, y) not in blocked
+        ]
         if free:
             square = min(free, key=lambda found: (costs[found], found[1], found[0]))
-        else:
-            open_squares = [
-                (x, y)
-                for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
-                for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
-                if (x, y) not in taken and (x, y) not in blocked
-            ]
-            if not open_squares:
-                continue
+        elif open_squares:
             square = min(
                 open_squares, key=lambda found: (_kernel.distance_points(where.square, found), found[1], found[0])
             )
+        else:
+            grid.positions = {other: place for other, place in grid.positions.items() if other != combatant_id}
+            grid.waiting = [*grid.waiting, combatant_id]
+            continue
         grid.positions = {**grid.positions, combatant_id: CombatantSquare(square=square, facing=where.facing)}
+        if _is_member(session, combatant_id):
+            _remember(session, grid, [square])
         events.append(
             CombatantPlacedEvent(
                 combatant_id=combatant_id,
