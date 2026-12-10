@@ -1,0 +1,23 @@
+# The guardroom battle with seed 39, under --side-turns combatants: each member finishes a whole turn before the next starts.
+declare 4 sleep
+round
+move 3 11,4
+stab 3 d
+move 1 10,3
+attack 1 b
+cast 4 hd_budget a
+y
+end 2
+# Round 2: the last kobold runs and opens the north door.
+round
+attack 1 e
+move 3 11,3
+attack 3 a
+move 2 10,4
+end 2
+end
+# Round 3: the party finishes the last goblin and the kobold.
+round
+attack 1 e
+move 3 12,3
+attack 3 c

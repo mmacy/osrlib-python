@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The [tactical battle](https://mmacy.github.io/osrlib-python/front-ends/tactical-battle/) example is a terminal app in which a player fights a tactical battle on a drawn map, with a turn loop built from the tactical previews and the player view ([#755](https://github.com/mmacy/osrlib-python/pull/755)).
+
 ## [2.23.0] - 2026-12-10
 
 ### Added

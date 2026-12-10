@@ -1,4 +1,4 @@
-"""Party creation for the crawler: interactive prompts, or the fixed script party.
+"""Party creation for the crawler: interactive prompts, or the fixed prebuilt party.
 
 Both paths drive the library's creation kernel; the game owns prompting and choice,
 the kernel owns the dice and the rules.
@@ -10,9 +10,9 @@ from osrlib.core.rng import RngStream
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.party import Party
 
-# --8<-- [start:script-party-roster]
-# The scripted party: one of each role, kit bought from starting gold.
-_SCRIPT_PARTY = (
+# --8<-- [start:prebuilt-party-roster]
+# The prebuilt party: one of each role, kit bought from starting gold.
+_PREBUILT_PARTY = (
     (
         "Brakka",
         "fighter",
@@ -25,17 +25,17 @@ _SCRIPT_PARTY = (
     ("Sable", "thief", Alignment.NEUTRAL, (("sword", 1), ("leather", 1)), ("sword", "leather"), ()),
     ("Elandril", "magic_user", Alignment.NEUTRAL, (("dagger", 1),), ("dagger",), ("sleep",)),
 )
-# --8<-- [end:script-party-roster]
+# --8<-- [end:prebuilt-party-roster]
 
 _CLASS_CHOICES = ("cleric", "dwarf", "elf", "fighter", "halfling", "magic_user", "thief")
 _ALIGNMENTS = {"l": Alignment.LAWFUL, "n": Alignment.NEUTRAL, "c": Alignment.CHAOTIC}
 
 
-# --8<-- [start:scripted-party-fn]
-def scripted_party(stream: RngStream, ruleset: Ruleset) -> Party:
-    """Build the fixed script party for the non-interactive and test path."""
+# --8<-- [start:prebuilt-party-fn]
+def prebuilt_party(stream: RngStream, ruleset: Ruleset) -> Party:
+    """Build the fixed prebuilt party for the non-interactive and test path."""
     members = []
-    for name, class_id, alignment, purchases, equip_ids, spells in _SCRIPT_PARTY:
+    for name, class_id, alignment, purchases, equip_ids, spells in _PREBUILT_PARTY:
         result = create_character(
             name=name,
             class_id=class_id,
@@ -50,7 +50,7 @@ def scripted_party(stream: RngStream, ruleset: Ruleset) -> Party:
     return Party(members=members)
 
 
-# --8<-- [end:scripted-party-fn]
+# --8<-- [end:prebuilt-party-fn]
 
 
 def interactive_party(stream: RngStream, ruleset: Ruleset) -> Party:

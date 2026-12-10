@@ -14,11 +14,11 @@ Then build a stamped party document, create a session, and enter the barrow:
 ```sh
 PARTY=$(uv run python -c '
 import json
-from examples.tui_crawler.create import scripted_party
+from examples.tui_crawler.create import prebuilt_party
 from osrlib.core.character import CHARACTER_CREATION_STREAM, party_to_document
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
-party = scripted_party(RngStreams(master_seed=1).get(CHARACTER_CREATION_STREAM), Ruleset())
+party = prebuilt_party(RngStreams(master_seed=1).get(CHARACTER_CREATION_STREAM), Ruleset())
 print(json.dumps({"party_document": party_to_document(party.members)}))
 ')
 
