@@ -1873,9 +1873,9 @@ class TacticalCombatantView(_Model):
     """The combatant's square, `(x, y)` on the battlefield."""
     facing: str
     """The way the combatant faces, as a [`Facing`][osrlib.core.tactical.Facing] value such as `"east"`."""
-    side: Literal["party", "monsters"] = "party"
+    side: Literal["party", "monsters"]
     """The combatant's side: `party` for a member and `monsters` for a monster."""
-    able: bool = True
+    able: bool
     """Whether the combatant is in the fight: `False` for one that's asleep, paralysed, or turned to stone."""
     acted: bool = False
     """Whether the combatant's turn in the round in progress is over. `False` for everyone between rounds."""
@@ -1896,7 +1896,7 @@ class TacticalDoorView(_Model):
 
         # A closed door along the north side of the cell whose northwest square is (2, 2).
         door = TacticalDoorView(squares=((2, 2), (3, 2)), sides=("north", "north"), open=False)
-        print(dict(zip(door.squares, door.sides, strict=True)))
+        print({square: side.value for square, side in zip(door.squares, door.sides, strict=True)})
         # {(2, 2): 'north', (3, 2): 'north'}
         ```
     """
@@ -1905,8 +1905,8 @@ class TacticalDoorView(_Model):
 
     squares: tuple[tuple[int, int], ...]
     """The seen squares that touch the door, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
-    sides: tuple[str, ...]
-    """For each square in `squares`, the side of it the door is on: `north`, `east`, `south`, or `west`."""
+    sides: tuple[Direction, ...]
+    """For each square in `squares`, the side of it the door is on."""
     open: bool
     """Whether the door stands open."""
 
@@ -1958,11 +1958,8 @@ class TacticalView(_Model):
         ```python
         from osrlib.crawl.views import TacticalCombatantView, TacticalView
 
-        view = TacticalView(
-            width=4,
-            height=1,
-            combatants=(TacticalCombatantView(id="character-0001", square=(0, 0), facing="east"),),
-        )
+        hero = TacticalCombatantView(id="character-0001", square=(0, 0), facing="east", side="party", able=True)
+        view = TacticalView(width=4, height=1, combatants=(hero,))
         print(view.round_open, view.combatants[0].square)
         # False (0, 0)
         ```
@@ -4701,7 +4698,7 @@ def _tactical_doors(session, grid, squares) -> tuple[TacticalDoorView, ...]:
         if not touching:
             continue
         sides = tuple(
-            next(side.value for side in Direction if field.door_on(square, side.value) == ref) for square in touching
+            next(side for side in Direction if field.door_on(square, side.value) == ref) for square in touching
         )
         doors.append(TacticalDoorView(squares=tuple(touching), sides=sides, open=field.door_is_open(ref)))
     return tuple(sorted(doors, key=lambda door: (door.squares[0][1], door.squares[0][0])))

@@ -23,6 +23,7 @@ from osrlib.crawl._tactical_battle import _present, _seen_monsters, _seen_square
 from osrlib.crawl.commands import (
     DeclareTacticalRound,
     EndTacticalTurn,
+    EnterDungeon,
     GrantItem,
     MoveCombatant,
     SessionMode,
@@ -34,9 +35,7 @@ from osrlib.crawl.dungeon import Direction, DoorSpec, cell_ref
 from osrlib.crawl.tactical import (
     TacticalAimRule,
     preview_tactical_area,
-    preview_tactical_command,
     preview_tactical_declaration,
-    preview_tactical_path,
     preview_tactical_turn,
 )
 from osrlib.persistence import load_game, save_game
@@ -55,7 +54,7 @@ from test_tactical_battle import (
     put,
     where,
 )
-from test_tactical_doors import declare, door_session, stage
+from test_tactical_doors import OPEN, declare, door_session, stage
 from test_tactical_magic import WALLED, enchant, give, magic_session
 
 MEMBERS = (FIGHTER, THIEF, CLERIC, MAGIC_USER)
@@ -82,10 +81,8 @@ def preview_everything(session) -> None:
     for member_id in MEMBERS:
         preview = preview_tactical_turn(session, member_id)
         for move in preview.moves[:3]:
-            preview_tactical_path(session, member_id, move.square)
-        for option in preview.exits[:2]:
-            preview_tactical_path(session, member_id, option.square, exit=option.exit)
-    preview_tactical_command(session, EndTacticalTurn())
+            preview.path(move.square)
+    session.preview(EndTacticalTurn())
 
 
 def check_agreement(session, data) -> None:
@@ -117,12 +114,12 @@ def check_agreement(session, data) -> None:
             assert {option.square for option in preview.exits} <= seen_squares
         if preview.moves:
             move = data.draw(st.sampled_from(preview.moves))
-            path = preview_tactical_path(session, member_id, move.square)
+            path = preview.path(move.square)
             assert path is not None and path[-1] == move.square
             assert accepted(session, MoveCombatant(character_id=member_id, path=path))
         if preview.exits:
             option = data.draw(st.sampled_from(preview.exits))
-            path = preview_tactical_path(session, member_id, option.square, exit=option.exit)
+            path = preview.path(option.square, exit=option.exit)
             assert path is not None
             assert accepted(session, MoveCombatant(character_id=member_id, path=path, exit=option.exit))
         check_unoffered_move(session, member_id, preview, data)
@@ -132,6 +129,7 @@ def check_agreement(session, data) -> None:
                 "attack",
                 targets=(option.target_id,),
                 weapon_id=option.weapon_id,
+                ammunition_id=option.ammunition_id,
                 back_stab=option.back_stab is not None,
             )
             assert accepted(session, command), option
@@ -266,10 +264,10 @@ def test_a_withdrawal_preview_agrees_with_execute(fighter, offset, move, data):
     preview = preview_tactical_turn(session, FIGHTER)
     assert preview.rejection is None and preview.move_rejection is None
     for option in preview.moves:
-        path = preview_tactical_path(session, FIGHTER, option.square)
+        path = preview.path(option.square)
         assert path is not None and accepted(session, MoveCombatant(character_id=FIGHTER, path=path)), option
     for option in preview.exits:
-        path = preview_tactical_path(session, FIGHTER, option.square, exit=option.exit)
+        path = preview.path(option.square, exit=option.exit)
         assert path is not None
         assert accepted(session, MoveCombatant(character_id=FIGHTER, path=path, exit=option.exit)), option
     check_unoffered_move(session, FIGHTER, preview, data)
@@ -317,7 +315,7 @@ class TestTheTurnPreview:
         assert preview.moves
         there = where(session, goblin)
         for move in preview.moves:
-            path = preview_tactical_path(session, FIGHTER, move.square)
+            path = preview.path(move.square)
             assert path is not None
             distances = [kernel.distance_points(square, there) for square in path]
             assert distances == sorted(distances)
@@ -332,8 +330,10 @@ class TestTheTurnPreview:
         stand(session, goblin, (3, 1))
         open_round(session)
         fighter = preview_tactical_turn(session, FIGHTER)
+        # The fighter carries the party's lit torch, which is in their hand, so it's a weapon too.
         assert [(option.target_id, option.weapon_id, option.kind) for option in fighter.attacks] == [
-            (goblin, "sword", "melee")
+            (goblin, "sword", "melee"),
+            (goblin, "torch", "melee"),
         ]
         until_acting(session, MAGIC_USER)
         put(session, magic_user=(3, 3))
@@ -376,7 +376,7 @@ class TestTheDeclarationPreview:
         preview = preview_tactical_declaration(session)
         options = {option.character_id: option for option in preview.members}
         assert options[FIGHTER].moves == ("fighting_withdrawal", "retreat")
-        assert options[FIGHTER].weapons == ("sword",)
+        assert options[FIGHTER].weapons == ("sword", "torch")
         assert options[CLERIC].moves == ()
 
     def test_a_two_handed_sword_is_a_slow_weapon(self):
@@ -394,11 +394,36 @@ class TestTheCommandPreview:
     def test_it_gives_the_command_s_rejections_and_changes_nothing(self):
         session = armed_session(COMBATANTS)
         before = frozen(session)
-        assert [rejection.code for rejection in preview_tactical_command(session, EndTacticalTurn())] == [
-            "tactical.round.not_open"
-        ]
-        assert preview_tactical_command(session, DeclareTacticalRound()) == ()
+        assert [rejection.code for rejection in session.preview(EndTacticalTurn())] == ["tactical.round.not_open"]
+        assert session.preview(DeclareTacticalRound()) == ()
         assert frozen(session) == before
+
+    def test_it_judges_a_command_in_any_mode(self):
+        session = armed_session(COMBATANTS)
+        command = EnterDungeon(dungeon_id="crypt")
+        assert [rejection.code for rejection in session.preview(command)] == ["session.command.wrong_mode"]
+
+    def test_a_command_class_with_no_handler_raises_as_execute_does(self):
+        class Unknown(EndTacticalTurn):
+            pass
+
+        session = armed_session(COMBATANTS)
+        with pytest.raises(ValueError, match="no handler"):
+            session.preview(Unknown())
+
+    def test_the_copy_leaves_out_the_event_log(self, monkeypatch):
+        import osrlib.persistence as persistence
+
+        calls = []
+        real = persistence.save_game
+
+        def spy(session, **kwargs):
+            calls.append(kwargs)
+            return real(session, **kwargs)
+
+        monkeypatch.setattr(persistence, "save_game", spy)
+        armed_session(COMBATANTS).preview(EndTacticalTurn())
+        assert calls == [{"include_event_log": False}]
 
 
 # ---------------------------------------------------------------------- the players' copy of a monster's path
@@ -888,3 +913,272 @@ class TestTheMagicPreviews:
         area = preview_tactical_area(session, action)
         assert area.squares
         assert set(area.squares) <= _seen_squares(session, session.battle.grid)
+
+
+# ---------------------------------------------------------------------- webs and burning oil on a planned path
+
+LOOP_CELLS = [(x, 0) for x in range(1, 9)] + [(x, 1) for x in range(1, 9)]
+"""The cells of the loop's two corridors."""
+
+
+def lay(session, kind: str, cell) -> None:
+    """Lay a *web* or a pool of burning oil in a cell of the loop."""
+    from osrlib.core.clock import TimeUnit
+
+    definition = (
+        burning_oil_pool_definition()
+        if kind == "burning_oil_pool"
+        else EffectDefinition(kind="web", duration_unit=TimeUnit.TURN, duration_amount=2)
+    )
+    session.ledger.attach(
+        definition,
+        cell_ref("crypt", 1, cell),
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+    )
+
+
+def hall_session():
+    """A tactical battle in a hall of 3 by 2 open cells, the fighter at its northwest corner and a goblin far east."""
+    from crawl_fixtures import build_party
+    from osrlib.core.tables import ReactionResult
+    from osrlib.crawl import encounter as encounter_module
+    from osrlib.crawl.adventure import Adventure, TownSpec
+    from osrlib.crawl.commands import EngageBattle
+    from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
+    from osrlib.crawl.session import GameSession
+
+    edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in (1, 2) for y in (0, 1)}
+    edges.update({f"{x},1:north": Edge(kind=EdgeKind.OPEN) for x in range(3)})
+    level = LevelSpec(number=1, width=3, height=2, entrance=(0, 0), edges=edges, light="daylight")
+    adventure = Adventure(
+        name="Hall",
+        town=TownSpec(name="Town", travel_turns={"crypt": 1}),
+        dungeons=(DungeonSpec(id="crypt", name="Crypt", levels=(level,)),),
+    )
+    session = GameSession.new(build_party(), adventure, seed=3, ruleset=PHASES)
+    session.execute(EnterDungeon(dungeon_id="crypt"))
+    instances = session.spawn("goblin", 1)
+    encounter_module.start_encounter(
+        session,
+        groups=[("goblin", instances)],
+        kind="spawned",
+        distance_feet=20,
+        monsters_roll_surprise=False,
+        party_aware=True,
+        pinned_stance=ReactionResult.HOSTILE,
+    )
+    assert session.execute(EngageBattle()).accepted
+    session.battle.monsters_hold_rounds = 1
+    put(session, fighter=(0, 0), thief=(0, 2), cleric=(0, 3), magic_user=(1, 3))
+    put(session, **{instances[0].id.replace("-", "_"): (5, 3)})
+    return session
+
+
+def path_cost(path) -> int:
+    return sum(kernel.distance_points(path[i - 1], path[i]) for i in range(1, len(path)))
+
+
+def check_hazard_move(session, member_id: str, preview, move) -> None:
+    """A planned move walks the path the option gives, at its cost, and meets what its `hazards` say."""
+    from osrlib.core.events import DamageAbsorbedEvent, DamageDealtEvent
+    from osrlib.crawl.events import CombatantMovedEvent
+
+    path = preview.path(move.square)
+    assert path is not None and path[0] == where(session, member_id) and path[-1] == move.square
+    assert path_cost(path) == move.cost
+    grid = session.battle.grid
+    webbed = {
+        grid.field.cell_of(square)
+        for effect in tactical_view(session).effects
+        if effect.kind == "web"
+        for square in effect.squares
+    }
+    start = grid.field.cell_of(path[0])
+    # Nothing past a seen web is offered through it.
+    assert not any(grid.field.cell_of(square) in webbed - {start} for square in path[1:-1]), (move, path)
+    if grid.field.cell_of(move.square) in webbed - {start}:
+        assert move.stops
+    copy = load_game(save_game(session))
+    caught_before = bool(copy.ledger.active_on(member_id, "web"))
+    result = copy.execute(MoveCombatant(character_id=member_id, path=path))
+    assert result.accepted, (move, result.rejections)
+    (moved,) = [event for event in result.events if isinstance(event, CombatantMovedEvent)][:1]
+    assert moved.path == path and moved.cost == move.cost, (move, moved)
+    burned = any(
+        isinstance(event, (DamageDealtEvent, DamageAbsorbedEvent))
+        and event.target_id == member_id
+        and getattr(event, "attacker_id", None) is None
+        for event in result.events
+    )
+    assert burned is ("burning_oil_pool" in move.hazards), (move, result.events)
+    if "web" not in move.hazards and not caught_before:
+        assert not copy.ledger.active_on(member_id, "web")
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(data=st.data())
+def test_planned_moves_agree_with_execute_around_webs_and_burning_oil(data):
+    session = door_session(door=OPEN, seed=data.draw(st.integers(0, 50)))
+    goblin = stage(session, fighter=data.draw(st.sampled_from([(8, 0), (4, 1), (12, 2), (3, 3)])), monster=(17, 3))
+    occupied = {grid_cell for grid_cell in (sq for sq in _present(session, session.battle.grid).values())}
+    taken = {(x // 2, y // 2) for x, y in occupied}
+    free = [cell for cell in LOOP_CELLS if cell not in taken]
+    for cell in data.draw(st.lists(st.sampled_from(free), min_size=1, max_size=4, unique=True)):
+        lay(session, data.draw(st.sampled_from(["web", "burning_oil_pool"])), cell)
+    assert goblin
+    declare(session)
+    for member_id in session.view(Visibility.PLAYER).encounter.tactical.acting:
+        preview = preview_tactical_turn(session, member_id)
+        if not preview.moves:
+            continue
+        hazardous = [move for move in preview.moves if move.hazards]
+        sample = data.draw(st.lists(st.sampled_from(preview.moves), max_size=4, unique=True))
+        for move in [*sample, *hazardous[:3]]:
+            check_hazard_move(session, member_id, preview, move)
+
+
+class TestHazardsOnAPlannedPath:
+    def test_the_plan_walks_around_a_pool_it_can_avoid(self):
+        session = hall_session()
+        # The pool fills the cell between the fighter and the square east of it. The way around through the hall's
+        # south half costs more, and the fighter has the movement for it.
+        lay(session, "burning_oil_pool", (1, 0))
+        declare(session)
+        preview = preview_tactical_turn(session, FIGHTER)
+        by_square = {move.square: move for move in preview.moves}
+        assert by_square[(4, 0)].hazards == () and by_square[(4, 0)].cost > 8
+        assert not {(2, 0), (3, 0), (2, 1), (3, 1)} & set(preview.path((4, 0)))
+        # A square in the pool can't be reached without entering it.
+        assert by_square[(2, 0)].hazards == ("burning_oil_pool",)
+
+    def test_a_web_square_ends_the_move_and_nothing_past_it_is_offered(self):
+        session = door_session(door=OPEN)
+        stage(session, fighter=(8, 0), monster=(17, 3))
+        lay(session, "web", (5, 0))
+        declare(session)
+        preview = preview_tactical_turn(session, FIGHTER)
+        by_square = {move.square: move for move in preview.moves}
+        # The web fills squares (10, 0) to (11, 1). Its west squares end a move, and its east ones lie past them.
+        for square in ((10, 0), (10, 1)):
+            assert by_square[square].stops and by_square[square].hazards == ("web",)
+        assert not {(11, 0), (11, 1), (12, 0)} & set(by_square)
+
+    def test_via_and_passes_give_every_planned_path(self):
+        session = armed_session(COMBATANTS)
+        open_round(session)
+        preview = preview_tactical_turn(session, FIGHTER)
+        squares = {move.square for move in preview.moves}
+        for move in preview.moves:
+            assert move.via in squares or move.via in dict(preview.passes) or move.via == where(session, FIGHTER)
+            path = preview.path(move.square)
+            assert path_cost(path) == move.cost
+        # The fighter's fellow members stand on squares a path crosses but no move ends on.
+        assert {square for square, _ in preview.passes} <= {where(session, member) for member in MEMBERS}
+        assert preview.path((40, 40)) is None
+
+
+# ---------------------------------------------------------------------- what the previews keep to themselves
+
+
+class TestUnidentifiedItems:
+    def test_two_different_unidentified_scrolls_preview_alike(self):
+        previews = []
+        for spells in (("sleep",), ("fire_ball",)):
+            session = magic_session()
+            scroll = give(session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": spells})
+            scroll.identified = False
+            open_round(session, TacticalDeclaration(character_id=MAGIC_USER, item_id=scroll.instance_id))
+            until_acting(session, MAGIC_USER)
+            preview = preview_tactical_turn(session, MAGIC_USER)
+            previews.append([option for option in preview.magic if option.item_id == scroll.instance_id])
+            action = TacticalAction(character_id=MAGIC_USER, action="use_item", item_id=scroll.instance_id, aim=(9, 1))
+            previews[-1].append(preview_tactical_area(session, action))
+        assert previews[0] == previews[1]
+        (option, area) = previews[0]
+        assert option.spell_mode is None and option.aim is None and option.targets == ()
+        assert area.squares == () and area.affected == ()
+
+
+class TestAmmunition:
+    def test_a_bow_with_only_enchanted_arrows_is_offered_the_shot_with_them(self):
+        from osrlib.core.items import MagicItemInstance
+
+        session = armed_session(arms={THIEF: ("short_bow",)})
+        session.member(THIEF).inventory.items.append(
+            MagicItemInstance(instance_id="magic-item-9400", template_id="arrows_plus_1", identified=True)
+        )
+        open_round(session)
+        until_acting(session, THIEF)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (6, 1))
+        (shot,) = [option for option in preview_tactical_turn(session, THIEF).attacks if option.kind == "missile"]
+        assert shot.weapon_id == "short_bow" and shot.ammunition_id == "magic-item-9400"
+        command = act(THIEF, "attack", targets=(goblin,), weapon_id="short_bow", ammunition_id="magic-item-9400")
+        assert accepted(session, command)
+
+    def test_each_stack_a_bow_can_fire_is_its_own_option(self):
+        from osrlib.core.items import MagicItemInstance
+
+        session = armed_session(arms={THIEF: ("short_bow",)})
+        assert session.execute(GrantItem(character_id=THIEF, item_id="arrows", quantity=5)).accepted
+        session.member(THIEF).inventory.items.append(
+            MagicItemInstance(instance_id="magic-item-9400", template_id="arrows_plus_1", identified=True)
+        )
+        open_round(session)
+        until_acting(session, THIEF)
+        stand(session, monster_ids(session)[0], (6, 1))
+        stacks = [
+            option.ammunition_id for option in preview_tactical_turn(session, THIEF).attacks if option.kind == "missile"
+        ]
+        assert sorted(stacks) == ["arrows", "magic-item-9400"]
+
+
+class TestBadArguments:
+    def test_the_previews_refuse_an_argument_they_can_t_use(self):
+        session = armed_session(COMBATANTS)
+        open_round(session)
+        with pytest.raises(ValueError):
+            preview_tactical_turn(session, ("character-0001",))  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            preview_tactical_area(session, EndTacticalTurn())  # type: ignore[arg-type]
+        assert preview_tactical_turn(session, FIGHTER).path((1,)) is None  # type: ignore[arg-type]
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(data=st.data())
+def test_the_memo_changes_no_answer(data):
+    import contextlib
+
+    import osrlib.crawl._tactical_preview as previews
+
+    session = magic_battle(data)
+    declare_magic(session, data)
+
+    def answers():
+        acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        found = [preview_tactical_turn(session, member_id) for member_id in MEMBERS]
+        for member_id in acting:
+            for option in preview_tactical_turn(session, member_id).magic:
+                if option.aim is not None:
+                    action = TacticalAction(
+                        character_id=member_id,
+                        action=option.action,
+                        spell_id=option.spell_id,
+                        spell_mode=option.spell_mode,
+                        reversed=option.reversed,
+                        item_id=option.item_id,
+                        aim=(6, 1),
+                        toward=(7, 1),
+                    )
+                    found.append(preview_tactical_area(session, action))
+        return found
+
+    remembered = answers()
+    real = previews._memoized
+    previews._memoized = contextlib.nullcontext
+    try:
+        assert answers() == remembered
+    finally:
+        previews._memoized = real

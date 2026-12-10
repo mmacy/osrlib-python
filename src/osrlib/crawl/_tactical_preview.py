@@ -1,9 +1,8 @@
 """The previews of a tactical battle: what a member may do now, and what each member may declare for a round.
 
 The public functions are [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn],
-[`preview_tactical_path`][osrlib.crawl.tactical.preview_tactical_path],
 [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration], and
-[`preview_tactical_command`][osrlib.crawl.tactical.preview_tactical_command] in `osrlib.crawl.tactical`, which call
+[`preview_tactical_area`][osrlib.crawl.tactical.preview_tactical_area] in `osrlib.crawl.tactical`, which call
 the functions here. Every answer comes from the checks the tactical commands run: the actor, turn, attack, hide,
 door, and declaration checks called with the options the preview judges, the kernel's step check for each step of a
 planned move, and the move check for each exit. Nothing here changes the session or draws a random number.
@@ -26,6 +25,7 @@ from osrlib.crawl._tactical_battle import (
     _declared_move,
     _grid,
     _members_by_id,
+    _memoized,
     _present,
     _seen_monsters,
     _seen_squares,
@@ -108,6 +108,44 @@ class _Plan:
         spent = grid.round.movement_spent.get(member_id, 0) if grid.round is not None else 0
         self.left = _budget(session, member_id, self.declared) - spent
         self.battlefield = grid.battlefield
+        self.grid = grid
+        self.field = grid.field
+        self.hazards = _hazards(session, grid, seen)
+        self.start_cell = grid.field.cell_of(self.start) if grid.field is not None else None
+
+    def cell(self, square: Square):
+        """The map cell under a square of a field built from the map, or `None` on a field the referee supplied."""
+        return self.field.cell_of(square) if self.field is not None else None
+
+    def caught(self, square: Square) -> bool:
+        """Whether a walk that reaches `square` is caught there by a *web* the party sees, as `_web_stop` stops it."""
+        cell = self.cell(square)
+        return cell is not None and cell != self.start_cell and "web" in self.hazards.get(cell, ())
+
+
+def _hazards(session, grid: TacticalBattle, seen) -> dict:
+    """The kinds of the effects in each cell that the view shows the party, in the ledger's order, by cell.
+
+    They're the *webs* and burning-oil pools of [`TacticalView.effects`][osrlib.crawl.views.TacticalView.effects], so
+    the plan knows only what the players are shown. A field the referee supplied has none.
+    """
+    from osrlib.crawl.views import _tactical_effects
+
+    if grid.field is None:
+        return {}
+    shown = seen if seen is not None else frozenset(_all_squares(grid.battlefield))
+    found: dict = {}
+    for effect in _tactical_effects(session, grid, shown):
+        cell = grid.field.cell_of(effect.squares[0])
+        found[cell] = (*found.get(cell, ()), effect.kind)
+    return found
+
+
+def _met(plan: _Plan, path: list[Square]) -> tuple[str, ...]:
+    """The kinds of the shown effects a path meets, in order, as `_tactical_magic._entered` meets them cell by cell."""
+    from osrlib.crawl._tactical_magic import _cells
+
+    return tuple(kind for cell in _cells(plan.grid, path) for kind in plan.hazards.get(cell, ()))
 
 
 def _all_squares(battlefield: Battlefield):
@@ -125,22 +163,30 @@ def _costs(plan: _Plan) -> tuple[dict[Square, int], dict[Square, Square]]:
     For a member who declared a fighting withdrawal or a retreat, it takes only steps that come no nearer to an enemy
     they stood next to, and no square next to one of those enemies ends the move. A square a fellow member stands on
     is walked through, and ends no move.
+
+    Each square keeps the one path that enters the fewest cells with a *web* or burning oil the party sees, and the
+    cheapest of those, so the paths form a tree that `TacticalMoveOption.via` describes. A square in a seen *web*
+    ends every path that reaches it, as the web catches the walker there.
     """
     import heapq
 
-    best = {plan.start: 0}
+    best = {plan.start: (0, 0)}
     before: dict[Square, Square] = {}
-    queue = [(0, plan.start[1], plan.start[0])]
+    queue = [(0, 0, plan.start[1], plan.start[0])]
     while queue:
-        cost, y, x = heapq.heappop(queue)
+        met, cost, y, x = heapq.heappop(queue)
         here = (x, y)
-        if cost > best[here] or (here != plan.start and here in plan.stopping):
+        if (met, cost) > best[here] or (here != plan.start and (here in plan.stopping or plan.caught(here))):
             continue
         for facing in _kernel.Facing:
             dx, dy = facing.vector
             there = (x + dx, y + dy)
             total = cost + _kernel.distance_points(here, there)
-            if total > plan.left or total >= best.get(there, total + 1):
+            if total > plan.left or not plan.battlefield.in_bounds(there):
+                continue
+            cell = plan.cell(there)
+            entered = met + (1 if cell is not None and cell != plan.cell(here) and cell in plan.hazards else 0)
+            if (entered, total) >= best.get(there, (entered, total + 1)):
                 continue
             step = _kernel.check_path(plan.battlefield, [here, there], blocking=plan.blocking, pass_through=plan.allies)
             if not step.allowed and step.problem is not MoveProblem.CANNOT_STOP:
@@ -150,12 +196,12 @@ def _costs(plan: _Plan) -> tuple[dict[Square, int], dict[Square, Square]]:
                 for square in plan.enemies.values()
             ):
                 continue
-            best[there] = total
+            best[there] = (entered, total)
             before[there] = here
-            heapq.heappush(queue, (total, there[1], there[0]))
+            heapq.heappush(queue, (entered, total, there[1], there[0]))
     ends = {
         square: cost
-        for square, cost in best.items()
+        for square, (_, cost) in best.items()
         if square == plan.start
         or (
             square not in plan.allies
@@ -176,17 +222,32 @@ def _path_to(plan: _Plan, before: dict[Square, Square], square: Square) -> list[
 
 
 def _moves(session, grid: TacticalBattle, member_id: str):
-    """The squares the member can move to, the exits they can leave by, and why they can't move, if they can't."""
+    """Plan the member's moves: why they can't move, the squares and exits they can reach, and the squares passed.
+
+    The squares passed are those a planned path goes through without ending on, each with the square before it.
+    """
     from osrlib.crawl._tactical_turns import _move_rejections
 
     start = grid.positions[member_id].square
     refused = _move_rejections(session, grid, MoveCombatant(character_id=member_id, path=(start,)))
     if [rejection.code for rejection in refused] != ["tactical.move.no_steps"]:
-        return refused[0], (), ()
+        return refused[0], (), (), ()
     plan = _Plan(session, grid, member_id)
     costs, before = _costs(plan)
+    passes = tuple(
+        (square, before[square])
+        for square in sorted(before, key=lambda square: (square[1], square[0]))
+        if square not in costs
+    )
     moves = tuple(
-        TacticalMoveOption(square=square, cost=cost, movement_left=plan.left - cost, stops=square in plan.stopping)
+        TacticalMoveOption(
+            square=square,
+            via=before[square],
+            cost=cost,
+            movement_left=plan.left - cost,
+            stops=square in plan.stopping or plan.caught(square),
+            hazards=_met(plan, _path_to(plan, before, square) or []) if plan.hazards else (),  # type: ignore[arg-type]
+        )
         for square, cost in sorted(costs.items(), key=lambda item: (item[1], item[0][1], item[0][0]))
         if square != plan.start
     )
@@ -205,7 +266,7 @@ def _moves(session, grid: TacticalBattle, member_id: str):
             cost = sum(_kernel.distance_points(path[i - 1], path[i]) for i in range(1, len(path)))
             total = cost + _kernel.STRAIGHT_STEP_COST
             exits.append(TacticalExitOption(exit=key, square=square, cost=total, movement_left=plan.left - total))
-    return None, moves, tuple(exits)
+    return None, moves, tuple(exits), passes
 
 
 def _kernel_edge_order(key: str):
@@ -234,6 +295,7 @@ def _exit_path(plan: _Plan, before: dict[Square, Square], square: Square) -> lis
 
 def _weapon_ids(session, member) -> list[str]:
     """The weapons a member wields that an attack or a declaration can name, in the order the member wields them."""
+    from osrlib.crawl import _light
     from osrlib.crawl.battle import _declaration_facet
 
     found: list[str] = []
@@ -242,6 +304,26 @@ def _weapon_ids(session, member) -> list[str]:
         attack = instance if isinstance(instance, MagicItemInstance) else instance.template
         if _declaration_facet(attack) is not None and weapon_id not in found:
             found.append(weapon_id)
+    # A torch burning on the member is in their hand, as `_find_wielded` finds it.
+    if "torch" not in found and _light._burning_torches(session, member.id):
+        found.append("torch")
+    return found
+
+
+def _ammunition_ids(member) -> list[str]:
+    """The ammunition stacks a member carries, as an attack's `ammunition_id` names them, in the order carried.
+
+    An enchanted stack is named by its instance id and plain ammunition by its catalog id, once for each id.
+    """
+    from osrlib.crawl.battle import _ammunition_template
+
+    found: list[str] = []
+    for item in member.inventory.items:
+        if _ammunition_template(item) is None:
+            continue
+        item_id = item.instance_id if isinstance(item, MagicItemInstance) else item.template.id
+        if item_id not in found:
+            found.append(item_id)
     return found
 
 
@@ -249,12 +331,13 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
     """Every attack the member can make now: each seen monster with each weapon, and the back-stab where it's open."""
     from osrlib.crawl._tactical_actions import _engaged_route
     from osrlib.crawl._tactical_battle import _group_of
-    from osrlib.crawl.battle import _find_wielded
+    from osrlib.crawl.battle import _find_wielded, _needs_ammunition
 
     present = _present(session, grid)
     seen = _seen_monsters(session, grid)
     options: list[TacticalAttackOption] = []
-    taken: set[tuple[str, str | None, str]] = set()
+    taken: set[tuple[str, str | None, str, str | None]] = set()
+    stacks = _ammunition_ids(member)
     targets = [
         monster_id
         for group in session.encounter.groups
@@ -262,16 +345,32 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
         if monster_id in present and monster_id in seen
     ]
     for target_id in targets:
-        for weapon_id in (None, *_weapon_ids(session, member)):
-            action = TacticalAction(character_id=member.id, action="attack", targets=(target_id,), weapon_id=weapon_id)
+        for weapon_id, ammunition_id in [
+            (weapon_id, ammunition_id)
+            for weapon_id in (None, *_weapon_ids(session, member))
+            for ammunition_id in (None, *stacks)
+        ]:
+            action = TacticalAction(
+                character_id=member.id,
+                action="attack",
+                targets=(target_id,),
+                weapon_id=weapon_id,
+                ammunition_id=ammunition_id,
+            )
             rejections, plan, _, _ = _judge(session, grid, member, action)
             if rejections or plan is None:
                 continue
             chosen = plan.declaration.weapon_id
             kind = "missile" if plan.missile else "melee"
-            if (target_id, chosen, kind) in taken:
+            # A shot from a weapon that fires ammunition is listed once for each stack it can fire, by the stack's
+            # id, and the shot that names none fires plain ammunition, one of those stacks. No other attack names a
+            # stack.
+            fires = plan.missile and _needs_ammunition(session, _find_wielded(session, member, chosen))
+            if (ammunition_id is not None) is not fires:
                 continue
-            taken.add((target_id, chosen, kind))
+            if (target_id, chosen, kind, ammunition_id) in taken:
+                continue
+            taken.add((target_id, chosen, kind, ammunition_id))
             band = None
             if plan.missile:
                 weapon = _find_wielded(session, member, chosen)
@@ -289,7 +388,12 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
                         back_stab = "hiding"
             options.append(
                 TacticalAttackOption(
-                    target_id=target_id, weapon_id=chosen, kind=kind, range_band=band, back_stab=back_stab
+                    target_id=target_id,
+                    weapon_id=chosen,
+                    ammunition_id=ammunition_id,
+                    kind=kind,
+                    range_band=band,
+                    back_stab=back_stab,
                 )
             )
     return tuple(options)
@@ -306,7 +410,7 @@ def _doors(session, grid: TacticalBattle, member) -> tuple[TacticalDoorOption, .
         for kind in ("open_door", "close_door"):
             action = TacticalAction(character_id=member.id, action=kind, door_side=side)
             if not _judge(session, grid, member, action)[0]:
-                options.append(TacticalDoorOption(door_side=side.value, action=kind))
+                options.append(TacticalDoorOption(door_side=side, action=kind))
     return tuple(options)
 
 
@@ -355,6 +459,18 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
         if isinstance(item, MagicItemInstance):
             if magic_item_template(item).category is MagicItemCategory.SCROLL:
                 if declared is None or declared.item_id != item.instance_id:
+                    continue
+                if not item.identified:
+                    # The players don't know the scroll's spell, so its read is offered with no usage, and nothing
+                    # about it comes from the spell.
+                    found.append(
+                        {
+                            "action": "use_item",
+                            "item_id": item.instance_id,
+                            "spell_id": declared.spell_id,
+                            "reversed": declared.reversed,
+                        }
+                    )
                     continue
                 inscribed = _scroll_spells(item)
                 spell_id = declared.spell_id or (inscribed[0] if inscribed else None)
@@ -420,6 +536,8 @@ def _aim_rule(session, member, fields: dict) -> TacticalAimRule | None:
 
     item_id = fields.get("item_id")
     instance = member.inventory.magic_item(item_id) if item_id is not None else None
+    if instance is not None and not instance.identified:
+        return None
     if fields["action"] == "cast" or (
         instance is not None and magic_item_template(instance).category is MagicItemCategory.SCROLL
     ):
@@ -473,8 +591,12 @@ def _magic(session, grid: TacticalBattle, member) -> tuple[TacticalMagicOption, 
         bare = _judge(session, grid, member, base)[0]
         ready = not bare
         aim = None if ready else _aim_rule(session, member, fields)
+        item_id = fields.get("item_id")
+        instance = member.inventory.magic_item(item_id) if item_id is not None else None
+        # Which creatures an unidentified item's checks accept would tell the players what it is.
+        unknown = instance is not None and not instance.identified
         targets: tuple[str, ...] = ()
-        if not ready and aim is None:
+        if not ready and aim is None and not unknown:
             targets = tuple(
                 name
                 for name in names
@@ -507,6 +629,9 @@ def _area_of(session, grid: TacticalBattle, member, magic) -> tuple[tuple[Square
         return (), [magic.target]
     instance = member.inventory.magic_item(declaration.item_id) if declaration.item_id is not None else None
     template = magic_item_template(instance) if instance is not None else None
+    if instance is not None and not instance.identified:
+        # What an unidentified item would cover or take would tell the players what it is.
+        return (), []
     scroll = template is not None and template.category is MagicItemCategory.SCROLL
     if declaration.action == "cast" or scroll:
         spell_id = declaration.spell_id
@@ -552,8 +677,15 @@ def _area_of(session, grid: TacticalBattle, member, magic) -> tuple[tuple[Square
 
 
 def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
+    with _memoized():
+        return _preview_turn_now(session, character_id)
+
+
+def _preview_turn_now(session, character_id: str) -> TacticalTurnPreview:
     from osrlib.crawl._tactical_magic import _declared
 
+    if not isinstance(character_id, str):
+        raise ValueError(f"preview_tactical_turn needs a member id, not {character_id!r}")
     grid = _grid(session)
     if grid is None:
         raise ValueError("preview_tactical_turn needs a tactical battle")
@@ -563,12 +695,13 @@ def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
     if refused is not None:
         return TacticalTurnPreview(character_id=character_id, rejection=refused, declared=declared, disrupted=disrupted)
     member = _members_by_id(session)[character_id]
-    move_rejection, moves, exits = _moves(session, grid, character_id)
+    move_rejection, moves, exits, passes = _moves(session, grid, character_id)
     hide = TacticalAction(character_id=character_id, action="hide")
     return TacticalTurnPreview(
         character_id=character_id,
         move_rejection=move_rejection,
         moves=moves,
+        passes=passes,
         exits=exits,
         attacks=_attacks(session, grid, member),
         can_hide=not _judge(session, grid, member, hide)[0],
@@ -579,30 +712,12 @@ def _preview_turn(session, character_id: str) -> TacticalTurnPreview:
     )
 
 
-def _preview_path(session, character_id: str, square: Square, exit_key: str | None) -> tuple[Square, ...] | None:
-    grid = _grid(session)
-    if grid is None:
-        raise ValueError("preview_tactical_path needs a tactical battle")
-    if _acting_rejection(session, grid, character_id) is not None:
-        return None
-    from osrlib.crawl._tactical_turns import _move_rejections
-
-    start = grid.positions[character_id].square
-    refused = _move_rejections(session, grid, MoveCombatant(character_id=character_id, path=(start,)))
-    if [rejection.code for rejection in refused] != ["tactical.move.no_steps"]:
-        return None
-    plan = _Plan(session, grid, character_id)
-    costs, before = _costs(plan)
-    path = _exit_path(plan, before, square) if exit_key is not None else None
-    if exit_key is None:
-        path = _path_to(plan, before, square) if square in costs and square != plan.start else None
-    if path is None:
-        return None
-    command = MoveCombatant(character_id=character_id, path=tuple(path), exit=exit_key)
-    return None if _move_rejections(session, grid, command) else tuple(path)
-
-
 def _preview_declaration(session) -> TacticalDeclarationPreview:
+    with _memoized():
+        return _preview_declaration_now(session)
+
+
+def _preview_declaration_now(session) -> TacticalDeclarationPreview:
     from osrlib.crawl._tactical_actions import _slow
     from osrlib.crawl._tactical_turns import _declaration_rejections
     from osrlib.crawl.battle import _find_wielded
@@ -658,6 +773,13 @@ def _preview_declaration(session) -> TacticalDeclarationPreview:
 
 
 def _preview_area(session, action: TacticalAction) -> TacticalAreaPreview:
+    with _memoized():
+        return _preview_area_now(session, action)
+
+
+def _preview_area_now(session, action: TacticalAction) -> TacticalAreaPreview:
+    if not isinstance(action, TacticalAction):
+        raise ValueError(f"preview_tactical_area needs a TacticalAction, not {type(action).__name__}")
     grid = _grid(session)
     if grid is None:
         raise ValueError("preview_tactical_area needs a tactical battle")
@@ -681,10 +803,3 @@ def _preview_area(session, action: TacticalAction) -> TacticalAreaPreview:
         if creature.id in seen and creature.id not in affected:
             affected.append(creature.id)
     return TacticalAreaPreview(squares=tuple(covered), affected=tuple(affected))
-
-
-def _preview_command(session, command) -> tuple[Rejection, ...]:
-    from osrlib.persistence import load_game, save_game
-
-    copy = load_game(save_game(session))
-    return tuple(copy.execute(command).rejections)

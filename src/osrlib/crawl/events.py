@@ -4090,8 +4090,8 @@ class CombatantMovedEvent(Event):
     followed by a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent].
 
     In the players' copy from [`player_copy`][osrlib.crawl.events.player_copy], a monster's `path` lists only the
-    squares of it the party sees, the squares that the player view's
-    [`TacticalView.seen`][osrlib.crawl.views.TacticalView.seen] lists, in the order the monster crossed them.
+    squares where a member could see the monster as it stood there, by line of sight and the light at the time of the
+    move, in the order the monster crossed them. A square the party remembers but couldn't see then is left out.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.moved"})
@@ -4114,8 +4114,8 @@ class CombatantMovedEvent(Event):
     """The squares of the move, `(x, y)` on the battlefield, from the square the combatant left to the one it stands
     on."""
     player_path: tuple[_TACTICAL_SQUARE, ...] | None = None
-    """The squares of `path` the party saw, for the players' copy, or `None` when the party saw them all. The
-    players' copy puts these in `path` and sets this to `None`."""
+    """The squares of `path` where a member could see the monster, for the players' copy, or `None` when the party
+    saw it on them all. The players' copy puts these in `path` and sets this to `None`."""
     facing: str
     """The way the combatant faces after the move, as a [`Facing`][osrlib.core.tactical.Facing] value such as
     `"east"`."""
