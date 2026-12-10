@@ -8288,7 +8288,7 @@ def _resolve_melee(
     *,
     retreating: bool,
     routine: int | None = None,
-    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
+    retarget: Callable[[Any], tuple[Any, bool, int] | None] | None = None,
 ) -> list[Event]:
     """Resolve a melee attack by a monster or an NPC adventurer of `group`, the way each one fights.
 
@@ -8528,13 +8528,14 @@ def _routine_retarget(
     moved: bool,
     retreat_reach: Mapping[str, Collection[str]] | None,
     retreating: Collection[str],
-) -> Callable[[Any], tuple[Any, bool] | None]:
+) -> Callable[[Any], tuple[Any, bool, int] | None]:
     """Return the check a monster's melee routine makes between its attacks, for where the next attack goes.
 
     The check takes the routine's current target. When an attack of the routine has just left that target one the
     built-in policy would pass over at the start of a round (see `_preferred_targets`), such as a member a ghoul has
-    paralysed or a member turned to stone, the check returns the member the routine's next attack goes to and whether
-    that member is exposed by a retreat. That member is the one `_named_or_default_ready` gives: the first other
+    paralysed or a member turned to stone, the check returns the member the routine's next attack goes to, whether
+    that member is exposed by a retreat, and the AC bonus a rank-mate's ring gives them against `group` (see
+    `_ally_protection_bonus`). That member is the one `_named_or_default_ready` gives: the first other
     member in marching order whom the policy would let the monster pick. The Ghoul page says: "After paralysing a
     target, ghouls will attack others". Otherwise the check returns None and the attacks stay where they are, as they
     do when no other member is in reach.
@@ -8549,7 +8550,7 @@ def _routine_retarget(
     reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
     passed_at_start = {target.id} if _passed_over(target, reachable, candidates) else set()
 
-    def turn(current) -> tuple[Any, bool] | None:
+    def turn(current) -> tuple[Any, bool, int] | None:
         if current.id in passed_at_start:
             return None
         reachable, candidates = _melee_candidates(session, group, actor, retreat_reach)
@@ -8560,7 +8561,11 @@ def _routine_retarget(
         if ready is None or ready.target.id == current.id:
             return None
         _stop_hiding(session, ready.target.id)
-        return ready.target, ready.target.id in retreating
+        return (
+            ready.target,
+            ready.target.id in retreating,
+            _ally_protection_bonus(session, ready.target, group),
+        )
 
     return turn
 
@@ -9835,7 +9840,7 @@ def _resolve_monster_melee(
     *,
     retreating: bool,
     routine: int | None = None,
-    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
+    retarget: Callable[[Any], tuple[Any, bool, int] | None] | None = None,
 ) -> list[Event]:
     """Resolve one of a monster's attack routines at 5', with what each hit does beyond damage.
 
@@ -9852,10 +9857,11 @@ def _resolve_monster_melee(
         session,
         monster,
         target,
-        group,
         chosen,
         distance_feet=MELEE_RANGE_FEET,
         retreating=retreating,
+        sun_penalty=_sun_penalty(session, monster, group, _placement(session)),
+        ally_ac_bonus=_ally_protection_bonus(session, target, group),
         retarget=retarget,
     )
 
@@ -9871,25 +9877,37 @@ def _resolve_monster_shot(
     chosen = _routine(monster, routine)
     if chosen is None:
         return []
-    distance = geometry.distance(target.id, group)
-    return _resolve_routine(session, monster, target, group, chosen, distance_feet=distance, retreating=retreating)
+    return _resolve_routine(
+        session,
+        monster,
+        target,
+        chosen,
+        distance_feet=geometry.distance(target.id, group),
+        retreating=retreating,
+        sun_penalty=_sun_penalty(session, monster, group, geometry),
+        ally_ac_bonus=_ally_protection_bonus(session, target, group),
+    )
 
 
 def _resolve_routine(
     session,
     monster,
     target,
-    group,
     chosen: AttackRoutine,
     *,
     distance_feet: int,
     retreating: bool,
-    retarget: Callable[[Any], tuple[Any, bool] | None] | None = None,
+    sun_penalty: int,
+    ally_ac_bonus: int,
+    retarget: Callable[[Any], tuple[Any, bool, int] | None] | None = None,
 ) -> list[Event]:
     """Resolve each attack of one routine at `distance_feet`, with what each hit does.
 
-    The attacks go to `target`. When `retarget` is given, the routine asks it before each attack after the first, and
-    the attack and the ones after it go to the member it returns (see `_routine_retarget`). An attack in
+    The caller measures what depends on where the combatants stand. `sun_penalty` is the monster's attack penalty in
+    daylight (see `_sun_penalty`), and `ally_ac_bonus` is the AC bonus a rank-mate's ring gives `target` (see
+    `_ally_protection_bonus`). The attacks go to `target`. When `retarget` is given, the routine asks it before each
+    attack after the first, and the attack and the ones after it go to the member it returns, exposed by a retreat
+    or not and with the ring bonus it gives that member (see `_routine_retarget`). An attack in
     `_UNROLLED_ATTACK_NAMES` takes no attack roll. Past 5', an attack with a `range_feet` is a missile, so it takes
     no range modifier and doesn't hit a helpless target automatically (see `resolve_attack`), and one with
     `small_missile` is stopped by *protection from normal missiles*. Within 5' it's a blow in melee. An attack with a
@@ -9907,7 +9925,7 @@ def _resolve_routine(
             if retarget is not None and not first:
                 turned = retarget(target)
                 if turned is not None:
-                    target, retreating = turned
+                    target, retreating, ally_ac_bonus = turned
             first = False
             if attack.supply is not None:
                 left = _missiles_left(monster, session.clock.days)
@@ -9928,13 +9946,9 @@ def _resolve_routine(
                 continue
             context = AttackContext(
                 distance_feet=distance_feet,
-                situational_modifier=(
-                    _gazer_bonus(monster, target)
-                    + _sun_penalty(session, monster, group, _placement(session))
-                    + _attack_penalty(monster)
-                ),
+                situational_modifier=_gazer_bonus(monster, target) + sun_penalty + _attack_penalty(monster),
                 defender_retreating=retreating,
-                defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
+                defender_ally_ac_bonus=ally_ac_bonus,
                 monster_missile=attack.small_missile and distance_feet > MELEE_RANGE_FEET,
                 attacker_large=_template_large(monster),
             )
