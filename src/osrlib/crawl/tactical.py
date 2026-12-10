@@ -1973,9 +1973,7 @@ class TacticalAttackOption(_Model):
         from osrlib.crawl.commands import TacticalAction, TakeTacticalAction
         from osrlib.crawl.tactical import TacticalAttackOption
 
-        option = TacticalAttackOption(
-            target_id="monster-0001", weapon_id="short_sword", kind="melee", back_stab="engaged"
-        )
+        option = TacticalAttackOption(target_id="monster-0001", weapon_id="dagger", kind="melee", back_stab="engaged")
         action = TacticalAction(
             character_id="character-0002",
             action="attack",
