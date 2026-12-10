@@ -42,7 +42,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.messages import format_message
 
 from .content import build_adventure
-from .create import interactive_party, scripted_party
+from .create import interactive_party, prebuilt_party
 
 _DIRECTIONS = {"n": "north", "s": "south", "e": "east", "w": "west"}
 
@@ -294,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     streams = RngStreams(master_seed=arguments.seed)
     creation_stream = streams.get(CHARACTER_CREATION_STREAM)
     if arguments.script is not None:
-        party = scripted_party(creation_stream, ruleset)
+        party = prebuilt_party(creation_stream, ruleset)
     else:
         party = interactive_party(creation_stream, ruleset)
     session = GameSession.new(party, adventure, seed=arguments.seed, ruleset=ruleset)

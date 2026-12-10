@@ -18,14 +18,14 @@ Every code snippet on this page is included from `examples/tui_crawler/`. See th
 
 ## Roll the party and start the session
 
-`examples/tui_crawler/create.py` builds a four-character party in two ways: `interactive_party` prompts you for each character's name, class, and alignment, whereas `scripted_party` builds a fixed fighter, cleric, thief, and magic-user outfitted from starting gold so `--script` runs play identically every time. Both functions pass a seeded [`RngStream`][osrlib.core.rng.RngStream] (`CHARACTER_CREATION_STREAM`) to [`create_character`][osrlib.core.character.create_character], as in the [Quickstart](../getting-started/quickstart.md):
+`examples/tui_crawler/create.py` builds a four-character party in two ways: `interactive_party` prompts you for each character's name, class, and alignment, whereas `prebuilt_party` builds a fixed fighter, cleric, thief, and magic-user outfitted from starting gold so `--script` runs play identically every time. Both functions pass a seeded [`RngStream`][osrlib.core.rng.RngStream] (`CHARACTER_CREATION_STREAM`) to [`create_character`][osrlib.core.character.create_character], as in the [Quickstart](../getting-started/quickstart.md):
 
 ```{.python .no-run}
---8<-- "examples/tui_crawler/create.py:script-party-roster"
+--8<-- "examples/tui_crawler/create.py:prebuilt-party-roster"
 ```
 
 ```{.python .no-run}
---8<-- "examples/tui_crawler/create.py:scripted-party-fn"
+--8<-- "examples/tui_crawler/create.py:prebuilt-party-fn"
 ```
 
 After rolling the party, `main()` in `__main__.py` passes `seed=arguments.seed` and `ruleset=ruleset` to [`GameSession.new`][osrlib.crawl.session.GameSession.new]. Because `GameSession.new` initializes fresh RNG streams from `seed`, `main()` calls `session.streams.restore_states(streams.export_states())` so `CHARACTER_CREATION_STREAM` continues from where party creation stopped, and then registers [`Interpreter`][osrlib.crawl.interpreter.Interpreter] to evaluate the adventure's authored quests and triggers after each accepted command:
