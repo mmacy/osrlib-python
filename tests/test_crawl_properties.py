@@ -762,7 +762,10 @@ TACTICAL_VIEW_KEYS = {
     "acting",
     "movement_left",
     "casting",
+    "npc_casting",
     "disrupted",
+    "declarations",
+    "delayed",
     "round",
     "order",
     "side_acting",
@@ -1446,9 +1449,9 @@ def check_tactical_view(session: GameSession) -> None:
     }
     seen = _seen_monsters(session, grid)
     for combatant in tactical["combatants"]:
-        assert set(combatant) == {"id", "group_id", "square", "facing", "side", "able", "acted"}
+        assert set(combatant) == {"id", "group_id", "square", "facing", "side", "able", "turn_over"}
         assert combatant["side"] == ("party" if combatant["group_id"] is None else "monsters")
-        assert combatant["acted"] is (grid.round is not None and combatant["id"] in grid.round.finished)
+        assert combatant["turn_over"] is (grid.round is not None and combatant["id"] in grid.round.finished)
         if combatant["group_id"] is not None:
             # A monster is listed only while a member can see it, and an invisible one never.
             assert combatant["id"] in seen and combatant["id"] not in invisible
@@ -1483,6 +1486,13 @@ def check_tactical_view(session: GameSession) -> None:
     members = {member.id for member in session.party.members}
     for caster_id in tactical["disrupted"]:
         assert caster_id in members or caster_id in seen
+    told = set(grid.round.npc_casts_seen) if grid.round is not None else set()
+    for cast in tactical["npc_casting"]:
+        # An NPC's cast is listed only while the party sees the NPC, and only when the players heard it declared.
+        assert set(cast) == {"id", "group_id", "spell_id"}
+        assert cast["id"] in seen and cast["id"] in told
+    assert set(tactical["declarations"]) <= members
+    assert set(tactical["delayed"]) <= members
     if tactical["seen"] is None:
         assert (tactical["width"], tactical["height"]) == (grid.battlefield.width, grid.battlefield.height)
         assert tuple(tactical["origin"]) == grid.battlefield.origin

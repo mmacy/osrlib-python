@@ -739,11 +739,20 @@ class _Magic:
     """An accepted magic action: the declaration to resolve, its geometry, its phase, and how it resolves.
 
     `kind` is `"magic"` for what the range track's `_member_magic` resolves, `"throw"` for a thrown flask, and
-    `"strike"` for a staff's charged strike. A throw and a strike have a `target` and its `group`.
+    `"strike"` for a staff's charged strike. A throw and a strike have a `target` and its `group`, and `body` says a
+    throw's target is a fallen creature's body.
     """
 
     def __init__(
-        self, declaration: BattleDeclaration, geometry: _Cast, phase: str, kind: str, target=None, group=None
+        self,
+        declaration: BattleDeclaration,
+        geometry: _Cast,
+        phase: str,
+        kind: str,
+        target=None,
+        group=None,
+        *,
+        body: bool = False,
     ) -> None:
         self.declaration = declaration
         self.geometry = geometry
@@ -751,6 +760,7 @@ class _Magic:
         self.kind = kind
         self.target: Any = target
         self.group: Any = group
+        self.body = body
 
 
 def _single(member_id: str, targets) -> Rejection | None:
@@ -779,13 +789,21 @@ def _strikes(instance, targets, session) -> bool:
 def _creature_plan(
     session, grid: TacticalBattle, member, action: TacticalAction, *, missile: bool
 ) -> tuple[Any, Any, Rejection | None]:
-    """The seen monster a throw or a strike names, with its group, or the refusal: one target, its distance, sight."""
+    """The seen monster a throw or a strike names, with its group, or the refusal: one target, its distance, sight.
+
+    A throw can name a fallen creature's body on a square a member sees instead, as a thrown flask on the range track
+    can. A staff's strike can't, because it's a blow at a living foe.
+    """
+    from osrlib.crawl import _tactical_monsters
+
     params: dict[str, int | str | tuple[int | str, ...]] = {"character": member.id}
     refused = _single(member.id, action.targets)
     if refused is not None:
         return None, None, refused
     target_id = action.targets[0]
     seen = _seen_target(session, grid, target_id)
+    if seen is None and missile:
+        seen = _tactical_monsters._seen_body(session, grid, target_id)
     if seen is None:
         return None, None, Rejection(code="tactical.target.unknown", params={**params, "target": target_id})
     target, group = seen
@@ -820,7 +838,9 @@ def _use_plan(session, grid: TacticalBattle, member, action: TacticalAction):
         if refused is not None:
             return [refused], None
         declaration = base.model_copy(update={"target_group_id": group.id, "targets": (target.id,)})
-        return [], _Magic(declaration, _Cast(session, grid, focus=target.id), "missiles", "throw", target, group)
+        body = has_condition(target, Condition.DEAD)
+        geometry = _Cast(session, grid, focus=target.id)
+        return [], _Magic(declaration, geometry, "missiles", "throw", target, group, body=body)
     template = magic_item_template(instance)
     if template.category is MagicItemCategory.SCROLL:
         declared = _declared(grid, member.id)
@@ -911,10 +931,12 @@ def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]
     """
     from osrlib.crawl import _party_members
     from osrlib.crawl.battle import (
+        _break_invisibility,
         _member_magic,
         _note_fire,
         _release_concentration,
         _stop_hiding,
+        _throw_at_fallen,
         _throw_flask,
     )
 
@@ -928,18 +950,32 @@ def _resolve(session, grid: TacticalBattle, member, plan: _Magic) -> list[Event]
         _stop_hiding(session, member.id)
         flask = _party_members._consume_item(member, str(declaration.item_id))
         fire_damaged = set(round_.fire_damaged)
-        events.extend(
-            _throw_flask(
+        if plan.body:
+            # A flask at a body lands with no attack roll, as on the range track, and burns a troll for good.
+            thrown = _throw_at_fallen(
                 session,
                 member,
-                declaration,
-                flask.template,  # type: ignore[union-attr]
                 plan.target,
                 plan.group,
-                plan.geometry.distance(member.id, plan.group),
-                fire_damaged,
+                flask.template,  # type: ignore[union-attr]
+                distance_feet=plan.geometry.distance(member.id, plan.group),
             )
-        )
+            _note_fire(thrown, plan.group, fire_damaged)
+            events.extend(thrown)
+            events.extend(_break_invisibility(session, member))
+        else:
+            events.extend(
+                _throw_flask(
+                    session,
+                    member,
+                    declaration,
+                    flask.template,  # type: ignore[union-attr]
+                    plan.target,
+                    plan.group,
+                    plan.geometry.distance(member.id, plan.group),
+                    fire_damaged,
+                )
+            )
         round_.fire_damaged = sorted(fire_damaged)
     elif plan.kind == "strike":
         events.extend(_strike(session, grid, member, plan))

@@ -21,7 +21,7 @@ from osrlib.core.combat import (
     participant_modifier,
     roll_initiative,
 )
-from osrlib.core.events import Event
+from osrlib.core.events import Event, Visibility
 from osrlib.core.tactical import Battlefield, Facing, MoveProblem, Square
 from osrlib.core.validation import Rejection
 from osrlib.crawl._tactical_battle import (
@@ -58,6 +58,7 @@ from osrlib.crawl.events import (
     CombatantBlockedEvent,
     CombatantLeftEvent,
     CombatantMovedEvent,
+    SpellDeclaredEvent,
     TacticalInitiativeRolledEvent,
     TacticalRoundEvent,
     TacticalTurnEvent,
@@ -454,7 +455,15 @@ def _handle_declare(session, command: DeclareTacticalRound) -> tuple[list[Reject
             else event
         )
     grid.round = TacticalRound(
-        order=list(initiative.order), declarations=declarations, monsters_held=held, npc_casts=npc_casts
+        order=list(initiative.order),
+        declarations=declarations,
+        monsters_held=held,
+        npc_casts=npc_casts,
+        npc_casts_seen=[
+            event.caster_id
+            for event in declared
+            if isinstance(event, SpellDeclaredEvent) and event.visibility is Visibility.PLAYER
+        ],
     )
     _tactical_monsters._open_averting(session, grid)
     events.extend(_advance(session))

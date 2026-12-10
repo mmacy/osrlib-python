@@ -136,11 +136,11 @@ class TacticalRun(Run):
         """Each square the member may move to now, with the planned path's cost and its squares.
 
         The preview gives each square the one before it on the path, and a path through a fellow member's square
-        goes on through the preview's `passes`.
+        goes on through the preview's `pass_through`.
         """
         preview = preview_tactical_turn(self.session, member_id)
         before = {option.square: option.via for option in preview.moves}
-        before.update({square: via for square, via in preview.passes})
+        before.update({square: via for square, via in preview.pass_through})
         start = self.square(member_id)
         found = {}
         for option in preview.moves:
@@ -155,7 +155,7 @@ class TacticalRun(Run):
         plan = self.plans(member_id).get(goal)
         return None if plan is None else plan[1]
 
-    def stops(self, member_id: str) -> dict:
+    def reachable(self, member_id: str) -> dict:
         """The squares the member may move to now, each with its cost."""
         return {square: plan[0] for square, plan in self.plans(member_id).items()}
 
@@ -164,7 +164,7 @@ class TacticalRun(Run):
         goals = list(goals)
         if not goals:
             return False
-        options = self.stops(member_id)
+        options = self.reachable(member_id)
         reachable = [goal for goal in goals if goal in options]
         if reachable:
             target = min(reachable, key=lambda square: (options[square], square[1], square[0]))
@@ -436,7 +436,7 @@ class Milestone:
         """A one-step move some member could still make now, for the refusal after the side's first attack."""
         run = self.run
         for member in acting:
-            options = run.stops(member)
+            options = run.reachable(member)
             here = run.square(member)
             for square in sorted(options, key=lambda found: (options[found], found[1], found[0])):
                 if kernel.distance_points(here, square) <= kernel.STRAIGHT_STEP_COST:

@@ -484,15 +484,17 @@ class TestTheCurse:
 # ---------------------------------------------------------------------- NPC adventurers
 
 
-def npc_session(ruleset=PHASES, *, seed: int = 31, field=HALL):
+def npc_session(ruleset=PHASES, *, seed: int = 31, field=HALL, arms: dict[str, str] | None = None):
     """A tactical battle against five NPC adventurers 50' off on `field`, the members tough enough to live through it.
 
     At seed 31 the band is a cleric (`npc-0001`), a fighter (`npc-0002`), a halfling with a sling (`npc-0003`), a thief
-    (`npc-0004`), and a magic-user (`npc-0005`). The magic-user is raised to 5th level and holds one *fire ball*.
+    (`npc-0004`), and a magic-user (`npc-0005`). The magic-user is raised to 5th level and holds one *fire ball*. The
+    fighter wields a sword, and each member in `arms` wields the weapon it names as well.
     """
     session = GameSession_new(ruleset, seed)
-    assert session.execute(GrantItem(character_id=FIGHTER, item_id="sword")).accepted
-    assert session.execute(EquipItem(character_id=FIGHTER, item_id="sword")).accepted
+    for member_id, item_id in {FIGHTER: "sword", **(arms or {})}.items():
+        assert session.execute(GrantItem(character_id=member_id, item_id=item_id)).accepted
+        assert session.execute(EquipItem(character_id=member_id, item_id=item_id)).accepted
     party, _, _ = _treasure._field_npc_party(session, "basic", 5)
     label = encounter_module._group_labels(session, party.members)[0]
     encounter_module.start_encounter(
@@ -1843,3 +1845,219 @@ class TestTheManticoresSpikes:
         assert shots
         assert _missiles_left(manticore, session.clock.days) == before - len(shots)
         assert where(session, manticore.id) == (12, 1)
+
+
+# ---------------------------------------------------------------------- the view after a reload (#749)
+
+
+def declared_round(ruleset=PHASES):
+    """Open a round in which the members declare every kind of declaration and two NPC adventurers declare spells.
+
+    The party's fighter declares a fighting withdrawal from the NPC fighter next to him, the thief a slow battle axe
+    and averted eyes, the cleric *cure light wounds* and a mirror, and the magic-user a scroll. The NPC cleric, whom
+    the party sees, declares a cure for the wounded NPC fighter beside it, and the NPC magic-user, invisible, declares
+    its *fire ball* to the referee alone.
+    """
+    from test_tactical_magic import give
+
+    session = npc_session(ruleset, arms={THIEF: "battle_axe"})
+    session.member(CLERIC).memorized_spells = [MemorizedSpell(spell_id="cure_light_wounds")]
+    scroll = give(session, MAGIC_USER, "spell_scroll_1", state={"spell_list": "magic_user", "spells": ("sleep",)})
+    assert session.execute(GrantItem(character_id=CLERIC, item_id="mirror")).accepted
+    stand(session, NPC_FIGHTER, (3, 0))
+    stand(session, NPC_CLERIC, (4, 0))
+    npc_fighter = session.combatant(NPC_FIGHTER)
+    npc_fighter.current_hp = 1
+    session.combatant(NPC_CLERIC).memorized_spells = (MemorizedSpell(spell_id="cure_light_wounds"),)
+    stand(session, NPC_MAGIC_USER, (14, 1))
+    afflict(session.combatant(NPC_MAGIC_USER), Condition.INVISIBLE)
+    session.battle.monsters_hold_rounds = 0
+    open_round(
+        session,
+        TacticalDeclaration(character_id=FIGHTER, move="fighting_withdrawal"),
+        TacticalDeclaration(character_id=THIEF, weapon_id="battle_axe", gaze_defense="avert_eyes"),
+        TacticalDeclaration(character_id=CLERIC, spell_id="cure_light_wounds", gaze_defense="mirror"),
+        TacticalDeclaration(character_id=MAGIC_USER, item_id=scroll.instance_id),
+    )
+    return session
+
+
+class TestTheViewAfterAReload:
+    """A save loaded in the middle of a round gives the players the same view of the round (#749)."""
+
+    def test_the_view_of_a_reloaded_round_matches_the_view_before_the_save(self):
+        session = declared_round()
+        round_ = session.battle.grid.round
+        assert set(round_.npc_casts) == {NPC_CLERIC, NPC_MAGIC_USER}
+        assert round_.npc_casts_seen == [NPC_CLERIC]
+        view = session.view(Visibility.PLAYER)
+        tactical = view.encounter.tactical
+        assert set(tactical.declarations) == set(MEMBERS)
+        assert tactical.declarations[THIEF].gaze_defense == "avert_eyes"
+        assert [(cast.id, cast.spell_id) for cast in tactical.npc_casting] == [(NPC_CLERIC, "cure_light_wounds")]
+        loaded = load_game(json.loads(json.dumps(save_game(session))))
+        assert loaded.view(Visibility.PLAYER) == view
+
+    def test_an_unseen_npcs_declaration_appears_nowhere_in_the_view(self):
+        session = declared_round()
+        view = session.view(Visibility.PLAYER)
+        # The encounter lists every creature of a group by id, so the check is that nothing names its spell, and the
+        # battle's view doesn't name the NPC at all.
+        assert "fire_ball" not in view.model_dump_json()
+        assert NPC_MAGIC_USER not in view.encounter.tactical.model_dump_json()
+
+    def test_an_npc_out_of_sight_leaves_the_list_and_comes_back(self):
+        session = declared_round()
+        afflict(session.combatant(NPC_CLERIC), Condition.INVISIBLE)
+        assert session.view(Visibility.PLAYER).encounter.tactical.npc_casting == ()
+        cleric = session.combatant(NPC_CLERIC)
+        cleric.conditions = tuple(held for held in cleric.conditions if held.condition is not Condition.INVISIBLE)
+        assert [cast.id for cast in session.view(Visibility.PLAYER).encounter.tactical.npc_casting] == [NPC_CLERIC]
+
+    def test_a_delay_shows_in_the_view_and_survives_a_reload(self):
+        from osrlib.core.ruleset import Ruleset
+
+        session = npc_session(Ruleset(combat_mode="tactical", individual_initiative=True))
+        session.battle.monsters_hold_rounds = 1
+        open_round(session)
+        acting = session.view(Visibility.PLAYER).encounter.tactical.acting
+        assert session.execute(EndTacticalTurn(character_id=acting[0], delay=True)).accepted
+        view = session.view(Visibility.PLAYER)
+        assert view.encounter.tactical.delayed == (acting[0],)
+        assert load_game(json.loads(json.dumps(save_game(session)))).view(Visibility.PLAYER) == view
+
+    @pytest.mark.parametrize(
+        ("seen", "problem"),
+        [
+            (["npc-0001", "npc-0001"], "names an NPC adventurer twice"),
+            (["npc-0002"], "who declared no spell"),
+        ],
+        ids=["twice", "no_cast"],
+    )
+    def test_a_save_with_a_bad_npc_casts_seen_is_refused(self, seen, problem):
+        session = declared_round()
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["battle"]["grid"]["round"]["npc_casts_seen"] = seen
+        with pytest.raises(ContentValidationError, match=problem):
+            load_game(document)
+
+    def test_the_partys_free_round_shows_while_it_is_open(self):
+        session = npc_session()
+        session.battle.monsters_hold_rounds = 1
+        assert session.view(Visibility.PLAYER).encounter.party_free_round
+        open_round(session)
+        assert session.battle.grid.round.monsters_held
+        view = session.view(Visibility.PLAYER)
+        assert view.encounter.party_free_round
+        assert load_game(json.loads(json.dumps(save_game(session)))).view(Visibility.PLAYER) == view
+
+
+# ---------------------------------------------------------------------- a flask or a shot at a body
+
+
+NOOK = Battlefield(width=40, height=4, exits=("0,1:west",), walls=("5,2:west", "5,3:west", "5,2:north"))
+"""A hall 200' long with a nook at its west end, walled off from the squares north and west of it."""
+
+
+def body_session(thief: tuple[int, int], *, field=HALL):
+    """A fallen troll of 4 hit points at (3, 0) next to the fighter, the far troll standing at (30, 3), and the thief
+    on `thief` with a short bow, arrows, two flasks of oil, and a flask of holy water, in an open round."""
+    from test_tactical_attacks import ARMS, armed_session
+
+    session = armed_session(template="troll", count=2, field=field, arms={**ARMS, THIEF: ("short_bow", "arrows")})
+    near, far = monster_ids(session)
+    stand(session, near, (3, 0))
+    stand(session, far, (30, 3))
+    # A troll of 4 hit points, so a flask's first die of fire can burn it for good.
+    troll = session.combatant(near)
+    troll.current_hp = 1
+    troll.max_hp = 4
+    fell(session, near)
+    for item_id, quantity in (("oil_flask", 2), ("holy_water", 1)):
+        assert session.execute(GrantItem(character_id=THIEF, item_id=item_id, quantity=quantity)).accepted
+    session.battle.monsters_hold_rounds = 1
+    put(session, thief=thief)
+    open_round(session)
+    until_acting(session, THIEF)
+    return session, near
+
+
+class TestAFlaskOrAShotAtABody:
+    def test_burning_oil_thrown_at_a_troll_s_body_kills_it_for_good(self):
+        session, near = body_session((6, 1))
+
+        result = act(session, THIEF, "use_item", item_id="oil_flask", targets=(near,))
+
+        assert result.accepted, result.rejections
+        (blow,) = [event for event in result.events if isinstance(event, FallenStruckEvent)]
+        assert (blow.character_id, blow.item_id, blow.missile) == (THIEF, "oil_flask", True)
+        assert not any(isinstance(event, AttackRolledEvent) for event in result.events)
+        assert "combat.death.permanent" in [event.code for event in result.events]
+        finish_round(session)
+        for _ in range(14):
+            session.battle.monsters_hold_rounds = 1
+            open_round(session)
+            finish_round(session)
+        assert has_condition(session.combatant(near), Condition.DEAD)
+
+    def test_holy_water_is_thrown_at_a_body_as_on_the_range_track(self):
+        session, near = body_session((6, 1))
+        result = act(session, THIEF, "use_item", item_id="holy_water", targets=(near,))
+        assert result.accepted, result.rejections
+        assert [event.item_id for event in result.events if isinstance(event, FallenStruckEvent)] == ["holy_water"]
+
+    def test_a_shot_at_a_body_makes_no_attack_roll(self):
+        session, near = body_session((6, 1))
+        result = act(session, THIEF, "attack", weapon_id="short_bow", targets=(near,))
+        assert result.accepted, result.rejections
+        (blow,) = [event for event in result.events if isinstance(event, FallenStruckEvent)]
+        assert blow.missile and blow.item_id == "short_bow"
+        assert not any(isinstance(event, AttackRolledEvent) for event in result.events)
+
+    @pytest.mark.parametrize(
+        ("thief", "field", "code"),
+        [
+            ((20, 0), HALL, "combat.attack.out_of_range"),
+            ((2, 1), HALL, "tactical.action.missile_adjacent"),
+            ((5, 3), NOOK, "tactical.action.out_of_sight"),
+        ],
+        ids=["out_of_range", "next_to_it", "behind_a_wall"],
+    )
+    def test_a_flask_the_grid_refuses(self, thief, field, code):
+        session, near = body_session(thief, field=field)
+        refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(character_id=THIEF, action="use_item", item_id="oil_flask", targets=(near,))
+            ),
+            code,
+        )
+
+    def test_a_body_the_party_cant_see_takes_no_flask(self):
+        walled = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4)))
+        session = magic_session(PHASES, template="troll", count=2, field=walled, hold=True)
+        near, far = monster_ids(session)
+        stand(session, near, (3, 0))
+        stand(session, far, (30, 3))
+        afflict(session.combatant(far), Condition.DEAD)
+        assert session.execute(GrantItem(character_id=FIGHTER, item_id="oil_flask")).accepted
+        open_round(session)
+        until_acting(session, FIGHTER)
+        refused_without_change(
+            session,
+            TakeTacticalAction(
+                action=TacticalAction(character_id=FIGHTER, action="use_item", item_id="oil_flask", targets=(far,))
+            ),
+            "tactical.target.unknown",
+        )
+
+    def test_the_previews_offer_the_flask_and_the_shot(self):
+        from osrlib.crawl.tactical import preview_tactical_turn
+
+        session, near = body_session((6, 1))
+        preview = preview_tactical_turn(session, THIEF)
+        flasks = {option.item_id: option.targets for option in preview.magic if option.action == "use_item"}
+        assert flasks == {"oil_flask": (near,), "holy_water": (near,)}
+        assert [(option.weapon_id, option.ammunition_id, option.kind) for option in preview.body_attacks] == [
+            ("short_bow", "arrows", "missile")
+        ]

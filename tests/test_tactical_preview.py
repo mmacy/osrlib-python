@@ -174,7 +174,13 @@ def check_body_attacks(session, member_id: str, data) -> None:
     assert set(seen_bodies) == viewed
     assert {option.target_id for option in preview.body_attacks} <= set(seen_bodies)
     for option in preview.body_attacks:
-        command = act(member_id, "attack", targets=(option.target_id,), weapon_id=option.weapon_id)
+        command = act(
+            member_id,
+            "attack",
+            targets=(option.target_id,),
+            weapon_id=option.weapon_id,
+            ammunition_id=option.ammunition_id,
+        )
         assert accepted(session, command), option
     offered = {(option.target_id, option.weapon_id) for option in preview.body_attacks}
     member = session.member(member_id)
@@ -347,7 +353,7 @@ class TestTheTurnPreview:
         step = (start[0] + 1, start[1])
         assert by_square[step].cost == 2
         assert by_square[step].movement_left == preview_tactical_turn(session, FIGHTER).moves[0].movement_left
-        assert by_square[(5, 1)].stops and not by_square[step].stops
+        assert by_square[(5, 1)].ends_move and not by_square[step].ends_move
         # A square next to the goblin ends the move, so no square past it is offered through it.
         assert (7, 1) not in by_square or by_square[(7, 1)].cost > by_square[(5, 1)].cost
 
@@ -565,7 +571,7 @@ class TestTheView:
         first = tactical_view(session).acting[0]
         assert session.execute(EndTacticalTurn(character_id=first)).accepted
         view = tactical_view(session)
-        sides = {combatant.id: (combatant.side, combatant.able, combatant.acted) for combatant in view.combatants}
+        sides = {combatant.id: (combatant.side, combatant.able, combatant.turn_over) for combatant in view.combatants}
         assert sides[first] == ("party", True, True)
         assert [sides[member_id] for member_id in MEMBERS if member_id != first] == [("party", True, False)] * 3
         assert sides[goblin] == ("monsters", True, False)
@@ -721,7 +727,7 @@ def check_magic(session, member_id: str, data) -> None:
             "item_id": option.item_id,
         }
         base = TacticalAction(**fields)
-        if option.ready:
+        if option.accepted_untargeted:
             assert accepted(session, TakeTacticalAction(action=base)), option
             check_area(session, member_id, option, base)
         for target in option.targets[:3]:
@@ -729,7 +735,7 @@ def check_magic(session, member_id: str, data) -> None:
             assert accepted(session, TakeTacticalAction(action=action)), (option, target)
             check_area(session, member_id, option, action)
         instance = session.member(member_id).inventory.magic_item(option.item_id) if option.item_id else None
-        if not option.ready and option.aim is None and (instance is None or instance.identified):
+        if not option.accepted_untargeted and option.aim is None and (instance is None or instance.identified):
             # The preview tried every creature the action could name, so one it left out is refused: a dead member,
             # a member off the field, and a monster the party doesn't see among them.
             names = [member.id for member in session.party.members] + [
@@ -772,7 +778,7 @@ def check_magic(session, member_id: str, data) -> None:
                 area = preview_tactical_area(session, action)
                 assert area.rejections, (option, square)
                 check_area(session, member_id, option, action, compare=False)
-        if not option.ready and not option.targets and option.aim is None:
+        if not option.accepted_untargeted and not option.targets and option.aim is None:
             assert option.rejection is not None
             assert not accepted(session, TakeTacticalAction(action=base))
 
@@ -805,8 +811,10 @@ def magic_battle(data):
         )
     if data.draw(st.booleans()):
         give(session, THIEF, "potion_of_healing", instance_id="magic-item-9104")
-    if data.draw(st.booleans()):
-        assert session.execute(GrantItem(character_id=FIGHTER, item_id="oil_flask", quantity=2)).accepted
+    # The fighter and the magic-user carry flasks of oil, to throw at a monster or at a body.
+    for member_id in (FIGHTER, MAGIC_USER):
+        if data.draw(st.booleans()):
+            assert session.execute(GrantItem(character_id=member_id, item_id="oil_flask", quantity=2)).accepted
     if data.draw(st.booleans()):
         enchant(session, FIGHTER, EffectDefinition(kind="sleep", condition=Condition.ASLEEP))
     if data.draw(st.booleans()):
@@ -932,7 +940,9 @@ def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
         if acting and data.draw(st.booleans()):
             member_id = data.draw(st.sampled_from(acting))
             taken = [
-                option for option in preview_tactical_turn(session, member_id).magic if option.ready or option.targets
+                option
+                for option in preview_tactical_turn(session, member_id).magic
+                if option.accepted_untargeted or option.targets
             ]
             if taken:
                 option = data.draw(st.sampled_from(taken))
@@ -943,7 +953,7 @@ def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
                     spell_mode=option.spell_mode,
                     reversed=option.reversed,
                     item_id=option.item_id,
-                    targets=() if option.ready else (option.targets[0],),
+                    targets=() if option.accepted_untargeted else (option.targets[0],),
                 )
                 assert session.execute(TakeTacticalAction(action=action)).accepted
                 continue
@@ -968,7 +978,8 @@ class TestTheMagicPreviews:
         open_round(session, TacticalDeclaration(character_id=MAGIC_USER, spell_id="fire_ball"))
         until_acting(session, MAGIC_USER)
         preview = preview_tactical_turn(session, MAGIC_USER)
-        assert preview.declared.spell_id == "fire_ball" and not preview.disrupted
+        assert session.view(Visibility.PLAYER).encounter.tactical.declarations[MAGIC_USER].spell_id == "fire_ball"
+        assert not preview.disrupted
         assert preview.attacks == () and not preview.can_hide
         (fire_ball,) = [option for option in preview.magic if option.action == "cast"]
         assert fire_ball.aim == TacticalAimRule(kind="point", range_feet=240) and fire_ball.rejection is None
@@ -1142,7 +1153,7 @@ def check_hazard_move(session, member_id: str, preview, move) -> None:
     # Nothing past a seen web is offered through it.
     assert not any(grid.field.cell_of(square) in webbed - {start} for square in path[1:-1]), (move, path)
     if grid.field.cell_of(move.square) in webbed - {start}:
-        assert move.stops
+        assert move.ends_move
     copy = load_game(save_game(session))
     caught_before = bool(copy.ledger.active_on(member_id, "web"))
     result = copy.execute(MoveCombatant(character_id=member_id, path=path))
@@ -1205,7 +1216,7 @@ class TestHazardsOnAPlannedPath:
         by_square = {move.square: move for move in preview.moves}
         # The web fills squares (10, 0) to (11, 1). Its west squares end a move, and its east ones lie past them.
         for square in ((10, 0), (10, 1)):
-            assert by_square[square].stops and by_square[square].hazards == ("web",)
+            assert by_square[square].ends_move and by_square[square].hazards == ("web",)
         assert not {(11, 0), (11, 1), (12, 0)} & set(by_square)
 
     def test_via_and_passes_give_every_planned_path(self):
@@ -1214,11 +1225,11 @@ class TestHazardsOnAPlannedPath:
         preview = preview_tactical_turn(session, FIGHTER)
         squares = {move.square for move in preview.moves}
         for move in preview.moves:
-            assert move.via in squares or move.via in dict(preview.passes) or move.via == where(session, FIGHTER)
+            assert move.via in squares or move.via in dict(preview.pass_through) or move.via == where(session, FIGHTER)
             path = preview.path(move.square)
             assert path_cost(path) == move.cost
         # The fighter's fellow members stand on squares a path crosses but no move ends on.
-        assert {square for square, _ in preview.passes} <= {where(session, member) for member in MEMBERS}
+        assert {square for square, _ in preview.pass_through} <= {where(session, member) for member in MEMBERS}
         assert preview.path((40, 40)) is None
 
 
@@ -1433,3 +1444,43 @@ class TestTheMonsterPreviews:
         assert {option.target_id for option in preview_tactical_turn(session, FIGHTER).body_attacks} == {near}
         assert preview_tactical_turn(session, THIEF).body_attacks == ()
         assert preview_tactical_turn(session, MAGIC_USER).body_attacks == ()
+
+
+@settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@given(data=st.data())
+def test_the_previews_of_flasks_and_blows_at_bodies_agree_with_execute(data):
+    """With bodies on the field, every flask and blow at a body the previews offer is accepted, and others refused.
+
+    Two of three monsters lie fallen on drawn squares, seen or not, and the fighter and the magic-user carry flasks of
+    oil, so the turn preview's thrown flasks and `body_attacks` both meet bodies near, far, and out of sight.
+    """
+    field = data.draw(st.sampled_from([MAGIC_ROOM, WALLED]))
+    template = data.draw(st.sampled_from(["goblin", "troll"]))
+    session = magic_session(PHASES, template=template, count=3, field=field, seed=data.draw(st.integers(0, 99)))
+    open_squares = [square for square in _squares(field) if square not in field.blocked]
+    combatants = [*MEMBERS, *monster_ids(session)]
+    squares = data.draw(
+        st.lists(st.sampled_from(open_squares), min_size=len(combatants), max_size=len(combatants), unique=True)
+    )
+    put(session, **dict(zip(combatants, squares, strict=True)))
+    for index, monster_id in enumerate(monster_ids(session)[1:]):
+        body = session.combatant(monster_id)
+        body.current_hp = 0
+        body.conditions = (
+            *body.conditions,
+            ActiveCondition(condition=Condition.DEAD, effect_id=f"effect-93{index:02}"),
+        )
+    for member_id in (FIGHTER, MAGIC_USER):
+        assert session.execute(GrantItem(character_id=member_id, item_id="oil_flask", quantity=2)).accepted
+    open_round(session)
+    before = frozen(session)
+    from osrlib.crawl._tactical_monsters import _bodies, _seen_bodies
+
+    unseen_bodies = set(_bodies(session, session.battle.grid)) - set(_seen_bodies(session, session.battle.grid))
+    for member_id in session.view(Visibility.PLAYER).encounter.tactical.acting:
+        for option in preview_tactical_turn(session, member_id).magic:
+            # No option names a body on a square no member sees.
+            assert not unseen_bodies & set(option.targets), option
+        check_magic(session, member_id, data)
+        check_body_attacks(session, member_id, data)
+    assert frozen(session) == before
