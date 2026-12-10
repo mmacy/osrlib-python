@@ -42,7 +42,7 @@ A [`Battlefield`][osrlib.core.tactical.Battlefield] is a rectangle of 5-foot squ
 - A **wall** is an edge between two squares. It blocks movement and sight. A closed door is a wall until it opens.
 - An **exit** is an edge a combatant leaves the battle by crossing, such as the open end of a corridor where the battlefield stops.
 
-Walls and exits are named by edge keys such as `"3,0:west"`, the west side of square `(3, 0)`. [`edge_key`][osrlib.core.tactical.edge_key] builds one, and [`exits_from`][osrlib.core.tactical.exits_from] lists the exits beside a square. The geometry functions in [`osrlib.core.tactical`][osrlib.core.tactical] work on any battlefield without a session, and the register entries for [the tactical grid](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3) explain each measure.
+Walls and exits are named by edge keys such as `"3,0:west"`, the west side of square `(3, 0)`. [`edge_key`][osrlib.core.tactical.edge_key] builds one, and [`exits_from`][osrlib.core.tactical.exits_from] lists the exits beside a square. The geometry functions in [`osrlib.core.tactical`][osrlib.core.tactical] work on any battlefield without a session, such as [`reachable`][osrlib.core.tactical.reachable] for every square a combatant can move to, [`nearest`][osrlib.core.tactical.nearest] for the cheapest of several squares to reach, and [`shortest_path`][osrlib.core.tactical.shortest_path] for the route to one square, and the register entries for [the tactical grid](../adaptations.md#the-tactical-grid-5-foot-squares-and-a-step-cost-of-2-or-3) explain each measure.
 
 ### A battlefield built from the map
 
