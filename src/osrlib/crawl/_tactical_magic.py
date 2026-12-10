@@ -640,9 +640,9 @@ def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[s
 
     It's the range track's trigger, `_watch_disruption`, over the members who declared a spell from memory and the NPC
     adventurers who declared one (see `TacticalRound.npc_casts`), whose turn isn't over, leaving out those in `acted`,
-    who took their action in the events. So a caster whose own
-    *fire ball* catches them has cast it already. Each disrupted caster loses the memorized copy at once, with the range
-    track's `magic.cast.disrupted` event, and releases the spell they concentrate on. The call takes no draw.
+    who took their action in the events. So a caster whose own *fire ball* catches them has cast it already. Each
+    disrupted caster loses the memorized copy at once, with the range track's `magic.cast.disrupted` event, and
+    releases the spell they concentrate on. The call takes no draw.
     """
     from osrlib.crawl.battle import _disrupted_cast, _release_concentration, _watch_disruption
 

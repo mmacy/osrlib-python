@@ -561,7 +561,8 @@ def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
     """The problems of the spells the NPC adventurers declared in an open tactical round.
 
     Each key of `npc_casts` names an NPC adventurer of the encounter, each cast names a spell and a mode of the
-    session's catalog, its `target_id` names a combatant of the battle, and an NPC whose turn is still to come and
+    session's catalog, its `aim` is a square of the field that isn't blocked, its `target_id` names a combatant of the
+    battle, and an NPC whose turn is still to come and
     whose spell wasn't disrupted holds a memorized copy of the spell.
     """
     round_ = grid.round
@@ -582,6 +583,11 @@ def _npc_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
             unknown_spell = f"{declared.spell_id!r} in mode {declared.spell_mode!r}"
             problems.append(f"battle grid round npc_casts gives {npc_id!r} the unknown spell {unknown_spell}")
             continue
+        battlefield = grid.battlefield
+        if declared.aim is not None and (
+            not battlefield.in_bounds(declared.aim) or declared.aim in set(battlefield.blocked)
+        ):
+            problems.append(f"battle grid round npc_casts aims {npc_id!r} at {declared.aim}, off the field or blocked")
         if declared.target_id is not None and declared.target_id not in combatants:
             problems.append(f"battle grid round npc_casts aims {npc_id!r} at {declared.target_id!r}, no combatant")
         pending = npc_id not in round_.finished and npc_id not in round_.disrupted

@@ -8067,6 +8067,23 @@ def _note_fire(events, group, fire_damaged) -> None:
             fire_damaged.add(group.id)
 
 
+def _end_attacker_invisibility(session, attacker, events: Sequence[Event]) -> list[Event]:
+    """End a monster's or an NPC adventurer's invisibility once its attack action has resolved, when it attacked.
+
+    `events` are the action's events. The attacker attacked when one of its attacks was rolled, or popped a mirror
+    image, so every swing, routine, or shot of the action is made unseen, a hasted creature's second included, and a
+    kill on the first attack still ends it. An action that made no attack, such as a routine with no missile left,
+    leaves it unseen. The Invisibility page says "If the subject attacks or casts a spell, the invisibility is
+    broken", and a member's ends after the attack declaration has resolved too (see `_after_party_attack`).
+    """
+    attacked = any(
+        isinstance(event, (AttackRolledEvent, MirrorImageDestroyedEvent))
+        and getattr(event, "attacker_id", None) == attacker.id
+        for event in events
+    )
+    return _break_invisibility(session, attacker) if attacked else []
+
+
 def _break_invisibility(session, member) -> list[Event]:
     """End the creature's *invisibility*, a spell's, a potion's, or a ring's, as its attack or cast does.
 
@@ -9072,6 +9089,7 @@ def _monster_block(
                 events.extend(_resolve_curse(session, group, casters, ready.target))
                 _watch_disruption(events, pending_casters, disrupted, acted)
             elif action.kind in ("melee", "shoot", "npc_shoot"):
+                swings_from = len(events)
                 for swing in range(_haste_swings(session, actor)):
                     if swing:
                         # A later swing under *haste* goes to the named target while it can take the attack, and
@@ -9126,6 +9144,7 @@ def _monster_block(
                             _resolve_npc_attack(session, actor, ready.target, group, missile=True, retreating=exposed)
                         )
                     _watch_disruption(events, pending_casters, disrupted, acted)
+                events.extend(_end_attacker_invisibility(session, actor, events[swings_from:]))
             elif action.kind == "npc_cast":
                 events.extend(_resolve_npc_cast(session, actor, group, ready, disrupted, retreating=retreating))
                 acted.add(actor.id)
@@ -9218,7 +9237,8 @@ def _resolve_npc_attack(
     A melee attack resolves at 5'. A tactical battle passes the ring bonus it measures on the grid in `ally_ac_bonus`,
     `behind_target` for a blow from the target's rear arc, `target_unaware` for a thief's back-stab, and a shot's
     distance on the grid in `distance_feet`. Without `ally_ac_bonus`, the range track's ranks give it (see
-    `_ally_protection_bonus`). The attack ends the NPC's invisibility, as a member's does.
+    `_ally_protection_bonus`). The caller ends the NPC's invisibility once its whole attack has resolved (see
+    `_end_attacker_invisibility`).
     """
     if distance_feet is not None:
         distance = distance_feet
@@ -9245,7 +9265,6 @@ def _resolve_npc_attack(
             )
         )
         _fire_unit(npc, stack)
-        events.extend(_break_invisibility(session, npc))
         return events
     result = resolve_attack(
         npc,
@@ -9263,7 +9282,6 @@ def _resolve_npc_attack(
         events.extend(_on_hit_drain(session, weapon, target))
     events.extend(_identify_worn_items(session, target))
     _fire_unit(npc, stack)
-    events.extend(_break_invisibility(session, npc))
     return events
 
 
@@ -9999,7 +10017,9 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
             if targets:
                 target = targets[session.streams.get(COMBAT_STREAM).randbelow(len(targets))]
                 _stop_hiding(session, target.id)
-                events.extend(_resolve_melee(session, monster, target, group, retreating=target.id in retreating))
+                blow = _resolve_melee(session, monster, target, group, retreating=target.id in retreating)
+                events.extend(blow)
+                events.extend(_end_attacker_invisibility(session, monster, blow))
         elif outcome == "attack_own_group":
             fellows = [
                 other
@@ -10009,6 +10029,7 @@ def _confused_overrides(session, group, *, retreating: Collection[str] = frozens
             if fellows:
                 target = fellows[session.streams.get(COMBAT_STREAM).randbelow(len(fellows))]
                 blow = _resolve_melee(session, monster, target, group, retreating=False)
+                blow.extend(_end_attacker_invisibility(session, monster, blow))
                 events.extend(_blow_unseen(session, group, blow))
         # no_action: the confused creature babbles.
     return events
@@ -10274,7 +10295,6 @@ def _resolve_routine(
     """
     events: list[Event] = []
     first = True
-    attacked = False
     for attack in chosen.attacks:
         if attack.name in _UNROLLED_ATTACK_NAMES:
             continue
@@ -10302,7 +10322,6 @@ def _resolve_routine(
                         attacker_id=monster.id,
                     )
                 )
-                attacked = True
                 continue
             context = AttackContext(
                 distance_feet=distance_feet,
@@ -10326,11 +10345,6 @@ def _resolve_routine(
             if result.attack_roll.hit and not result.absorbed:
                 events.extend(_apply_hit_effects(session, monster, target, attack))
             events.extend(_identify_worn_items(session, target))
-            attacked = True
-    if attacked:
-        # An attack ends the monster's invisibility, as a member's does: "If the subject attacks or casts a spell, the
-        # invisibility is broken".
-        events.extend(_break_invisibility(session, monster))
     return events
 
 

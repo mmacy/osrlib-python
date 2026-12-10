@@ -1193,3 +1193,506 @@ class TestABreathTheGridCantPlace:
         events = monsters_turn(session)
 
         assert saves(events, "breath") == {}
+
+
+# ---------------------------------------------------------------------- a block-mate slain before its turn
+
+
+class TestABlockMateSlainBeforeItsTurn:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_goblin_the_dragons_breath_slays_loses_its_turn(self, ruleset):
+        """The dragon's breath slew a goblin of its own block, and the goblin's turn looked for its square."""
+        ruleset = ruleset.model_copy(update={"aoe_friendly_fire": True})
+        session = GameSession_new(ruleset, 7)
+        dragons, goblins = session.spawn("red_dragon", 1), session.spawn("goblin", 2)
+        encounter_module.start_encounter(
+            session,
+            groups=[("red_dragon", dragons), ("goblin", goblins)],
+            kind="spawned",
+            distance_feet=40,
+            monsters_roll_surprise=False,
+            party_aware=True,
+            pinned_stance=ReactionResult.HOSTILE,
+        )
+        assert session.execute(SetBattlefield(battlefield=HALL, party_anchor=(2, 1), monster_anchor=(12, 1))).accepted
+        assert session.execute(EngageBattle()).accepted
+        toughen(session)
+        dragon, first, second = monster_ids(session)
+        put(session, fighter=(2, 0), thief=(2, 1), cleric=(2, 2), magic_user=(2, 3))
+        stand(session, dragon, (8, 1))
+        stand(session, first, (5, 1))
+        stand(session, second, (5, 2))
+
+        events = monsters_turn(session)
+
+        assert has_condition(session.combatant(first), Condition.DEAD)
+        death = next(
+            index
+            for index, event in enumerate(events)
+            if event.code == "combat.death.died" and getattr(event, "target_id", None) == first
+        )
+        assert not [
+            event for event in events[death:] if isinstance(event, AttackRolledEvent) and event.attacker_id == first
+        ]
+        load_game(json.loads(json.dumps(save_game(session))))
+
+
+# ---------------------------------------------------------------------- an NPC's aim in a save
+
+
+class TestAnNpcAimInASave:
+    @pytest.mark.parametrize("aim", [[500, 500], [-50, 2], [400, 1]], ids=["far-off", "negative", "past-the-end"])
+    def test_an_aim_off_the_field_is_refused_on_load(self, aim):
+        session = npc_session()
+        stand(session, NPC_MAGIC_USER, (14, 1))
+        open_round(session)
+        document = json.loads(json.dumps(save_game(session)))
+        document["payload"]["battle"]["grid"]["round"]["npc_casts"][NPC_MAGIC_USER]["aim"] = aim
+        with pytest.raises(ContentValidationError, match="off the field or blocked"):
+            load_game(document)
+
+    def test_an_aim_on_a_blocked_square_is_refused_on_load(self):
+        session = npc_session()
+        stand(session, NPC_MAGIC_USER, (14, 1))
+        open_round(session)
+        document = json.loads(json.dumps(save_game(session)))
+        grid = document["payload"]["battle"]["grid"]
+        grid["battlefield"]["blocked"] = [[30, 3]]
+        grid["round"]["npc_casts"][NPC_MAGIC_USER]["aim"] = [30, 3]
+        with pytest.raises(ContentValidationError, match="off the field or blocked"):
+            load_game(document)
+
+    @pytest.mark.parametrize(
+        ("spell", "mode", "aim", "toward"),
+        [
+            ("fire_ball", "damage", (500, 500), None),
+            ("fire_ball", "damage", (-50, 2), None),
+            ("lightning_bolt", "damage", (13, 1), (900, 900)),
+            ("lightning_bolt", "damage", (500, 1), (501, 1)),
+            ("web", "entangle", (400, 1), None),
+        ],
+    )
+    def test_the_npcs_area_placement_never_raises(self, spell, mode, aim, toward):
+        """These aims raised the kernel's `ValueError` on the NPC's turn."""
+        from osrlib.crawl.tactical import NpcCast
+
+        session = npc_session()
+        grid = session.battle.grid
+        cast = NpcCast(spell_id=spell, spell_mode=mode, aim=aim, toward=toward)
+        found = session.effective_spells.get(spell).mode(mode)
+        squares, _ = _tactical_monsters._npc_area_squares(grid, (14, 1), found, cast)
+        assert all(HALL.in_bounds(square) for square in squares)
+
+
+# ---------------------------------------------------------------------- a troll that gets up (#743)
+
+
+def troll_up(session, near: str) -> None:
+    """End rounds, the monsters held, until the fallen troll regenerates and gets up."""
+    for _ in range(15):
+        session.battle.monsters_hold_rounds = 1
+        open_round(session)
+        finish_round(session)
+        if not has_condition(session.combatant(near), Condition.DEAD):
+            return
+    raise AssertionError("the troll never got up")
+
+
+class TestATrollThatGetsUp:
+    def test_it_gets_up_where_it_fell_when_nobody_stands_there(self):
+        session = troll_session()
+        near, _ = monster_ids(session)
+        fell(session, near)
+
+        troll_up(session, near)
+
+        assert where(session, near) == (3, 0)
+
+    def test_it_stands_on_the_nearest_free_square_when_a_member_stands_on_its_body_743(self):
+        """The troll got up on the fighter's square, and the save of that state wouldn't load."""
+        session = troll_session()
+        near, _ = monster_ids(session)
+        fell(session, near)
+        session.battle.monsters_hold_rounds = 1
+        open_round(session)
+        until_acting(session, FIGHTER)
+        assert session.execute(MoveCombatant(character_id=FIGHTER, path=((2, 0), (3, 0)))).accepted
+        finish_round(session)
+
+        troll_up(session, near)
+
+        # The squares one step from (3, 0) tie on cost, and the smaller y, then x, wins: (2, 0), which the fighter left.
+        assert where(session, FIGHTER) == (3, 0)
+        assert where(session, near) == (2, 0)
+        restored = load_game(json.loads(json.dumps(save_game(session))))
+        assert session_state(restored) == session_state(session)
+
+    def test_the_nearest_free_square_is_the_nearest_by_walk_not_across_a_wall(self):
+        from osrlib.crawl.tactical import CombatantSquare
+
+        walled = Battlefield(width=12, height=4, exits=("0,1:west",), walls=("4,0:west", "4,1:west"))
+        session = magic_session(PHASES, template="troll", count=1, field=walled, hold=True)
+        troll = monster_ids(session)[0]
+        stand(session, troll, (3, 0))
+        put(session, fighter=(3, 0), thief=(2, 0), cleric=(2, 1), magic_user=(3, 1))
+        afflict(session.combatant(troll), Condition.DEAD)
+        grid = session.battle.grid
+        fallen = _tactical_monsters._fallen(session, grid)
+        session.combatant(troll).conditions = ()
+        grid.positions = {**grid.positions, troll: CombatantSquare(square=(3, 0), facing=grid.positions[troll].facing)}
+
+        events = _tactical_monsters._stand_risen(session, grid, fallen)
+
+        # (4, 0) lies one step east, across the wall. (1, 0) and (3, 2) are each two straight steps off by the walk,
+        # past the members, and the smaller y wins.
+        assert where(session, troll) == (1, 0)
+        assert [event.square for event in events] == [(1, 0)]
+
+
+# ---------------------------------------------------------------------- when invisibility ends
+
+
+def released_at(events, creature_id: str) -> int:
+    """The index of the event that ends the creature's invisibility."""
+    return next(
+        index
+        for index, event in enumerate(events)
+        if event.code == "effects.effect.released"
+        and getattr(event, "kind", None) == "invisibility"
+        and getattr(event, "target_ref", None) == creature_id
+    )
+
+
+def attacks_by(events, attacker_id: str) -> list[int]:
+    return [
+        index
+        for index, event in enumerate(events)
+        if isinstance(event, AttackRolledEvent) and event.attacker_id == attacker_id
+    ]
+
+
+def hasted(session, creature_id: str) -> None:
+    session.ledger.attach(
+        EffectDefinition(kind="haste", params={"attacks_multiplier": 2}),
+        creature_id,
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+    )
+
+
+class TestWhenInvisibilityEnds:
+    @pytest.mark.parametrize("hit", [True, False], ids=["hit", "miss"])
+    def test_it_ends_after_the_attack_hit_or_miss(self, hit):
+        for seed in range(1, 60):
+            session = magic_session(PHASES, template="goblin", count=1, hold=False, seed=seed)
+            toughen(session)
+            goblin = monster_ids(session)[0]
+            stand(session, goblin, (3, 0))
+            invisible(session, goblin)
+            events = monsters_turn(session)
+            rolled = [events[index] for index in attacks_by(events, goblin)]
+            if rolled and all((event.code != "combat.attack.missed") == hit for event in rolled):
+                break
+        else:
+            pytest.fail("no seed gave the attack wanted")
+        assert released_at(events, goblin) > attacks_by(events, goblin)[-1]
+        assert not has_condition(session.combatant(goblin), Condition.INVISIBLE)
+
+    def test_it_ends_after_the_whole_routine(self):
+        session = magic_session(PHASES, template="troll", count=1, hold=False)
+        toughen(session)
+        troll = monster_ids(session)[0]
+        stand(session, troll, (3, 0))
+        invisible(session, troll)
+
+        events = monsters_turn(session)
+
+        assert len(attacks_by(events, troll)) == 3  # claw, claw, bite
+        assert released_at(events, troll) > attacks_by(events, troll)[-1]
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_kill_on_the_first_attack_of_a_routine_still_ends_it(self, ruleset):
+        """The routine stopped at its dead target and returned before the invisibility ended."""
+        for seed in range(1, 60):
+            session = magic_session(ruleset, template="troll", count=1, hold=False, seed=seed)
+            toughen(session)
+            troll = monster_ids(session)[0]
+            stand(session, troll, (3, 0))
+            put(session, fighter=(2, 0), thief=(0, 3), cleric=(1, 3), magic_user=(0, 2))
+            session.member(FIGHTER).current_hp = 1
+            invisible(session, troll)
+            events = monsters_turn(session)
+            if len(attacks_by(events, troll)) == 1 and has_condition(session.member(FIGHTER), Condition.DEAD):
+                break
+        else:
+            pytest.fail("no seed gave a kill on the first claw")
+        assert not has_condition(session.combatant(troll), Condition.INVISIBLE)
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_hasted_monster_makes_both_routines_unseen(self, ruleset):
+        session = magic_session(ruleset, template="troll", count=1, hold=False)
+        toughen(session)
+        troll = monster_ids(session)[0]
+        stand(session, troll, (3, 0))
+        invisible(session, troll)
+        hasted(session, troll)
+
+        events = monsters_turn(session)
+
+        assert len(attacks_by(events, troll)) == 6
+        assert released_at(events, troll) > attacks_by(events, troll)[-1]
+
+    def test_a_hasted_monster_makes_both_routines_unseen_on_the_range_track(self):
+        from osrlib.crawl.commands import ResolveBattleRound
+        from test_battle import battle_session, hold_all
+
+        session = battle_session(distance=5, count=1)
+        goblin = session.encounter.groups[0].monster_ids[0]
+        for member in session.party.members:
+            member.max_hp = member.current_hp = 500
+        invisible(session, goblin)
+        hasted(session, goblin)
+        for _ in range(10):
+            result = session.execute(ResolveBattleRound(declarations=hold_all(session)))
+            assert result.accepted, result.rejections
+            if attacks_by(result.events, goblin):
+                break
+        else:
+            pytest.fail("the goblin never attacked")
+        assert len(attacks_by(result.events, goblin)) == 2
+        assert released_at(result.events, goblin) > attacks_by(result.events, goblin)[-1]
+
+    def test_an_npcs_two_hasted_shots_are_both_unseen(self):
+        session = npc_session()
+        session.combatant(NPC_MAGIC_USER).memorized_spells = ()
+        stand(session, NPC_ARCHER, (9, 0))
+        invisible(session, NPC_ARCHER)
+        hasted(session, NPC_ARCHER)
+
+        events = monsters_turn(session)
+
+        assert len(attacks_by(events, NPC_ARCHER)) == 2
+        assert released_at(events, NPC_ARCHER) > attacks_by(events, NPC_ARCHER)[-1]
+        assert not has_condition(session.combatant(NPC_ARCHER), Condition.INVISIBLE)
+
+    def test_an_npcs_cast_on_the_grid_ends_it(self):
+        session = npc_session()
+        stand(session, NPC_MAGIC_USER, (14, 1))
+        invisible(session, NPC_MAGIC_USER)
+
+        events = monsters_turn(session)
+
+        cast = next(
+            index
+            for index, event in enumerate(events)
+            if isinstance(event, SpellCastEvent) and event.caster_id == NPC_MAGIC_USER
+        )
+        assert released_at(events, NPC_MAGIC_USER) > cast
+        assert not has_condition(session.combatant(NPC_MAGIC_USER), Condition.INVISIBLE)
+
+    def test_every_caster_of_a_curse_is_seen_to_appear(self):
+        session = magic_session(PHASES, template="sprite", count=5, hold=False)
+        toughen(session)
+        sprites = monster_ids(session)
+        for sprite, square in zip(sprites, [(3, 0), (3, 1), (3, 2), (3, 3), (4, 1)], strict=True):
+            stand(session, sprite, square)
+            invisible(session, sprite)
+
+        events = monsters_turn(session)
+
+        # The other casters' events went to the referee alone, so the players saw them appear with no event.
+        ended = [
+            event
+            for event in events
+            if event.code == "effects.condition.removed" and getattr(event, "condition", None) == Condition.INVISIBLE
+        ]
+        assert {event.target_id for event in ended} == set(sprites)
+        assert all(event.visibility is Visibility.PLAYER for event in ended)
+
+
+# ---------------------------------------------------------------------- what a round grants ends with the battle
+
+
+class TestARoundsGrantsEndWithTheBattle:
+    @pytest.mark.parametrize("outcome", ["departed", "parley"])
+    def test_averted_eyes_end_when_the_referee_ends_the_encounter(self, outcome):
+        from osrlib.crawl.commands import EndEncounter
+
+        session = breath_session(PHASES, "basilisk", field=ROOM)
+        stand(session, monster_ids(session)[0], (3, 0))
+        open_round(session, TacticalDeclaration(character_id=FIGHTER, gaze_defense="avert_eyes"))
+        assert has_condition(session.member(FIGHTER), Condition.AVERTED_EYES)
+
+        assert session.execute(EndEncounter(outcome=outcome)).accepted
+
+        assert session.mode is SessionMode.EXPLORING
+        assert not has_condition(session.member(FIGHTER), Condition.AVERTED_EYES)
+
+    def test_averted_eyes_end_with_a_victory_mid_round(self):
+        session = gaze_session()
+        basilisk = monster_ids(session)[0]
+        session.battle.monsters_hold_rounds = 1
+        open_round(session, TacticalDeclaration(character_id=THIEF, gaze_defense="avert_eyes"))
+        afflict(session.combatant(basilisk), Condition.DEAD)
+        until_acting(session, FIGHTER)
+        assert session.execute(EndTacticalTurn()).accepted
+
+        assert session.mode is not SessionMode.TACTICAL
+        assert not has_condition(session.member(THIEF), Condition.AVERTED_EYES)
+
+    def test_averted_eyes_end_with_a_defeat_mid_round(self):
+        from osrlib.crawl.commands import DamageMember
+
+        session = gaze_session()
+        session.battle.monsters_hold_rounds = 1
+        open_round(session, TacticalDeclaration(character_id=THIEF, gaze_defense="avert_eyes"))
+        for member in MEMBERS:
+            if session.mode is not SessionMode.TACTICAL:
+                break
+            assert session.execute(DamageMember(character_id=member, amount=1000)).accepted
+
+        assert session.mode is not SessionMode.TACTICAL
+        assert not has_condition(session.member(THIEF), Condition.AVERTED_EYES)
+
+
+# ---------------------------------------------------------------------- the NPCs' order of choices
+
+
+class TestTheNpcsOrderOfChoices:
+    def test_a_wounded_npc_with_a_potion_drinks_before_it_declares_an_attack_spell(self):
+        session = npc_session()
+        stand(session, NPC_MAGIC_USER, (14, 1))
+        caster = session.combatant(NPC_MAGIC_USER)
+        caster.inventory.items.append(
+            MagicItemInstance(instance_id="magic-item-9301", template_id="potion_of_healing", identified=True)
+        )
+        caster.max_hp, caster.current_hp = 20, 1
+        session.combatant(NPC_CLERIC).memorized_spells = ()
+
+        opened = open_round(session)
+
+        assert session.battle.grid.round.npc_casts == {}
+        assert not [event for event in opened if isinstance(event, SpellDeclaredEvent)]
+        events = finish_round(session)
+        assert caster.inventory.magic_item("magic-item-9301") is None
+        assert not any(isinstance(event, SpellCastEvent) and event.caster_id == NPC_MAGIC_USER for event in events)
+        assert any(copy.spell_id == "fire_ball" for copy in caster.memorized_spells)
+
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_a_band_mates_cure_reaches_its_target_because_both_hold_their_squares(self, ruleset):
+        """The fighter walked off before the cleric's turn, and the cure by touch fizzled."""
+        session = npc_session(ruleset)
+        session.combatant(NPC_CLERIC).memorized_spells = (MemorizedSpell(spell_id="cure_light_wounds"),)
+        fighter = session.combatant(NPC_FIGHTER)
+        fighter.current_hp = 1
+        stand(session, NPC_CLERIC, (12, 1))
+        stand(session, NPC_FIGHTER, (13, 1))
+
+        open_round(session)
+
+        assert session.battle.grid.round.npc_casts[NPC_CLERIC].target_id == NPC_FIGHTER
+        events = finish_round(session)
+        assert any(event.code == "combat.healing.applied" for event in events)
+        assert fighter.current_hp > 1
+        assert where(session, NPC_CLERIC) == (12, 1)
+
+    def test_an_npc_with_nobody_to_strike_wakes_a_sleeping_band_mate(self):
+        walled = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"8,{y}:west" for y in range(4)))
+        session = npc_session(field=walled)
+        session.combatant(NPC_MAGIC_USER).memorized_spells = ()
+        stand(session, NPC_THIEF, (12, 0))
+        stand(session, NPC_FIGHTER, (13, 0))
+        session.ledger.attach(
+            EffectDefinition(kind="sleep", condition=Condition.ASLEEP),
+            NPC_FIGHTER,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+        )
+        assert has_condition(session.combatant(NPC_FIGHTER), Condition.ASLEEP)
+
+        monsters_turn(session)
+
+        assert not has_condition(session.combatant(NPC_FIGHTER), Condition.ASLEEP)
+
+
+# ---------------------------------------------------------------------- the gaze, further
+
+
+class TestTheGazePassesBy:
+    def test_a_member_who_is_blind_asleep_or_stone_isnt_reached(self):
+        session = gaze_session()
+        afflict(session.member(FIGHTER), Condition.BLIND)
+        afflict(session.member(THIEF), Condition.ASLEEP)
+        afflict(session.member(CLERIC), Condition.PETRIFIED)
+        put(session, magic_user=(4, 1))
+        assert set(gaze_saves(session)) == {MAGIC_USER}
+
+    def test_a_cut_corner_keeps_the_gaze_off(self):
+        cornered = Battlefield(width=12, height=4, exits=("0,1:west",), walls=("3,1:north",))
+        session = gaze_session(field=cornered)
+        # The wall runs along the top of the gazer's square, so its end cuts the diagonal to the fighter alone.
+        assert set(gaze_saves(session)) == {THIEF, CLERIC}
+
+    @pytest.mark.parametrize("opened", [False, True], ids=["closed", "open"])
+    def test_a_closed_door_keeps_the_gaze_off(self, opened):
+        from test_tactical_doors import EAST_OF_DOOR, OPEN, WEST_OF_DOOR, door_session
+
+        session = door_session(template="basilisk", door=OPEN if opened else None)
+        basilisk = monster_ids(session)[0]
+        put(session, fighter=WEST_OF_DOOR, thief=(6, 0), cleric=(6, 1), magic_user=(7, 1))
+        stand(session, basilisk, EAST_OF_DOOR)
+        open_round(session)
+
+        gazed = saves(_tactical_monsters._gaze_turn(session, session.battle.grid, basilisk))
+
+        assert set(gazed) == ({FIGHTER} if opened else set())
+
+
+# ---------------------------------------------------------------------- an NPC thief's back-stab refused
+
+
+class TestAnNpcBackStabRefused:
+    @pytest.mark.parametrize(
+        ("thief", "struck", "flag"),
+        [((6, 0), True, True), ((4, 1), False, True), ((4, 1), True, False)],
+        ids=["front-arc", "unengaged-target", "flag-off"],
+    )
+    def test_no_back_stab(self, thief, struck, flag):
+        session = npc_session(PHASES.model_copy(update={"back_stab_engaged_foe": flag}))
+        session.combatant(NPC_MAGIC_USER).memorized_spells = ()
+        put(session, fighter=(5, 1))
+        stand(session, NPC_FIGHTER, (6, 1))
+        stand(session, NPC_THIEF, thief)
+        if struck:
+            session.battle.grid.struck_at = {FIGHTER: [NPC_FIGHTER]}
+        else:
+            afflict(session.combatant(NPC_FIGHTER), Condition.ASLEEP)  # so nobody else strikes the fighter first
+
+        events = monsters_turn(session)
+
+        blows = [e for e in events if isinstance(e, AttackRolledEvent) and e.attacker_id == NPC_THIEF]
+        assert blows and not any(blow.back_stab for blow in blows)
+
+
+# ---------------------------------------------------------------------- the manticore's tail spikes
+
+
+class TestTheManticoresSpikes:
+    def test_it_shoots_its_spikes_on_the_grid_and_spends_them(self):
+        from osrlib.crawl.battle import _missiles_left
+
+        session = breath_session(PHASES, "manticore")
+        manticore = session.combatant(monster_ids(session)[0])
+        stand(session, manticore.id, (12, 1))
+        before = _missiles_left(manticore, session.clock.days)
+
+        events = monsters_turn(session)
+
+        shots = [
+            event for event in events if isinstance(event, AttackRolledEvent) and event.attacker_id == manticore.id
+        ]
+        assert shots
+        assert _missiles_left(manticore, session.clock.days) == before - len(shots)
+        assert where(session, manticore.id) == (12, 1)

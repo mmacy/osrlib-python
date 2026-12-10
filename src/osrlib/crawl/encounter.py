@@ -1725,7 +1725,9 @@ def _start_flight(session, distances: dict[str, int], *, fled_through: Direction
         `battle.ended.fled`, then the evasion's events when nobody pursues.
     """
     state = session.encounter
-    session.battle = None
+    from osrlib.crawl import _tactical_monsters
+
+    _tactical_monsters._close_battle(session)
     state.fled_through = fled_through
     pursuers = _keeping_pace(session, state.groups)
     if not pursuers:
@@ -2313,7 +2315,9 @@ def end_encounter(session, outcome: str) -> list[Event]:
     # Turned or afraid members of a group that isn't wholly shaken break away before the outcomes are decided, so
     # they're routed however the encounter ends, a session restored from an older save included.
     events: list[Event] = _split_off_shaken(session)
-    session.battle = None
+    from osrlib.crawl import _tactical_monsters
+
+    _tactical_monsters._close_battle(session)
     all_defeated = True
     standing: set[str] = set()
     for group in state.groups:
@@ -2458,9 +2462,10 @@ def _abandon_encounter(session) -> list[Event]:
     returns the events of the effects ending. With no encounter open, it closes the battle, if any, and returns no
     events.
     """
+    from osrlib.crawl import _tactical_monsters
     from osrlib.crawl.battle import _group_all_shaken
 
-    session.battle = None
+    _tactical_monsters._close_battle(session)
     state = session.encounter
     if state is None:
         return []

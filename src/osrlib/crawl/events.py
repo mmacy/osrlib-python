@@ -4138,7 +4138,8 @@ class CombatantPlacedEvent(Event):
     """A combatant took its place on the battlefield of a tactical battle.
 
     Emitted with `tactical.combatant.placed` for each combatant placed as the battle opens, and for each combatant
-    placed again when a [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] replaces the battlefield. Emitted
+    placed again when a [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] replaces the battlefield, and for a
+    fallen monster that gets up while another combatant stands on its body, on the free square it moves to. Emitted
     with `tactical.combatant.entered` by [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] for a
     combatant that was waiting off the field and enters it at the start of the round. An event about a monster the
     party can't see on its square has referee visibility.

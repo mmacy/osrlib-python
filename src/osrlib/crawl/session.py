@@ -3807,7 +3807,9 @@ def _handle_complete_quest(session: GameSession, command: CompleteQuest) -> tupl
         # the same as after a party wipe. In a session that has already ended, the handler
         # advances the quest and leaves the mode unchanged.
         session.encounter = None
-        session.battle = None
+        from osrlib.crawl import _tactical_monsters
+
+        _tactical_monsters._close_battle(session)
         session.mode = SessionMode.VICTORY
         events.append(
             AdventureCompletedEvent(quest_id=spec.id, name=spec.name, narrative=beat or None, speaker=speaker)

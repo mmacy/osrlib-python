@@ -110,14 +110,17 @@ def _creatures_on(session, grid: TacticalBattle, squares, *, leaving_out: str | 
     return found
 
 
-def _withheld(session, grid: TacticalBattle, events: list[Event], before: frozenset[str], actor_id: str) -> list[Event]:
+def _withheld(
+    session, grid: TacticalBattle, events: list[Event], before: frozenset[str], *actor_ids: str
+) -> list[Event]:
     """Give the referee alone the events about a creature the party couldn't see before the action or can't see now.
 
-    The actor is left out of the creatures unseen before, because its attack shows it when it ends its invisibility.
+    The actors are left out of the creatures unseen before, because an actor's attack shows it when it ends its
+    invisibility. Every caster of a curse made together is an actor, so the players see each one's invisibility end.
     """
     from osrlib.crawl import _tactical_magic
 
-    unseen = (before - {actor_id}) | _tactical_magic._unseen_now(session, grid)
+    unseen = (before - set(actor_ids)) | _tactical_magic._unseen_now(session, grid)
     return _tactical_magic._withhold(events, unseen)
 
 
@@ -374,6 +377,20 @@ def _end_averting(session, grid: TacticalBattle) -> None:
             remove_condition(members[member_id], Condition.AVERTED_EYES, None)
 
 
+def _close_battle(session) -> None:
+    """Close the session's battle, taking back first what an open tactical round granted, with no event.
+
+    Every way a battle closes comes here: a victory, a defeat, the party's flight, each `EndEncounter` outcome, and an
+    adventure that concludes mid-battle. A round that is open as the battle closes gave its `averted_eyes` conditions
+    for that round alone, so the members don't keep them, and their penalties, after the battle.
+    """
+    battle = session.battle
+    if battle is not None and battle.grid is not None:
+        _end_averting(session, battle.grid)
+        battle.grid.round = None
+    session.battle = None
+
+
 def _gaze_defense_rejections(session, declarations) -> list:
     """`battle.declaration.no_mirror` for each member who declares a mirror and carries none, as on the range track."""
     from osrlib.core.validation import Rejection
@@ -433,7 +450,7 @@ def _curse(session, grid: TacticalBattle, monster) -> list[Event]:
     _count_attack(session, grid, group)
     for caster in casters[1:]:
         events.extend(_finish(session, grid, caster.id, announce=True))
-    return _withheld(session, grid, events, before, monster.id)
+    return _withheld(session, grid, events, before, *(caster.id for caster in casters))
 
 
 # ---------------------------------------------------------------------- NPC adventurers
@@ -467,10 +484,24 @@ def _npc_area_squares(grid: TacticalBattle, here: Square, mode, cast: NpcCast) -
 
     An area the page centres on the caster covers the squares around it, at 0'. A cone starts at the caster and leaves
     out its square, at 0'. A line goes off at the aim and runs toward `toward`. Any other shape is centred on the aim.
+
+    An aim that isn't a square of the field nobody can enter covers nothing and is out of range, so the cast fizzles,
+    and so does any aim the kernel refuses to place an area at, such as a cone aimed at the caster's own square. The
+    call never raises for an aim, as a member's placement doesn't.
     """
+    try:
+        return _npc_area_placed(grid, here, mode, cast)
+    except ValueError:
+        return (), _FAR
+
+
+def _npc_area_placed(grid: TacticalBattle, here: Square, mode, cast: NpcCast) -> tuple[tuple[Square, ...], int]:
     from osrlib.core._params import _flag_param
     from osrlib.crawl._tactical_magic import _cell_block
 
+    battlefield = grid.battlefield
+    if cast.aim is not None and (not battlefield.in_bounds(cast.aim) or cast.aim in set(battlefield.blocked)):
+        return (), _FAR
     targeting = mode.targeting
     shape, dimensions = str(targeting.shape), dict(targeting.dimensions)
     params = mode.effect.params if mode.effect is not None else {}
@@ -665,9 +696,12 @@ def _npc_declarations(session, grid: TacticalBattle, held: bool) -> tuple[dict[s
     """The spells the NPC adventurers declare as a round opens, and the events that post them.
 
     Each NPC on the field that can act, isn't confused, and whose band isn't running declares a cure or an attack
-    spell, as `NpcPartyPolicy` picks one (see `_npc_cure` and `_npc_offense`), before initiative, as a member does. A
-    band the party's surprise holds declares nothing. A [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent]
-    posts each cast, and goes to the referee alone when the party can't see the caster.
+    spell, as `NpcPartyPolicy` picks one (see `_npc_cure` and `_npc_offense`), before initiative, as a member does.
+    The policy's order holds across the band: every cure is chosen first, then an NPC below half its hit points with a
+    healing potion declares nothing when no band-mate cures, because it drinks on its turn, and the rest may declare an
+    attack spell. A band the party's surprise holds declares nothing. Each cast is posted by a
+    [`SpellDeclaredEvent`][osrlib.crawl.events.SpellDeclaredEvent], which goes to the referee alone when the party
+    can't see the caster.
     """
     from osrlib.crawl._tactical_actions import _fleeing
     from osrlib.crawl.battle import _by_table, _living_monsters
@@ -685,18 +719,34 @@ def _npc_declarations(session, grid: TacticalBattle, held: bool) -> tuple[dict[s
         if group.fled or _fleeing(session, group):
             continue
         living = [creature for creature in _living_monsters(session, group) if _npc(creature)]
-        for npc in living:
-            if npc.id not in present or incapacitated(npc) or _by_table(session, npc):
-                continue
-            cast = _npc_cure(session, grid, npc, [other for other in living if other.id in present])
-            if cast is None:
-                cast = _npc_offense(session, grid, npc, stream)
+        able = [npc for npc in living if npc.id in present and not incapacitated(npc) and not _by_table(session, npc)]
+        chosen: dict[str, NpcCast] = {}
+        for npc in able:
+            cure = _npc_cure(session, grid, npc, [other for other in living if other.id in present])
+            if cure is not None:
+                chosen[npc.id] = cure
+        curing = bool(chosen)
+        for npc in able:
+            if npc.id in chosen or (not curing and _npc_drinks(npc)):
+                continue  # a cure comes first, then a potion, and only then an attack spell
+            offense = _npc_offense(session, grid, npc, stream)
+            if offense is not None:
+                chosen[npc.id] = offense
+        for npc in able:
+            cast = chosen.get(npc.id)
             if cast is None:
                 continue
             casts[npc.id] = cast
             visibility = Visibility.REFEREE if npc.id in unseen else Visibility.PLAYER
             events.append(SpellDeclaredEvent(caster_id=npc.id, spell_id=cast.spell_id, visibility=visibility))
     return casts, events
+
+
+def _npc_drinks(npc) -> bool:
+    """Whether an NPC is below half its hit points and carries a healing potion, so it drinks if nobody cures."""
+    from osrlib.crawl.battle import _npc_healing_potion
+
+    return npc.current_hp * 2 < npc.max_hp and _npc_healing_potion(npc) is not None
 
 
 def _npc_shot(session, grid: TacticalBattle, npc, stream) -> _Special | None:
@@ -744,6 +794,22 @@ def _npc_plan(session, grid: TacticalBattle, npc, stream) -> _Special | None:
     return _npc_shot(session, grid, npc, stream)
 
 
+def _held_for_cure(session, grid: TacticalBattle, npc_id: str) -> bool:
+    """Whether a band-mate's declared cure, not yet cast or disrupted, names this NPC, so it holds its square.
+
+    The cure is cast by touch, and the target stands next to the caster when the cure is declared, so the target
+    stays put that round, as the caster does, and the touch still reaches it on the caster's turn.
+    """
+    round_ = _round(grid)
+    for caster_id, cast in round_.npc_casts.items():
+        if caster_id == npc_id or cast.target_id != npc_id or caster_id in round_.disrupted:
+            continue
+        if caster_id in round_.finished or not _heals(session, cast):
+            continue
+        return True
+    return False
+
+
 def _heals(session, cast: NpcCast | None) -> bool:
     """Whether a declared cast is a cure."""
     if cast is None:
@@ -780,7 +846,13 @@ def _npc_cast(session, grid: TacticalBattle, npc) -> list[Event]:
 def _npc_shoot(session, grid: TacticalBattle, npc, plan: _Special) -> list[Event]:
     """Resolve an NPC's shot, twice under *haste*, at the member it picked, while the member is still in its sight."""
     from osrlib.crawl._tactical_actions import _count_attack, _face, _retreating, _ring_bonus
-    from osrlib.crawl.battle import _haste_swings, _npc_wielded, _resolve_npc_attack, _stop_hiding
+    from osrlib.crawl.battle import (
+        _end_attacker_invisibility,
+        _haste_swings,
+        _npc_wielded,
+        _resolve_npc_attack,
+        _stop_hiding,
+    )
 
     group = _group_of(session, npc.id)
     target = _members_by_id(session).get(plan.target_id or "")
@@ -812,6 +884,7 @@ def _npc_shoot(session, grid: TacticalBattle, npc, plan: _Special) -> list[Event
                 distance_feet=distance,
             )
         )
+    events.extend(_end_attacker_invisibility(session, npc, events))
     return _withheld(session, grid, events, before, npc.id)
 
 
@@ -975,3 +1048,67 @@ def _seen_body(session, grid: TacticalBattle, target_id: str):
     if group is None or target_id not in _bodies(session, grid) or not _body_seen(session, grid, target_id):
         return None
     return session.combatant(target_id), group
+
+
+def _fallen(session, grid: TacticalBattle) -> frozenset[str]:
+    """The ids of the combatants on the field who are dead now, their bodies lying on their squares."""
+    return frozenset(
+        combatant_id
+        for combatant_id in grid.positions
+        if (creature := session.combatant(combatant_id)) is not None and has_condition(creature, Condition.DEAD)
+    )
+
+
+def _stand_risen(session, grid: TacticalBattle, fallen_before: frozenset[str]) -> list[Event]:
+    """Stand each creature that got up since `fallen_before` on a free square, and return the events of any move.
+
+    A regenerating monster, such as a troll, gets up where it fell, and a member or another monster may stand on its
+    body by then. A creature that gets up keeps its square when nobody else stands there. Otherwise it stands on the
+    nearest free square it could walk to from its body, the squares the field's walls and doors let it reach, ignoring
+    who stands in the way. A tie goes to the square with the smaller `y`, then `x`. When no free square can be walked
+    to, it takes the nearest free square of the field in a straight line, with the same tie order. A
+    [`CombatantPlacedEvent`][osrlib.crawl.events.CombatantPlacedEvent] reports a move, and the call takes no draw.
+    """
+    from osrlib.crawl._tactical_battle import _naming, _visibility
+    from osrlib.crawl.events import CombatantPlacedEvent
+    from osrlib.crawl.tactical import CombatantSquare
+
+    risen = [combatant_id for combatant_id in fallen_before if combatant_id in _present(session, grid)]
+    if not risen:
+        return []
+    events: list[Event] = []
+    battlefield = grid.battlefield
+    blocked = set(battlefield.blocked)
+    for combatant_id in [combatant_id for combatant_id in grid.positions if combatant_id in risen]:
+        present = _present(session, grid)
+        where = grid.positions[combatant_id]
+        taken = {square for other, square in present.items() if other != combatant_id}
+        if where.square not in taken:
+            continue
+        costs = dict(_kernel.reachable(battlefield, where.square))
+        free = [square for square in costs if square not in taken and square not in blocked]
+        if free:
+            square = min(free, key=lambda found: (costs[found], found[1], found[0]))
+        else:
+            open_squares = [
+                (x, y)
+                for x in range(battlefield.origin[0], battlefield.origin[0] + battlefield.width)
+                for y in range(battlefield.origin[1], battlefield.origin[1] + battlefield.height)
+                if (x, y) not in taken and (x, y) not in blocked
+            ]
+            if not open_squares:
+                continue
+            square = min(
+                open_squares, key=lambda found: (_kernel.distance_points(where.square, found), found[1], found[0])
+            )
+        grid.positions = {**grid.positions, combatant_id: CombatantSquare(square=square, facing=where.facing)}
+        events.append(
+            CombatantPlacedEvent(
+                combatant_id=combatant_id,
+                square=square,
+                facing=where.facing.value,
+                visibility=_visibility(session, grid, combatant_id),
+                **_naming(session, combatant_id),
+            )
+        )
+    return events

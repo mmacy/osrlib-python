@@ -580,6 +580,7 @@ def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event
     """A monster's melee attack on a member next to it, picked on the monster-action stream, and its effects."""
     from osrlib.crawl.battle import (
         MELEE_RANGE_FEET,
+        _end_attacker_invisibility,
         _haste_swings,
         _pick_routine,
         _resolve_npc_attack,
@@ -637,13 +638,20 @@ def _monster_melee(session, grid: TacticalBattle, monster, stream) -> list[Event
                     target_unaware=stab,
                 )
             )
+    events.extend(_end_attacker_invisibility(session, monster, events))
     events.extend(_after_melee(session, grid, monster.id, target.id, rear=rear))
     return events
 
 
 def _monster_shoot(session, grid: TacticalBattle, monster, stream) -> list[Event]:
     """A monster's shot at a member, through the range track's `_resolve_monster_shot`."""
-    from osrlib.crawl.battle import _haste_swings, _resolve_monster_shot, _shot_rejected, _stop_hiding
+    from osrlib.crawl.battle import (
+        _end_attacker_invisibility,
+        _haste_swings,
+        _resolve_monster_shot,
+        _shot_rejected,
+        _stop_hiding,
+    )
 
     action = _shot(session, grid, monster, stream)
     if action is None:
@@ -671,6 +679,7 @@ def _monster_shoot(session, grid: TacticalBattle, monster, stream) -> list[Event
                 ally_ac_bonus=_ring_bonus(session, grid, target.id),
             )
         )
+    events.extend(_end_attacker_invisibility(session, monster, events))
     return events
 
 
@@ -921,10 +930,16 @@ def _monster_attack(
 def _monster_turn_move(
     session, grid: TacticalBattle, monster_id: str
 ) -> tuple[list[Event], bool, _tactical_monsters._Special | None]:
-    """A monster's plan for its turn and its move: a creature with a plan stays where it stands (see `_plan`)."""
+    """A monster's plan for its turn and its move.
+
+    A creature with a plan stays where it stands (see `_plan`), and so does an NPC whose band-mate declared a cure on
+    it this round, so the cure's touch still reaches it on the caster's turn (see `_held_for_cure`).
+    """
     plan = _tactical_monsters._plan(session, grid, monster_id)
     if plan is not None:
         return [], True, plan
+    if _tactical_monsters._held_for_cure(session, grid, monster_id):
+        return [], True, None
     moved, may_act = _monster_move(session, grid, monster_id)
     return moved, may_act, None
 
@@ -932,6 +947,11 @@ def _monster_turn_move(
 def _will_strike(session, grid: TacticalBattle, monster_id: str) -> bool:
     monster = session.combatant(monster_id)
     return monster is not None and bool(_melee_targets(session, grid, monster))
+
+
+def _off_field(session, grid: TacticalBattle, monster_id: str) -> bool:
+    """Whether a combatant of the block is no longer on the field, slain or fled since the block was formed."""
+    return monster_id not in _present(session, grid)
 
 
 def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[Event], bool]:
@@ -948,6 +968,9 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
     if _by_phases(session):
         free: dict[str, bool] = {}
         for monster_id in block:
+            if _off_field(session, grid, monster_id):
+                events.extend(_finish(session, grid, monster_id))
+                continue
             events.extend(_monster_begin(session, grid, monster_id))
             moved, free[monster_id], plans[monster_id] = _monster_turn_move(session, grid, monster_id)
             events.extend(moved)
@@ -963,8 +986,8 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
         ]
         fighters = [monster_id for monster_id in acting if monster_id not in shooters]
         for monster_id, shots in [*((m, True) for m in shooters), *((m, False) for m in fighters)]:
-            if monster_id in _round(grid).finished:
-                continue  # a curse it joined has spent its turn
+            if monster_id in _round(grid).finished or _off_field(session, grid, monster_id):
+                continue  # a curse it joined has spent its turn, or a breath or a spell has slain it
             tail = len(events)
             events.extend(
                 _monster_attack(session, grid, monster_id, shots=shots, blows=not shots, plan=plans.get(monster_id))
@@ -986,6 +1009,10 @@ def _monster_run(session, grid: TacticalBattle, block: list[str]) -> tuple[list[
     for monster_id in block:
         if monster_id in _round(grid).finished:
             continue  # a curse it joined has spent its turn
+        if _off_field(session, grid, monster_id):
+            # A friendly-fire breath, or another monster's act, slew it or took it off the field before its turn.
+            events.extend(_finish(session, grid, monster_id))
+            continue
         events.extend(_monster_begin(session, grid, monster_id))
         moved, may_act, plan = _monster_turn_move(session, grid, monster_id)
         events.extend(moved)

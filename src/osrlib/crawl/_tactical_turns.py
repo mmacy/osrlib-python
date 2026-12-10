@@ -178,7 +178,6 @@ def _finish(session, grid: TacticalBattle, combatant_id: str, *, announce: bool 
 
 def _settle(session) -> list[Event] | None:
     """The battle's end, when the last command or turn brought one: victory, defeat, or the party's flight."""
-    from osrlib.crawl import _tactical_monsters
     from osrlib.crawl.battle import _check_ends
 
     if session.battle is None:
@@ -187,9 +186,6 @@ def _settle(session) -> list[Event] | None:
     end = _check_ends(session, party_retreating=False)
     if end is None and grid is not None and _party_fled(session, grid):
         end = _flee(session, grid)
-    if end is not None and grid is not None:
-        # A guard against a gaze lasts until the round ends, and the battle's end ends the round.
-        _tactical_monsters._end_averting(session, grid)
     return end
 
 
@@ -253,10 +249,15 @@ def _end_round(session) -> list[Event]:
     from osrlib.crawl.battle import _by_table, _note_damage, _round_passes, _stop_hiding
 
     state = session.battle
+    from osrlib.crawl import _tactical_monsters
+
+    fallen = _tactical_monsters._fallen(session, state.grid) if state.grid is not None else frozenset()
     if state.grid is not None and state.grid.round is not None:
         state.fired_last_round = list(state.grid.round.fired)
     tail_events = _round_passes(session)
     events = tail_events
+    if session.battle is not None and state.grid is not None:
+        events.extend(_tactical_monsters._stand_risen(session, state.grid, fallen))
     if session.battle is not None:
         _note_damage(session, tail_events)
         # A member who can't act, or is confused, at the end of the round stops hiding, as on the range track.
@@ -265,8 +266,6 @@ def _end_round(session) -> list[Event]:
             if incapacitated(hider) or _by_table(session, hider):
                 _stop_hiding(session, member_id)
     if session.battle is not None and state.grid is not None:
-        from osrlib.crawl import _tactical_monsters
-
         _tactical_monsters._end_averting(session, state.grid)
         state.grid.round = None
         events.append(TacticalRoundEvent(code="tactical.round.ended", round=state.round))
