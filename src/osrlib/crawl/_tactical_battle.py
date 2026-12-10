@@ -441,6 +441,23 @@ def _group_sight(session, grid: TacticalBattle, group) -> tuple[bool, tuple[str,
     return lit, tuple(member.id for member in session.party.living_members() if member.id in seeing)
 
 
+def _group_distance(session, grid: TacticalBattle, group) -> int | None:
+    """The distance on the grid from the nearest member to the nearest monster of the group that a member sees.
+
+    The distance is in feet, a straight line between squares as [`distance_feet`][osrlib.core.tactical.distance_feet]
+    measures it. The monsters it measures to are the ones `TacticalView.combatants` lists, so the number shows the
+    players nothing that the battlefield doesn't. It's `None` when no member sees a monster of the group on the field,
+    such as a group in the dark, a group whose monsters are all dead or gone, or a battle with no member on the field.
+    """
+    present = _present(session, grid)
+    seen = _seen_monsters(session, grid)
+    monsters = [present[monster_id] for monster_id in group.monster_ids if monster_id in seen]
+    members = [present[member.id] for member in session.party.members if member.id in present]
+    if not monsters or not members:
+        return None
+    return min(_kernel.distance_feet(member, monster) for member in members for monster in monsters)
+
+
 def _visibility(session, grid: TacticalBattle, combatant_id: str, *, seen_before: bool = False) -> Visibility:
     """Player visibility for an event about a member, or about a monster the party sees now or saw before."""
     if _is_member(session, combatant_id) or seen_before or _members_seeing(session, grid, combatant_id):

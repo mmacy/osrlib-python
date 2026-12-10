@@ -271,6 +271,10 @@ class EncounterGroup(_Model):
     the line moves back to the foremost of them, and every group's distance grows by the same amount,
     as `BattleState.advance_feet` describes.
 
+    In a tactical battle, this stays the distance the encounter opened at, and the combatants' positions are on the
+    grid in [`BattleState.grid`][osrlib.crawl.battle.BattleState.grid]. The player view measures each group's distance
+    there instead, in [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet].
+
     During a pursuit, the party runs as one body, and this is the group's distance from the party. A
     pursuing group's distance changes each round as
     [`PursuitState.gap_feet`][osrlib.crawl.encounter.PursuitState.gap_feet] describes. A group that
