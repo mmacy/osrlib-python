@@ -8,6 +8,8 @@ in a member's memory directly, and magic items into a member's pack, so each tes
 import json
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from osrlib.core.character import party_to_document
 from osrlib.core.effects import Condition, EffectDefinition
@@ -24,11 +26,11 @@ from osrlib.core.events import (
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import MemorizedSpell
 from osrlib.core.tables import ReactionResult
-from osrlib.core.tactical import Battlefield
+from osrlib.core.tactical import Battlefield, area_squares
 from osrlib.crawl import encounter as encounter_module
 from osrlib.crawl._party_location import _cell_ref
 from osrlib.crawl._tactical_battle import _seen_monsters
-from osrlib.crawl._tactical_magic import _Cast, _grid_cast_targets
+from osrlib.crawl._tactical_magic import _area_place, _Cast, _grid_cast_targets
 from osrlib.crawl.commands import (
     BattleDeclaration,
     DeclareTacticalRound,
@@ -363,6 +365,19 @@ class TestDisruption:
         until_acting(session, MAGIC_USER)
         refuse(session, MAGIC_USER, "cast", "tactical.cast.disrupted", spell_id="fire_ball", aim=(6, 3))
         assert act(session, MAGIC_USER, "hold").accepted
+
+    def test_a_disruption_under_individual_initiative_survives_a_save(self):
+        session, events = first_seed(INDIVIDUAL, lambda session, events: bool(hits_on(events, MAGIC_USER)))
+        assert [event.caster_id for event in events if isinstance(event, SpellDisruptedEvent)] == [MAGIC_USER]
+        restored = load_game(stored(session))
+        assert session_state(restored) == session_state(session)
+        assert restored.battle.grid.round.disrupted == [MAGIC_USER]
+        tactical = restored.view(Visibility.PLAYER).encounter.tactical
+        assert tactical.disrupted == (MAGIC_USER,) and MAGIC_USER not in tactical.casting
+        until_acting(restored, MAGIC_USER)
+        refuse(restored, MAGIC_USER, "cast", "tactical.cast.disrupted", spell_id="fire_ball", aim=(6, 3))
+        assert act(restored, MAGIC_USER, "hold").accepted
+        assert copies(restored, MAGIC_USER, "fire_ball") == 1
 
     @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
     def test_a_caster_hit_after_casting_keeps_what_they_cast(self, ruleset):
@@ -1390,6 +1405,210 @@ class TestAimsOnUnseenGround:
         result = act(session, MAGIC_USER, "use_item", item_id="magic-item-9001", aim=(1000, 1))
         assert result.accepted, result.rejections
         assert target in hit_ids(result)
+
+
+def edges_of(battlefield: Battlefield) -> list[tuple[int, int]]:
+    """A field's corners and the middle of each of its edges."""
+    (west, north) = battlefield.origin
+    east, south = west + battlefield.width - 1, north + battlefield.height - 1
+    middle = ((west + east) // 2, (north + south) // 2)
+    squares = {(x, y) for x in (west, middle[0], east) for y in (north, middle[1], south)}
+    return sorted(square for square in squares if square[0] in (west, east) or square[1] in (north, south))
+
+
+def off_steps(battlefield: Battlefield, square) -> list[tuple[int, int]]:
+    """The steps from `square` that leave the field."""
+    return [step for step in STEPS if not battlefield.in_bounds((square[0] + step[0], square[1] + step[1]))]
+
+
+STEPS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)]
+
+CONE = {"length_feet": 60, "width_feet": 30}
+"""The wand of cold's cone."""
+
+BOLT = {"length_feet": 60, "width_feet": 5}
+"""*Lightning bolt*'s line."""
+
+
+def edge_battle(derived: bool):
+    """A battle with a wand of cold and *lightning bolt* in the magic-user's hands, on the room or in the corridor.
+
+    The corridor's field is derived from the map, 30 by 2 squares from (6, 0), and the party has seen all of it.
+    """
+    if not derived:
+        session = magic_session(count=1, seed=3)
+    else:
+        session = corridor_session("goblin")
+        session.member(MAGIC_USER).memorized_spells = [MemorizedSpell(spell_id="lightning_bolt")]
+        stand(session, monster_ids(session)[0], (33, 0))
+    give(session, MAGIC_USER, "wand_of_cold", charges_remaining=5)
+    toughen(session.combatant(monster_ids(session)[0]), 200)
+    return session
+
+
+def move_to(session, combatant_id: str, square) -> None:
+    """Stand a combatant on `square`, swapping squares with whoever stands there."""
+    grid = session.battle.grid
+    there = next((other for other, at in grid.positions.items() if at.square == tuple(square)), None)
+    if there is not None and there != combatant_id:
+        stand(session, there, grid.positions[combatant_id].square)
+    stand(session, combatant_id, square)
+
+
+def caught_on(session, squares) -> set[str]:
+    """The ids of the creatures standing on `squares`."""
+    return {combatant for combatant, at in session.battle.grid.positions.items() if at.square in set(squares)}
+
+
+class TestAreasOffTheEdge:
+    """A cone or a line pointed off the field from its edge covers what it has on the field, which can be nothing."""
+
+    @pytest.mark.parametrize(
+        ("derived", "user", "aim"),
+        [
+            (False, (11, 3), (40, 3)),
+            (False, (11, 3), (12, 9)),
+            (False, (0, 0), (-3, -1)),
+            (False, (11, 0), (12, -1)),
+            (True, (35, 1), (40, 1)),
+        ],
+    )
+    def test_the_cones_that_crashed_are_accepted(self, derived, user, aim):
+        # These raised ValueError out of GameSession.execute before the fix: the aim was moved onto the field, and from
+        # an edge square it could land one step off it.
+        session = edge_battle(derived)
+        move_to(session, MAGIC_USER, user)
+        open_round(session)
+        until_acting(session, MAGIC_USER)
+        result = act(session, MAGIC_USER, "use_item", item_id="magic-item-9001", aim=aim)
+        assert result.accepted, result.rejections
+        assert hit_ids(result) == set()
+
+    def test_the_bolt_that_crashed_is_accepted(self):
+        session = edge_battle(False)
+        move_to(session, MAGIC_USER, (8, 3))
+        ready(session, "lightning_bolt")
+        result = cast(session, "lightning_bolt", "damage", aim=(11, 3), toward=(40, 3))
+        assert result.accepted, result.rejections
+
+    @pytest.mark.parametrize("derived", [False, True], ids=["supplied", "derived"])
+    def test_a_cone_pointed_off_the_field_from_each_edge_and_corner(self, derived):
+        field = edge_battle(derived).battle.grid.battlefield
+        cases = [(user, step, reach) for user in edges_of(field) for step in off_steps(field, user) for reach in (1, 9)]
+        assert len(cases) >= 20
+        for user, step, reach in cases:
+            session = edge_battle(derived)
+            move_to(session, MAGIC_USER, user)
+            open_round(session)
+            until_acting(session, MAGIC_USER)
+            aim = (user[0] + step[0] * reach, user[1] + step[1] * reach)
+            covered = set(area_squares(field, "cone", CONE, user, aim)) - {user}
+            assert all(field.in_bounds(square) for square in covered), (user, aim)
+            result = act(session, MAGIC_USER, "use_item", item_id="magic-item-9001", aim=aim)
+            assert result.accepted, (user, aim, result.rejections)
+            assert hit_ids(result) <= caught_on(session, covered), (user, aim)
+
+    @pytest.mark.parametrize("derived", [False, True], ids=["supplied", "derived"])
+    def test_a_line_run_off_the_field_from_each_edge_and_corner(self, derived):
+        field = edge_battle(derived).battle.grid.battlefield
+        caster = (2, 2) if not derived else (21, 1)
+        aims = [aim for aim in edges_of(field) if aim != caster]
+        cases = [(aim, step, reach) for aim in aims for step in off_steps(field, aim) for reach in (1, 10**6)]
+        assert len(cases) >= 20
+        for aim, step, reach in cases:
+            session = edge_battle(derived)
+            move_to(session, MAGIC_USER, caster)
+            ready(session, "lightning_bolt")
+            toward = (aim[0] + step[0] * reach, aim[1] + step[1] * reach)
+            covered = area_squares(field, "line", BOLT, aim, toward)
+            assert aim in covered and all(field.in_bounds(square) for square in covered), (aim, toward)
+            result = cast(session, "lightning_bolt", "damage", aim=aim, toward=toward)
+            assert result.accepted, (aim, toward, result.rejections)
+            assert hit_ids(result) <= caught_on(session, covered), (aim, toward)
+
+
+@st.composite
+def edge_aims(draw, battlefield: Battlefield, origin) -> tuple[int, int]:
+    """A square to aim at: the origin itself, a square of the field, one past an edge or a corner, or any square."""
+    start = draw(st.sampled_from([origin, *edges_of(battlefield)]))
+    step = draw(st.sampled_from(STEPS))
+    reach = draw(st.sampled_from([1, 2, 5, 10**12]))
+    west, north = battlefield.origin
+    return draw(
+        st.one_of(
+            st.just(origin),
+            st.tuples(
+                st.integers(west, west + battlefield.width - 1), st.integers(north, north + battlefield.height - 1)
+            ),
+            st.just((start[0] + step[0] * reach, start[1] + step[1] * reach)),
+            st.tuples(st.integers(-(10**15), 10**15), st.integers(-(10**15), 10**15)),
+        )
+    )
+
+
+@st.composite
+def placements(draw):
+    """A field of 1 to 12 squares a side, numbered from (0, 0) or elsewhere, a square on it, and two aims."""
+    width, height = draw(st.integers(1, 12)), draw(st.integers(1, 12))
+    origin = draw(st.one_of(st.just((0, 0)), st.tuples(st.integers(0, 50), st.integers(0, 50))))
+    battlefield = Battlefield(width=width, height=height, origin=origin)
+    user = draw(st.sampled_from([*edges_of(battlefield), origin]))
+    aim = draw(edge_aims(battlefield, user))
+    toward = draw(st.one_of(st.none(), edge_aims(battlefield, aim)))
+    return battlefield, user, aim, toward
+
+
+_PLACING = {}
+
+
+def placing_session():
+    """One battle on the room, built once, whose grid each example copies onto its own field."""
+    if not _PLACING:
+        _PLACING["session"] = magic_session(count=1, seed=3)
+    return _PLACING["session"]
+
+
+@settings(max_examples=400, deadline=None)
+@given(placements(), st.sampled_from([("cone", CONE), ("line", BOLT), ("sphere", {"radius_feet": 20})]))
+def test_the_placement_of_an_area_never_raises_and_stays_on_the_field(case, shape):
+    """Whatever the field, its origin, the user's square, and the aims, an area's placement is squares of the field or a
+    refusal, and never an exception.
+    """
+    battlefield, user, aim, toward = case
+    name, dimensions = shape
+    session = placing_session()
+    grid = session.battle.grid
+    positions = {MAGIC_USER: grid.positions[MAGIC_USER].model_copy(update={"square": user})}
+    copy = grid.model_copy(update={"battlefield": battlefield, "positions": positions})
+    squares, _, refused = _area_place(session, copy, MAGIC_USER, name, dimensions, aim, toward, centred=False)
+    assert all(battlefield.in_bounds(square) for square in squares)
+    if refused is not None:
+        assert squares == ()
+    elif name == "cone":
+        assert user not in squares
+    else:
+        assert aim in squares
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.data())
+def test_the_placement_on_a_derived_field_never_raises_and_stays_on_it(data):
+    """The same on the corridor's derived field, which starts at (6, 0), from any of its squares."""
+    session = corridor_session("goblin")
+    grid = session.battle.grid
+    battlefield = grid.battlefield
+    west, north = battlefield.origin
+    user = data.draw(
+        st.tuples(st.integers(west, west + battlefield.width - 1), st.integers(north, north + battlefield.height - 1))
+    )
+    aim = data.draw(edge_aims(battlefield, user))
+    toward = data.draw(st.one_of(st.none(), edge_aims(battlefield, aim)))
+    name, dimensions = data.draw(st.sampled_from([("cone", CONE), ("line", BOLT)]))
+    positions = {MAGIC_USER: grid.positions[MAGIC_USER].model_copy(update={"square": user})}
+    copy = grid.model_copy(update={"positions": positions})
+    squares, _, refused = _area_place(session, copy, MAGIC_USER, name, dimensions, aim, toward, centred=False)
+    assert all(battlefield.in_bounds(square) for square in squares)
+    assert refused is None or squares == ()
 
 
 class TestDispel:

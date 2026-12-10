@@ -14,7 +14,6 @@ strike on the combat stream, and a burning-oil pool's damage on the exploration 
 it.
 """
 
-import math
 from typing import Any
 
 from osrlib.core import tactical as _kernel
@@ -236,46 +235,6 @@ def _toward_rejection(user_id: str, origin: Square, toward: Square | None) -> Re
     return None
 
 
-def _onto_field(grid: TacticalBattle, origin: Square, toward: Square) -> Square:
-    """A square of the field that lies from `origin` in the direction of `toward`, which can be off the field.
-
-    `area_squares` takes only squares of the field, and a line or a cone reads its aim only for the direction, so an
-    aim off the field is moved back along the direction onto it. The farthest square of the field in exactly that
-    direction is used when there is one, and otherwise the square nearest the direction, at the field's edge.
-    """
-    battlefield = grid.battlefield
-    if battlefield.in_bounds(toward):
-        return toward
-    dx, dy = toward[0] - origin[0], toward[1] - origin[1]
-    step = math.gcd(dx, dy)
-    unit = (dx // step, dy // step)
-    best = None
-    k = 1
-    while battlefield.in_bounds((origin[0] + unit[0] * k, origin[1] + unit[1] * k)):
-        best = (origin[0] + unit[0] * k, origin[1] + unit[1] * k)
-        k += 1
-    if best is not None:
-        return best
-    ox, oy = battlefield.origin
-    room = []
-    for delta, low, high, at in (
-        (dx, ox, ox + battlefield.width - 1, origin[0]),
-        (dy, oy, oy + battlefield.height - 1, origin[1]),
-    ):
-        if delta > 0:
-            room.append((high - at) / delta)
-        elif delta < 0:
-            room.append((low - at) / delta)
-    scale = min(room) if room else 0
-    square = (origin[0] + round(dx * scale), origin[1] + round(dy * scale))
-    if square == origin:
-        square = (
-            origin[0] + (0 if abs(dx) < abs(dy) else (1 if dx > 0 else -1)),
-            origin[1] + (0 if abs(dy) < abs(dx) else (1 if dy > 0 else -1)),
-        )
-    return square
-
-
 def _cell_block(grid: TacticalBattle, shape: str, dimensions, origin: Square) -> tuple[Square, ...] | None:
     """The open squares of the cell under `origin`, for a 10-foot cube or square on a field derived from the map."""
     side = dimensions.get("side_feet")
@@ -318,7 +277,7 @@ def _area_place(
         refused = _aim_rejection(session, grid, user_id, aim, point=False)
         if refused is not None or aim is None:
             return (), 0, refused
-        cone = _kernel.area_squares(grid.battlefield, shape, dimensions, here, _onto_field(grid, here, aim))
+        cone = _kernel.area_squares(grid.battlefield, shape, dimensions, here, aim)
         return tuple(square for square in cone if square != here), 0, None
     refused = _aim_rejection(session, grid, user_id, aim, point=True)
     if refused is not None or aim is None:
@@ -329,7 +288,7 @@ def _area_place(
         if refused is not None or toward is None:
             return (), 0, refused
         return (
-            _kernel.area_squares(grid.battlefield, shape, dimensions, aim, _onto_field(grid, aim, toward)),
+            _kernel.area_squares(grid.battlefield, shape, dimensions, aim, toward),
             distance,
             None,
         )

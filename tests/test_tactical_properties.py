@@ -9,6 +9,7 @@ The fields are small and the example counts capped, so the file runs in seconds.
 import math
 from fractions import Fraction
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -313,6 +314,29 @@ def documented_inside(name: str, dimensions: dict, offset: tuple[int, int], dire
     return inside
 
 
+def edge_squares(field: Battlefield) -> list[tuple[int, int]]:
+    """A field's corners and the middles of its edges."""
+    (west, north), east, south = field.origin, field.origin[0] + field.width - 1, field.origin[1] + field.height - 1
+    return [(x, y) for x in (west, (west + east) // 2, east) for y in (north, (north + south) // 2, south)]
+
+
+@st.composite
+def aims(draw, field: Battlefield, origin: tuple[int, int]) -> tuple[int, int]:
+    """An aim that isn't `origin`: on the field, past an edge or a corner, far off the field, or anywhere at all."""
+    start = draw(st.sampled_from([origin, *edge_squares(field)]))
+    step = draw(st.sampled_from(CLOCKWISE))
+    reach = draw(st.sampled_from([1, 2, 7, 10**12]))
+    aim = draw(
+        st.one_of(
+            any_square(field),
+            st.just((start[0] + step[0] * reach, start[1] + step[1] * reach)),
+            st.tuples(st.integers(-(10**15), 10**15), st.integers(-(10**15), 10**15)),
+            st.tuples(st.integers(-3, 3), st.integers(-3, 3)).map(lambda d: (origin[0] + d[0], origin[1] + d[1])),
+        )
+    )
+    return aim if aim != origin else (origin[0] + step[0], origin[1] + step[1])
+
+
 @SETTINGS
 @given(st.data(), SHAPES, st.integers(1, 40), st.integers(1, 20))
 def test_an_area_covers_what_the_documented_rule_and_sight_cover(data, shape, size, extra):
@@ -320,10 +344,7 @@ def test_an_area_covers_what_the_documented_rule_and_sight_cover(data, shape, si
     terrain = Terrain(field)
     name, dimensions = dimensions_for(shape, size, extra)
     needs_aim = name in ("line", "cone") or "length_feet" in dimensions
-    others = [square for square in all_squares(field) if square != origin]
-    if needs_aim and not others:
-        return
-    aim = data.draw(st.sampled_from(others)) if needs_aim else None
+    aim = data.draw(aims(field, origin)) if needs_aim else None
     covered = set(area_squares(field, name, dimensions, origin, aim))
     direction = (aim[0] - origin[0], aim[1] - origin[1]) if aim else None
     for square in all_squares(field):
@@ -340,15 +361,32 @@ def test_an_area_lies_on_the_map_and_never_shrinks_as_it_grows(data, shape, size
     field, origin = data.draw(fields_with_open_square(max_side=8))
     name, small = dimensions_for(shape, size, extra)
     _, large = dimensions_for(shape, size + growth, extra + growth)
-    others = [square for square in all_squares(field) if square != origin]
     needs_aim = name in ("line", "cone") or "length_feet" in small
-    if needs_aim and not others:
-        return
-    aim = data.draw(st.sampled_from(others)) if needs_aim else None
+    aim = data.draw(aims(field, origin)) if needs_aim else None
     covered = area_squares(field, name, small, origin, aim)
     assert origin in covered
     assert all(field.in_bounds(square) and square not in field.blocked for square in covered)
     assert set(covered) <= set(area_squares(field, name, large, origin, aim))
+
+
+@SETTINGS
+@given(st.data(), st.sampled_from(["line", "cone", "cloud_rect"]), st.integers(1, 40), st.integers(1, 20))
+def test_an_aim_gives_only_a_direction(data, shape, size, extra):
+    """Any aim but the origin works, on the field or off it, and an aim farther in the same direction changes nothing.
+
+    An aim on the origin is the one aim refused, because it gives no direction.
+    """
+    field, origin = data.draw(fields_with_open_square(max_side=8))
+    name, dimensions = dimensions_for(shape, size, extra)
+    aim = data.draw(aims(field, origin))
+    covered = area_squares(field, name, dimensions, origin, aim)
+    assert origin in covered
+    assert all(field.in_bounds(square) and square not in field.blocked for square in covered)
+    farther = data.draw(st.sampled_from([2, 3, 10**9]))
+    along = (origin[0] + (aim[0] - origin[0]) * farther, origin[1] + (aim[1] - origin[1]) * farther)
+    assert area_squares(field, name, dimensions, origin, along) == covered
+    with pytest.raises(ValueError, match="no direction"):
+        area_squares(field, name, dimensions, origin, origin)
 
 
 OPEN = Battlefield(width=41, height=41)

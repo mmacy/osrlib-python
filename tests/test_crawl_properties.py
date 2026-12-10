@@ -1183,6 +1183,16 @@ def tactical_battle_session(
 
 _STEPS = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)]
 
+
+def _past(square: tuple[int, int]) -> st.SearchStrategy[tuple[int, int]]:
+    """A square 1, 3, or a billion steps from `square` in one of the eight directions, often off the field."""
+    return st.builds(
+        lambda step, k: (square[0] + step[0] * k, square[1] + step[1] * k),
+        st.sampled_from(_STEPS),
+        st.sampled_from([1, 3, 10**9]),
+    )
+
+
 _FUZZ_SPELLS = {
     "sleep": "hd_budget",
     "fire_ball": "damage",
@@ -1197,7 +1207,10 @@ _FUZZ_SPELLS = {
 @st.composite
 def tactical_command(draw, session: GameSession):
     """A tactical command or a referee command, built from where the combatants stand now."""
-    member = draw(st.sampled_from([*MEMBER_IDS, "monster-0001", "character-0099"]))
+    view = session.view(Visibility.PLAYER).encounter
+    acting = list(view.tactical.acting) if view is not None and view.tactical is not None else []
+    # The members whose turn it is are drawn as often as all the others, so their actions are played.
+    member = draw(st.sampled_from([*MEMBER_IDS, "monster-0001", "character-0099", *acting * 6]))
     kind = draw(
         st.sampled_from(
             [
@@ -1244,6 +1257,10 @@ def tactical_command(draw, session: GameSession):
         monsters = [monster_id for group in session.encounter.groups for monster_id in group.monster_ids]
         squares = [(0, 0), (40, 40), *(where.square for where in session.battle.grid.positions.values())]
         squares.extend((x + dx, y + dy) for x, y in squares[2:4] for dx, dy in _STEPS[:3])
+        # The field's corners and the middles of its edges, so a line's aim lands on an edge.
+        field = session.battle.grid.battlefield
+        (west, north), east, south = field.origin, field.origin[0] + field.width - 1, field.origin[1] + field.height - 1
+        edges = [(x, y) for x in (west, (west + east) // 2, east) for y in (north, (north + south) // 2, south)]
         action = draw(
             st.sampled_from(
                 [
@@ -1261,6 +1278,11 @@ def tactical_command(draw, session: GameSession):
                 ]
             )
         )
+        here = session.battle.grid.positions.get(member)
+        # A cone's aim often points past the user's own square, which goes off the field from an edge.
+        aims = [st.none(), st.sampled_from(squares), st.sampled_from(edges)]
+        if here is not None:
+            aims.append(_past(here.square))
         spell_id, spell_mode = draw(st.sampled_from([(None, None), *_FUZZ_SPELLS.items()]))
         item_id = draw(
             st.sampled_from(
@@ -1275,6 +1297,12 @@ def tactical_command(draw, session: GameSession):
             item_id = declared.item_id
             spell_id = declared.spell_id or "sleep"
             spell_mode = _FUZZ_SPELLS.get(spell_id, "hd_budget")
+        elif member in acting and any(
+            getattr(item, "instance_id", None) == "magic-item-9001" for item in session.member(member).inventory.items
+        ):
+            if draw(st.booleans()):
+                # The bearer of the wand of cold often points its cone, so cones from the field's edges get played.
+                action, item_id, spell_id, spell_mode = "use_item", "magic-item-9001", None, None
         return TakeTacticalAction(
             action=TacticalAction(
                 character_id=member,
@@ -1289,8 +1317,9 @@ def tactical_command(draw, session: GameSession):
                 spell_id=spell_id,
                 spell_mode=spell_mode,
                 item_id=item_id,
-                aim=draw(st.sampled_from([None, *squares])),
-                toward=draw(st.sampled_from([None, *squares])),
+                aim=(aim := draw(st.one_of(*aims))),
+                # A line's `toward` often points past its aim, which goes off the field from an edge.
+                toward=draw(st.one_of(st.none(), st.sampled_from(squares), _past(aim or (0, 0)))),
             )
         )
     if kind == "door":
