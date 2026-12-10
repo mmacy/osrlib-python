@@ -1391,8 +1391,19 @@ class EncounterGroupView(_Model):
     [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives it."""
     count: int
     """How many of the group are still alive."""
-    distance_feet: int
-    """How far away the group is, in feet."""
+    distance_feet: int | None
+    """How far away the group is, in feet, or `None` in a tactical battle while no member sees the group.
+
+    In an encounter before a battle, in an abstract battle, and during a chase, it's the group's distance from the party
+    line, as in [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet], and it's always
+    a number. In a tactical battle, while [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] is
+    set, it's measured on the grid and changes as the combatants move: the straight-line distance, as
+    [`distance_feet`][osrlib.core.tactical.distance_feet] measures it, from the nearest member on the field to the
+    nearest monster of the group that a member sees. Those monsters are the ones
+    [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists, so the number shows nothing that the
+    battlefield doesn't. It's `None` while no member sees a monster of the group on the field, which covers a group in
+    the dark beyond every member's light and infravision, a group whose monsters are all dead or gone, and a battle
+    with no member on the field."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
@@ -1857,7 +1868,9 @@ class EncounterView(_Model):
     tactical: TacticalView | None = None
     """The battle on the grid, while the session is in `tactical` mode, or `None` in any other mode, an abstract
     battle included. While it's set, `declarers`, `front_rank`, `ranks`, `can_hide`, `can_back_stab`, and
-    `advance_feet`, and each group's `member_distance_feet` and `front_rank`, are empty."""
+    `advance_feet`, and each group's `member_distance_feet` and `front_rank`, are empty, and each group's
+    [`distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] is measured on the grid, or `None` when no
+    member sees the group."""
 
 
 class TacticalCombatantView(_Model):
@@ -4500,6 +4513,7 @@ def _encounter_rate_feet(session, member) -> int:
 
 def _encounter_view(session) -> EncounterView | None:
     from osrlib.core.combat import cannot_move
+    from osrlib.crawl._tactical_battle import _group_distance as _tactical_group_distance
     from osrlib.crawl._tactical_battle import _group_sight as _tactical_group_sight
     from osrlib.crawl.battle import (
         _able_declarers,
@@ -4537,6 +4551,7 @@ def _encounter_view(session) -> EncounterView | None:
         # Positions, reach, and sight exist only in a battle. Each reads the party's own state and the group's
         # distance, which the view already shows, so none of them tells the players anything new about the group.
         distances: dict[str, int] = {}
+        distance_feet: int | None = group.distance_feet
         front_rank: tuple[str, ...] = ()
         lit: bool | None = None
         seen_by: tuple[str, ...] = ()
@@ -4548,6 +4563,9 @@ def _encounter_view(session) -> EncounterView | None:
                 if battle.grid is not None
                 else _group_sight(session, group, placement)
             )
+            if battle.grid is not None:
+                # On the grid the distance is measured to the monsters `TacticalView.combatants` lists.
+                distance_feet = _tactical_group_distance(session, battle.grid, group)
             if not seen_by:
                 # In a battle the players see a group's conditions only while a member can see the group.
                 held, conditions = [], []
@@ -4558,7 +4576,7 @@ def _encounter_view(session) -> EncounterView | None:
                 **_group_fields(session, group),
                 family_id=family_id,
                 categories=categories,
-                distance_feet=group.distance_feet,
+                distance_feet=distance_feet,
                 visible_conditions=tuple(conditions),
                 condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
                 fled=group.fled,

@@ -86,8 +86,8 @@ __all__ = [
 _MAX_ISSUED = 1_000
 """The most commands the interpreter issues while it handles one command it didn't issue itself, notes included.
 
-The most any fixture adventure, example application, or osr-web adventure makes it issue for one command is 12, so the
-limit is far above play. It keeps a document whose triggers feed each other from running a command for minutes: two
+No fixture adventure or example application makes it issue more than 12 for one command, so the limit is far above
+play. It keeps a document whose triggers feed each other from running a command for minutes: two
 repeatable triggers with ten consequences each that set each other's flag issued 222,222 commands for one command
 without it."""
 
@@ -342,9 +342,9 @@ class Interpreter:
     stands. At the limit it records one note, like `trigger a: set_flag not issued, the
     interpreter issued 1000 commands for one command, the limit`, and issues nothing more for
     that command. A trigger whose firing the limit held back hasn't fired, so a trigger that
-    fires only once can still fire on a later command. The most that any adventure osrlib or
-    osr-web ships makes the interpreter issue for one command is 12, so only a document whose
-    triggers feed each other reaches the limit.
+    fires only once can still fire on a later command. No adventure osrlib ships makes the
+    interpreter issue more than 12 commands for one command, so only a document whose triggers
+    feed each other reaches the limit.
 
     It returns no events, because the commands it executed already logged everything it
     caused, and it stores nothing between commands. Read what a trigger or a quest did from
