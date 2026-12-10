@@ -406,6 +406,8 @@ class DoorEvent(Event):
 
     Emitted by the door commands,
     [`OpenDoor`][osrlib.crawl.commands.OpenDoor],
+    [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction] with a door action in a tactical battle, a
+    monster opening a door in a tactical battle,
     [`CloseDoor`][osrlib.crawl.commands.CloseDoor],
     [`ForceDoor`][osrlib.crawl.commands.ForceDoor],
     [`PickLock`][osrlib.crawl.commands.PickLock], and
@@ -463,12 +465,14 @@ class DoorEvent(Event):
     event_type: Literal["door"] = "door"
     """The event type, `door`, which identifies this class in serialized form."""
     visibility: Visibility = Visibility.PLAYER
-    """Player visibility, except on an event from the referee's `SetDoorState` and on a pursuer's `.hold_broken`,
-    which are referee."""
+    """Player visibility, except on an event from the referee's `SetDoorState`, on a pursuer's `.hold_broken`, and on
+    a door a monster opens in a tactical battle where the party sees neither the monster nor a square beside the
+    door, which are referee."""
     x: int
     """The column of the cell the door is named from. For a door command it's the party's cell,
     for `SetDoorState` it's the cell given in the command, and for a door swinging shut it's the cell
-    on the door's south or east side."""
+    on the door's south or east side. For a tactical battle's door action it's the cell under the member's square,
+    and for a door a monster opens in a tactical battle it's the cell the field's door record names."""
     y: int
     """The row of the cell the door is named from, chosen the same way as `x`."""
     direction: str
@@ -477,8 +481,9 @@ class DoorEvent(Event):
     character_id: str | None = None
     """The member who forced the door, failed to force it, picked its lock, failed to pick it, or found it had none,
     who unlocked it with its key, who cast the spell at it, who passed its wizard lock, or who broke its hold. On a
-    referee `.hold_broken` from a chase, it's the id of the monster or NPC adventurer who broke the hold. `None` for
-    the other codes, where the party acts as one or nobody acts."""
+    referee `.hold_broken` from a chase, it's the id of the monster or NPC adventurer who broke the hold. On an
+    `.opened` or `.closed` from a tactical battle's door action, it's the member who opened or closed the door.
+    `None` for the other codes, where the party acts as one or nobody acts, and for a door a monster opens."""
     dungeon_id: str | None = None
     """The id of the dungeon the door is in, on an event that can happen where the party isn't: a `.hold_ended` for a
     hold that ran out. `None` on every other event, whose door is on the party's level, and on an event from a save

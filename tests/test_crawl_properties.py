@@ -39,6 +39,7 @@ from osrlib.crawl.commands import (
     MoveParty,
     SessionMode,
     SetBattlefield,
+    SetDoorState,
     SetFlag,
     SetMemberCondition,
     TacticalAction,
@@ -416,10 +417,11 @@ def command_strategy(*, include_pending: bool = False):
             action = st.builds(
                 TacticalAction,
                 character_id=st.sampled_from(CHARACTER_IDS),
-                action=st.sampled_from(["attack", "hide", "hold"]),
+                action=st.sampled_from(["attack", "hide", "hold", "open_door", "close_door"]),
                 targets=st.sampled_from([(), ("monster-0001",), ("monster-0002",), ("monster-0001", "monster-0002")]),
                 weapon_id=st.sampled_from([None, "sword", "short_bow"]),
                 back_stab=st.booleans(),
+                door_side=st.sampled_from([None, *Direction]),
             )
             samples.append(st.builds(command_class, action=action))
             continue
@@ -1112,10 +1114,20 @@ TACTICAL_FIELD = Battlefield(width=12, height=4, blocked=((6, 0), (6, 1)), exits
 MEMBER_IDS = tuple(f"character-000{number}" for number in range(1, 5))
 
 
-def tactical_battle_session(seed: int, ruleset: Ruleset, supplied: bool, invisible: bool) -> GameSession:
-    """A lit party in a tactical battle with two goblins, on a supplied field or one built from the map."""
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
-    session.execute(EnterDungeon(dungeon_id="delve"))
+def tactical_battle_session(
+    seed: int, ruleset: Ruleset, supplied: bool, invisible: bool, doors: bool = False
+) -> GameSession:
+    """A lit party in a tactical battle with two goblins, on a supplied field or one built from the map.
+
+    With `doors` set, and no supplied field, the battle is fought in the loop of `test_tactical_doors`, whose field has
+    a door between two of its cells and a door exit.
+    """
+    from test_tactical_doors import loop_adventure
+
+    doors = doors and not supplied
+    adventure = loop_adventure() if doors else build_adventure(wandering_chance=0)
+    session = GameSession.new(build_party(), adventure, seed=seed, ruleset=ruleset)
+    session.execute(EnterDungeon(dungeon_id="crypt" if doors else "delve"))
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     for _ in range(20):
@@ -1132,7 +1144,7 @@ def tactical_battle_session(seed: int, ruleset: Ruleset, supplied: bool, invisib
         session,
         groups=[("goblin", goblins)],
         kind="spawned",
-        distance_feet=40,
+        distance_feet=150 if doors else 40,
         monsters_roll_surprise=False,
         party_aware=True,
         pinned_stance=ReactionResult.HOSTILE,
@@ -1151,7 +1163,23 @@ def tactical_command(draw, session: GameSession):
     """A tactical command or a referee command, built from where the combatants stand now."""
     member = draw(st.sampled_from([*MEMBER_IDS, "monster-0001", "character-0099"]))
     kind = draw(
-        st.sampled_from(["declare", "move", "move", "move", "act", "act", "act", "end", "end", "damage", "sleep"])
+        st.sampled_from(
+            [
+                "declare",
+                "move",
+                "move",
+                "move",
+                "act",
+                "act",
+                "act",
+                "door",
+                "end",
+                "end",
+                "damage",
+                "sleep",
+                "set_door",
+            ]
+        )
     )
     if session.battle.grid.round is None and draw(st.integers(0, 3)):
         kind = "declare"  # most draws between rounds open one, so the actions get played
@@ -1173,6 +1201,23 @@ def tactical_command(draw, session: GameSession):
                 back_stab=draw(st.booleans()),
             )
         )
+    if kind == "door":
+        return TakeTacticalAction(
+            action=TacticalAction(
+                character_id=member,
+                action=draw(st.sampled_from(["open_door", "close_door"])),
+                door_side=draw(st.sampled_from([None, *Direction])),
+            )
+        )
+    if kind == "set_door":
+        # A referee opens or shuts a door of the loop, or of the delve, which the field follows.
+        dungeon = session.dungeon_state.location.dungeon_id or "delve"
+        x, y, direction = draw(
+            st.sampled_from(
+                [(5, 0, Direction.WEST), (1, 0, Direction.WEST), (2, 0, Direction.SOUTH), (4, 1, Direction.SOUTH)]
+            )
+        )
+        return SetDoorState(dungeon_id=dungeon, level_number=1, x=x, y=y, direction=direction, open=draw(st.booleans()))
     if kind == "end":
         return EndTacticalTurn(character_id=draw(st.sampled_from([None, member])), delay=draw(st.booleans()))
     if kind == "damage":
@@ -1240,20 +1285,26 @@ def check_tactical_view(session: GameSession) -> None:
     ruleset=st.sampled_from(FUZZ_RULESETS[1:]),
     supplied=st.booleans(),
     invisible=st.booleans(),
+    doors=st.booleans(),
     data=st.data(),
 )
-def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, ruleset, supplied, invisible, data):
+def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, ruleset, supplied, invisible, doors, data):
     """Fuzzed tactical and referee commands never raise, and after each one the battle's player view keeps its keys.
 
     The fuzz above rarely opens a tactical battle, because a battle needs a dungeon, monsters, and an engagement in
     that order, so this starts one from a fixture and fuzzes the battle itself.
     """
-    session = tactical_battle_session(seed, ruleset, supplied, invisible)
+    from osrlib.crawl._tactical_doors import _field_problems
+
+    session = tactical_battle_session(seed, ruleset, supplied, invisible, doors)
     assert session.mode is SessionMode.TACTICAL
     for _ in range(data.draw(st.integers(1, 25))):
         if session.mode is not SessionMode.TACTICAL:
             break
         check_tactical_view(session)
         session.execute(data.draw(tactical_command(session)))  # must never raise
+        if session.mode is SessionMode.TACTICAL:
+            # The field follows the dungeon's door states after every command.
+            assert _field_problems(session, session.battle.grid) == []
     if session.mode is SessionMode.TACTICAL:
         check_tactical_view(session)
