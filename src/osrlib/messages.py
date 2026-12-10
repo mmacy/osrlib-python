@@ -546,6 +546,15 @@ def _square(square: Any) -> str:
     return f"({square[0]}, {square[1]})"
 
 
+_BLOCKED_BY = {
+    "out_of_bounds": "the edge of the fight",
+    "blocked": "solid ground",
+    "wall": "a wall",
+    "cut_corner": "a corner",
+}
+"""What stopped a move, by the `problem` of a `CombatantBlockedEvent` for the terrain."""
+
+
 def _combatant_moved(event: Any) -> str:
     """The line for a move on the grid, like `"character-0001 moves to (3, 1), facing east."`."""
     verb = {"fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move or "", "moves")
@@ -896,7 +905,8 @@ _TEMPLATES: dict[str, Callable[[Any], str]] = {
     "tactical.combatant.left": lambda event: f"{_capital(_combatant(event))} leaves the battle.",
     "tactical.combatant.faced": lambda event: f"{_capital(_combatant(event))} turns to face {event.facing}.",
     "tactical.combatant.blocked": lambda event: (
-        f"{_capital(_combatant(event))} is stopped by something unseen at {_square(event.square)}."
+        f"{_capital(_combatant(event))} is stopped by {_BLOCKED_BY.get(event.problem, 'something unseen')} at "
+        f"{_square(event.square)}."
     ),
     "tactical.field.derived": lambda event: (
         f"The fight spreads across {event.width} by {event.height} squares."

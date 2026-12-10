@@ -4232,12 +4232,27 @@ class BattlefieldSetEvent(Event):
 
 
 class CombatantBlockedEvent(Event):
-    """A creature the mover's side couldn't see stood in the way, and the move stopped short of it.
+    """Something the mover's side couldn't see stood in the way, and the move stopped short of it.
 
     Emitted by [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant], and in the monsters' turns, when a path
-    steps onto the square of a creature the mover's side can't see, such as an invisible monster. The mover stops on
-    the square before it, spends the movement up to there, and doesn't cross any exit the move named. The
-    [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] for the part it walked, if any, comes first.
+    steps onto the square of a creature the mover's side can't see, such as an invisible monster. Emitted by
+    `MoveCombatant` too when a member's path, on a battlefield built from the dungeon map, crosses ground the party
+    hasn't seen and the terrain there refuses a step: the field ends, the square is solid, a wall stands in the way,
+    or a diagonal step would cut a corner. `problem` identifies which.
+
+    The mover stops on the square before the one it couldn't enter, spends the movement up to there, and doesn't
+    cross any exit the move named. The [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] for the part
+    it walked, if any, comes first.
+
+    Examples:
+        ```python
+        from osrlib.crawl.events import CombatantBlockedEvent
+        from osrlib.messages import format_message
+
+        bumped = CombatantBlockedEvent(combatant_id="character-0001", square=(12, 2), problem="blocked")
+        print(format_message(bumped))
+        # character-0001 is stopped by solid ground at (12, 2).
+        ```
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.blocked"})
@@ -4256,7 +4271,11 @@ class CombatantBlockedEvent(Event):
     label: str = ""
     """What to call the monster, such as `"goblin"`. Empty for a party member."""
     square: _TACTICAL_SQUARE
-    """The square the mover couldn't enter, `(x, y)` on the battlefield."""
+    """The square the mover couldn't enter, `(x, y)`. It's off the battlefield when `problem` is `"out_of_bounds"`."""
+    problem: str = "occupied"
+    """Why the mover couldn't enter the square, as a [`MoveProblem`][osrlib.core.tactical.MoveProblem] value:
+    `"occupied"` for a creature the mover's side can't see, or `"out_of_bounds"`, `"blocked"`, `"wall"`, or
+    `"cut_corner"` for the terrain of ground the party hasn't seen."""
 
 
 class CombatantFacedEvent(Event):

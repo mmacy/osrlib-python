@@ -1039,7 +1039,10 @@ def _cells(grid: TacticalBattle, walked) -> list:
 
 
 def _web_stop(session, grid: TacticalBattle, walked: list[Square]) -> list[Square]:
-    """The walk up to and including its first square in a cell a *web* fills, where the walker is caught."""
+    """The walk up to and including its first square in a cell a *web* fills, where the walker is caught.
+
+    The search ends at a square off the field, where the terrain stops the walk before any web could.
+    """
     from osrlib.crawl._party_location import _cell_ref
 
     field = grid.field
@@ -1047,6 +1050,8 @@ def _web_stop(session, grid: TacticalBattle, walked: list[Square]) -> list[Squar
         return walked
     start = field.cell_of(walked[0])
     for index, square in enumerate(walked[1:], start=1):
+        if not grid.battlefield.in_bounds(square):
+            break
         cell = field.cell_of(square)
         if cell != start and session.ledger.active_on(_cell_ref(session, cell), "web"):
             return walked[: index + 1]

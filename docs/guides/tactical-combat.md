@@ -130,7 +130,9 @@ Under individual initiative, `EndTacticalTurn(character_id=..., delay=True)` mov
 - A move ends when the member steps next to an able enemy, one who isn't asleep, paralysed, turned to stone, or dead, because the member is then in melee.
 - The member ends the move facing the way of their last step.
 
-The session checks the whole path before anyone moves. A refused move changes nothing, and its rejection states the step that failed and why, such as `tactical.move.illegal_step` with a `problem` of `wall`. [Moving, and moving in melee](../adaptations.md#the-tactical-battle-moving-and-moving-in-melee) has the full rules.
+The session checks the path before anyone moves. A refused move changes nothing, and its rejection states the step that failed and why, such as `tactical.move.illegal_step` with a `problem` of `wall`.
+
+On a battlefield built from the dungeon map, the session checks the terrain only up to the path's first step onto a square the party hasn't seen, so a refusal never reveals unseen ground. From that step on, the member walks until the terrain stops them: the field ends, the square is solid, a wall stands in the way, or a diagonal step would cut a corner. The member stops on the square before it, spends the movement for the part they walked, and crosses no exit. A [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the square and, in `problem`, what stopped them. A move can name only an exit beside a square the party has seen. [Moving, and moving in melee](../adaptations.md#the-tactical-battle-moving-and-moving-in-melee) has the full rules.
 
 ### Leave melee
 

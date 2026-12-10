@@ -4213,6 +4213,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             3
@@ -4410,6 +4411,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             3
@@ -4827,6 +4829,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -5306,6 +5309,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -5489,6 +5493,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -5780,6 +5785,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -5930,6 +5936,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -6111,6 +6118,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -10126,6 +10134,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             3
@@ -10288,6 +10297,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             3
@@ -10590,6 +10600,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -10892,6 +10903,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -11003,6 +11015,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -11174,6 +11187,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -11268,6 +11282,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2
@@ -11378,6 +11393,7 @@
           "event_type": "combatant_blocked",
           "group_id": null,
           "label": "",
+          "problem": "occupied",
           "square": [
             11,
             2

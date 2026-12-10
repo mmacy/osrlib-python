@@ -42,6 +42,7 @@ from osrlib.crawl._tactical_battle import (
     _present,
     _remember,
     _seen_monsters,
+    _seen_squares,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -540,19 +541,29 @@ def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> l
     allies, _ = _sides(session, present, member_id)
     enemies = _visible_enemies(session, grid, member_id, present)
     stopping = _stopping_squares(session, grid, enemies, holding)
+    blocking = frozenset(enemies.values())
+    pass_through = frozenset(allies.values())
+    # From the path's first step into ground the party hasn't seen, nothing reads the terrain (issue #761): a square
+    # there stops the move when it's within a square of an enemy that `_stopping_squares` counts, walls or not.
+    seen = _seen_squares(session, grid)
+    known = _known_length(path, seen)
+    stoppers = [square for enemy, square in enemies.items() if enemy not in holding and _able(session, enemy)]
+    halts = [square in stopping if index < known else _beside(square, stoppers) for index, square in enumerate(path)]
     check = _kernel.check_path(
-        grid.battlefield,
-        path,
-        blocking=frozenset(enemies.values()),
-        pass_through=frozenset(allies.values()),
-        stopping=stopping,
+        grid.battlefield, path[:known], blocking=blocking, pass_through=pass_through, stopping=stopping
     )
+    step, problem = check.step, check.problem
+    if known < len(path) and (check.allowed or problem is MoveProblem.CANNOT_STOP):
+        step, problem = _unknown_problem(path, known, halts, blocking, pass_through)
     leaving = command.exit is not None
-    if not check.allowed and not (leaving and check.problem is MoveProblem.CANNOT_STOP):
-        return [_step_refusal(member_id, check.step, check.problem)]
-    if leaving and len(path) > 1 and path[-1] in stopping:
+    if problem is not None and not (leaving and problem is MoveProblem.CANNOT_STOP):
+        return [_step_refusal(member_id, step, problem)]
+    if leaving and len(path) > 1 and halts[-1]:
         return [_step_refusal(member_id, len(path), MoveProblem.STOPPED)]
-    if leaving and command.exit not in _kernel.exits_from(grid.battlefield, path[-1]):
+    if leaving and (
+        (seen is not None and path[-1] not in seen)
+        or command.exit not in _kernel.exits_from(grid.battlefield, path[-1])
+    ):
         return [Rejection(code="tactical.move.no_exit", params={"character": member_id, "exit": command.exit or ""})]
     left = _budget(session, member_id, declared) - round_.movement_spent.get(member_id, 0)
     spent = 0
@@ -579,9 +590,56 @@ def _move_rejections(session, grid: TacticalBattle, command: MoveCombatant) -> l
                 ]
     if not leaving:
         for enemy in holding:
-            if _kernel.adjacent(grid.battlefield, path[-1], present[enemy]):
+            beside = (
+                _kernel.adjacent(grid.battlefield, path[-1], present[enemy])
+                if known == len(path)
+                else _beside(path[-1], [present[enemy]])
+            )
+            if beside:
                 return [Rejection(code="tactical.move.no_clear_path", params={"character": member_id, "enemy": enemy})]
     return []
+
+
+def _known_length(path: list[Square], seen: frozenset[Square] | None) -> int:
+    """The length of the path before its first step into ground the party hasn't seen, or the whole path's length.
+
+    A step goes into that ground when the party hasn't seen the square it enters or, for a diagonal step, either
+    square it passes between. Every wall and blocked square of the steps before is in the player view. With `seen`
+    of `None`, on a supplied battlefield, the party has seen every square.
+    """
+    if seen is None:
+        return len(path)
+    for index in range(1, len(path)):
+        (x0, y0), (x1, y1) = path[index - 1], path[index]
+        corners = ((x1, y0), (x0, y1)) if abs(x1 - x0) == 1 and abs(y1 - y0) == 1 else ()
+        if (x1, y1) not in seen or any(corner not in seen for corner in corners):
+            return index
+    return len(path)
+
+
+def _beside(square: Square, others: list[Square]) -> bool:
+    """Whether the square is one of the eight around any of `others`, whatever the terrain between them."""
+    return any(max(abs(square[0] - other[0]), abs(square[1] - other[1])) == 1 for other in others)
+
+
+def _unknown_problem(
+    path: list[Square], known: int, halts: list[bool], blocking: frozenset[Square], pass_through: frozenset[Square]
+) -> tuple[int | None, MoveProblem | None]:
+    """The first problem of the path's steps from position `known` on that reads no terrain, as `check_path` orders it.
+
+    The checks are `check_path`'s other than the terrain's: `halts[i]` says whether the move ends on `path[i]`.
+    """
+    for index in range(known, len(path)):
+        here, there = path[index - 1], path[index]
+        if index > 1 and halts[index - 1]:
+            return index, MoveProblem.STOPPED
+        if max(abs(there[0] - here[0]), abs(there[1] - here[1])) != 1:
+            return index, MoveProblem.NOT_A_STEP
+        if there in blocking:
+            return index, MoveProblem.OCCUPIED
+    if path[-1] in pass_through:
+        return len(path) - 1, MoveProblem.CANNOT_STOP
+    return None, None
 
 
 def _squares(path) -> list[Square]:
@@ -652,10 +710,17 @@ def _spend(grid: TacticalBattle, combatant_id: str, cost: int) -> int:
     return spent[combatant_id]
 
 
-def _blocked_event(session, grid: TacticalBattle, combatant_id: str, square: Square) -> CombatantBlockedEvent:
+def _blocked_event(
+    session,
+    grid: TacticalBattle,
+    combatant_id: str,
+    square: Square,
+    problem: MoveProblem = MoveProblem.OCCUPIED,
+) -> CombatantBlockedEvent:
     return CombatantBlockedEvent(
         combatant_id=combatant_id,
         square=square,
+        problem=problem.value,
         visibility=_visibility(session, grid, combatant_id),
         **_naming(session, combatant_id),
     )
@@ -681,11 +746,14 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     if declared is not None and member_id not in round_.disengaging:
         record, _ = _holding(session, grid, member_id, _present(session, grid))
         round_.disengaging = {**round_.disengaging, member_id: record}
-    # A web stops the walk on its first square, and `_walk` then backs a walk cut short off an ally's square.
+    # A web stops the walk on its first square, and the terrain the check didn't read stops it on the square before
+    # the first step the terrain refuses. `_walk` then backs a walk cut short off an ally's square.
     path = _squares(command.path)
     caught = _tactical_magic._web_stop(session, grid, path)
-    whole = command.exit is not None and len(caught) == len(path)
-    walked, blocked = _walk(session, grid, member_id, caught, leaving=whole)
+    terrain = _kernel.check_path(grid.battlefield, caught)
+    reach = caught if terrain.step is None else caught[: terrain.step]
+    whole = command.exit is not None and len(reach) == len(path)
+    walked, blocked = _walk(session, grid, member_id, reach, leaving=whole)
     leaving = whole and blocked is None
     cost = _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0)
     spent = _spend(grid, member_id, cost)
@@ -704,6 +772,8 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
         )
     if blocked is not None:
         events.append(_blocked_event(session, grid, member_id, blocked))
+    elif terrain.step is not None and terrain.problem is not None:
+        events.append(_blocked_event(session, grid, member_id, caught[terrain.step], terrain.problem))
     events.extend(_tactical_magic._entered(session, grid, member_id, walked))
     events.extend(_release_concentration(session, member_id, session.battle))
     if leaving and command.exit is not None:
