@@ -234,9 +234,9 @@ class _GridGeometry:
     toward: Square | None = None
     """The square a line from a point runs toward, which `_tactical_magic._Cast` sets for a magic action."""
 
-    def __init__(self, session, grid: TacticalBattle) -> None:
+    def __init__(self, session, grid: TacticalBattle, moved: dict[str, Square] | None = None) -> None:
         self._grid = grid
-        self._present = _present(session, grid)
+        self._present = {**_present(session, grid), **(moved or {})}
 
     def _feet(self, a: str, b: str) -> int:
         here, there = self._present.get(a), self._present.get(b)
@@ -320,19 +320,23 @@ class _Aim(_GridGeometry):
         return self.distance(member_id, group) == _MELEE_FEET
 
 
-def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:
-    """The members on the field who see the monster, in marching order.
+def _members_seeing(session, grid: TacticalBattle, monster_id: str, at: Square | None = None) -> tuple[str, ...]:
+    """The members on the field who see the monster, in marching order, or who would see it on the square `at`.
 
     A member sees a monster on the field that isn't invisible when the member isn't blind, has line of sight to its
     square, and either the party's light reaches the monster or the monster is within the member's infravision,
     which a darkness effect can stop. That is the range track's sight test (see `battle._group_sight`), measured
-    along lines of sight on the grid.
+    along lines of sight on the grid. With `at`, the test puts the monster on that square and everyone else where
+    they stand, so a monster's move can be judged square by square.
     """
     from osrlib.crawl.battle import _group_lit, _infravision_feet
 
-    geometry = _GridGeometry(session, grid)
+    present = _present(session, grid)
+    if monster_id not in present:
+        return ()
+    geometry = _GridGeometry(session, grid, None if at is None else {monster_id: at})
     monster = session.combatant(monster_id)
-    if monster_id not in geometry._present or monster is None or has_condition(monster, Condition.INVISIBLE):
+    if monster is None or has_condition(monster, Condition.INVISIBLE):
         return ()
     lit = _group_lit(session, _One(monster_id), geometry)
     _, infravision_works = session.party_light()

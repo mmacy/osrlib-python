@@ -36,10 +36,9 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
+    _members_seeing,
     _naming,
     _present,
-    _seen_monsters,
-    _seen_squares,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -146,7 +145,7 @@ def _advance_phase(session, grid: TacticalBattle, phase: str) -> None:
 def _seen_target(session, grid: TacticalBattle, target_id: str):
     """The monster with this id when it's present on the field and the party sees it, with its group, else `None`."""
     group = _group_of(session, target_id)
-    if group is None or target_id not in _present(session, grid) or target_id not in _seen_monsters(session, grid):
+    if group is None or target_id not in _present(session, grid) or not _members_seeing(session, grid, target_id):
         return None
     return session.combatant(target_id), group
 
@@ -699,19 +698,14 @@ def _cell_effects(session, grid: TacticalBattle, monster_id: str, walked: list[S
 
 def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square], blocked: Square | None) -> list[Event]:
     """Carry out a monster's walk, and return its move and any block. The block goes into the monster's memory."""
-    from osrlib.crawl._tactical_battle import _members_seeing
-
     events: list[Event] = []
     seen_before = bool(_members_seeing(session, grid, monster_id))
     if len(walked) > 1:
         facing = _relocate(grid, monster_id, walked)
         _spend(grid, monster_id, _path_cost(walked))
-        seen = _seen_squares(session, grid)
-        shown = (
-            None
-            if seen is None or all(square in seen for square in walked)
-            else tuple(square for square in walked if square in seen)
-        )
+        # The players' copy keeps the squares a member could see the monster on as it stood there (issue #725).
+        seen = [square for square in walked if _members_seeing(session, grid, monster_id, at=square)]
+        shown = None if len(seen) == len(walked) else tuple(seen)
         events.append(
             CombatantMovedEvent(
                 combatant_id=monster_id,

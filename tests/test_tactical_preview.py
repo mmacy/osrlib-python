@@ -1,0 +1,545 @@
+"""What the players are shown of a tactical battle: the previews, the view, and the players' copy of a monster's move.
+
+The properties fuzz battles with the tactical fuzz's commands and check two things after each command. The previews
+change nothing, the random streams included, and they agree with `execute`: every option a preview offers is accepted
+on a copy of the session, and a sample of the choices it doesn't offer are refused. The tests after them check
+each kind of option, the view's fields, and the players' copy of a monster's path, each on a battle set up for it.
+"""
+
+import json
+
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from osrlib.core import tactical as kernel
+from osrlib.core.combat import burning_oil_pool_definition
+from osrlib.core.effects import ActiveCondition, Condition
+from osrlib.core.events import Visibility
+from osrlib.crawl._tactical_actions import _moved
+from osrlib.crawl._tactical_battle import _present, _seen_monsters, _seen_squares, _sides, _visible_enemies
+from osrlib.crawl.commands import (
+    DeclareTacticalRound,
+    EndTacticalTurn,
+    MoveCombatant,
+    SessionMode,
+    TacticalAction,
+    TacticalDeclaration,
+    TakeTacticalAction,
+)
+from osrlib.crawl.dungeon import Direction, DoorSpec, cell_ref
+from osrlib.crawl.tactical import (
+    preview_tactical_command,
+    preview_tactical_declaration,
+    preview_tactical_path,
+    preview_tactical_turn,
+)
+from osrlib.persistence import load_game, save_game
+from test_crawl_properties import FUZZ_RULESETS, tactical_battle_session, tactical_command
+from test_tactical_attacks import armed_session, face, open_round, stand, until_acting
+from test_tactical_battle import (
+    CLERIC,
+    COMBATANTS,
+    FIGHTER,
+    INDIVIDUAL,
+    MAGIC_USER,
+    PHASES,
+    THIEF,
+    monster_ids,
+    put,
+    where,
+)
+from test_tactical_doors import declare, door_session, stage
+
+MEMBERS = (FIGHTER, THIEF, CLERIC, MAGIC_USER)
+
+
+def frozen(session) -> str:
+    """The whole saved state of the session, its random streams included, as one string."""
+    return json.dumps(save_game(session), sort_keys=True)
+
+
+def accepted(session, command) -> bool:
+    copy = load_game(save_game(session))
+    return copy.execute(command).accepted
+
+
+def act(member_id: str, action: str, **fields) -> TakeTacticalAction:
+    return TakeTacticalAction(action=TacticalAction(character_id=member_id, action=action, **fields))
+
+
+def preview_everything(session) -> None:
+    """Call every preview for every member and every option's path."""
+    preview_tactical_declaration(session)
+    for member_id in MEMBERS:
+        preview = preview_tactical_turn(session, member_id)
+        for move in preview.moves[:3]:
+            preview_tactical_path(session, member_id, move.square)
+        for option in preview.exits[:2]:
+            preview_tactical_path(session, member_id, option.square, exit=option.exit)
+    preview_tactical_command(session, EndTacticalTurn())
+
+
+def check_agreement(session, data) -> None:
+    """Every option a sample of the previews offers is accepted, and a sample of the choices left out are refused."""
+    grid = session.battle.grid
+    if grid.round is None:
+        preview = preview_tactical_declaration(session)
+        for option in preview.members:
+            for move in option.moves:
+                declaration = TacticalDeclaration(character_id=option.character_id, move=move)
+                assert accepted(session, DeclareTacticalRound(declarations=(declaration,)))
+            for move in ("fighting_withdrawal", "retreat"):
+                if move not in option.moves:
+                    declaration = TacticalDeclaration(character_id=option.character_id, move=move)
+                    assert not accepted(session, DeclareTacticalRound(declarations=(declaration,)))
+            for weapon_id in option.weapons:
+                declaration = TacticalDeclaration(character_id=option.character_id, weapon_id=weapon_id)
+                assert accepted(session, DeclareTacticalRound(declarations=(declaration,)))
+        return
+    seen_squares = _seen_squares(session, grid)
+    seen_monsters = _seen_monsters(session, grid)
+    for member_id in session.view(Visibility.PLAYER).encounter.tactical.acting:
+        preview = preview_tactical_turn(session, member_id)
+        assert preview.rejection is None
+        # Nothing in the preview names a monster the party can't see or a square it hasn't seen.
+        assert {option.target_id for option in preview.attacks} <= seen_monsters
+        if seen_squares is not None:
+            assert {move.square for move in preview.moves} <= seen_squares
+            assert {option.square for option in preview.exits} <= seen_squares
+        if preview.moves:
+            move = data.draw(st.sampled_from(preview.moves))
+            path = preview_tactical_path(session, member_id, move.square)
+            assert path is not None and path[-1] == move.square
+            assert accepted(session, MoveCombatant(character_id=member_id, path=path))
+        if preview.exits:
+            option = data.draw(st.sampled_from(preview.exits))
+            path = preview_tactical_path(session, member_id, option.square, exit=option.exit)
+            assert path is not None
+            assert accepted(session, MoveCombatant(character_id=member_id, path=path, exit=option.exit))
+        check_unoffered_move(session, member_id, preview, data)
+        for option in preview.attacks:
+            command = act(
+                member_id,
+                "attack",
+                targets=(option.target_id,),
+                weapon_id=option.weapon_id,
+                back_stab=option.back_stab is not None,
+            )
+            assert accepted(session, command), option
+        offered = {(option.target_id, option.weapon_id) for option in preview.attacks}
+        for monster_id in sorted(seen_monsters & set(_present(session, grid))):
+            if not any(target == monster_id for target, _ in offered):
+                assert not accepted(session, act(member_id, "attack", targets=(monster_id,)))
+        assert accepted(session, act(member_id, "hide")) is preview.can_hide
+        doors = {(option.door_side, option.action) for option in preview.doors}
+        for side in Direction:
+            for kind in ("open_door", "close_door"):
+                assert accepted(session, act(member_id, kind, door_side=side)) is ((side.value, kind) in doors)
+
+
+def check_unoffered_move(session, member_id: str, preview, data) -> None:
+    """A path over seen squares to a seen square the preview doesn't offer is refused."""
+    grid = session.battle.grid
+    if preview.move_rejection is not None:
+        start = grid.positions[member_id].square
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            there = (start[0] + dx, start[1] + dy)
+            if grid.battlefield.in_bounds(there):
+                command = MoveCombatant(character_id=member_id, path=(start, there))
+                assert not accepted(session, command)
+        return
+    present = _present(session, grid)
+    allies, _ = _sides(session, present, member_id)
+    seen = _seen_squares(session, grid)
+    offered = {move.square for move in preview.moves} | {present[member_id]}
+    candidates = [
+        square
+        for square in (seen if seen is not None else _squares(grid.battlefield))
+        if square not in offered and square not in grid.battlefield.blocked and square not in allies.values()
+    ]
+    if not candidates:
+        return
+    square = data.draw(st.sampled_from(sorted(candidates)))
+    enemies = set(_visible_enemies(session, grid, member_id, present).values())
+    unseen = set() if seen is None else set(_squares(grid.battlefield)) - set(seen)
+    if square in enemies:
+        return
+    route = kernel.shortest_path(
+        grid.battlefield,
+        present[member_id],
+        square,
+        blocking=frozenset(enemies | (unseen - set(allies.values()) - {present[member_id]})),
+        pass_through=frozenset(allies.values()),
+    )
+    if route is not None:
+        assert not accepted(session, MoveCombatant(character_id=member_id, path=tuple(route)))
+
+
+def to_a_door(session, member_id: str) -> None:
+    """Stand a member on a free square beside a door of the field, when there is one."""
+    grid = session.battle.grid
+    if grid.field is None:
+        return
+    taken = set(_present(session, grid).values())
+    for square in _squares(grid.battlefield):
+        if square in taken or square in grid.battlefield.blocked:
+            continue
+        if any(grid.field.door_on(square, side.value) is not None for side in Direction):
+            put(session, **{member_id: square})
+            return
+
+
+def _squares(battlefield):
+    ox, oy = battlefield.origin
+    return [(x, y) for y in range(oy, oy + battlefield.height) for x in range(ox, ox + battlefield.width)]
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    seed=st.integers(min_value=0, max_value=2**32),
+    ruleset=st.sampled_from(FUZZ_RULESETS[1:]),
+    supplied=st.booleans(),
+    invisible=st.booleans(),
+    doors=st.booleans(),
+    armed=st.booleans(),
+    data=st.data(),
+)
+def test_the_previews_change_nothing_and_agree_with_execute(seed, ruleset, supplied, invisible, doors, armed, data):
+    session = tactical_battle_session(seed, ruleset, supplied, invisible, doors, armed)
+    if doors and data.draw(st.booleans()):
+        to_a_door(session, data.draw(st.sampled_from(MEMBERS)))
+    for _ in range(data.draw(st.integers(1, 10))):
+        if session.mode is not SessionMode.TACTICAL:
+            break
+        before = frozen(session)
+        preview_everything(session)
+        assert frozen(session) == before
+        check_agreement(session, data)
+        assert frozen(session) == before
+        if session.battle.grid.round is None and data.draw(st.booleans()):
+            # Declare a round from the preview's options, so the battles take in withdrawals, retreats, and slow
+            # weapons, and the declarations together are accepted.
+            declarations = []
+            for option in preview_tactical_declaration(session).members:
+                move = data.draw(st.sampled_from((None, *option.moves)))
+                weapon_id = data.draw(st.sampled_from((None, *option.weapons)))
+                if move is not None or weapon_id is not None:
+                    declarations.append(
+                        TacticalDeclaration(character_id=option.character_id, move=move, weapon_id=weapon_id)
+                    )
+            result = session.execute(DeclareTacticalRound(declarations=tuple(declarations)))
+            assert result.accepted, result.rejections
+        else:
+            session.execute(data.draw(tactical_command(session)))
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    fighter=st.tuples(st.integers(1, 10), st.integers(0, 3)),
+    offset=st.sampled_from([(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)]),
+    move=st.sampled_from(["fighting_withdrawal", "retreat"]),
+    data=st.data(),
+)
+def test_a_withdrawal_preview_agrees_with_execute(fighter, offset, move, data):
+    """The squares offered to a member who declared a withdrawal or a retreat are accepted, and others refused."""
+    session = armed_session(COMBATANTS, count=2)
+    goblin, other = monster_ids(session)
+    there = (fighter[0] + offset[0], fighter[1] + offset[1])
+    if not session.battle.grid.battlefield.in_bounds(there):
+        return
+    put(session, fighter=fighter, thief=(0, 0), cleric=(0, 1), magic_user=(0, 2))
+    stand(session, goblin, there)
+    stand(session, other, (11, 3) if there != (11, 3) and fighter != (11, 3) else (11, 0))
+    if len(set(_present(session, session.battle.grid).values())) < 6:
+        return
+    open_round(session, TacticalDeclaration(character_id=FIGHTER, move=move))
+    until_acting(session, FIGHTER)
+    preview = preview_tactical_turn(session, FIGHTER)
+    assert preview.rejection is None and preview.move_rejection is None
+    for option in preview.moves:
+        path = preview_tactical_path(session, FIGHTER, option.square)
+        assert path is not None and accepted(session, MoveCombatant(character_id=FIGHTER, path=path)), option
+    for option in preview.exits:
+        path = preview_tactical_path(session, FIGHTER, option.square, exit=option.exit)
+        assert path is not None
+        assert accepted(session, MoveCombatant(character_id=FIGHTER, path=path, exit=option.exit)), option
+    check_unoffered_move(session, FIGHTER, preview, data)
+
+
+# ---------------------------------------------------------------------- the options, battle by battle
+
+
+class TestTheTurnPreview:
+    def test_a_member_whose_turn_it_isn_t_gets_the_command_s_rejection(self):
+        session = armed_session(PHASES)
+        preview = preview_tactical_turn(session, FIGHTER)
+        assert preview.rejection is not None and preview.rejection.code == "tactical.round.not_open"
+        assert preview.moves == () and preview.attacks == ()
+
+    def test_moves_carry_cost_and_movement_left_and_say_where_a_move_stops(self):
+        session = armed_session(COMBATANTS)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (6, 1))
+        open_round(session)
+        preview = preview_tactical_turn(session, FIGHTER)
+        by_square = {move.square: move for move in preview.moves}
+        start = where(session, FIGHTER)
+        step = (start[0] + 1, start[1])
+        assert by_square[step].cost == 2
+        assert by_square[step].movement_left == preview_tactical_turn(session, FIGHTER).moves[0].movement_left
+        assert by_square[(5, 1)].stops and not by_square[step].stops
+        # A square next to the goblin ends the move, so no square past it is offered through it.
+        assert (7, 1) not in by_square or by_square[(7, 1)].cost > by_square[(5, 1)].cost
+
+    def test_a_member_in_melee_with_no_withdrawal_can_t_move(self):
+        session = armed_session(COMBATANTS)
+        stand(session, monster_ids(session)[0], (3, 0))
+        open_round(session)
+        preview = preview_tactical_turn(session, FIGHTER)
+        assert preview.move_rejection is not None and preview.move_rejection.code == "tactical.move.in_melee"
+        assert preview.moves == () and preview.exits == ()
+
+    def test_a_withdrawal_offers_only_squares_no_nearer_the_enemy(self):
+        session = armed_session(COMBATANTS)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (3, 0))
+        open_round(session, TacticalDeclaration(character_id=FIGHTER, move="fighting_withdrawal"))
+        preview = preview_tactical_turn(session, FIGHTER)
+        assert preview.moves
+        there = where(session, goblin)
+        for move in preview.moves:
+            path = preview_tactical_path(session, FIGHTER, move.square)
+            assert path is not None
+            distances = [kernel.distance_points(square, there) for square in path]
+            assert distances == sorted(distances)
+            assert not kernel.adjacent(session.battle.grid.battlefield, move.square, there)
+            assert accepted(session, MoveCombatant(character_id=FIGHTER, path=path))
+
+    def test_attacks_name_the_weapon_kind_and_range_band(self):
+        session = armed_session(
+            COMBATANTS, arms={FIGHTER: ("sword", "shield"), THIEF: ("short_sword",), MAGIC_USER: ("dagger",)}
+        )
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (3, 1))
+        open_round(session)
+        fighter = preview_tactical_turn(session, FIGHTER)
+        assert [(option.target_id, option.weapon_id, option.kind) for option in fighter.attacks] == [
+            (goblin, "sword", "melee")
+        ]
+        until_acting(session, MAGIC_USER)
+        put(session, magic_user=(3, 3))
+        thrown = [option for option in preview_tactical_turn(session, MAGIC_USER).attacks if option.target_id == goblin]
+        assert [(option.weapon_id, option.kind, option.range_band) for option in thrown] == [
+            ("dagger", "missile", "short")
+        ]
+
+    def test_a_back_stab_is_offered_in_the_free_round_and_on_an_engaged_foe_from_the_rear(self):
+        session = armed_session(COMBATANTS)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (5, 1))
+        stand(session, FIGHTER, (4, 1))
+        stand(session, THIEF, (6, 1))
+        face(session, goblin, kernel.Facing.WEST)
+        open_round(session)
+        until_acting(session, THIEF)
+        assert [option.back_stab for option in preview_tactical_turn(session, THIEF).attacks] == ["surprise"]
+        # Out of the free round, the goblin is fair game from behind once the fighter has struck at it.
+        grid = session.battle.grid
+        grid.round = grid.round.model_copy(update={"monsters_held": False})
+        assert [option.back_stab for option in preview_tactical_turn(session, THIEF).attacks] == [None]
+        grid.struck_at = {goblin: [FIGHTER]}
+        assert [option.back_stab for option in preview_tactical_turn(session, THIEF).attacks] == ["engaged"]
+        # From the goblin's front, no back-stab.
+        face(session, goblin, kernel.Facing.EAST)
+        assert [option.back_stab for option in preview_tactical_turn(session, THIEF).attacks] == [None]
+
+    def test_the_hide_answer_is_the_command_s(self):
+        session = armed_session(COMBATANTS)
+        open_round(session)
+        assert preview_tactical_turn(session, THIEF).can_hide
+        assert not preview_tactical_turn(session, FIGHTER).can_hide
+
+
+class TestTheDeclarationPreview:
+    def test_a_member_in_melee_may_withdraw_or_retreat_and_names_their_weapons(self):
+        session = armed_session(COMBATANTS)
+        stand(session, monster_ids(session)[0], (3, 0))
+        preview = preview_tactical_declaration(session)
+        options = {option.character_id: option for option in preview.members}
+        assert options[FIGHTER].moves == ("fighting_withdrawal", "retreat")
+        assert options[FIGHTER].weapons == ("sword",)
+        assert options[CLERIC].moves == ()
+
+    def test_a_two_handed_sword_is_a_slow_weapon(self):
+        session = armed_session(COMBATANTS, arms={FIGHTER: ("two_handed_sword",)})
+        options = {option.character_id: option for option in preview_tactical_declaration(session).members}
+        assert options[FIGHTER].slow_weapons == ("two_handed_sword",)
+
+    def test_no_declaration_while_a_round_is_open(self):
+        session = armed_session(COMBATANTS)
+        open_round(session)
+        assert preview_tactical_declaration(session).rejection.code == "tactical.round.already_open"
+
+
+class TestTheCommandPreview:
+    def test_it_gives_the_command_s_rejections_and_changes_nothing(self):
+        session = armed_session(COMBATANTS)
+        before = frozen(session)
+        assert [rejection.code for rejection in preview_tactical_command(session, EndTacticalTurn())] == [
+            "tactical.round.not_open"
+        ]
+        assert preview_tactical_command(session, DeclareTacticalRound()) == ()
+        assert frozen(session) == before
+
+
+# ---------------------------------------------------------------------- the players' copy of a monster's path
+
+
+def sight_lines(session, square) -> bool:
+    """Whether a member on the field has a line of sight to `square`."""
+    grid = session.battle.grid
+    members = {member.id for member in session.party.living_members()}
+    return any(
+        kernel.has_line_of_sight(grid.battlefield, where, square)
+        for combatant_id, where in _present(session, grid).items()
+        if combatant_id in members
+    )
+
+
+class TestThePlayersCopyOfAMonstersPath:
+    """The players' copy keeps only the squares a member could see the monster on as it stood there (#725)."""
+
+    def test_on_a_supplied_field_a_square_behind_a_pillar_is_dropped(self):
+        pillar = kernel.Battlefield(width=12, height=4, blocked=((5, 0), (5, 1), (5, 2)), exits=("0,1:west",))
+        session = armed_session(PHASES, field=pillar)
+        goblin = monster_ids(session)[0]
+        put(session, fighter=(3, 3), thief=(3, 2), cleric=(2, 3), magic_user=(2, 2))
+        stand(session, goblin, (6, 3))
+        open_round(session)
+        walked = [(6, 3), (7, 2), (7, 1), (7, 0)]
+        (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
+        # The supplied field shows every square, but the pillar hides the end of the walk.
+        assert moved.player_path == ((6, 3),)
+        assert moved.visibility is Visibility.PLAYER
+
+    def test_on_a_derived_field_a_remembered_square_out_of_sight_is_dropped(self):
+        session = door_session()
+        goblin = stage(session, fighter=(12, 0), monster=(17, 1))
+        put(session, thief=(12, 1), cleric=(13, 0), magic_user=(13, 1))
+        declare(session)
+        grid = session.battle.grid
+        # The party remembers the south corridor, behind the wall between the corridors.
+        memory = session.dungeon_state
+        memory.seen["crypt:1"] = sorted({*map(tuple, memory.seen.get("crypt:1", ())), (6, 1), (7, 1), (8, 1)})
+        walked = [(17, 1), (17, 2), (16, 3), (15, 3), (14, 3)]
+        assert set(walked) <= _seen_squares(session, grid)
+        (moved,) = _moved(session, grid, goblin, walked, None)
+        # The level is lit by daylight, so line of sight alone decides.
+        assert moved.player_path == tuple(square for square in walked if sight_lines(session, square))
+        assert moved.player_path == ((17, 1), (17, 2))
+
+    def test_a_walk_the_party_sees_whole_keeps_its_path(self):
+        session = armed_session(PHASES)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (6, 1))
+        open_round(session)
+        (moved,) = _moved(session, session.battle.grid, goblin, [(6, 1), (5, 1), (4, 1)], None)
+        assert moved.player_path is None
+
+    def test_a_walk_out_of_the_light_is_cut_where_the_light_ends(self):
+        long_hall = kernel.Battlefield(width=40, height=4, exits=("0,0:west",))
+        session = armed_session(PHASES, field=long_hall)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (5, 1))
+        open_round(session)
+        walked = [(x, 1) for x in range(5, 13)]
+        (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
+        # The cleric's torch lights 30 feet, six squares, and no member sees in the dark.
+        cleric = where(session, CLERIC)
+        assert moved.player_path == tuple(square for square in walked if kernel.distance_feet(cleric, square) <= 30)
+        assert moved.player_path and len(moved.player_path) < len(walked)
+
+
+# ---------------------------------------------------------------------- the view
+
+
+def tactical_view(session):
+    return session.view(Visibility.PLAYER).encounter.tactical
+
+
+class TestTheView:
+    def test_combatants_carry_their_side_and_whether_they_can_act_and_have_acted(self):
+        session = armed_session(COMBATANTS)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (5, 1))
+        view = tactical_view(session)
+        assert view.round == 0 and view.side_acting is None and view.order == ()
+        open_round(session)
+        first = tactical_view(session).acting[0]
+        assert session.execute(EndTacticalTurn(character_id=first)).accepted
+        view = tactical_view(session)
+        sides = {combatant.id: (combatant.side, combatant.able, combatant.acted) for combatant in view.combatants}
+        assert sides[first] == ("party", True, True)
+        assert [sides[member_id] for member_id in MEMBERS if member_id != first] == [("party", True, False)] * 3
+        assert sides[goblin] == ("monsters", True, False)
+        assert view.round == 1 and view.side_acting == "party" and view.order == ()
+
+    def test_individual_initiative_shows_the_order_without_unseen_monsters(self):
+        session = armed_session(INDIVIDUAL, count=2)
+        seen_goblin, hidden_goblin = monster_ids(session)
+        stand(session, seen_goblin, (5, 1))
+        creature = session.combatant(hidden_goblin)
+        creature.conditions = (
+            *creature.conditions,
+            ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
+        )
+        open_round(session)
+        view = tactical_view(session)
+        order = session.battle.grid.round.order
+        assert hidden_goblin in order
+        assert view.order == tuple(combatant_id for combatant_id in order if combatant_id != hidden_goblin)
+        assert view.side_acting is None
+
+    def test_doors_show_their_squares_sides_and_state(self):
+        session = door_session()
+        stage(session)
+        exit_door, door = tactical_view(session).doors
+        # The door exit on the west of cell 1, and the closed door between cells 4 and 5 of the north corridor.
+        assert exit_door.squares == ((2, 0), (2, 1)) and exit_door.sides == ("west", "west")
+        assert door.open is False
+        assert set(zip(door.squares, door.sides, strict=True)) <= {
+            ((9, 0), "east"),
+            ((9, 1), "east"),
+            ((10, 0), "west"),
+            ((10, 1), "west"),
+        }
+        assert ((9, 0), "east") in set(zip(door.squares, door.sides, strict=True))
+
+    def test_a_secret_door_the_party_has_not_found_is_not_shown(self):
+        session = door_session(door=DoorSpec(kind="secret"))
+        stage(session)
+        # Only the door exit is shown.
+        assert [door.squares for door in tactical_view(session).doors] == [((2, 0), (2, 1))]
+
+    def test_a_burning_pool_on_a_seen_cell_is_shown_and_one_on_an_unseen_cell_is_not(self):
+        session = door_session()
+        stage(session)
+        # The party doesn't remember the cell at the east end of the south corridor.
+        memory = session.dungeon_state
+        memory.seen["crypt:1"] = [cell for cell in memory.seen["crypt:1"] if tuple(cell) != (8, 1)]
+        for cell in ((4, 0), (8, 1)):
+            session.ledger.attach(
+                burning_oil_pool_definition(),
+                cell_ref("crypt", 1, cell),
+                clock=session.clock,
+                allocator=session.allocator,
+                registry=session.registry(),
+            )
+        (pool,) = tactical_view(session).effects
+        assert pool.kind == "burning_oil_pool"
+        assert pool.squares == ((8, 0), (9, 0), (8, 1), (9, 1))
+
+    def test_a_supplied_field_has_no_doors_or_effects(self):
+        session = armed_session(COMBATANTS)
+        view = tactical_view(session)
+        assert view.doors == () and view.effects == ()

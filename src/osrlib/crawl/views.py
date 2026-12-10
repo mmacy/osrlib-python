@@ -240,6 +240,8 @@ from osrlib.crawl.session import (
 
 __all__ = [
     "TacticalCombatantView",
+    "TacticalDoorView",
+    "TacticalEffectView",
     "TacticalView",
     "DoorTargetView",
     "DungeonNameView",
@@ -1871,6 +1873,67 @@ class TacticalCombatantView(_Model):
     """The combatant's square, `(x, y)` on the battlefield."""
     facing: str
     """The way the combatant faces, as a [`Facing`][osrlib.core.tactical.Facing] value such as `"east"`."""
+    side: Literal["party", "monsters"] = "party"
+    """The combatant's side: `party` for a member and `monsters` for a monster."""
+    able: bool = True
+    """Whether the combatant is in the fight: `False` for one that's asleep, paralysed, or turned to stone."""
+    acted: bool = False
+    """Whether the combatant's turn in the round in progress is over. `False` for everyone between rounds."""
+
+
+class TacticalDoorView(_Model):
+    """One door on the part of a tactical battlefield the party has seen.
+
+    You get these from [`TacticalView.doors`][osrlib.crawl.views.TacticalView.doors]. A door lies along the side of
+    a 10-foot cell, so it touches two squares on each side of it. The view lists the seen ones, each with the side of
+    the square the door is on, which is the
+    [`TacticalAction.door_side`][osrlib.crawl.commands.TacticalAction.door_side] a member standing there names. The
+    model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalDoorView
+
+        # A closed door along the north side of the cell whose northwest square is (2, 2).
+        door = TacticalDoorView(squares=((2, 2), (3, 2)), sides=("north", "north"), open=False)
+        print(dict(zip(door.squares, door.sides, strict=True)))
+        # {(2, 2): 'north', (3, 2): 'north'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    squares: tuple[tuple[int, int], ...]
+    """The seen squares that touch the door, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
+    sides: tuple[str, ...]
+    """For each square in `squares`, the side of it the door is on: `north`, `east`, `south`, or `west`."""
+    open: bool
+    """Whether the door stands open."""
+
+
+class TacticalEffectView(_Model):
+    """A *web* or a pool of burning oil on the part of a tactical battlefield the party has seen.
+
+    You get these from [`TacticalView.effects`][osrlib.crawl.views.TacticalView.effects]. The model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.views import TacticalEffectView
+
+        web = TacticalEffectView(effect_id="effect-0007", kind="web", squares=((4, 2), (5, 2), (4, 3), (5, 3)))
+        print(web.kind, len(web.squares))
+        # web 4
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    effect_id: str
+    """The effect's id, as the session's events name it."""
+    kind: str
+    """The effect's kind: `web` or `burning_oil_pool`."""
+    squares: tuple[tuple[int, int], ...]
+    """The seen squares the effect lies on, `(x, y)` on the battlefield, ordered by `y`, then `x`."""
 
 
 class TacticalView(_Model):
@@ -1956,6 +2019,24 @@ class TacticalView(_Model):
     disrupted: tuple[str, ...] = ()
     """The members whose declared spell a hit or a failed saving throw disrupted this round, in the order it happened.
     The spell is gone from memory, and the session refuses their cast and their moves. Empty between rounds."""
+    round: int = 0
+    """The number of the round in progress, or of the last round between rounds. Rounds count from 1, and a free
+    round for a side that surprised the other counts as round 1. It's 0 before the first round."""
+    order: tuple[str, ...] = ()
+    """Under individual initiative, the round's order as the party knows it: the members and the monsters it sees,
+    in the order their initiative rolls set. A monster the party can't see isn't listed, so the order doesn't give
+    away how many creatures it can't see, or where their turns come. Empty under side initiative and between
+    rounds."""
+    side_acting: Literal["party", "monsters"] | None = None
+    """Under side initiative, the side whose turn it is in the round in progress. `None` under individual initiative,
+    where `order` and each combatant's `acted` say whose turn it is, and between rounds."""
+    doors: tuple[TacticalDoorView, ...] = ()
+    """The doors that touch a seen square, in the order of their first squares by `y`, then `x`. A secret door the
+    party hasn't found isn't listed: it's a wall in `walls`. A battlefield a referee supplied has no doors."""
+    effects: tuple[TacticalEffectView, ...] = ()
+    """The *web* spells and pools of burning oil that lie on a seen square, in the order the session made them. An
+    effect bound to a place that can't be seen, such as a stationary *silence*, isn't listed. A battlefield a referee
+    supplied has none, since its squares belong to no dungeon cell."""
 
 
 class ObjectiveView(_Model):
@@ -4506,6 +4587,7 @@ def _edge_parts(key: str) -> tuple[int, int, str]:
 
 def _tactical_view(session) -> TacticalView | None:
     from osrlib.crawl._tactical_battle import (
+        _able,
         _grid,
         _is_member,
         _movement_left,
@@ -4513,7 +4595,7 @@ def _tactical_view(session) -> TacticalView | None:
         _seen_monsters,
         _seen_squares,
     )
-    from osrlib.crawl._tactical_turns import _acting_members
+    from osrlib.crawl._tactical_turns import _acting_members, _block, _individual
 
     grid = _grid(session)
     if grid is None:
@@ -4527,43 +4609,64 @@ def _tactical_view(session) -> TacticalView | None:
         for monster_id in group.monster_ids
         if monster_id in present and monster_id in seen
     ]
+    round_ = grid.round
+    finished = set(round_.finished) if round_ is not None else set()
     combatants = []
     for combatant_id in (*members, *monsters):
         where = grid.positions[combatant_id]
+        member = _is_member(session, combatant_id)
         group = (
             None
-            if _is_member(session, combatant_id)
+            if member
             else next(group.id for group in session.encounter.groups if combatant_id in group.monster_ids)
         )
         combatants.append(
-            TacticalCombatantView(id=combatant_id, group_id=group, square=where.square, facing=where.facing.value)
+            TacticalCombatantView(
+                id=combatant_id,
+                group_id=group,
+                square=where.square,
+                facing=where.facing.value,
+                side="party" if member else "monsters",
+                able=_able(session, combatant_id),
+                acted=combatant_id in finished,
+            )
         )
     battlefield = grid.battlefield
-    seen = _seen_squares(session, grid)
+    squares = _seen_squares(session, grid)
 
     def shown(key: str) -> bool:
-        if seen is None:
+        if squares is None:
             return True
         x, y, side = _edge_parts(key)
-        return (x, y) in seen or ((x, y - 1) if side == "north" else (x - 1, y)) in seen
+        return (x, y) in squares or ((x, y - 1) if side == "north" else (x - 1, y)) in squares
 
+    listed = {*members, *monsters}
+    individual = _individual(session)
+    block = _block(session, round_) if round_ is not None else []
     return TacticalView(
-        width=battlefield.width if seen is None else None,
-        height=battlefield.height if seen is None else None,
-        origin=battlefield.origin if seen is None else None,
-        seen=None if seen is None else tuple(sorted(seen, key=lambda square: (square[1], square[0]))),
-        blocked=tuple(square for square in battlefield.blocked if seen is None or square in seen),
+        width=battlefield.width if squares is None else None,
+        height=battlefield.height if squares is None else None,
+        origin=battlefield.origin if squares is None else None,
+        seen=None if squares is None else tuple(sorted(squares, key=lambda square: (square[1], square[0]))),
+        blocked=tuple(square for square in battlefield.blocked if squares is None or square in squares),
         walls=tuple(key for key in battlefield.walls if shown(key)),
         exits=tuple(key for key in battlefield.exits if shown(key)),
         combatants=tuple(combatants),
         waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),
         left=tuple(left.id for left in grid.left if _is_member(session, left.id)),
-        round_open=grid.round is not None,
+        round_open=round_ is not None,
         acting=_acting_members(session, grid),
-        phase=grid.round.phase if grid.round is not None else None,
+        phase=round_.phase if round_ is not None else None,
         casting=_casting_members(grid),
         disrupted=tuple(grid.round.disrupted) if grid.round is not None else (),
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
+        round=session.battle.round,
+        order=tuple(combatant_id for combatant_id in round_.order if combatant_id in listed)
+        if round_ is not None and individual
+        else (),
+        side_acting=("party" if _is_member(session, block[0]) else "monsters") if block and not individual else None,
+        doors=_tactical_doors(session, grid, squares),
+        effects=_tactical_effects(session, grid, squares),
     )
 
 
@@ -4580,6 +4683,54 @@ def _casting_members(grid) -> tuple[str, ...]:
         and member_id not in round_.finished
         and member_id not in round_.disrupted
     )
+
+
+def _tactical_doors(session, grid, squares) -> tuple[TacticalDoorView, ...]:
+    """The doors of a derived field that touch a seen square, except a secret door the party hasn't found."""
+    from osrlib.crawl import _doors
+    from osrlib.crawl._tactical_doors import _records
+
+    field = grid.field
+    if field is None or squares is None:
+        return ()
+    doors = []
+    for ref, cell, direction in _records(field):
+        if _doors._known_door(session, cell, direction) is None:
+            continue
+        touching = [square for square in field.door_squares(ref) if square in squares]
+        if not touching:
+            continue
+        sides = tuple(
+            next(side.value for side in Direction if field.door_on(square, side.value) == ref) for square in touching
+        )
+        doors.append(TacticalDoorView(squares=tuple(touching), sides=sides, open=field.door_is_open(ref)))
+    return tuple(sorted(doors, key=lambda door: (door.squares[0][1], door.squares[0][0])))
+
+
+_SEEN_PLACE_EFFECTS = frozenset({"web", "burning_oil_pool"})
+"""The kinds of effect bound to a place that a party sees where they lie. A stationary *silence* can't be seen."""
+
+
+def _tactical_effects(session, grid, squares) -> tuple[TacticalEffectView, ...]:
+    """The effects bound to a cell of a derived field that lie on a seen square, in the ledger's order."""
+    from osrlib.crawl._feature_handles import _parse_cell_location
+
+    field = grid.field
+    if field is None or squares is None:
+        return ()
+    effects = []
+    for effect in session.ledger.effects:
+        if effect.definition.kind not in _SEEN_PLACE_EFFECTS:
+            continue
+        anchor = _parse_cell_location(session, effect.target_ref)
+        if anchor is None or anchor[:2] != (field.dungeon_id, field.level_number):
+            continue
+        cell = anchor[2]
+        x, y = 2 * cell[0], 2 * cell[1]
+        on = tuple(square for square in ((x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)) if square in squares)
+        if on:
+            effects.append(TacticalEffectView(effect_id=effect.effect_id, kind=effect.definition.kind, squares=on))
+    return tuple(effects)
 
 
 def build_referee_view(session) -> RefereeView:

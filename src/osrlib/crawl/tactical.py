@@ -1,12 +1,12 @@
-"""Tactical battles on a grid of 5-foot squares: the battlefield built from the dungeon map, and where everyone stands.
+"""Tactical battles on a grid of 5-foot squares: the battlefield, where everyone stands, and what a member may do.
 
 A tactical battle is fought on a [`Battlefield`][osrlib.core.tactical.Battlefield] of 5-foot squares, in the style of
 SSI's Gold Box games, instead of on the range track that [`osrlib.crawl.battle`][osrlib.crawl.battle] uses. The
 geometry of that map lives in [`osrlib.core.tactical`][osrlib.core.tactical]. This module builds the map from a dungeon
-level and puts the combatants on it. Every function here is pure: it takes no session, draws no random numbers, and
-changes nothing it's given, so the same arguments always give the same answer.
+level, puts the combatants on it, and previews what the party may do in a battle under way. Every function here draws
+no random numbers and changes nothing it's given, so the same arguments always give the same answer.
 
-The functions, in the order a battle that opens uses them:
+The functions that build a battle take no session. In the order a battle that opens uses them:
 
 1. [`door_edges`][osrlib.crawl.tactical.door_edges] reads, from a session's
    [`DungeonState`][osrlib.crawl.dungeon.DungeonState], which doors on a level stand open and which secret doors the
@@ -26,6 +26,17 @@ cell, so a front end draws the battle over its dungeon map without an offset, an
 how far the field runs beyond what the party has seen. Doors are named the way the session names them, by
 [`edge_key`][osrlib.crawl.dungeon.edge_key] within a level and by [`edge_ref`][osrlib.crawl.dungeon.edge_ref] in a
 record a save keeps.
+
+The previews read a session in a tactical battle, for a front end that offers the player only the choices the session
+accepts:
+
+- [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] says what each member may
+  declare before a round opens.
+- [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] says what a member may do now: move, leave by
+  an exit, attack, hide, or open or close a door.
+- [`preview_tactical_path`][osrlib.crawl.tactical.preview_tactical_path] gives the path of a move it offers.
+- [`preview_tactical_command`][osrlib.crawl.tactical.preview_tactical_command] gives the rejections any command would
+  get.
 
 Each function checks its arguments first and raises `ValueError` for one it can't use, so it never returns an answer
 built on a bad argument. Every result that lists several things is a tuple in a documented order, never a set.
@@ -72,6 +83,7 @@ from pydantic import ConfigDict, Field, model_validator
 from osrlib.core import tactical as _kernel
 from osrlib.core.frozen import _Model
 from osrlib.core.tactical import Battlefield, Facing, Square
+from osrlib.core.validation import Rejection
 from osrlib.crawl.commands import TacticalDeclaration
 from osrlib.crawl.dungeon import Direction, DungeonState, EdgeKind, LevelSpec, Position, edge_key, edge_ref, step
 
@@ -86,12 +98,23 @@ __all__ = [
     "PlacedCombatant",
     "Placement",
     "SuppliedField",
+    "TacticalAttackOption",
     "TacticalBattle",
+    "TacticalDeclarationOption",
+    "TacticalDeclarationPreview",
+    "TacticalDoorOption",
+    "TacticalExitOption",
+    "TacticalMoveOption",
     "TacticalRound",
+    "TacticalTurnPreview",
     "choose_anchors",
     "derive_field",
     "door_edges",
     "place_combatants",
+    "preview_tactical_command",
+    "preview_tactical_declaration",
+    "preview_tactical_path",
+    "preview_tactical_turn",
 ]
 
 CORRIDOR_MARGIN_FEET = 30
@@ -1800,3 +1823,470 @@ class TacticalBattle(_Model):
     blocked_memory: dict[str, list[Square]] = {}
     """For each monster, keyed by id, the squares where something it couldn't see stopped its move. The monster plans
     its moves around them until its side sees a creature standing on one, which takes that square off its list."""
+
+
+# ---------------------------------------------------------------------- previews
+
+
+class TacticalMoveOption(_Model):
+    """A square a member can move to this turn.
+
+    You get these from [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves]. The model is
+    frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    square: Square
+    """The square, `(x, y)` on the battlefield."""
+    cost: int
+    """The movement points the cheapest planned path to the square costs: 2 for a straight step and 3 for a diagonal
+    one."""
+    movement_left: int
+    """The points the member would have left after the move."""
+    stops: bool
+    """Whether the square is next to an able enemy the party sees, so a move ends there, as the SRD's melee
+    movement rule ends it."""
+
+
+class TacticalExitOption(_Model):
+    """An exit a member can leave the battle by this turn.
+
+    You get these from [`TacticalTurnPreview.exits`][osrlib.crawl.tactical.TacticalTurnPreview.exits]. The model is
+    frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    exit: str
+    """The exit's key, from [`edge_key`][osrlib.core.tactical.edge_key], for
+    [`MoveCombatant.exit`][osrlib.crawl.commands.MoveCombatant.exit]."""
+    square: Square
+    """The square beside the exit that the member crosses it from."""
+    cost: int
+    """The movement points the cheapest planned path to `square` costs, with the straight step across the exit."""
+    movement_left: int
+    """The points the member would have left after leaving. A member who leaves takes no further part in the
+    battle."""
+
+
+class TacticalAttackOption(_Model):
+    """An attack a member can make this turn.
+
+    You get these from [`TacticalTurnPreview.attacks`][osrlib.crawl.tactical.TacticalTurnPreview.attacks]. Send it as a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
+    and `weapon_id`, and `back_stab=True` for a back-stab where `back_stab` isn't `None`. The model is frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    target_id: str
+    """The id of the monster, one the party sees."""
+    weapon_id: str | None
+    """The weapon the attack uses, a template id or a magic item's instance id, or `None` for a member who fights with
+    no weapon."""
+    kind: Literal["melee", "missile"]
+    """Whether the attack is a blow in melee or a missile attack."""
+    range_band: Literal["short", "medium", "long"] | None = None
+    """For a missile attack, the range band the target is in: +1 to hit at short range, +0 at medium, and -1 at long.
+    `None` for a melee attack."""
+    back_stab: Literal["surprise", "hiding", "engaged"] | None = None
+    """For a melee attack by a member who can back-stab the target, how: in the party's free round after it surprised
+    the monsters, from hiding, or on a foe another combatant is fighting, from its rear arc. `None`
+    when the member can't back-stab the target."""
+
+
+class TacticalDoorOption(_Model):
+    """A door a member can open or close this turn.
+
+    You get these from [`TacticalTurnPreview.doors`][osrlib.crawl.tactical.TacticalTurnPreview.doors]. Send it as a
+    [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with this `action` and `door_side`. The model is frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    door_side: str
+    """The side of the member's square the door is on: `north`, `east`, `south`, or `west`."""
+    action: Literal["open_door", "close_door"]
+    """Whether the member can open the door or close it."""
+
+
+class TacticalTurnPreview(_Model):
+    """What a member may do now in a tactical battle.
+
+    You get one from [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn]. Every option in it is a
+    command the session accepts now, and the lists are complete for what the players can know: an attack at a monster
+    the party doesn't see, a move across a square it hasn't seen, and a door the field doesn't show aren't in it. The
+    model is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import TacticalMoveOption, TacticalTurnPreview
+
+        preview = TacticalTurnPreview(
+            character_id="character-0001",
+            moves=(TacticalMoveOption(square=(3, 1), cost=2, movement_left=10, stops=False),),
+        )
+        print(preview.rejection, [move.square for move in preview.moves])
+        # None [(3, 1)]
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    character_id: str
+    """The member the preview is for."""
+    rejection: Rejection | None = None
+    """Why the member can't act now, the rejection any tactical command for them would get, such as
+    `tactical.turn.not_yours` or `tactical.round.not_open`. `None` when they may act, and then the lists below say
+    what they may do. When it's set, the lists are empty."""
+    move_rejection: Rejection | None = None
+    """Why the member can't move now, such as `tactical.move.in_melee` for a member next to an enemy who declared no
+    withdrawal, or `None` when they can."""
+    moves: tuple[TacticalMoveOption, ...] = ()
+    """The squares the member can move to, by cost, then `y`, then `x`. For a member who declared a fighting
+    withdrawal or a retreat, only the squares that move allows. Get a path to one from
+    [`preview_tactical_path`][osrlib.crawl.tactical.preview_tactical_path]."""
+    exits: tuple[TacticalExitOption, ...] = ()
+    """The exits the member can leave by, each from each square beside it the member can reach, in the order of the
+    exits' keys by `y`, then `x`."""
+    attacks: tuple[TacticalAttackOption, ...] = ()
+    """The attacks the member can make, for each monster the party sees, in the encounter's order, and each weapon
+    the member wields."""
+    can_hide: bool = False
+    """Whether the member can hide in shadows now."""
+    doors: tuple[TacticalDoorOption, ...] = ()
+    """The doors the member can open or close from their square, north, east, south, then west."""
+
+
+class TacticalDeclarationOption(_Model):
+    """What one member may declare for the next round.
+
+    You get these from
+    [`TacticalDeclarationPreview.members`][osrlib.crawl.tactical.TacticalDeclarationPreview.members]. The model is
+    frozen.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    character_id: str
+    """The member."""
+    moves: tuple[str, ...] = ()
+    """The moves the member may declare in [`TacticalDeclaration.move`][osrlib.crawl.commands.TacticalDeclaration.move]:
+    `fighting_withdrawal` and `retreat` for a member who can move and stands next to an enemy the party sees, and
+    none otherwise."""
+    weapons: tuple[str, ...] = ()
+    """The weapons the member may name in
+    [`TacticalDeclaration.weapon_id`][osrlib.crawl.commands.TacticalDeclaration.weapon_id], the ones they wield."""
+    slow_weapons: tuple[str, ...] = ()
+    """The weapons in `weapons` that are slow, so declaring one puts the member's turn after everyone who isn't
+    slow, and lets them attack with it."""
+
+
+class TacticalDeclarationPreview(_Model):
+    """What each member may declare for the next round of a tactical battle.
+
+    You get one from [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration]. The model
+    is frozen.
+
+    Examples:
+        ```python
+        from osrlib.crawl.tactical import TacticalDeclarationOption, TacticalDeclarationPreview
+
+        option = TacticalDeclarationOption(character_id="character-0001", moves=("fighting_withdrawal", "retreat"))
+        preview = TacticalDeclarationPreview(members=(option,))
+        print(preview.members[0].moves)
+        # ('fighting_withdrawal', 'retreat')
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    rejection: Rejection | None = None
+    """`tactical.round.already_open` while a round is in progress, when no declaration can be made, else `None`."""
+    members: tuple[TacticalDeclarationOption, ...] = ()
+    """One entry for each living member on the field who can act, in marching order. Empty when `rejection` is
+    set."""
+
+
+def preview_tactical_turn(session, character_id: str) -> TacticalTurnPreview:
+    """Preview what a member may do now in a tactical battle: move, leave, attack, hide, and open or close doors.
+
+    Call it when a member's turn comes up, and again after each command, to offer the player only the choices the
+    session accepts. Each answer comes from the checks the tactical commands run, so every option in the result is a
+    command that [`execute`][osrlib.crawl.session.GameSession.execute] accepts now, and a choice that isn't in it is
+    refused, within what the players know.
+
+    The preview is the players'. It plans moves over the squares the party has seen, so a path never crosses ground
+    the players don't know, even where `MoveCombatant` would accept one. It judges attacks only at the monsters a
+    member sees, and offers only the doors on the field. A monster the party can't see doesn't stop a planned move,
+    as it doesn't stop the move's checks: the move itself stops short of it.
+
+    The call reads the session and changes nothing. It takes no random number and no game time.
+
+    Args:
+        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
+        character_id: The member to preview.
+
+    Returns:
+        A [`TacticalTurnPreview`][osrlib.crawl.tactical.TacticalTurnPreview].
+
+    Raises:
+        ValueError: If no tactical battle is running.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EngageBattle,
+            EnterDungeon,
+            SetBattlefield,
+            SpawnMonsters,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.tactical import preview_tactical_path, preview_tactical_turn
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        hall = Battlefield(width=8, height=1)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(0, 0), monster_anchor=(7, 0)))
+        session.execute(EngageBattle())
+        session.execute(DeclareTacticalRound())
+
+        preview = preview_tactical_turn(session, "character-0001")
+        print([(move.square, move.cost) for move in preview.moves])
+        # [((1, 0), 2), ((2, 0), 4), ((3, 0), 6), ((4, 0), 8), ((5, 0), 10), ((6, 0), 12)]
+        print([move.square for move in preview.moves if move.stops])
+        # [(6, 0)]
+        print(preview_tactical_path(session, "character-0001", (3, 0)))
+        # ((0, 0), (1, 0), (2, 0), (3, 0))
+        ```
+    """
+    from osrlib.crawl._tactical_preview import _preview_turn
+
+    return _preview_turn(session, character_id)
+
+
+def preview_tactical_path(
+    session, character_id: str, square: Square, *, exit: str | None = None
+) -> tuple[Square, ...] | None:
+    """The path a member's move to `square` takes, for [`MoveCombatant.path`][osrlib.crawl.commands.MoveCombatant.path].
+
+    Pass a square from [`TacticalTurnPreview.moves`][osrlib.crawl.tactical.TacticalTurnPreview.moves], or the square
+    and exit of one of its `exits`, to draw the route as the player points at the square and to send the move. The
+    path is the cheapest one the preview planned, over squares the party has seen, and for a fighting withdrawal or a
+    retreat one whose every step comes no nearer to the enemies the member stood next to. The session accepts a
+    `MoveCombatant` with it now.
+
+    The call reads the session and changes nothing.
+
+    Args:
+        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
+        character_id: The member who moves.
+        square: The square the move ends on, `(x, y)`.
+        exit: The key of an exit beside `square` to leave by, or `None` for a move that stays on the field.
+
+    Returns:
+        The squares of the path, from the member's square to `square`, or `None` when the preview offers no such
+            move.
+
+    Raises:
+        ValueError: If no tactical battle is running.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EngageBattle,
+            EnterDungeon,
+            MoveCombatant,
+            SetBattlefield,
+            SpawnMonsters,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.tactical import preview_tactical_path
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        hall = Battlefield(width=8, height=3)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(0, 1), monster_anchor=(7, 1)))
+        session.execute(EngageBattle())
+        session.execute(DeclareTacticalRound())
+
+        # The cheapest way to (2, 0) is a straight step and a diagonal one.
+        path = preview_tactical_path(session, "character-0001", (2, 0))
+        print(path)
+        # ((0, 1), (1, 1), (2, 0))
+        print(session.execute(MoveCombatant(character_id="character-0001", path=path)).accepted)
+        # True
+        ```
+    """
+    from osrlib.crawl._tactical_preview import _preview_path
+
+    return _preview_path(session, character_id, (square[0], square[1]), exit)
+
+
+def preview_tactical_declaration(session) -> TacticalDeclarationPreview:
+    """Preview what each member may declare before a round of a tactical battle opens.
+
+    Call it between rounds to build the [`DeclareTacticalRound`][osrlib.crawl.commands.DeclareTacticalRound] the
+    player sends: the withdrawals and retreats each member may declare, and the weapons each may name, with the slow
+    ones marked. Each answer is the check `DeclareTacticalRound` makes of a declaration with that member alone, so a
+    declaration made of the options is accepted.
+
+    The call reads the session and changes nothing.
+
+    Args:
+        session (osrlib.crawl.session.GameSession): A session in `tactical` mode.
+
+    Returns:
+        A [`TacticalDeclarationPreview`][osrlib.crawl.tactical.TacticalDeclarationPreview].
+
+    Raises:
+        ValueError: If no tactical battle is running.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EngageBattle,
+            EnterDungeon,
+            SetBattlefield,
+            SpawnMonsters,
+            TacticalDeclaration,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.tactical import preview_tactical_declaration
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        # The goblin stands next to the fighter, so the fighter may fall back.
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=10))
+        hall = Battlefield(width=8, height=1)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(2, 0), monster_anchor=(3, 0)))
+        session.execute(EngageBattle())
+
+        option = preview_tactical_declaration(session).members[0]
+        print(option.moves)
+        # ('fighting_withdrawal', 'retreat')
+        withdrawal = TacticalDeclaration(character_id=option.character_id, move=option.moves[0])
+        print(session.execute(DeclareTacticalRound(declarations=(withdrawal,))).accepted)
+        # True
+        ```
+    """
+    from osrlib.crawl._tactical_preview import _preview_declaration
+
+    return _preview_declaration(session)
+
+
+def preview_tactical_command(session, command) -> tuple[Rejection, ...]:
+    """The rejections the session would give a command now, without carrying it out.
+
+    Use it for a command the other previews don't cover, such as an action with fields a front end lets the player
+    set by hand. The session runs the command on a copy of itself, from a save, so the answer is the command's own,
+    and the session you pass doesn't change. An empty tuple means the session accepts the command now. It costs a
+    save and a load, so call it for one command, not on every cursor move.
+
+    Args:
+        session (osrlib.crawl.session.GameSession): Any session.
+        command (osrlib.crawl.commands.Command): The command to judge.
+
+    Returns:
+        The rejections, in the order `execute` returns them, or an empty tuple.
+
+    Examples:
+        ```python
+        from osrlib.core.alignment import Alignment
+        from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
+        from osrlib.core.rng import RngStreams
+        from osrlib.core.ruleset import Ruleset
+        from osrlib.core.tactical import Battlefield
+        from osrlib.crawl.adventure import Adventure, TownSpec
+        from osrlib.crawl.commands import (
+            DeclareTacticalRound,
+            EndTacticalTurn,
+            EngageBattle,
+            EnterDungeon,
+            SetBattlefield,
+            SpawnMonsters,
+        )
+        from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+        from osrlib.crawl.party import Party
+        from osrlib.crawl.session import GameSession
+        from osrlib.crawl.tactical import preview_tactical_command
+
+        rules = Ruleset(combat_mode="tactical")
+        stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
+        hero = create_character(
+            name="Hild", class_id="fighter", alignment=Alignment.LAWFUL, ruleset=rules, stream=stream
+        ).character
+        level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0), light="daylight")
+        crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
+        adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
+        session = GameSession.new(Party(members=[hero]), adventure, seed=2, ruleset=rules)
+        session.execute(EnterDungeon(dungeon_id="crypt"))
+        session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=40))
+        hall = Battlefield(width=8, height=1)
+        session.execute(SetBattlefield(battlefield=hall, party_anchor=(0, 0), monster_anchor=(7, 0)))
+        session.execute(EngageBattle())
+
+        # No round is open yet, so there is no turn to end.
+        print([rejection.code for rejection in preview_tactical_command(session, EndTacticalTurn())])
+        # ['tactical.round.not_open']
+        print(preview_tactical_command(session, DeclareTacticalRound()))
+        # ()
+        ```
+    """
+    from osrlib.crawl._tactical_preview import _preview_command
+
+    return _preview_command(session, command)
