@@ -8041,152 +8041,7 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
             checked = len(events)
         if declaration.action not in ("cast", "turn_undead", "use_item", "give_item", "wake"):
             continue
-        # A member an earlier member's *confusion* caught in this step hasn't acted yet, so they save now.
-        events.extend(_late_confusion_saves(session, [member]))
-        # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
-        if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
-            continue
-        if declaration.action == "give_item":
-            _stop_hiding(session, member.id)
-            events.extend(_resolve_hand_over(session, member, declaration))
-            acted.add(member.id)
-            continue
-        if declaration.action == "wake":
-            _stop_hiding(session, member.id)
-            events.extend(_resolve_wake(session, member, declaration))
-            acted.add(member.id)
-            continue
-        if declaration.action == "use_item":
-            if member.inventory.magic_item(declaration.item_id or "") is None:
-                continue  # thrown splash gear resolved in the missile phase
-            held = member.id in session._held_staff_uses
-            if held and _held_staff_works_now(
-                session, member, declaration, member.inventory.magic_item(declaration.item_id)
-            ):
-                # A held staff of a kind that doesn't strike resolves here when its use works (see `_strike_staff`).
-                session._held_staff_uses.discard(member.id)
-            elif _strike_staff(session, member, declaration) is not None:
-                continue  # a staff's charged strike is a blow with a slow weapon (see `_resolve_strike`)
-            _stop_hiding(session, member.id)
-            instance = member.inventory.magic_item(declaration.item_id)
-            category = magic_item_template(instance).category
-            if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
-                # Check the device use again, as a cast is checked below. A refused use never happened,
-                # so it spends no charge, identifies nothing, and breaks no invisibility.
-                recheck = _validate_declaration(session, declaration, member)
-                if recheck:
-                    events.append(
-                        DeclarationFizzledEvent(
-                            code="magic.device.fizzled",
-                            actor_id=member.id,
-                            item_id=declaration.item_id,
-                            reason=recheck[0].code,
-                            **_fizzled_item_names(session, member.id, declaration.item_id),
-                        )
-                    )
-                    acted.add(member.id)
-                    continue
-            used = _resolve_magic_item_use(session, member, declaration, state)
-            events.extend(used)
-            # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
-            events.extend(_split_off_shaken(session))
-            # An attack or a cast ends invisibility, and an item use counts as one when it puts a power of the item to
-            # work (see `_magic_items._use_ends_invisibility`).
-            from osrlib.crawl import _magic_items
-
-            if _magic_items._use_ends_invisibility(magic_item_template(instance), used):
-                events.extend(_break_invisibility(session, member))
-            acted.add(member.id)
-            continue
-        _stop_hiding(session, member.id)  # a turning or a cast comes up here, whatever becomes of it
-        if declaration.action == "turn_undead":
-            # Turning resolves in the magic phase, but a hit can't disrupt it, because it's
-            # a class ability, not a spell (see the adaptations register). It's still checked
-            # again, and a refused turning fizzles before it draws or costs anything.
-            recheck = _validate_declaration(session, declaration, member)
-            if recheck:
-                events.append(
-                    DeclarationFizzledEvent(code="magic.turning.fizzled", actor_id=member.id, reason=recheck[0].code)
-                )
-                events.extend(_release_concentration(session, member.id, state))
-                acted.add(member.id)
-                continue
-            from osrlib.crawl.encounter import _shown_families, _with_turning_groups
-
-            candidates = _turning_candidates(session)
-            families = _shown_families(session)
-            result = turn_undead(
-                member,
-                member.definition,
-                candidates,
-                ledger=session.ledger,
-                clock=session.clock,
-                allocator=session.allocator,
-                registry=session.registry(),
-                stream=session.streams.get(MAGIC_STREAM),
-            )
-            events.extend(_with_turning_groups(session, list(result.events), candidates, families))
-            events.extend(_split_off_shaken(session))
-            events.extend(_break_invisibility(session, member))
-            events.extend(_release_concentration(session, member.id, state))
-            acted.add(member.id)
-            continue
-        if member.id in disrupted:
-            events.extend(_disrupted_cast(member, declaration.spell_id, reversed=declaration.reversed))
-            events.extend(_release_concentration(session, member.id, state))
-            acted.add(member.id)
-            continue
-        # The declaration is judged again, with the checks it passed at the top of the
-        # round, because the phases before this one can change what those checks read
-        # (see the adaptations register). Nothing is spent and nothing is drawn first.
-        recheck = _validate_declaration(session, declaration, member)
-        if recheck:
-            events.extend(
-                _fizzle_cast(
-                    session,
-                    member,
-                    declaration.spell_id,
-                    reversed=declaration.reversed,
-                    reason=recheck[0].code,
-                    state=state,
-                )
-            )
-            acted.add(member.id)
-            continue
-        spell = session.effective_spells.get(declaration.spell_id)
-        targets, distance, _ = _cast_targets(session, declaration, spell, _placement(session))
-        from osrlib.core.spells import CastContext, caster_profile
-
-        profile = caster_profile(member.definition)
-        if profile is None:
-            continue  # declaration validation already rejected the non-caster
-        result = cast_spell(
-            member,
-            spell,
-            declaration.spell_mode,
-            profile=profile,
-            reversed=declaration.reversed,
-            targets=targets,
-            context=CastContext(
-                in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
-            ),
-            ledger=session.ledger,
-            clock=session.clock,
-            allocator=session.allocator,
-            registry=session.registry(),
-            ruleset=session.ruleset,
-            stream=session.streams.get(MAGIC_STREAM),
-            effects_stream=session.streams.get(EFFECTS_STREAM),
-        )
-        events.extend(result.events)
-        # What the session adds to a cast, as on every other path a cast takes. The stationary
-        # *silence* form anchors in battle too: the battle's location is the party's position
-        # (see the adaptations register).
-        events.extend(_spells._cast_outcomes(session, spell, result, targets))
-        # A *cause fear* can frighten one member of a group, and it runs at once.
-        events.extend(_split_off_shaken(session))
-        events.extend(_track_concentration(session, member.id, spell, result, state))
-        acted.add(member.id)
+        events.extend(_member_magic(session, member, declaration, _placement(session), disrupted, acted, state))
     events.extend(_ranks_check(session))
     # Any declaration other than a cast or a hold releases the actor's concentration.
     # That includes a turning, even one that didn't resolve (see the adaptations register).
@@ -8195,6 +8050,169 @@ def _party_magic(session, by_member, pending_casters, disrupted, acted, state, f
             events.extend(_release_concentration(session, member.id, state))
     for group in session.encounter.groups:
         _note_fire(events, group, fire_damaged)
+    return events
+
+
+def _member_magic(session, member, declaration, placement: _Placement, disrupted, acted, state) -> list[Event]:
+    """Resolve one member's magic-phase declaration: a hand-over, a wake, an item use, a turning, or a cast.
+
+    `_party_magic` calls this for each such declaration in the order they were declared, and its docstring gives the
+    rules. `placement` is where the members stand as the declaration comes up, which a cast's targets and the
+    distance its range is checked against are measured in (see `_cast_targets`). A member who is caught by an
+    earlier *confusion* saves first, and a member who can't act, acts by the behaviour table, or is afraid does
+    nothing. A disrupted caster is one in `disrupted`. Each member who acts joins `acted`, and `state` is the
+    battle's state, for concentration.
+
+    Returns:
+        The declaration's events.
+    """
+    events: list[Event] = []
+    # A member an earlier member's *confusion* caught in this step hasn't acted yet, so they save now.
+    events.extend(_late_confusion_saves(session, [member]))
+    # A member frightened earlier in the round flees instead (see `_afraid_rejection`).
+    if incapacitated(member) or _by_table(session, member) or _party_members._afraid(member):
+        return events
+    if declaration.action == "give_item":
+        _stop_hiding(session, member.id)
+        events.extend(_resolve_hand_over(session, member, declaration))
+        acted.add(member.id)
+        return events
+    if declaration.action == "wake":
+        _stop_hiding(session, member.id)
+        events.extend(_resolve_wake(session, member, declaration))
+        acted.add(member.id)
+        return events
+    if declaration.action == "use_item":
+        if member.inventory.magic_item(declaration.item_id or "") is None:
+            return events  # thrown splash gear resolved in the missile phase
+        held = member.id in session._held_staff_uses
+        if held and _held_staff_works_now(
+            session, member, declaration, member.inventory.magic_item(declaration.item_id)
+        ):
+            # A held staff of a kind that doesn't strike resolves here when its use works (see `_strike_staff`).
+            session._held_staff_uses.discard(member.id)
+        elif _strike_staff(session, member, declaration) is not None:
+            return events  # a staff's charged strike is a blow with a slow weapon (see `_resolve_strike`)
+        _stop_hiding(session, member.id)
+        instance = member.inventory.magic_item(declaration.item_id)
+        category = magic_item_template(instance).category
+        if category in (MagicItemCategory.ROD, MagicItemCategory.STAFF, MagicItemCategory.WAND):
+            # Check the device use again, as a cast is checked below. A refused use never happened,
+            # so it spends no charge, identifies nothing, and breaks no invisibility.
+            recheck = _validate_declaration(session, declaration, member)
+            if recheck:
+                events.append(
+                    DeclarationFizzledEvent(
+                        code="magic.device.fizzled",
+                        actor_id=member.id,
+                        item_id=declaration.item_id,
+                        reason=recheck[0].code,
+                        **_fizzled_item_names(session, member.id, declaration.item_id),
+                    )
+                )
+                acted.add(member.id)
+                return events
+        used = _resolve_magic_item_use(session, member, declaration, state)
+        events.extend(used)
+        # A wand of fear or a scroll of *cause fear* can frighten some of a group, and they run at once.
+        events.extend(_split_off_shaken(session))
+        # An attack or a cast ends invisibility, and an item use counts as one when it puts a power of the item to
+        # work (see `_magic_items._use_ends_invisibility`).
+        from osrlib.crawl import _magic_items
+
+        if _magic_items._use_ends_invisibility(magic_item_template(instance), used):
+            events.extend(_break_invisibility(session, member))
+        acted.add(member.id)
+        return events
+    _stop_hiding(session, member.id)  # a turning or a cast comes up here, whatever becomes of it
+    if declaration.action == "turn_undead":
+        # Turning resolves in the magic phase, but a hit can't disrupt it, because it's
+        # a class ability, not a spell (see the adaptations register). It's still checked
+        # again, and a refused turning fizzles before it draws or costs anything.
+        recheck = _validate_declaration(session, declaration, member)
+        if recheck:
+            events.append(
+                DeclarationFizzledEvent(code="magic.turning.fizzled", actor_id=member.id, reason=recheck[0].code)
+            )
+            events.extend(_release_concentration(session, member.id, state))
+            acted.add(member.id)
+            return events
+        from osrlib.crawl.encounter import _shown_families, _with_turning_groups
+
+        candidates = _turning_candidates(session)
+        families = _shown_families(session)
+        result = turn_undead(
+            member,
+            member.definition,
+            candidates,
+            ledger=session.ledger,
+            clock=session.clock,
+            allocator=session.allocator,
+            registry=session.registry(),
+            stream=session.streams.get(MAGIC_STREAM),
+        )
+        events.extend(_with_turning_groups(session, list(result.events), candidates, families))
+        events.extend(_split_off_shaken(session))
+        events.extend(_break_invisibility(session, member))
+        events.extend(_release_concentration(session, member.id, state))
+        acted.add(member.id)
+        return events
+    if member.id in disrupted:
+        events.extend(_disrupted_cast(member, declaration.spell_id, reversed=declaration.reversed))
+        events.extend(_release_concentration(session, member.id, state))
+        acted.add(member.id)
+        return events
+    # The declaration is judged again, with the checks it passed at the top of the
+    # round, because the phases before this one can change what those checks read
+    # (see the adaptations register). Nothing is spent and nothing is drawn first.
+    recheck = _validate_declaration(session, declaration, member)
+    if recheck:
+        events.extend(
+            _fizzle_cast(
+                session,
+                member,
+                declaration.spell_id,
+                reversed=declaration.reversed,
+                reason=recheck[0].code,
+                state=state,
+            )
+        )
+        acted.add(member.id)
+        return events
+    spell = session.effective_spells.get(declaration.spell_id)
+    targets, distance, _ = _cast_targets(session, declaration, spell, placement)
+    from osrlib.core.spells import CastContext, caster_profile
+
+    profile = caster_profile(member.definition)
+    if profile is None:
+        return events  # declaration validation already rejected the non-caster
+    result = cast_spell(
+        member,
+        spell,
+        declaration.spell_mode,
+        profile=profile,
+        reversed=declaration.reversed,
+        targets=targets,
+        context=CastContext(
+            in_combat=True, distance_feet=distance, target_retreating=_cast_target_runs(session, targets)
+        ),
+        ledger=session.ledger,
+        clock=session.clock,
+        allocator=session.allocator,
+        registry=session.registry(),
+        ruleset=session.ruleset,
+        stream=session.streams.get(MAGIC_STREAM),
+        effects_stream=session.streams.get(EFFECTS_STREAM),
+    )
+    events.extend(result.events)
+    # What the session adds to a cast, as on every other path a cast takes. The stationary
+    # *silence* form anchors in battle too: the battle's location is the party's position
+    # (see the adaptations register).
+    events.extend(_spells._cast_outcomes(session, spell, result, targets))
+    # A *cause fear* can frighten one member of a group, and it runs at once.
+    events.extend(_split_off_shaken(session))
+    events.extend(_track_concentration(session, member.id, spell, result, state))
+    acted.add(member.id)
     return events
 
 
