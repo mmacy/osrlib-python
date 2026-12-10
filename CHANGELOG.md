@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [`SCHEMA_VERSION`][osrlib.versioning.SCHEMA_VERSION] is 5, and [`load_game`][osrlib.persistence.load_game] upgrades a schema 4 save through the new [`migrate_4_to_5`][osrlib.persistence.migrate_4_to_5], which rewrites the ruleset's `"range_track"` to `"abstract"` ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
 - The rejection code `tactical.field.range_track`, which refuses a `SetBattlefield` during an encounter when `combat_mode` is `"abstract"`, is now `tactical.field.abstract` ([#757](https://github.com/mmacy/osrlib-python/pull/757)).
 
+### Fixed
+
+- [`load_game`][osrlib.persistence.load_game] refused a save taken in the middle of a tactical round with `tactical.declaration.not_a_scroll` when a member who declared a scroll read had lost the scroll before their turn, to a death that destroys equipment or to a referee's `RemoveItem`. Such a save now loads and plays the rest of the round as the unsaved game does ([#758](https://github.com/mmacy/osrlib-python/pull/758)).
+
 ## [2.23.0] - 2026-12-10
 
 ### Added
