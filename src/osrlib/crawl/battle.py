@@ -1576,8 +1576,11 @@ def _monster_shot(session, monster, group, first_row: list, stream) -> MonsterAc
     ]
     if not routines:
         return None
+    placement = _placement(session)
     reaching = {
-        member.id: [index for index in routines if not _shot_rejected(session, monster, member, group, index)]
+        member.id: [
+            index for index in routines if not _shot_rejected(session, monster, member, group, placement, index)
+        ]
         for member in first_row
     }
     targets = [member for member in first_row if reaching[member.id]]
@@ -2349,6 +2352,27 @@ def _group_close_rate(session, group, mover) -> int:
 # ---------------------------------------------------------------------- positions on the range track
 
 
+class _Geometry(Protocol):
+    """Where the combatants stand, as the rules of reach, touch, sight, and light measure it.
+
+    The helpers that measure a distance between a member and a group, or between two members, and are otherwise free
+    of the range track take one of these. `_Placement` is the range track's: it measures along the track, and its
+    front rank is the party's first row toward the group.
+    """
+
+    def distance(self, member_id: str, group) -> int:
+        """How far apart the member and the group stand, in feet."""
+        ...
+
+    def between(self, member_id: str, other_id: str) -> int:
+        """How far apart two members stand, in feet."""
+        ...
+
+    def in_front_rank(self, member_id: str, group) -> bool:
+        """Whether the member stands where they can fight the group hand to hand, once within 5' of it."""
+        ...
+
+
 class _Placement(NamedTuple):
     """Where each party member stands on the range track, for the rules that measure distance, rank, and reach.
 
@@ -2387,9 +2411,16 @@ class _Placement(NamedTuple):
         """
         return abs(self.advance_feet.get(member_id, 0) - self.advance_feet.get(other_id, 0))
 
+    def in_front_rank(self, member_id: str, group) -> bool:
+        """Whether the member is in the party's first row toward the group while that row is within 5' of it.
 
-def _reach_rejection(placement: _Placement, member_id: str, other_id: str) -> Rejection | None:
-    """Return why one member can't reach another where `placement` puts them, or None when they can.
+        That's the row `_reachable_front_rank` gives, the only members who fight the group hand to hand.
+        """
+        return member_id in _reachable_front_rank(group, self)
+
+
+def _reach_rejection(geometry: _Geometry, member_id: str, other_id: str) -> Rejection | None:
+    """Return why one member can't reach another where `geometry` puts them, or None when they can.
 
     Two members reach each other when they stand within 5' of each other on the range track, the distance at which
     a member and a group can fight in melee. A member always reaches themselves. Outside a battle every member
@@ -2398,7 +2429,7 @@ def _reach_rejection(placement: _Placement, member_id: str, other_id: str) -> Re
     `battle.declaration.member_out_of_reach`, with the acting member's id as `character` and the other member's id
     as `target`. The call reads state and takes no draw.
     """
-    if placement.between(member_id, other_id) <= MELEE_RANGE_FEET:
+    if geometry.between(member_id, other_id) <= MELEE_RANGE_FEET:
         return None
     return Rejection(code="battle.declaration.member_out_of_reach", params={"character": member_id, "target": other_id})
 
@@ -2644,8 +2675,8 @@ def _reachable_front_rank(group, placement: _Placement) -> list[str]:
     return rows[0]
 
 
-def _melee_rejection(member_id: str, group, placement: _Placement, *, front_rank: bool = True) -> Rejection | None:
-    """Return why a member can't fight a group hand to hand where `placement` puts them, or None when they can.
+def _melee_rejection(member_id: str, group, geometry: _Geometry, *, front_rank: bool = True) -> Rejection | None:
+    """Return why a member can't fight a group hand to hand where `geometry` puts them, or None when they can.
 
     A member farther than 5' from the group gets `combat.attack.out_of_reach`, with that distance as
     `distance_feet`. A member within 5' who isn't in the group's front rank gets
@@ -2654,10 +2685,10 @@ def _melee_rejection(member_id: str, group, placement: _Placement, *, front_rank
     comes up. A back-stab from hiding passes `front_rank=False`, which skips the second check, because a hiding
     thief strikes from where they stand. The call reads state and takes no draw.
     """
-    distance = placement.distance(member_id, group)
+    distance = geometry.distance(member_id, group)
     if distance > MELEE_RANGE_FEET:
         return Rejection(code="combat.attack.out_of_reach", params={"distance_feet": distance})
-    if front_rank and member_id not in _reachable_front_rank(group, placement):
+    if front_rank and not geometry.in_front_rank(member_id, group):
         return Rejection(code="battle.declaration.not_in_front_rank", params={"character": member_id})
     return None
 
@@ -2850,8 +2881,8 @@ def _infravision_feet(session, member) -> int:
     return max(ranges, default=0)
 
 
-def _group_lit(session, group, placement: _Placement) -> bool:
-    """Whether a light the party carries reaches the group, where `placement` puts the members.
+def _group_lit(session, group, geometry: _Geometry) -> bool:
+    """Whether a light the party carries reaches the group, where `geometry` puts the members.
 
     The group is lit when a living member with a light effect on them, like a burning torch, stands within that
     light's radius of the group, measured along the range track. A darkness effect that puts out the party's light,
@@ -2869,13 +2900,13 @@ def _group_lit(session, group, placement: _Placement) -> bool:
         for effect in session.ledger.active_on(member.id):
             if effect.definition.kind not in LIGHT_EFFECT_KINDS:
                 continue
-            if placement.distance(member.id, group) <= _light_radius_feet(effect.definition.params):
+            if geometry.distance(member.id, group) <= _light_radius_feet(effect.definition.params):
                 return True
     return False
 
 
-def _members_seeing(session, group, placement: _Placement, *, lit: bool) -> list[str]:
-    """The living members who can see the group, in marching order, where `placement` puts them.
+def _members_seeing(session, group, geometry: _Geometry, *, lit: bool) -> list[str]:
+    """The living members who can see the group, in marching order, where `geometry` puts them.
 
     A member sees a lit group. A member also sees a group within their infravision's range (see
     `_infravision_feet`) when no darkness effect stops infravision, as `GameSession.party_light` reports it. A blind
@@ -2890,35 +2921,34 @@ def _members_seeing(session, group, placement: _Placement, *, lit: bool) -> list
             seeing.append(member.id)
             continue
         reach = _infravision_feet(session, member) if infravision_works else 0
-        if reach > 0 and placement.distance(member.id, group) <= reach:
+        if reach > 0 and geometry.distance(member.id, group) <= reach:
             seeing.append(member.id)
     return seeing
 
 
-def _group_sight(session, group, placement: _Placement) -> tuple[bool, tuple[str, ...]]:
+def _group_sight(session, group, geometry: _Geometry) -> tuple[bool, tuple[str, ...]]:
     """Whether the party's light reaches the group, and the living members who can see it, in marching order.
 
     This is the sight test of a battle: the player view's `lit` and `seen_by` come from it, and so does the visibility
     of the events about a group that the party can't see (see `_withhold_unseen`). The call reads state and takes no
     draw.
     """
-    lit = _group_lit(session, group, placement)
-    return lit, tuple(_members_seeing(session, group, placement, lit=lit))
+    lit = _group_lit(session, group, geometry)
+    return lit, tuple(_members_seeing(session, group, geometry, lit=lit))
 
 
-def _unseen_creatures(session) -> frozenset[str]:
+def _unseen_creatures(session, geometry: _Geometry) -> frozenset[str]:
     """The ids of the creatures in every group of the open battle that the party can't see (see `_group_sight`).
 
-    It's empty when no battle is open, because outside a battle the player view shows every group's conditions. The
-    call reads state and takes no draw.
+    The sight is measured where `geometry` puts the members. It's empty when no battle is open, because outside a
+    battle the player view shows every group's conditions. The call reads state and takes no draw.
     """
     if session.battle is None or session.encounter is None:
         return frozenset()
-    placement = _placement(session)
     return frozenset(
         monster_id
         for group in session.encounter.groups
-        if not _group_sight(session, group, placement)[1]
+        if not _group_sight(session, group, geometry)[1]
         for monster_id in group.monster_ids
     )
 
@@ -2941,7 +2971,7 @@ def _withhold_unseen(session, events: list[Event], unseen_before: frozenset[str]
     """
     if not unseen_before and session.battle is None:
         return events
-    unseen_now = _unseen_creatures(session)
+    unseen_now = _unseen_creatures(session, _placement(session))
     present = (
         {monster_id for group in session.encounter.groups for monster_id in group.monster_ids}
         if session.encounter is not None
@@ -4948,6 +4978,20 @@ def _cast_targets(
         return candidates, placement.distance(declaration.character_id, group), []
     touch = spell.range_spec_for(reversed=declaration.reversed).kind == "touch"
     damaging = mode.effect is not None and mode.effect.kind == "damage"
+    return _named_cast_targets(session, declaration, placement, touch=touch, damaging=damaging)
+
+
+def _named_cast_targets(
+    session, declaration: BattleDeclaration, geometry: _Geometry, *, touch: bool, damaging: bool
+) -> tuple[list, int | None, list[Rejection]]:
+    """Resolve the targets a cast names in `targets`, as `_cast_targets` returns them, and the distance to the farthest.
+
+    `touch` says the spell's range is touch, and `damaging` that its usage deals damage, so it can name a fallen
+    creature. The distance is measured in `geometry`: to the group a targeted monster or NPC adventurer belongs to, or
+    to a targeted member. A touch on a monster within 5' takes the checks of `_touch_rejection`, and a touch on a
+    body takes only the caster's checks of `_melee_rejection`. `_cast_targets` gives the rest of the rules. The call
+    reads state and takes no draw.
+    """
     targets: list = []
     distance: int | None = None
     for target_ref in declaration.targets:
@@ -4965,17 +5009,17 @@ def _cast_targets(
         if isinstance(entity, str):
             continue
         if group is None:
-            distance = max(distance or 0, placement.between(declaration.character_id, target_ref))
+            distance = max(distance or 0, geometry.between(declaration.character_id, target_ref))
             continue
-        reach = placement.distance(declaration.character_id, group)
+        reach = geometry.distance(declaration.character_id, group)
         distance = max(distance or 0, reach)
         # A touch beyond 5' fails the spell's range check in `validate_cast`, with `magic.cast.out_of_range`.
         if touch and reach <= MELEE_RANGE_FEET:
             if has_condition(cast(Creature, entity), Condition.DEAD):
                 # A body lies where it fell, so only the caster's own place counts, as for a blow at it.
-                refused = _melee_rejection(declaration.character_id, group, placement)
+                refused = _melee_rejection(declaration.character_id, group, geometry)
             else:
-                refused = _touch_rejection(session, declaration.character_id, entity, group, placement)
+                refused = _touch_rejection(session, declaration.character_id, entity, group, geometry)
             if refused is not None:
                 return [], None, [refused]
     return targets, distance, []
@@ -5522,8 +5566,8 @@ def _healing_touch(session, declaration: BattleDeclaration, member, instance, pl
     return (None, [refused]) if refused is not None else (target, [])
 
 
-def _touch_rejection(session, member_id: str, monster, group, placement: _Placement) -> Rejection | None:
-    """Return why a member can't touch one of a group's monsters where `placement` puts them, or None when they can.
+def _touch_rejection(session, member_id: str, monster, group, geometry: _Geometry) -> Rejection | None:
+    """Return why a member can't touch one of a group's monsters where `geometry` puts them, or None when they can.
 
     A touch on a monster follows the rule for melee, because the OSE SRD's touch spells say "In combat, a melee
     attack roll is required". A touch spell and a staff of healing on a monster take this check. The member takes
@@ -5533,11 +5577,11 @@ def _touch_rejection(session, member_id: str, monster, group, placement: _Placem
     with the member's distance to the group as `distance_feet` and the monster's id as `target`. The monster can be
     an NPC adventurer. The call reads state and takes no draw.
     """
-    refused = _melee_rejection(member_id, group, placement)
+    refused = _melee_rejection(member_id, group, geometry)
     if refused is not None:
         return refused
     if not _in_front_rank(session, monster, group):
-        distance = placement.distance(member_id, group)
+        distance = geometry.distance(member_id, group)
         return Rejection(code="combat.attack.out_of_reach", params={"distance_feet": distance, "target": monster.id})
     return None
 
@@ -8367,7 +8411,11 @@ def _ready(
         return _Ready(actor, target)
     if action.kind == "shoot":
         target = _visible_member(session, action.target_id)
-        if not monster or target is None or _shot_rejected(session, actor, target, group, action.routine):
+        if (
+            not monster
+            or target is None
+            or _shot_rejected(session, actor, target, group, _placement(session), action.routine)
+        ):
             return None
         return _Ready(actor, target)
     if action.kind == "curse":
@@ -8746,7 +8794,13 @@ def _monster_block(
                     elif action.kind == "shoot":
                         events.extend(
                             _resolve_monster_shot(
-                                session, actor, ready.target, group, retreating=exposed, routine=action.routine
+                                session,
+                                actor,
+                                ready.target,
+                                group,
+                                _placement(session),
+                                retreating=exposed,
+                                routine=action.routine,
                             )
                         )
                     else:
@@ -9806,15 +9860,18 @@ def _resolve_monster_melee(
     )
 
 
-def _resolve_monster_shot(session, monster, target, group, *, retreating: bool, routine: int | None) -> list[Event]:
+def _resolve_monster_shot(
+    session, monster, target, group, geometry: _Geometry, *, retreating: bool, routine: int | None
+) -> list[Event]:
     """Resolve a monster's ranged attack routine against one target, at the target's own distance to the group.
 
-    `_ready` has checked the routine and the target (see `_shot_rejected`). See `_resolve_routine` for the rest.
+    The distance is measured in `geometry`. `_ready` has checked the routine and the target (see `_shot_rejected`).
+    See `_resolve_routine` for the rest.
     """
     chosen = _routine(monster, routine)
     if chosen is None:
         return []
-    distance = _member_distance(session, target.id, group)
+    distance = geometry.distance(target.id, group)
     return _resolve_routine(session, monster, target, group, chosen, distance_feet=distance, retreating=retreating)
 
 
@@ -9872,7 +9929,9 @@ def _resolve_routine(
             context = AttackContext(
                 distance_feet=distance_feet,
                 situational_modifier=(
-                    _gazer_bonus(monster, target) + _sun_penalty(session, monster, group) + _attack_penalty(monster)
+                    _gazer_bonus(monster, target)
+                    + _sun_penalty(session, monster, group, _placement(session))
+                    + _attack_penalty(monster)
                 ),
                 defender_retreating=retreating,
                 defender_ally_ac_bonus=_ally_protection_bonus(session, target, group),
@@ -9936,20 +9995,20 @@ def _ranged_routine(chosen: AttackRoutine | None) -> bool:
     return chosen is not None and all(attack.range_feet is not None for attack in chosen.attacks)
 
 
-def _shot_rejected(session, monster, target, group, routine: int | None) -> bool:
+def _shot_rejected(session, monster, target, group, geometry: _Geometry, routine: int | None) -> bool:
     """Whether the session refuses a monster's `shoot` with this routine at this target, as the action comes up.
 
     The routine is one `_routine` resolves and `_ranged_routine` accepts, the target stands farther than 5' from the
-    group, and each attack in it passes `validate_attack` at that distance: the monster isn't weakened or blind, and
-    the target stands within the attack's `range_feet`. An attack with a `supply` needs a missile left today. A shot
-    can come up within 5' when another monster's close moved the group first, and the session skips it then, because
-    an attack within 5' is a blow in melee. The call reads state and takes no draw.
+    group in `geometry`, and each attack in it passes `validate_attack` at that distance: the monster isn't weakened
+    or blind, and the target stands within the attack's `range_feet`. An attack with a `supply` needs a missile left
+    today. A shot can come up within 5' when another monster's close moved the group first, and the session skips it
+    then, because an attack within 5' is a blow in melee. The call reads state and takes no draw.
     """
     chosen = _routine(monster, routine)
     if not _ranged_routine(chosen):
         return True
     assert chosen is not None
-    distance = _member_distance(session, target.id, group)
+    distance = geometry.distance(target.id, group)
     if distance <= MELEE_RANGE_FEET:
         return True
     context = AttackContext(distance_feet=distance)
@@ -10253,7 +10312,7 @@ def _attack_penalty(monster) -> int:
     return _attack_penalty_bonus(ability.params)
 
 
-def _sun_penalty(session, monster, group) -> int:
+def _sun_penalty(session, monster, group, geometry: _Geometry) -> int:
     """The attack roll penalty for a monster that hates the sun, from its `hate_the_sun` ability, in daylight.
 
     Only a monster whose `hate_the_sun` ability isn't manual takes it. It stands in daylight, the SRD's "full
@@ -10262,8 +10321,8 @@ def _sun_penalty(session, monster, group) -> int:
     - The level's `light` is `"daylight"`.
     - A light as bright as daylight reaches it, such as the cleric's *continual light*, whose page says
       "creatures that suffer attack penalties in daylight are affected". That's such a light on the monster itself,
-      or on a living member who stands within the light's radius of the monster's `group`, measured along the range
-      track as `_group_lit` measures it. A darkness effect that puts out the party's light, as
+      or on a living member who stands within the light's radius of the monster's `group`, measured in `geometry`
+      as `_group_lit` measures it. A darkness effect that puts out the party's light, as
       `GameSession.party_light` reports it, puts out the members' lights here too.
 
     The call reads state and takes no draw.
@@ -10272,13 +10331,16 @@ def _sun_penalty(session, monster, group) -> int:
     ability = template.ability("hate_the_sun") if template is not None else None
     if ability is None or ability.manual:
         return 0
-    if _party_location._daylight(session) or _in_bright_light(session, monster, group):
+    if _party_location._daylight(session) or _in_bright_light(session, monster, group, geometry):
         return _HATE_THE_SUN_PENALTY
     return 0
 
 
-def _in_bright_light(session, monster, group) -> bool:
-    """Whether a light as bright as daylight is on the monster, or on a living member within its radius of `group`."""
+def _in_bright_light(session, monster, group, geometry: _Geometry) -> bool:
+    """Whether a light as bright as daylight is on the monster, or on a living member within its radius of `group`.
+
+    The member's distance to the group is measured in `geometry`.
+    """
     from osrlib.crawl.session import LIGHT_EFFECT_KINDS
 
     def bright(effect) -> bool:
@@ -10288,9 +10350,8 @@ def _in_bright_light(session, monster, group) -> bool:
         return True
     if not session.party_light()[0]:
         return False
-    placement = _placement(session)
     return any(
-        bright(effect) and placement.distance(member.id, group) <= _light_radius_feet(effect.definition.params)
+        bright(effect) and geometry.distance(member.id, group) <= _light_radius_feet(effect.definition.params)
         for member in session.party.living_members()
         for effect in session.ledger.active_on(member.id)
     )

@@ -1516,7 +1516,7 @@ class GameSession:
 
         # Who the players can't see before the command decides the visibility of the events about a creature that
         # the command takes out of the encounter.
-        unseen_before = battle_module._unseen_creatures(self)
+        unseen_before = battle_module._unseen_creatures(self, battle_module._placement(self))
         self._rolled_traps = set()
         rejections, events = handler(self, command)
         if rejections:
