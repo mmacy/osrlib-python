@@ -4891,6 +4891,19 @@ class MoveCombatant(Command):
       its square, the member stops on the last square before it where nobody stands, spends the movement up to
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
       so. No rejection names a creature the party can't see.
+    - On a battlefield derived from the dungeon map, the session checks the terrain of a path only up to its first
+      step into ground the party hasn't seen: a square the party hasn't seen, or, for a diagonal step, an unseen
+      square the step passes between. From that step on, the check reads no terrain, shown or not, so a refusal
+      never reveals ground the player view doesn't show. The session still refuses a step that isn't to a
+      neighbouring square, a step onto the square of an enemy the party sees, a path that goes on past a square
+      next to such an enemy, and a path that ends on an ally's square. A square there counts as next to an enemy
+      whatever walls stand between them. The member walks until the terrain refuses a step: the field ends, the
+      square is solid, a wall stands in the way, or the step would cut a corner. The member then stops on the
+      square before it, spends the movement up to there and the cost of the refused step, and crosses no exit, and
+      a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] gives the square, the problem, and
+      the cost of the refused step. The path's cost was checked against the member's budget, so the member can
+      always pay for the refused step. On a
+      battlefield the referee supplied, the party sees every square, so the session checks the whole path.
     - The member ends the move facing the way of their last step.
     - On a battlefield derived from the dungeon map, each square lies in one of the map's 10-foot cells, and a
       member who steps into a cell meets what lies on it, as when the party walks into it: a burning-oil pool deals
@@ -4901,7 +4914,7 @@ class MoveCombatant(Command):
       straight step. When every party member who can still move has left, the party flees the battle, and a pursuit
       can follow, as when an abstract battle ends in a retreat.
 
-    The session checks the whole path before it moves anyone. A refused move costs nothing, and its rejection says
+    The session checks the path before it moves anyone. A refused move costs nothing, and its rejection states
     which step failed and why. Whose turn it is decides who may move:
 
     - Under side initiative and the ruleset's `tactical_side_turns` of `"phases"`, any member of the party's run in
@@ -4944,14 +4957,16 @@ class MoveCombatant(Command):
           square the step enters, and `enemy` the enemy's id.
         - `tactical.move.no_clear_path` - a fighting withdrawal or retreat ends next to an enemy the member stood
           next to at their first move of the round. The `enemy` param is the enemy's id.
-        - `tactical.move.no_exit` - `exit` isn't an exit beside the path's last square.
+        - `tactical.move.no_exit` - `exit` isn't an exit beside the path's last square, or the party hasn't seen
+          that square. A member who walks onto the square sees it, and can leave by its exit with their next move.
 
     Events:
         A [`TacticalTurnEvent`][osrlib.crawl.events.TacticalTurnEvent] when the move starts the member's turn, then
-        a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] unless an unseen creature stood on the
-        first step, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] when one stopped the
-        move. Then the damage of a burning-oil pool and the entanglement of a *web* the member stepped into, and the
-        end of any spell the member concentrated on. With `exit`, a
+        a [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] unless the member stopped before their
+        first step, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] when an unseen
+        creature or the terrain of unseen ground stopped the move. Then the damage of a burning-oil pool and the
+        entanglement of a *web* the member stepped into, and the end of any spell the member concentrated on. With
+        `exit`, a
         [`CombatantLeftEvent`][osrlib.crawl.events.CombatantLeftEvent] and the `TacticalTurnEvent` that ends the
         member's turn, then the turns that follow. When the last member who can move has left, the flight's events:
         a [`BattleEndedEvent`][osrlib.crawl.events.BattleEndedEvent], then an

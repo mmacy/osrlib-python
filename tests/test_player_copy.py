@@ -832,6 +832,7 @@ _allow(
     "CombatantMovedEvent.facing",
     "CombatantPlacedEvent.facing",
     "CombatantFacedEvent.facing",
+    "CombatantBlockedEvent.problem",
     "MonsterDefeatedEvent.outcome",
     "HealingPurchasedEvent.service",
     "GameOverEvent.reason",

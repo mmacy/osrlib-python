@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The monsters' turns in a tactical battle took time in proportion to the battlefield's area, so one `EndTacticalTurn` on a 128 by 128 field could take seconds. A monster's move and [`shortest_path`][osrlib.core.tactical.shortest_path] now search only as far as the target, and every monster walks the same path as before ([#766](https://github.com/mmacy/osrlib-python/pull/766)).
 - [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] kept the distance the encounter opened at for the whole of a tactical battle. While [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] is set, it is the distance on the grid from the nearest member to the nearest monster of the group that a member sees, or `None` when no member sees one, so its type is `int | None` ([#763](https://github.com/mmacy/osrlib-python/pull/763)).
+- On a battlefield built from the dungeon map, a refused [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant] no longer reveals unseen terrain: a path across unseen ground is accepted, the member stops on the square before the first step the terrain refuses and spends that step's movement, and [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] has new `problem` and `cost` fields that identify the reason and the movement spent on the refused step ([#767](https://github.com/mmacy/osrlib-python/pull/767)).
 
 ## [2.24.0] - 2026-12-10
 
