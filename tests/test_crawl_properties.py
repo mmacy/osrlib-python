@@ -1294,7 +1294,9 @@ def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, rules
     The fuzz above rarely opens a tactical battle, because a battle needs a dungeon, monsters, and an engagement in
     that order, so this starts one from a fixture and fuzzes the battle itself.
     """
+    from osrlib.crawl._tactical_battle import _present
     from osrlib.crawl._tactical_doors import _field_problems
+    from osrlib.persistence import load_game, save_game, session_state
 
     session = tactical_battle_session(seed, ruleset, supplied, invisible, doors)
     assert session.mode is SessionMode.TACTICAL
@@ -1302,9 +1304,15 @@ def test_fuzzed_tactical_battles_show_the_players_only_what_they_see(seed, rules
         if session.mode is not SessionMode.TACTICAL:
             break
         check_tactical_view(session)
-        session.execute(data.draw(tactical_command(session)))  # must never raise
+        result = session.execute(data.draw(tactical_command(session)))  # must never raise
         if session.mode is SessionMode.TACTICAL:
             # The field follows the dungeon's door states after every command.
             assert _field_problems(session, session.battle.grid) == []
+            # No two combatants share a square (#735).
+            squares = list(_present(session, session.battle.grid).values())
+            assert len(squares) == len(set(squares)), _present(session, session.battle.grid)
+        if result.accepted:
+            # The session's own save loads back to the same state.
+            assert session_state(load_game(json.loads(json.dumps(save_game(session))))) == session_state(session)
     if session.mode is SessionMode.TACTICAL:
         check_tactical_view(session)

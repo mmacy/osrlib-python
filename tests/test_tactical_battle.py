@@ -1514,3 +1514,31 @@ class TestLoadingARound:
         edit(document["payload"]["battle"]["grid"]["round"])
         with pytest.raises(ContentValidationError, match=message):
             load_game(document)
+
+
+# ---------------------------------------------------------------------- two fleeing monsters (#735)
+
+NARROW = Battlefield(width=14, height=5, blocked=((4, 1), (4, 2)), walls=("8,3:west", "8,4:west"), exits=("0,1:west",))
+"""A field whose only way out is in the west, along a corridor of squares two fleeing monsters both run down."""
+
+
+class TestTwoFleeingMonsters:
+    @pytest.mark.parametrize("ruleset", ALL_RULESETS, ids=RULESET_IDS)
+    def test_fleeing_monsters_never_share_a_square_and_every_save_loads_735(self, ruleset):
+        from osrlib.crawl._tactical_battle import _present
+
+        session = tactical_session(ruleset, template="hobgoblin", count=2, field=NARROW, seed=1)
+        assert session.execute(DamageMember(character_id=FIGHTER, amount=99)).accepted
+        put(session, thief=(3, 2), cleric=(2, 2), magic_user=(3, 3))
+        for index, monster_id in enumerate(monster_ids(session)):
+            put(session, **{monster_id.replace("-", "_"): (6 + index, 0)})
+        session.encounter.groups[0].fleeing = True
+        for _ in range(12):
+            if session.battle is None or session.battle.grid is None:
+                break
+            command = DeclareTacticalRound() if session.battle.grid.round is None else EndTacticalTurn()
+            assert session.execute(command).accepted
+            if session.battle is not None and session.battle.grid is not None:
+                squares = list(_present(session, session.battle.grid).values())
+                assert len(squares) == len(set(squares)), _present(session, session.battle.grid)
+            assert session_state(load_game(saved(session))) == session_state(session)
