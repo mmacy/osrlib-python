@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- [`EncounterGroupView.distance_feet`][osrlib.crawl.views.EncounterGroupView.distance_feet] kept the distance the encounter opened at for the whole of a tactical battle. While [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] is set, it is the distance on the grid from the nearest member to the nearest monster of the group that a member sees, or `None` when no member sees one, so its type is `int | None` ([#763](https://github.com/mmacy/osrlib-python/pull/763)).
+
 ## [2.24.0] - 2026-12-10
 
 ### Added
