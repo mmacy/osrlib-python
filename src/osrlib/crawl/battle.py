@@ -7278,15 +7278,15 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
     if not declaration.targets and not _monster_pool(session, group):
         return []
     body = named if named is not None and member.id not in session._struck_alive else None
-    events: list[Event] = []
-    blows: list[list[Event]] = []
-    shots: list[list[Event]] = []
-    swings = _haste_multiplier(session, member.id, "attacks_multiplier")
-    named_stack = _named_ammunition(declaration, member)
-    # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
-    stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
-    needs = missile and _needs_ammunition(session, weapon)
     if body is not None:
+        events: list[Event] = []
+        blows: list[list[Event]] = []
+        shots: list[list[Event]] = []
+        swings = _haste_multiplier(session, member.id, "attacks_multiplier")
+        named_stack = _named_ammunition(declaration, member)
+        # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
+        stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
+        needs = missile and _needs_ammunition(session, weapon)
         context = AttackContext(distance_feet=distance if missile else MELEE_RANGE_FEET)
         for _ in range(swings):
             unit = _shot_unit(session, member, declaration, weapon, context)
@@ -7308,20 +7308,80 @@ def _resolve_party_attack(session, member, declaration, fired, fire_damaged) -> 
             )
         )
         return events
-    for _ in range(swings):
+
+    def next_target() -> tuple[Any, bool] | None:
         # The named creature while it can take the blow, as a second swing under *haste* finds it, and otherwise the
         # first living, visible monster in the reachable rank.
         target = _named_or_default(session, member.id, named, group, missile=missile)
-        if target is None:
+        return None if target is None else (target, _group_runs(session, group))
+
+    return _party_attack(
+        session,
+        member,
+        declaration,
+        weapon,
+        group,
+        next_target,
+        distance_feet=distance if missile else MELEE_RANGE_FEET,
+        missile=missile,
+        situational_modifier=_gaze_stance_modifier(member, declaration),
+        fired_last_round=member.id in state.fired_last_round,
+        # An accepted back-stab stays one for every swing of the round, after the held turn too.
+        behind_target=declaration.back_stab,
+        target_unaware=declaration.back_stab,
+        fired=fired,
+        fire_damaged=fire_damaged,
+    )
+
+
+def _party_attack(
+    session,
+    member,
+    declaration: BattleDeclaration,
+    weapon,
+    group,
+    next_target: Callable[[], tuple[Any, bool] | None],
+    *,
+    distance_feet: int,
+    missile: bool,
+    situational_modifier: int,
+    fired_last_round: bool,
+    behind_target: bool,
+    target_unaware: bool,
+    fired: list[str],
+    fire_damaged: set[str],
+) -> list[Event]:
+    """Resolve a party member's weapon attack on living creatures of `group`: each swing, then what the attack does.
+
+    The member makes one swing, or two under *haste* (see `_haste_multiplier`). Before each swing `next_target` gives
+    the creature the swing lands on and whether it's retreating, or None when nobody is left to take it, which ends
+    the attack. `weapon` is what `_find_wielded` returns, and the declaration's `ammunition_id` names the stack a
+    shot fires (see `_shot_unit`). The caller measures the rest from where the combatants stand and what the member
+    declared: `distance_feet`, whether the attack is a missile attack, the situational modifier, whether the member
+    fired a reload-quality weapon last round, and whether the attack comes from behind an unaware target. A shot with
+    nothing left to fire isn't made. Each swing goes through `_party_blow`, fire or acid it deals marks the group in
+    `fire_damaged` (see `_note_fire`), and `_after_party_attack` follows the last swing, with `fired`. The call
+    draws each swing's rolls from the combat stream.
+    """
+    events: list[Event] = []
+    blows: list[list[Event]] = []
+    shots: list[list[Event]] = []
+    named_stack = _named_ammunition(declaration, member)
+    # Only an enchanted stack the attack names is identified by its shots (see `_after_party_attack`).
+    stack = named_stack if isinstance(named_stack, MagicItemInstance) else None
+    needs = missile and _needs_ammunition(session, weapon)
+    for _ in range(_haste_multiplier(session, member.id, "attacks_multiplier")):
+        chosen = next_target()
+        if chosen is None:
             break
+        target, retreating = chosen
         context = AttackContext(
-            distance_feet=distance if missile else MELEE_RANGE_FEET,
-            situational_modifier=_gaze_stance_modifier(member, declaration),
-            fired_last_round=member.id in state.fired_last_round,
-            defender_retreating=_group_runs(session, group),
-            # An accepted back-stab stays one for every swing of the round, after the held turn too.
-            behind_target=declaration.back_stab,
-            target_unaware=declaration.back_stab,
+            distance_feet=distance_feet,
+            situational_modifier=situational_modifier,
+            fired_last_round=fired_last_round,
+            defender_retreating=retreating,
+            behind_target=behind_target,
+            target_unaware=target_unaware,
         )
         unit = _shot_unit(session, member, declaration, weapon, context)
         if needs and unit is None:
