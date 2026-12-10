@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- [`osrlib.core.tactical`][osrlib.core.tactical] is the geometry of a battle map of 5-foot squares: movement costs, reachable squares and shortest paths, range, melee adjacency, line of sight, facing and the rear arc, and the squares an area of effect covers ([#PR](https://github.com/mmacy/osrlib-python/pull/PR)).
+- [`osrlib.core.tactical`][osrlib.core.tactical] is the geometry of a battle map of 5-foot squares: movement costs, reachable squares and shortest paths, range, melee adjacency, line of sight, facing and the rear arc, and the squares an area of effect covers ([#716](https://github.com/mmacy/osrlib-python/pull/716)).
 
 ## [2.22.0] - 2026-12-04
 
