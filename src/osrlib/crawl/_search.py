@@ -265,8 +265,8 @@ def _reveal(session, member, kind: str, events: list[Event]) -> tuple[list[str],
         for direction in Direction:
             edge = level.edge(position, direction)
             if edge.kind is EdgeKind.DOOR and edge.door.kind == "secret":
-                if not _door_state(session, direction).discovered:
-                    _materialize_door(session, direction).discovered = True
+                if not _door_state(session, _position(session), direction).discovered:
+                    _materialize_door(session, _position(session), direction).discovered = True
                     found.append(f"secret_door:{direction.value}")
                     finds.append(SearchFind(kind="secret_door", direction=direction.value))
                     discovered_directions.append(direction)

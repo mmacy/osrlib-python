@@ -1324,7 +1324,11 @@ def _flight_door_rejections(session, through: Direction, spike: bool) -> list[Re
     """
     from osrlib.crawl import _doors
 
-    known = _doors._known_door(session, through) if session.dungeon_state.location.kind == "dungeon" else None
+    known = (
+        _doors._known_door(session, _party_location._position(session), through)
+        if session.dungeon_state.location.kind == "dungeon"
+        else None
+    )
     if known is None:
         return [Rejection(code="exploration.door.no_door", params={"direction": through.value})]
     _, door = known
@@ -1468,10 +1472,10 @@ def _shut_flight_door(session, direction: Direction) -> list[Event]:
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
-    known = _doors._known_door(session, direction)
+    known = _doors._known_door(session, _party_location._position(session), direction)
     if known is None:  # unreachable: `_flight_door_rejections` found the door
         return []
-    stored = _doors._materialize_door(session, direction)
+    stored = _doors._materialize_door(session, _party_location._position(session), direction)
     stored.open = False
     _doors._learn_not_locked(known[0], stored)
     x, y = _party_location._position(session)
@@ -1489,7 +1493,7 @@ def _wedge_flight_door(session, direction: Direction) -> list[Event]:
     spike = _party_members._consume_item(carrier, "iron_spikes")
     if spike is None:  # unreachable: the carrier was found by the same lookup
         raise ValueError(f"{carrier.name} carries no iron spikes")
-    _doors._materialize_door(session, direction).wedged = True
+    _doors._materialize_door(session, _party_location._position(session), direction).wedged = True
     x, y = _party_location._position(session)
     return [
         ItemConsumedEvent(
@@ -1935,7 +1939,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
     from osrlib.crawl import _doors
     from osrlib.crawl.events import DoorEvent
 
-    door = _doors._door_state(session, direction)
+    door = _doors._door_state(session, _party_location._position(session), direction)
     if door.open:
         return "open", []
     if door.wedged:
@@ -1950,7 +1954,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
         breaker = _hold_breaker(session, pursuers, door.hold_caster_level or 1)
         if breaker is None:
             return "blocked", []
-        stored = _doors._materialize_door(session, direction)
+        stored = _doors._materialize_door(session, _party_location._position(session), direction)
         _doors._end_hold(stored)
         stored.open = True
         broken = DoorEvent(
@@ -1962,7 +1966,7 @@ def _door_check(session, direction: Direction, pursuers: list[EncounterGroup]) -
             visibility=Visibility.REFEREE,
         )
         return "broken", [broken, DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
-    _doors._materialize_door(session, direction).open = True
+    _doors._materialize_door(session, _party_location._position(session), direction).open = True
     return "open", [DoorEvent(code="exploration.door.opened", x=x, y=y, direction=direction.value)]
 
 

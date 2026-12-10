@@ -110,7 +110,7 @@ def _step_passable(session, direction: Direction) -> bool:
     """
     edge = _level(session).edge(_position(session), direction)
     if edge.kind is EdgeKind.DOOR:
-        state = _door_state(session, direction)
+        state = _door_state(session, _position(session), direction)
         visible = edge.door.kind != "secret" or state.discovered
         return visible and state.open
     return edge.kind is EdgeKind.OPEN
