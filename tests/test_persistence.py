@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -32,6 +33,9 @@ from osrlib.persistence import MIGRATIONS, load_game, migrate_4_to_5, replay_gam
 from osrlib.versioning import SCHEMA_VERSION, engine_version
 
 SEED = 424_242
+
+ABSTRACT_BATTLE_2_23_0 = Path(__file__).parent / "saves" / "abstract_battle_2.23.0.json"
+"""A save that osrlib 2.23.0 wrote at schema 4, in an abstract battle after one round of holds."""
 
 
 def drive_session() -> tuple[GameSession, list]:
@@ -423,3 +427,20 @@ class TestSchemaFiveRenamesTheAbstractBattle:
         migrated = migrate_4_to_5(payload)
         assert payload == before
         assert migrated["ruleset"]["combat_mode"] == "abstract"
+
+    def test_a_save_written_by_2_23_0_in_an_abstract_battle_loads_and_plays_on(self):
+        document = json.loads(ABSTRACT_BATTLE_2_23_0.read_text(encoding="utf-8"))
+        assert (document["schema_version"], document["engine_version"]) == (4, "2.23.0")
+        assert document["payload"]["ruleset"]["combat_mode"] == "range_track"
+        restored = load_game(document)
+        assert restored.ruleset.combat_mode == "abstract"
+        assert restored.mode is SessionMode.BATTLE
+        hold = ResolveBattleRound(
+            declarations=tuple(
+                BattleDeclaration(character_id=member.id, action="hold")
+                for member in restored.party.members
+                if member.current_hp > 0
+            )
+        )
+        assert restored.execute(hold).accepted
+        assert save_game(restored)["schema_version"] == SCHEMA_VERSION
