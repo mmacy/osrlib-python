@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- [`nearest`][osrlib.core.tactical.nearest] returns the squares of a set of goals that a combatant can reach for the fewest movement points, and stops searching once it finds them, so its work grows with the distance to those squares rather than with the battlefield ([#766](https://github.com/mmacy/osrlib-python/pull/766)).
+
+### Fixed
+
+- The monsters' turns in a tactical battle took time in proportion to the battlefield's area, so one `EndTacticalTurn` on a 128 by 128 field could take seconds. A monster's move and [`shortest_path`][osrlib.core.tactical.shortest_path] now search only as far as the target, and every monster walks the same path as before ([#766](https://github.com/mmacy/osrlib-python/pull/766)).
+
 ## [2.24.0] - 2026-12-10
 
 ### Added
