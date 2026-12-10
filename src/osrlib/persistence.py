@@ -541,9 +541,12 @@ def _open_state_problems(session: GameSession) -> list[str]:
 def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[str]:
     """The problems of an open tactical round's declared spells, disruptions, and phase.
 
-    Each stored declaration of a spell or a scroll passes the checks `DeclareTacticalRound` gives it. A member whose
-    turn is still to come and whose spell wasn't disrupted has to hold the memorized copy or carry the scroll, and the
-    others spent theirs. Each id in `disrupted` names a member who declared a spell from memory or an NPC adventurer
+    Each stored declaration of a spell or a scroll passes the checks `DeclareTacticalRound` gives it that still hold
+    while the round plays on. A member whose turn is still to come and whose spell wasn't disrupted has to hold the
+    memorized copy, because only the cast and the disruption take it, and the others spent theirs. A declared scroll
+    need not be carried, because a referee's `RemoveItem` or a death that destroys equipment can take it before the
+    reader's turn, and the read then refuses, but an item the member carries under its id must be a scroll. Each id in
+    `disrupted` names a member who declared a spell from memory or an NPC adventurer
     who declared a spell (see `_npc_cast_problems`), each id in `averting` names a member who declared `avert_eyes`
     and has the `averted_eyes` condition, each id in `npc_casts_seen` names, once, an NPC adventurer in `npc_casts`,
     the monsters' free round holds no declarations, and the round has a phase
@@ -563,7 +566,9 @@ def _declared_cast_problems(session: GameSession, grid: TacticalBattle) -> list[
         if member is None:
             continue
         pending = member_id not in round_.finished and member_id not in round_.disrupted
-        refused = _tactical_magic._declaration_rejections(session, member, declaration, holdings=pending)
+        refused = _tactical_magic._declaration_rejections(
+            session, member, declaration, memorized=pending, carried=False
+        )
         if refused:
             problems.append(f"battle grid round declaration of {member_id!r} is refused with {refused[0].code!r}")
     problems.extend(_npc_cast_problems(session, grid))

@@ -558,14 +558,15 @@ def _casts_from_memory(declaration: TacticalDeclaration | None) -> bool:
 
 
 def _declaration_rejections(
-    session, member, declaration: TacticalDeclaration, *, holdings: bool = True
+    session, member, declaration: TacticalDeclaration, *, memorized: bool = True, carried: bool = True
 ) -> list[Rejection]:
     """The refusals of a declared spell or scroll read, judged when the round is declared. The call takes no draw.
 
     The checks are the ones a cast or a read takes that don't depend on where anyone stands: no melee movement and no
     weapon with it, a spell the catalog knows in the form named, a member who casts spells, a memorized copy, and a
-    scroll the member carries. With `holdings` off, as when a save is loaded after the member cast, read, or lost the
-    spell, the memorized copy and the scroll aren't checked, because they're spent.
+    scroll the member carries. With `memorized` off the memorized copy isn't checked, as when a save is loaded after
+    the member cast or lost the spell. With `carried` off the member need not carry the scroll, as when a save is
+    loaded after the member read it or lost it, but an item the member carries under that id must still be a scroll.
     """
     from osrlib.core.spells import _memorized_index, caster_profile
 
@@ -577,9 +578,9 @@ def _declaration_rejections(
     if declaration.weapon_id is not None:
         return [Rejection(code="tactical.declaration.cast_with_weapon", params=params)]
     if declaration.item_id is not None:
-        if not holdings:
-            return []
         instance = member.inventory.magic_item(declaration.item_id)
+        if instance is None and not carried:
+            return []
         if instance is None or magic_item_template(instance).category is not MagicItemCategory.SCROLL:
             return [Rejection(code="tactical.declaration.not_a_scroll", params={**params, "item": declaration.item_id})]
         return []
@@ -591,7 +592,7 @@ def _declaration_rejections(
     if declaration.reversed and spell.reversed_form is None:
         return [Rejection(code="magic.cast.not_reversible", params={**params, "spell": spell.id})]
     profile = caster_profile(member.definition)
-    if profile is None or (holdings and _memorized_index(member, spell, declaration.reversed, profile) is None):
+    if profile is None or (memorized and _memorized_index(member, spell, declaration.reversed, profile) is None):
         return [
             Rejection(
                 code="magic.cast.not_memorized", params={**params, "spell": spell.id, "reversed": declaration.reversed}
