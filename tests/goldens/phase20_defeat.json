@@ -1,0 +1,1429 @@
+{
+  "scenarios": {
+    "reinforcements_and_defeat": {
+      "adventure": "corridor",
+      "beats": [
+        "defeat",
+        "joined"
+      ],
+      "checkpoints": {
+        "end": 14,
+        "mid_battle": 12
+      },
+      "command_log": [
+        {
+          "character_id": "character-0001",
+          "command_type": "grant_item",
+          "item_id": "leather",
+          "quantity": 1,
+          "source": null,
+          "spell_ids": []
+        },
+        {
+          "character_id": "character-0001",
+          "command_type": "equip_item",
+          "item_id": "leather",
+          "source": null
+        },
+        {
+          "character_id": "character-0001",
+          "command_type": "grant_item",
+          "item_id": "sword",
+          "quantity": 1,
+          "source": null,
+          "spell_ids": []
+        },
+        {
+          "character_id": "character-0001",
+          "command_type": "equip_item",
+          "item_id": "sword",
+          "source": null
+        },
+        {
+          "character_id": "character-0002",
+          "command_type": "grant_item",
+          "item_id": "leather",
+          "quantity": 1,
+          "source": null,
+          "spell_ids": []
+        },
+        {
+          "character_id": "character-0002",
+          "command_type": "equip_item",
+          "item_id": "leather",
+          "source": null
+        },
+        {
+          "character_id": "character-0002",
+          "command_type": "grant_item",
+          "item_id": "sword",
+          "quantity": 1,
+          "source": null,
+          "spell_ids": []
+        },
+        {
+          "character_id": "character-0002",
+          "command_type": "equip_item",
+          "item_id": "sword",
+          "source": null
+        },
+        {
+          "command_type": "enter_dungeon",
+          "dungeon_id": "crypt",
+          "source": null
+        },
+        {
+          "aware": true,
+          "command_type": "spawn_monsters",
+          "count_dice": null,
+          "count_fixed": 2,
+          "distance_feet": 20,
+          "party_aware": true,
+          "source": null,
+          "stance": "hostile",
+          "stance_fixed": true,
+          "template_id": "ogre"
+        },
+        {
+          "command_type": "engage_battle",
+          "source": null
+        },
+        {
+          "command_type": "resolve_battle_round",
+          "declarations": [
+            {
+              "action": "attack",
+              "ammunition_id": null,
+              "back_stab": false,
+              "character_id": "character-0001",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "close",
+              "replacement_id": null,
+              "reversed": false,
+              "spell_id": null,
+              "spell_mode": null,
+              "target_group_id": "group-0001",
+              "targets": [],
+              "weapon_id": null
+            },
+            {
+              "action": "attack",
+              "ammunition_id": null,
+              "back_stab": false,
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "close",
+              "replacement_id": null,
+              "reversed": false,
+              "spell_id": null,
+              "spell_mode": null,
+              "target_group_id": "group-0001",
+              "targets": [],
+              "weapon_id": null
+            },
+            {
+              "action": "move",
+              "ammunition_id": null,
+              "back_stab": false,
+              "character_id": "character-0003",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "close",
+              "replacement_id": null,
+              "reversed": false,
+              "spell_id": null,
+              "spell_mode": null,
+              "target_group_id": "group-0001",
+              "targets": [],
+              "weapon_id": null
+            }
+          ],
+          "source": null
+        },
+        {
+          "aware": false,
+          "command_type": "spawn_monsters",
+          "count_dice": null,
+          "count_fixed": 3,
+          "distance_feet": 30,
+          "party_aware": false,
+          "source": null,
+          "stance": null,
+          "stance_fixed": false,
+          "template_id": "gnoll"
+        },
+        {
+          "command_type": "resolve_battle_round",
+          "declarations": [
+            {
+              "action": "attack",
+              "ammunition_id": null,
+              "back_stab": false,
+              "character_id": "character-0003",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": null,
+              "replacement_id": null,
+              "reversed": false,
+              "spell_id": null,
+              "spell_mode": null,
+              "target_group_id": "group-0001",
+              "targets": [],
+              "weapon_id": null
+            }
+          ],
+          "source": null
+        }
+      ],
+      "event_log": [
+        {
+          "character_id": "character-0001",
+          "code": "exploration.item.acquired",
+          "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 0,
+            "pp": 0,
+            "sp": 0
+          },
+          "coins_gp_value": 0,
+          "event_type": "item_acquired",
+          "item_ids": [
+            "leather"
+          ],
+          "item_names": {
+            "leather": "suit of leather armour"
+          },
+          "item_names_plural": {
+            "leather": "suits of leather armour"
+          },
+          "item_quantities": {
+            "leather": 1
+          },
+          "origin": "grant",
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "visibility": "player"
+        },
+        {
+          "character_id": "character-0001",
+          "code": "exploration.item.acquired",
+          "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 0,
+            "pp": 0,
+            "sp": 0
+          },
+          "coins_gp_value": 0,
+          "event_type": "item_acquired",
+          "item_ids": [
+            "sword"
+          ],
+          "item_names": {
+            "sword": "sword"
+          },
+          "item_names_plural": {
+            "sword": "swords"
+          },
+          "item_quantities": {
+            "sword": 1
+          },
+          "origin": "grant",
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "visibility": "player"
+        },
+        {
+          "character_id": "character-0002",
+          "code": "exploration.item.acquired",
+          "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 0,
+            "pp": 0,
+            "sp": 0
+          },
+          "coins_gp_value": 0,
+          "event_type": "item_acquired",
+          "item_ids": [
+            "leather"
+          ],
+          "item_names": {
+            "leather": "suit of leather armour"
+          },
+          "item_names_plural": {
+            "leather": "suits of leather armour"
+          },
+          "item_quantities": {
+            "leather": 1
+          },
+          "origin": "grant",
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "visibility": "player"
+        },
+        {
+          "character_id": "character-0002",
+          "code": "exploration.item.acquired",
+          "coins": {
+            "cp": 0,
+            "ep": 0,
+            "gp": 0,
+            "pp": 0,
+            "sp": 0
+          },
+          "coins_gp_value": 0,
+          "event_type": "item_acquired",
+          "item_ids": [
+            "sword"
+          ],
+          "item_names": {
+            "sword": "sword"
+          },
+          "item_names_plural": {
+            "sword": "swords"
+          },
+          "item_quantities": {
+            "sword": 1
+          },
+          "origin": "grant",
+          "valuable_names": {},
+          "valuable_phrases": {},
+          "visibility": "player"
+        },
+        {
+          "area_name": "",
+          "code": "exploration.location.entered",
+          "display_name": "Crypt",
+          "dungeon_id": null,
+          "event_type": "location_entered",
+          "level_number": 1,
+          "location_id": "crypt",
+          "location_kind": "dungeon",
+          "narrative": null,
+          "transition_ref": null,
+          "via": "entrance",
+          "visibility": "player"
+        },
+        {
+          "code": "session.monsters.spawned",
+          "display_name": "ogre",
+          "display_name_plural": "ogres",
+          "event_type": "monsters_spawned",
+          "monster_ids": [
+            "monster-0001",
+            "monster-0002"
+          ],
+          "template_id": "ogre",
+          "visibility": "referee"
+        },
+        {
+          "code": "encounter.surprise.rolled",
+          "event_type": "surprise_rolled",
+          "roll": null,
+          "side": "monsters",
+          "surprised": false,
+          "threshold": 2,
+          "visibility": "referee"
+        },
+        {
+          "code": "encounter.surprise.rolled",
+          "event_type": "surprise_rolled",
+          "roll": null,
+          "side": "party",
+          "surprised": false,
+          "threshold": 3,
+          "visibility": "referee"
+        },
+        {
+          "code": "encounter.started",
+          "count": 2,
+          "distance_feet": 20,
+          "event_type": "encounter_started",
+          "group_counts": [
+            2
+          ],
+          "group_labels": [
+            "ogre"
+          ],
+          "group_labels_plural": [
+            "ogres"
+          ],
+          "monster_name": "ogre",
+          "monster_name_plural": "ogres",
+          "monsters_surprised": false,
+          "party_surprised": false,
+          "visibility": "player"
+        },
+        {
+          "code": "encounter.stance.changed",
+          "event_type": "stance_changed",
+          "stance": "hostile",
+          "visibility": "player"
+        },
+        {
+          "advance_feet": {
+            "character-0001": 0,
+            "character-0002": 0,
+            "character-0003": 0
+          },
+          "code": "battle.started",
+          "event_type": "battle_started",
+          "group_distance_feet": {
+            "group-0001": 20
+          },
+          "group_member_ids": {
+            "group-0001": [
+              "monster-0001",
+              "monster-0002"
+            ]
+          },
+          "visibility": "player"
+        },
+        {
+          "code": "battle.ranks.changed",
+          "event_type": "party_ranks_changed",
+          "front_rank": [
+            "character-0001",
+            "character-0002"
+          ],
+          "group_front_ranks": {
+            "group-0001": []
+          },
+          "ranks": [
+            [
+              "character-0001",
+              "character-0002"
+            ],
+            [
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "battle.round.started",
+          "event_type": "battle_round",
+          "round": 1,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.initiative.rolled",
+          "entries": [
+            {
+              "key": "party",
+              "modifier": 0,
+              "rolls": [
+                4
+              ],
+              "total": 4
+            },
+            {
+              "key": "monsters",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
+            }
+          ],
+          "event_type": "initiative_rolled",
+          "fixed": [],
+          "mode": "side",
+          "order": [
+            "character-0001",
+            "character-0002",
+            "character-0003",
+            "group-0001"
+          ],
+          "visibility": "player"
+        },
+        {
+          "advance_feet": 15,
+          "character_id": "character-0001",
+          "code": "battle.member.moved",
+          "distance_feet": 5,
+          "event_type": "member_moved",
+          "front_rank": [
+            "character-0001"
+          ],
+          "group_count": 2,
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0001"
+            ]
+          },
+          "group_id": "group-0001",
+          "group_label": "ogre",
+          "group_label_plural": "ogres",
+          "move": "close",
+          "ranks": [
+            [
+              "character-0001"
+            ],
+            [
+              "character-0002",
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "advance_feet": 15,
+          "character_id": "character-0002",
+          "code": "battle.member.moved",
+          "distance_feet": 5,
+          "event_type": "member_moved",
+          "front_rank": [
+            "character-0001",
+            "character-0002"
+          ],
+          "group_count": 2,
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0001",
+              "character-0002"
+            ]
+          },
+          "group_id": "group-0001",
+          "group_label": "ogre",
+          "group_label_plural": "ogres",
+          "move": "close",
+          "ranks": [
+            [
+              "character-0001",
+              "character-0002"
+            ],
+            [
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "advance_feet": 15,
+          "character_id": "character-0003",
+          "code": "battle.member.moved",
+          "distance_feet": 5,
+          "event_type": "member_moved",
+          "front_rank": [
+            "character-0001",
+            "character-0002"
+          ],
+          "group_count": 2,
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0001",
+              "character-0002"
+            ]
+          },
+          "group_id": "group-0001",
+          "group_label": "ogre",
+          "group_label_plural": "ogres",
+          "move": "close",
+          "ranks": [
+            [
+              "character-0001",
+              "character-0002"
+            ],
+            [
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Sword",
+          "attacker_id": "character-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 5,
+          "defender_id": "monster-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 14,
+          "roll": 16,
+          "total": 16,
+          "visibility": "player"
+        },
+        {
+          "amount": 1,
+          "attacker_id": "character-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            1
+          ],
+          "target_id": "monster-0001",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 23,
+          "event_type": "hit_points_reported",
+          "max_hp": 24,
+          "target_id": "monster-0001",
+          "visibility": "referee"
+        },
+        {
+          "attack_name": "Sword",
+          "attacker_id": "character-0002",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 5,
+          "defender_id": "monster-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 14,
+          "roll": 14,
+          "total": 14,
+          "visibility": "player"
+        },
+        {
+          "amount": 3,
+          "attacker_id": "character-0002",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            3
+          ],
+          "target_id": "monster-0001",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 20,
+          "event_type": "hit_points_reported",
+          "max_hp": 24,
+          "target_id": "monster-0001",
+          "visibility": "referee"
+        },
+        {
+          "attack_name": "club",
+          "attacker_id": "monster-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 8,
+          "roll": 16,
+          "total": 16,
+          "visibility": "player"
+        },
+        {
+          "amount": 9,
+          "attacker_id": "monster-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            9
+          ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 6,
+          "target_id": "character-0002",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "character-0002",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 6,
+          "target_id": "character-0002",
+          "visibility": "referee"
+        },
+        {
+          "code": "battle.ranks.changed",
+          "event_type": "party_ranks_changed",
+          "front_rank": [
+            "character-0001",
+            "character-0003"
+          ],
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0001",
+              "character-0003"
+            ]
+          },
+          "ranks": [
+            [
+              "character-0001",
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "attack_name": "club",
+          "attacker_id": "monster-0002",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 8,
+          "roll": 16,
+          "total": 16,
+          "visibility": "player"
+        },
+        {
+          "amount": 9,
+          "attacker_id": "monster-0002",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            9
+          ],
+          "target_id": "character-0001",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 6,
+          "target_id": "character-0001",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "character-0001",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "character-0001",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 6,
+          "target_id": "character-0001",
+          "visibility": "referee"
+        },
+        {
+          "code": "battle.ranks.changed",
+          "event_type": "party_ranks_changed",
+          "front_rank": [
+            "character-0003"
+          ],
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0003"
+            ]
+          },
+          "ranks": [
+            [
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "session.monsters.spawned",
+          "display_name": "gnoll",
+          "display_name_plural": "gnolls",
+          "event_type": "monsters_spawned",
+          "monster_ids": [
+            "monster-0003",
+            "monster-0004",
+            "monster-0005"
+          ],
+          "template_id": "gnoll",
+          "visibility": "referee"
+        },
+        {
+          "code": "encounter.group.joined",
+          "count": 3,
+          "distance_feet": 30,
+          "event_type": "encounter_group_joined",
+          "group_id": "group-0002",
+          "label": "gnoll",
+          "label_plural": "gnolls",
+          "monster_ids": [
+            "monster-0003",
+            "monster-0004",
+            "monster-0005"
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "battle.ranks.changed",
+          "event_type": "party_ranks_changed",
+          "front_rank": [
+            "character-0003"
+          ],
+          "group_front_ranks": {
+            "group-0001": [
+              "character-0003"
+            ],
+            "group-0002": []
+          },
+          "ranks": [
+            [
+              "character-0003"
+            ]
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "battle.round.started",
+          "event_type": "battle_round",
+          "round": 2,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.initiative.rolled",
+          "entries": [
+            {
+              "key": "party",
+              "modifier": 0,
+              "rolls": [
+                5,
+                2
+              ],
+              "total": 2
+            },
+            {
+              "key": "monsters",
+              "modifier": 0,
+              "rolls": [
+                5,
+                6
+              ],
+              "total": 6
+            }
+          ],
+          "event_type": "initiative_rolled",
+          "fixed": [],
+          "mode": "side",
+          "order": [
+            "group-0001",
+            "group-0002",
+            "character-0003"
+          ],
+          "visibility": "player"
+        },
+        {
+          "attack_name": "club",
+          "attacker_id": "monster-0001",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 9,
+          "defender_id": "character-0003",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 0,
+          "natural": null,
+          "required": 6,
+          "roll": 18,
+          "total": 18,
+          "visibility": "player"
+        },
+        {
+          "amount": 10,
+          "attacker_id": "monster-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            10
+          ],
+          "target_id": "character-0003",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 3,
+          "target_id": "character-0003",
+          "visibility": "referee"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "character-0003",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "character-0003",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 0,
+          "event_type": "hit_points_reported",
+          "max_hp": 3,
+          "target_id": "character-0003",
+          "visibility": "referee"
+        },
+        {
+          "code": "battle.ranks.changed",
+          "event_type": "party_ranks_changed",
+          "front_rank": [],
+          "group_front_ranks": {
+            "group-0001": [],
+            "group-0002": []
+          },
+          "ranks": [],
+          "visibility": "player"
+        },
+        {
+          "code": "battle.group.moved",
+          "count": 3,
+          "distance_feet": 5,
+          "event_type": "group_moved",
+          "front_rank": [],
+          "group_front_ranks": {
+            "group-0001": [],
+            "group-0002": []
+          },
+          "group_id": "group-0002",
+          "label": "gnoll",
+          "label_plural": "gnolls",
+          "ranks": [],
+          "visibility": "player"
+        },
+        {
+          "code": "battle.ended.defeat",
+          "event_type": "battle_ended",
+          "visibility": "player"
+        },
+        {
+          "cause": "party_fallen",
+          "code": "session.game_over",
+          "event_type": "game_over",
+          "reason": "the party has fallen",
+          "visibility": "player"
+        }
+      ],
+      "final_clock_rounds": 61,
+      "final_mode": "game_over",
+      "final_party": [
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [
+            {
+              "condition": "dead",
+              "effect_id": null
+            }
+          ],
+          "current_hp": 0,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0001",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "cost_gp": 10,
+                  "damage": "1d8",
+                  "display_name": "sword",
+                  "display_name_plural": "swords",
+                  "id": "sword",
+                  "item_type": "weapon",
+                  "material": "standard",
+                  "missile_ranges": null,
+                  "name": "Sword",
+                  "overrides_applied": [],
+                  "qualities": [
+                    "melee"
+                  ],
+                  "weight_coins": 60
+                }
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 7,
+                "ac_ascending": 12,
+                "ac_bonus": null,
+                "category": "light",
+                "cost_gp": 20,
+                "display_name": "suit of leather armour",
+                "display_name_plural": "suits of leather armour",
+                "id": "leather",
+                "item_type": "armour",
+                "name": "Leather",
+                "overrides_applied": [
+                  "display_name",
+                  "display_name_plural"
+                ],
+                "weight_coins": 200
+              }
+            }
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Hild",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "fighter",
+          "conditions": [
+            {
+              "condition": "dead",
+              "effect_id": null
+            }
+          ],
+          "current_hp": 0,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0002",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [
+              {
+                "instance_type": "item",
+                "quantity": 1,
+                "template": {
+                  "cost_gp": 10,
+                  "damage": "1d8",
+                  "display_name": "sword",
+                  "display_name_plural": "swords",
+                  "id": "sword",
+                  "item_type": "weapon",
+                  "material": "standard",
+                  "missile_ranges": null,
+                  "name": "Sword",
+                  "overrides_applied": [],
+                  "qualities": [
+                    "melee"
+                  ],
+                  "weight_coins": 60
+                }
+              }
+            ],
+            "worn_armour": {
+              "instance_type": "item",
+              "quantity": 1,
+              "template": {
+                "ac": 7,
+                "ac_ascending": 12,
+                "ac_bonus": null,
+                "category": "light",
+                "cost_gp": 20,
+                "display_name": "suit of leather armour",
+                "display_name_plural": "suits of leather armour",
+                "id": "leather",
+                "item_type": "armour",
+                "name": "Leather",
+                "overrides_applied": [
+                  "display_name",
+                  "display_name_plural"
+                ],
+                "weight_coins": 200
+              }
+            }
+          },
+          "level": 1,
+          "max_hp": 6,
+          "memorized_spells": [],
+          "name": "Osric",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        },
+        {
+          "alignment": "lawful",
+          "carrying_treasure": false,
+          "class_id": "magic_user",
+          "conditions": [
+            {
+              "condition": "dead",
+              "effect_id": null
+            }
+          ],
+          "current_hp": 0,
+          "custom_class": null,
+          "extra_languages": [],
+          "id": "character-0003",
+          "inventory": {
+            "items": [],
+            "purse": {
+              "cp": 0,
+              "ep": 0,
+              "gp": 0,
+              "pp": 0,
+              "sp": 0
+            },
+            "rings": [],
+            "shield": null,
+            "valuables": [],
+            "wielded": [],
+            "worn_armour": null
+          },
+          "level": 1,
+          "max_hp": 3,
+          "memorized_spells": [],
+          "name": "Wren",
+          "nonregen_damage": 0,
+          "race": "human",
+          "scores": {
+            "cha": 10,
+            "con": 10,
+            "dex": 10,
+            "int": 10,
+            "str": 10,
+            "wis": 10
+          },
+          "spell_book": [],
+          "stat_modifiers": [],
+          "xp": 0
+        }
+      ],
+      "final_stream_states": {
+        "combat": {
+          "inc": 187849006070315086132770950819201047861,
+          "state": 104910093455657726755500528599906836987
+        },
+        "effects": {
+          "inc": 273761475548306330610473194798248093313,
+          "state": 5080005062615839481963142956068560500
+        },
+        "encounter": {
+          "inc": 300304512968705519021971819325642045385,
+          "state": 15445244032858635720011763745206850597
+        },
+        "monster_action": {
+          "inc": 263694722772960287657687796537244045097,
+          "state": 207045376514564390400236026702636574778
+        },
+        "monster_spawn": {
+          "inc": 221724488121751845015902083985417310729,
+          "state": 228606532607414227840334716690173978366
+        }
+      },
+      "master_seed": 0,
+      "party_document": {
+        "engine_version": "2.22.0",
+        "kind": "party",
+        "payload": {
+          "characters": [
+            {
+              "alignment": "lawful",
+              "carrying_treasure": false,
+              "class_id": "fighter",
+              "conditions": [],
+              "current_hp": 6,
+              "custom_class": null,
+              "extra_languages": [],
+              "id": null,
+              "inventory": {
+                "items": [],
+                "purse": {
+                  "cp": 0,
+                  "ep": 0,
+                  "gp": 0,
+                  "pp": 0,
+                  "sp": 0
+                },
+                "rings": [],
+                "shield": null,
+                "valuables": [],
+                "wielded": [],
+                "worn_armour": null
+              },
+              "level": 1,
+              "max_hp": 6,
+              "memorized_spells": [],
+              "name": "Hild",
+              "nonregen_damage": 0,
+              "race": "human",
+              "scores": {
+                "cha": 10,
+                "con": 10,
+                "dex": 10,
+                "int": 10,
+                "str": 10,
+                "wis": 10
+              },
+              "spell_book": [],
+              "stat_modifiers": [],
+              "xp": 0
+            },
+            {
+              "alignment": "lawful",
+              "carrying_treasure": false,
+              "class_id": "fighter",
+              "conditions": [],
+              "current_hp": 6,
+              "custom_class": null,
+              "extra_languages": [],
+              "id": null,
+              "inventory": {
+                "items": [],
+                "purse": {
+                  "cp": 0,
+                  "ep": 0,
+                  "gp": 0,
+                  "pp": 0,
+                  "sp": 0
+                },
+                "rings": [],
+                "shield": null,
+                "valuables": [],
+                "wielded": [],
+                "worn_armour": null
+              },
+              "level": 1,
+              "max_hp": 6,
+              "memorized_spells": [],
+              "name": "Osric",
+              "nonregen_damage": 0,
+              "race": "human",
+              "scores": {
+                "cha": 10,
+                "con": 10,
+                "dex": 10,
+                "int": 10,
+                "str": 10,
+                "wis": 10
+              },
+              "spell_book": [],
+              "stat_modifiers": [],
+              "xp": 0
+            },
+            {
+              "alignment": "lawful",
+              "carrying_treasure": false,
+              "class_id": "magic_user",
+              "conditions": [],
+              "current_hp": 3,
+              "custom_class": null,
+              "extra_languages": [],
+              "id": null,
+              "inventory": {
+                "items": [],
+                "purse": {
+                  "cp": 0,
+                  "ep": 0,
+                  "gp": 0,
+                  "pp": 0,
+                  "sp": 0
+                },
+                "rings": [],
+                "shield": null,
+                "valuables": [],
+                "wielded": [],
+                "worn_armour": null
+              },
+              "level": 1,
+              "max_hp": 3,
+              "memorized_spells": [],
+              "name": "Wren",
+              "nonregen_damage": 0,
+              "race": "human",
+              "scores": {
+                "cha": 10,
+                "con": 10,
+                "dex": 10,
+                "int": 10,
+                "str": 10,
+                "wis": 10
+              },
+              "spell_book": [],
+              "stat_modifiers": [],
+              "xp": 0
+            }
+          ]
+        },
+        "schema_version": 4
+      },
+      "ruleset": {
+        "ability_score_method": "3d6",
+        "aoe_friendly_fire": true,
+        "back_stab_needs_both_skills": true,
+        "deprivation_penalties": false,
+        "encumbrance": "basic",
+        "failed_trap_removal_springs": true,
+        "formation_width_limit": true,
+        "hd5_counts_as_magical": false,
+        "hp_reroll_at_first_level": false,
+        "individual_initiative": false,
+        "magic_item_death_save": true,
+        "max_hp_at_first_level": false,
+        "thac0_arithmetic": false,
+        "variable_weapon_damage": true,
+        "weapon_reload": false,
+        "xp_award_timing": "on_return"
+      },
+      "transcript": [
+        "character-0001 acquires a suit of leather armour.",
+        "character-0001 acquires a sword.",
+        "character-0002 acquires a suit of leather armour.",
+        "character-0002 acquires a sword.",
+        "The party enters Crypt (level 1).",
+        "Spawned 2 ogres: monster-0001 and monster-0002.",
+        "Surprise (monsters): no roll, surprised on 1-2. Not surprised.",
+        "Surprise (party): no roll, surprised on 1-3. Not surprised.",
+        "Encounter: 2 ogres at 20'.",
+        "The monsters' bearing: hostile.",
+        "Battle is joined!",
+        "The party's front rank is now character-0001, character-0002.",
+        "Battle round 1 begins.",
+        "Initiative (side): party 4, monsters 1. Order: character-0001, character-0002, character-0003, group-0001.",
+        "character-0001 closes to 5' from the 2 ogres (group-0001).",
+        "character-0002 closes to 5' from the 2 ogres (group-0001).",
+        "character-0003 closes to 5' from the 2 ogres (group-0001).",
+        "character-0001 hits monster-0001 with Sword: rolled 16+0 = 16, needing 14.",
+        "monster-0001 takes 1 damage from character-0001.",
+        "monster-0001 is at 23/24 hit points.",
+        "character-0002 hits monster-0001 with Sword: rolled 14+0 = 14, needing 14.",
+        "monster-0001 takes 3 damage from character-0002.",
+        "monster-0001 is at 20/24 hit points.",
+        "monster-0001 hits character-0002 with club: rolled 16+0 = 16, needing 8.",
+        "character-0002 takes 9 damage from monster-0001.",
+        "character-0002 is at 0/6 hit points.",
+        "character-0002 is dead.",
+        "character-0002 is killed.",
+        "character-0002 is at 0/6 hit points.",
+        "The party's front rank is now character-0001, character-0003.",
+        "monster-0002 hits character-0001 with club: rolled 16+0 = 16, needing 8.",
+        "character-0001 takes 9 damage from monster-0002.",
+        "character-0001 is at 0/6 hit points.",
+        "character-0001 is dead.",
+        "character-0001 is killed.",
+        "character-0001 is at 0/6 hit points.",
+        "The party's front rank is now character-0003.",
+        "Spawned 3 gnolls: monster-0003, monster-0004, and monster-0005.",
+        "More monsters join the encounter: 3 gnolls at 30'.",
+        "The party's front rank is now character-0003.",
+        "Battle round 2 begins.",
+        "Initiative (side): party 2, monsters 6. Order: group-0001, group-0002, character-0003.",
+        "monster-0001 hits character-0003 with club: rolled 18+0 = 18, needing 6.",
+        "character-0003 takes 10 damage from monster-0001.",
+        "character-0003 is at 0/3 hit points.",
+        "character-0003 is dead.",
+        "character-0003 is killed.",
+        "character-0003 is at 0/3 hit points.",
+        "The party's front rank is now empty.",
+        "The 3 gnolls (group-0002) are now 5' away.",
+        "The party is defeated.",
+        "The game is over: the party has fallen."
+      ]
+    }
+  }
+}
