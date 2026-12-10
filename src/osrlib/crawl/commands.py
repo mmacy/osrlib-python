@@ -4743,6 +4743,9 @@ class DeclareTacticalRound(Command):
         - `tactical.round.already_open` - a round is open and has turns left. Finish it with `EndTacticalTurn`.
         - `tactical.declaration.unknown_member` - a declaration names no member standing on the battlefield.
         - `tactical.declaration.duplicate` - two declarations name the same member.
+        - `magic.cast.caster_incapacitated` - a spell or a scroll is declared for a member who is asleep, paralysed, or
+          turned to stone, and so can't act. Its params give the `condition`.
+        - `combat.attack.attacker_incapacitated` - a `weapon_id` is declared for a member who can't act, as above.
         - `tactical.declaration.not_in_melee` - a `move` is declared for a member who stands next to no able enemy the
           party can see.
         - `tactical.declaration.cannot_move` - a `move` is declared for a member who can't move, because they are
@@ -5195,7 +5198,8 @@ class TakeTacticalAction(Command):
         - `tactical.action.no_target` - an `attack`, a thrown flask, a staff's strike, or a *sleep* names no target.
         - `tactical.action.too_many_targets` - one of those names more than one target.
         - `tactical.target.unknown` - a target names no living monster on the field that the party can see, and no
-          member on the field.
+          member on the field. Any action gets it for a member with no square, and a spell or a scroll gets it for a
+          dead member, except *raise dead*, which takes a body on the field.
         - `tactical.action.not_adjacent` - a melee attack or a staff's strike names a target that isn't next to the
           member.
         - `tactical.action.missile_adjacent` - a missile attack or a thrown flask names a target next to the member.

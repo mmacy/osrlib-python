@@ -325,6 +325,10 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         if member_id not in members or member_id not in present:
             rejections.append(Rejection(code="tactical.declaration.unknown_member", params={"character": member_id}))
             continue
+        unable = _unable_rejection(members[member_id], declaration)
+        if unable is not None:
+            rejections.append(unable)
+            continue
         weapon_id = declaration.weapon_id
         if weapon_id is not None and _find_wielded(session, members[member_id], weapon_id) is None:
             rejections.append(Rejection(code="battle.declaration.weapon_not_wielded", params={"item": weapon_id}))
@@ -340,6 +344,29 @@ def _declaration_rejections(session, grid: TacticalBattle, command: DeclareTacti
         elif not _engaged_with(session, grid, member_id, present):
             rejections.append(Rejection(code="tactical.declaration.not_in_melee", params={"character": member_id}))
     return rejections
+
+
+def _unable_rejection(member, declaration) -> Rejection | None:
+    """The refusal of a spell, scroll, or weapon declaration from a member who can't act, or `None`.
+
+    A member who is asleep, paralysed, or turned to stone takes no part in the round, so a declaration of what they
+    would do is refused with the check the cast, the read, or the attack itself makes: `magic.cast.caster_incapacitated`
+    for a spell or a scroll, and `combat.attack.attacker_incapacitated` for a weapon, each with the `condition` and
+    the member's id as `character`. A `move` gets `tactical.declaration.cannot_move` from its own check.
+    """
+    from osrlib.core.combat import _CANNOT_ACT
+    from osrlib.core.effects import has_condition
+
+    condition = next((condition for condition in _CANNOT_ACT if has_condition(member, condition)), None)
+    if condition is None:
+        return None
+    if declaration.spell_id is not None or declaration.item_id is not None:
+        params = {"caster": member.id, "condition": condition.value, "character": member.id}
+        return Rejection(code="magic.cast.caster_incapacitated", params=params)
+    if declaration.weapon_id is not None:
+        params = {"attacker": member.id, "condition": condition.value, "character": member.id}
+        return Rejection(code="combat.attack.attacker_incapacitated", params=params)
+    return None
 
 
 def _participants(session, grid: TacticalBattle, declarations: dict | None = None) -> list[Participant]:
@@ -549,13 +576,17 @@ def _path_cost(path: list[Square]) -> int:
     return sum(_kernel.distance_points(path[index - 1], path[index]) for index in range(1, len(path)))
 
 
-def _walk(session, grid: TacticalBattle, mover_id: str, path: list[Square]) -> tuple[list[Square], Square | None]:
+def _walk(
+    session, grid: TacticalBattle, mover_id: str, path: list[Square], *, leaving: bool = False
+) -> tuple[list[Square], Square | None]:
     """The part of a checked path the mover walks, and the square of an unseen creature that stopped it, if any.
 
     A creature the mover's side can't see doesn't show in the check, so the walk stops on the square before the
-    first one that holds it. A walk cut short, by that stop or by the caller's budget, as a fleeing monster's run is,
-    then backs off any square a fellow combatant stands on, where nobody stops (#735). A member's path was checked
-    not to end on one, so the back-off leaves a whole member's move as it is.
+    first one that holds it. A walk that ends on the field, cut short by that stop or by the caller's budget, as a
+    fleeing monster's run is, then backs off any square a fellow combatant stands on, where nobody stops (#735). A
+    member's path was checked not to end on one, so the back-off leaves a whole member's move as it is. With
+    `leaving`, the mover crosses an exit from the path's last square, so a whole walk keeps that square even where a
+    fellow member stands on it, because the mover never stops there.
     """
     present = _present(session, grid)
     seen = _side_sees(session, grid, mover_id)
@@ -568,6 +599,8 @@ def _walk(session, grid: TacticalBattle, mover_id: str, path: list[Square]) -> t
             blocked = square
             break
         walked.append(square)
+    if leaving and blocked is None:
+        return walked, blocked
     taken = set(allies.values())
     while len(walked) > 1 and walked[-1] in taken:
         walked.pop()
@@ -624,9 +657,11 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
     # A web stops the walk on its first square, and `_walk` then backs a walk cut short off an ally's square.
     path = _squares(command.path)
     caught = _tactical_magic._web_stop(session, grid, path)
-    walked, blocked = _walk(session, grid, member_id, caught)
-    leaving = command.exit is not None and blocked is None and len(caught) == len(path)
-    spent = _spend(grid, member_id, _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0))
+    whole = command.exit is not None and len(caught) == len(path)
+    walked, blocked = _walk(session, grid, member_id, caught, leaving=whole)
+    leaving = whole and blocked is None
+    cost = _path_cost(walked) + (_kernel.STRAIGHT_STEP_COST if leaving else 0)
+    spent = _spend(grid, member_id, cost)
     if len(walked) > 1:
         facing = _relocate(grid, member_id, walked)
         _remember(session, grid, walked)
@@ -635,7 +670,7 @@ def _handle_move(session, command: MoveCombatant) -> tuple[list[Rejection], list
                 combatant_id=member_id,
                 path=tuple(walked),
                 facing=facing.value,
-                cost=_path_cost(walked),
+                cost=cost,
                 movement_left=max(0, _budget(session, member_id, declared) - spent),
                 move=declared,
             )

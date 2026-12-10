@@ -4091,7 +4091,10 @@ class CombatantMovedEvent(Event):
 
     In the players' copy from [`player_copy`][osrlib.crawl.events.player_copy], a monster's `path` lists only the
     squares where a member could see the monster as it stood there, by line of sight and the light at the time of the
-    move, in the order the monster crossed them. A square the party remembers but couldn't see then is left out.
+    move, in the order the monster crossed them. A square the party remembers but couldn't see then is left out. Its
+    `cost` counts only the steps between two such squares, and its `facing` is `None` unless the monster ends its
+    move on one of them. A move on which the party saw the monster on no square has referee visibility, so the players
+    get no copy of it.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"tactical.combatant.moved"})
@@ -4116,11 +4119,15 @@ class CombatantMovedEvent(Event):
     player_path: tuple[_TACTICAL_SQUARE, ...] | None = None
     """The squares of `path` where a member could see the monster, for the players' copy, or `None` when the party
     saw it on them all. The players' copy puts these in `path` and sets this to `None`."""
-    facing: str
+    player_cost: int | None = None
+    """The movement points of the steps of `path` between two squares in `player_path`, for the players' copy, or
+    `None` when `player_path` is. The players' copy puts it in `cost` and sets this to `None`."""
+    facing: str | None
     """The way the combatant faces after the move, as a [`Facing`][osrlib.core.tactical.Facing] value such as
-    `"east"`."""
+    `"east"`. `None` only in the players' copy of a monster's move that ends where no member could see it."""
     cost: int
-    """The movement points the move spent: 2 for each straight step and 3 for each diagonal one."""
+    """The movement points the move spent: 2 for each straight step and 3 for each diagonal one, with the straight
+    step across the exit for a member who leaves the field."""
     movement_left: int | None = None
     """The movement points the member has left this round, or `None` for a monster."""
     move: str | None = None
@@ -4534,8 +4541,12 @@ def _trim_initiative(data: dict) -> None:
 
 def _trim_path(data: dict) -> None:
     if data["player_path"] is not None:
+        if not data["player_path"] or data["player_path"][-1] != data["path"][-1]:
+            data["facing"] = None
         data["path"] = data["player_path"]
+        data["cost"] = data["player_cost"] if data["player_cost"] is not None else 0
         data["player_path"] = None
+        data["player_cost"] = None
 
 
 def _hide_field_size(data: dict) -> None:
@@ -4639,8 +4650,9 @@ def player_copy(event: Event | Mapping[str, object]) -> Event | dict | None:
 
     - [`TacticalInitiativeRolledEvent`][osrlib.crawl.events.TacticalInitiativeRolledEvent] leaves the combatants in
       its `unseen` out of `entries`, `order`, and `fixed`, and empties `unseen`.
-    - [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] has its `player_path` in `path`, when it has
-      one, and `player_path` is `None`.
+    - [`CombatantMovedEvent`][osrlib.crawl.events.CombatantMovedEvent] has its `player_path` in `path` and its
+      `player_cost` in `cost`, when it has them, and both are `None`. Its `facing` is `None` when the monster ended
+      its move out of sight.
     - [`BattlefieldSetEvent`][osrlib.crawl.events.BattlefieldSetEvent] with `tactical.field.derived` has `width` and
       `height` of `None`.
 

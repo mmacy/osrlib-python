@@ -675,6 +675,17 @@ def check_magic(session, member_id: str, data) -> None:
             action = base.model_copy(update={"targets": (target,)})
             assert accepted(session, TakeTacticalAction(action=action)), (option, target)
             check_area(session, member_id, option, action)
+        instance = session.member(member_id).inventory.magic_item(option.item_id) if option.item_id else None
+        if not option.ready and option.aim is None and (instance is None or instance.identified):
+            # The preview tried every creature the action could name, so one it left out is refused: a dead member,
+            # a member off the field, and a monster the party doesn't see among them.
+            names = [member.id for member in session.party.members] + [
+                monster_id for group in session.encounter.groups for monster_id in group.monster_ids
+            ]
+            left_out = [name for name in names if name not in option.targets]
+            for target in data.draw(st.lists(st.sampled_from(left_out), max_size=2, unique=True)) if left_out else ():
+                action = base.model_copy(update={"targets": (target,)})
+                assert not accepted(session, TakeTacticalAction(action=action)), (option, target)
         if option.aim is not None and option.rejection is None:
             here = grid.positions[member_id].square
             squares = [
@@ -746,12 +757,61 @@ def magic_battle(data):
     if data.draw(st.booleans()):
         enchant(session, FIGHTER, EffectDefinition(kind="sleep", condition=Condition.ASLEEP))
     if data.draw(st.booleans()):
+        # The magic-user is paralysed, so can't declare the spells in memory or the scroll.
+        mage = session.member(MAGIC_USER)
+        mage.conditions = (*mage.conditions, ActiveCondition(condition=Condition.PARALYSED, effect_id="effect-9101"))
+    match data.draw(st.sampled_from(["", "dead", "off"])):
+        case "dead":
+            thief = session.member(THIEF)
+            thief.conditions = (*thief.conditions, ActiveCondition(condition=Condition.DEAD, effect_id="effect-9102"))
+        case "off":
+            grid = session.battle.grid
+            grid.positions = {key: value for key, value in grid.positions.items() if key != THIEF}
+    if data.draw(st.booleans()):
         monster = session.combatant(monster_ids(session)[0])
         monster.conditions = (
             *monster.conditions,
             ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100"),
         )
     return session
+
+
+def check_unoffered_declarations(session, data) -> None:
+    """A sample of the spells, scrolls, and weapons the declaration preview doesn't offer a member is refused.
+
+    A member the preview leaves out, such as one who is asleep, paralysed, dead, or off the field, is offered nothing,
+    so each of their declarations is in the sample's pool.
+    """
+    from osrlib.core.items import MagicItemInstance
+
+    offered = {option.character_id: option for option in preview_tactical_declaration(session).members}
+    for member in session.party.members:
+        option = offered.get(member.id)
+        pool = []
+        for copy in getattr(member, "memorized_spells", ()):
+            for reversed_form in (False, True):
+                if option is None or (copy.spell_id, reversed_form) not in {
+                    (spell.spell_id, spell.reversed) for spell in option.spells
+                }:
+                    pool.append({"spell_id": copy.spell_id, "reversed": reversed_form})
+        for item in member.inventory.items:
+            if isinstance(item, MagicItemInstance) and (option is None or item.instance_id not in option.scrolls):
+                pool.append({"item_id": item.instance_id})
+        for instance in member.inventory.wielded:
+            weapon_id = instance.instance_id if isinstance(instance, MagicItemInstance) else instance.template.id
+            if option is None or weapon_id not in option.weapons:
+                pool.append({"weapon_id": weapon_id})
+        if option is None or "torch" not in option.weapons:
+            pool.append({"weapon_id": "torch"})
+        unique = [dict(fields) for fields in {tuple(sorted(fields.items())) for fields in pool}]
+        unique.sort(key=lambda fields: sorted(fields.items()))
+        for fields in (
+            data.draw(st.lists(st.sampled_from(unique), max_size=2, unique_by=lambda f: tuple(sorted(f.items()))))
+            if unique
+            else ()
+        ):
+            declaration = TacticalDeclaration(character_id=member.id, **fields)
+            assert not accepted(session, DeclareTacticalRound(declarations=(declaration,))), declaration
 
 
 def declare_magic(session, data) -> None:
@@ -780,6 +840,7 @@ def test_the_magic_previews_change_nothing_and_agree_with_execute(data):
         if session.battle.grid.round is None:
             preview_tactical_declaration(session)
             assert frozen(session) == before
+            check_unoffered_declarations(session, data)
             declare_magic(session, data)
             continue
         acting = session.view(Visibility.PLAYER).encounter.tactical.acting
@@ -1182,3 +1243,51 @@ def test_the_memo_changes_no_answer(data):
         assert answers() == remembered
     finally:
         previews._memoized = real
+
+
+class TestThePlayersCopyOfAMonstersCost:
+    """The players' copy counts only the steps the party saw, and gives a facing only for a monster in view (#742)."""
+
+    def pillar_session(self):
+        pillar = kernel.Battlefield(width=12, height=4, blocked=((5, 0), (5, 1), (5, 2)), exits=("0,1:west",))
+        session = armed_session(PHASES, field=pillar)
+        goblin = monster_ids(session)[0]
+        put(session, fighter=(3, 3), thief=(3, 2), cleric=(2, 3), magic_user=(2, 2))
+        stand(session, goblin, (6, 3))
+        open_round(session)
+        return session, goblin
+
+    def test_a_walk_out_of_sight_keeps_neither_its_cost_nor_its_facing(self):
+        from osrlib.crawl.events import player_copy
+
+        session, goblin = self.pillar_session()
+        (moved,) = _moved(session, session.battle.grid, goblin, [(6, 3), (7, 2), (7, 1), (7, 0)], None)
+        copy = player_copy(moved)
+        assert copy.path == ((6, 3),) and copy.cost == 0 and copy.facing is None
+        assert moved.cost == 7 and moved.facing == "north"
+        from osrlib.messages import format_message
+
+        assert format_message(copy).endswith("and out of sight.")
+
+    def test_a_walk_into_sight_keeps_the_cost_of_the_seen_steps_and_its_facing(self):
+        from osrlib.crawl.events import player_copy
+
+        session, goblin = self.pillar_session()
+        stand(session, goblin, (7, 0))
+        walked = [(7, 0), (7, 1), (7, 2), (6, 3)]
+        (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
+        copy = player_copy(moved)
+        seen = copy.path
+        assert seen[-1] == (6, 3) and copy.facing == moved.facing
+        steps = [(walked[i - 1], walked[i]) for i in range(1, len(walked))]
+        assert copy.cost == sum(kernel.distance_points(a, b) for a, b in steps if a in seen and b in seen)
+        assert copy.cost < moved.cost
+
+    def test_a_walk_the_party_never_sees_is_withheld(self):
+        from osrlib.crawl.events import player_copy
+
+        session, goblin = self.pillar_session()
+        stand(session, goblin, (7, 0))
+        (moved,) = _moved(session, session.battle.grid, goblin, [(7, 0), (8, 0), (9, 0)], None)
+        assert moved.visibility is Visibility.REFEREE
+        assert player_copy(moved) is None

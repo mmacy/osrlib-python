@@ -126,10 +126,14 @@ def _in_sight(grid: TacticalBattle, here: Square, there: Square) -> bool:
 # ---------------------------------------------------------------------- targets
 
 
-def _target_rejection(session, grid: TacticalBattle, caster_id: str, target_ref: str) -> Rejection | None:
+def _target_rejection(
+    session, grid: TacticalBattle, caster_id: str, target_ref: str, *, restores_life: bool = False
+) -> Rejection | None:
     """Why a magic action can't name this id in `targets`, by the grid's rules, or `None` when the range track decides.
 
-    A member has to be on the field, a body included, and in the caster's line of sight unless it's the caster. Any
+    A member has to be living and on the field, and in the caster's line of sight unless it's the caster. A dead
+    member's body on the field is a target only of a usage that `restores_life`, as *raise dead*'s does, because its
+    page brings back a dead character. Any other dead member gets `tactical.target.unknown` (#739). Any
     other id that isn't a `cell:` or `door:` reference has to name a living monster on the field that the party sees,
     or it gets `tactical.target.unknown`, the code an id that names nothing gets, so the refusal never tells an unseen
     creature from no creature. A seen monster out of the caster's line of sight gets `tactical.action.out_of_sight`.
@@ -139,7 +143,7 @@ def _target_rejection(session, grid: TacticalBattle, caster_id: str, target_ref:
     here = _square(grid, caster_id)
     if _is_member(session, target_ref):
         there = _square(grid, target_ref)
-        if there is None:
+        if there is None or (target_ref not in _present(session, grid) and not restores_life):
             return Rejection(code="tactical.target.unknown", params=params)
     elif target_ref.startswith(("cell:", "door:")):
         return None
@@ -162,7 +166,8 @@ def _named_targets(session, geometry: _GridGeometry, declaration: BattleDeclarat
     targets: list = []
     distance: int | None = None
     for target_ref in declaration.targets:
-        refused = _target_rejection(session, grid, declaration.character_id, target_ref)
+        restores_life = mode.effect is not None and mode.effect.kind == "restore_life"
+        refused = _target_rejection(session, grid, declaration.character_id, target_ref, restores_life=restores_life)
         if refused is not None:
             return [], None, [refused]
         one = declaration.model_copy(update={"targets": (target_ref,)})

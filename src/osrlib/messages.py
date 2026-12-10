@@ -551,6 +551,8 @@ def _combatant_moved(event: Any) -> str:
     verb = {"fighting_withdrawal": "falls back", "retreat": "retreats"}.get(event.move or "", "moves")
     if not event.path:
         return f"{_capital(_combatant(event))} {verb} out of sight."
+    if event.facing is None:
+        return f"{_capital(_combatant(event))} {verb} past {_square(event.path[-1])} and out of sight."
     return f"{_capital(_combatant(event))} {verb} to {_square(event.path[-1])}, facing {event.facing}."
 
 

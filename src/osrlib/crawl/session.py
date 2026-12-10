@@ -1455,8 +1455,8 @@ class GameSession:
                 one contains events and no rejections.
 
         Raises:
-            ValueError: If the command class has no handler, which means it was defined outside
-                osrlib rather than built from
+            ValueError: If `command` isn't a command with a handler: an object that isn't a command, or a
+                command whose class was defined outside osrlib rather than built from
                 [`osrlib.crawl.commands`][osrlib.crawl.commands].
             RuntimeError: If a listener's `handle` was called again inside its own call, and the outer
                 call then returns a state dict other than the one the session has saved under the
@@ -1500,11 +1500,13 @@ class GameSession:
             # False session.command.wrong_mode
             ```
         """
-        if (refused := _wrong_mode(self, command)) is not None:
-            return refused
         handler = self._handler_table().get(type(command))
         if handler is None:
-            raise ValueError(f"no handler for command type {command.command_type!r}")
+            raise ValueError(
+                f"no handler for command type {getattr(command, 'command_type', type(command).__name__)!r}"
+            )
+        if (refused := _wrong_mode(self, command)) is not None:
+            return refused
         # A command other than a round, sent while a battle is open, states the ranks it changes, as a round does.
         between_rounds = (
             self.battle is not None
@@ -1619,7 +1621,9 @@ class GameSession:
                 command now.
 
         Raises:
-            ValueError: If the command class has no handler, as `execute` raises.
+            ValueError: If `command` isn't a command with a handler, as `execute` raises.
+            ContentValidationError: If the save of the session doesn't load back, as
+                [`load_game`][osrlib.persistence.load_game] raises for a save it can't restore.
 
         Examples:
             ```python

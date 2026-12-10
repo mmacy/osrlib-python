@@ -338,15 +338,21 @@ def _resolve_attack(session, grid: TacticalBattle, member, plan: _Plan) -> list[
 def _judge(session, grid: TacticalBattle, member, action: TacticalAction):
     """Judge a member's action after the actor and turn checks, and return the refusals and the plan of its kind.
 
-    A member who declared a spell or a scroll read can take only that action or none. Each kind then has its own
-    checks. The result is the refusals, then the attack's, the door action's, and the magic action's plan, each
-    `None` for another kind. The call reads state and takes no draw, so the previews call it too.
+    A member who declared a spell or a scroll read can take only that action or none. A fellow member named in
+    `targets` has to have a square on the field, or the action gets `tactical.target.unknown`, as any creature off
+    the field does (#739). Each kind then has its own checks. The result is the refusals, then the attack's, the door
+    action's, and the magic action's plan, each `None` for another kind. The call reads state and takes no draw, so
+    the previews call it too.
     """
     from osrlib.crawl import _tactical_magic
 
     refused = _tactical_magic._casting_rejection(grid, member.id, action)
     if refused is not None:
         return [refused], None, None, None
+    for target_ref in action.targets:
+        if _is_member(session, target_ref) and target_ref not in grid.positions:
+            params = {"character": member.id, "target": target_ref}
+            return [Rejection(code="tactical.target.unknown", params=params)], None, None, None
     plan = None
     door = None
     magic = None
@@ -719,11 +725,19 @@ def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square],
         # The players' copy keeps the squares a member could see the monster on as it stood there (issue #725).
         seen = [square for square in walked if _members_seeing(session, grid, monster_id, at=square)]
         shown = None if len(seen) == len(walked) else tuple(seen)
+        # The copy's cost counts only the steps the party saw whole, so it doesn't tell how far the monster went
+        # out of sight (issue #742).
+        seen_cost = sum(
+            _kernel.distance_points(walked[i - 1], walked[i])
+            for i in range(1, len(walked))
+            if walked[i - 1] in seen and walked[i] in seen
+        )
         events.append(
             CombatantMovedEvent(
                 combatant_id=monster_id,
                 path=tuple(walked),
                 player_path=shown,
+                player_cost=None if shown is None else seen_cost,
                 facing=facing.value,
                 cost=_path_cost(walked),
                 visibility=_visibility(session, grid, monster_id, seen_before=seen_before),
