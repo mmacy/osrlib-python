@@ -4884,8 +4884,8 @@ class MoveCombatant(Command):
       records the square the member stands on and the able enemies the party can see next to it. For the rest of the
       round, no step of the member's comes nearer, in movement points, to any of those enemies' current squares than
       the step before, and every move ends out of their reach, on a square next to none of them. A member who can't
-      end out of reach has no clear path, as the SRD's "There must be a clear path for this movement" requires, and
-      the move is refused. A fighting withdrawal spends half the member's rate, and a retreat the full rate.
+      end out of reach has no clear space to move into, which the SRD's "There must be clear space behind the
+      combatant." requires, and the move is refused. A fighting withdrawal spends half the member's rate, and a retreat the full rate.
     - An enemy the party can't see, such as an invisible one, doesn't count in these rules. When the path steps onto
       its square, the member stops on the last square before it where nobody stands, spends the movement up to
       there, and crosses no exit, and a [`CombatantBlockedEvent`][osrlib.crawl.events.CombatantBlockedEvent] says
