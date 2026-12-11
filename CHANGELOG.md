@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.26.0] - 2026-12-11
+
 ### Changed
 
 - In a tactical battle the party sees every monster on the field that isn't invisible, in the light or not, so a group beyond the party's light is on the map when the battle opens and monsters attacking a party in the dark can be struck back. Only invisibility keeps a monster out of [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] ([#780](https://github.com/mmacy/osrlib-python/pull/780)).
@@ -1307,7 +1309,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The documentation site: quickstart, guides, front-end walk-throughs, and a full reference for every command, event, rejection code, message code, RNG stream, and content id.
 - The typed surface: complete type hints under `py.typed`, checked in CI.
 
-[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.25.0...HEAD
+[Unreleased]: https://github.com/mmacy/osrlib-python/compare/v2.26.0...HEAD
+[2.26.0]: https://github.com/mmacy/osrlib-python/compare/v2.25.0...v2.26.0
 [2.25.0]: https://github.com/mmacy/osrlib-python/compare/v2.24.0...v2.25.0
 [2.24.0]: https://github.com/mmacy/osrlib-python/compare/v2.23.0...v2.24.0
 [2.23.0]: https://github.com/mmacy/osrlib-python/compare/v2.22.0...v2.23.0
