@@ -84,7 +84,7 @@ _MEMO: ContextVar[dict | None] = ContextVar("_tactical_memo", default=None)
 
 @contextmanager
 def _memoized() -> Iterator[None]:
-    """Keep the answers of `_present`, `_members_seeing`, and `_seen_monsters` for the length of the block.
+    """Keep the answers of `_present`, `_members_seeing`, `_seen_monsters`, and `_seen_squares` for the block's length.
 
     A preview reads the session and changes nothing, so within one preview call each of those answers stays the same,
     and the checks it runs a few hundred times can share them. Nothing outside a preview uses the memo, because a
@@ -474,12 +474,19 @@ def _naming(session, combatant_id: str) -> dict:
 
 
 def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
-    """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
+    """The squares of a derived battlefield the party sees, or `None` for a supplied one, where it sees them all.
 
     They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
-    and the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies on the
-    field (see `_tactical_monsters._bodies`).
+    the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies on the field
+    (see `_tactical_monsters._bodies`), and the squares along each open line of sight from a member to one of those
+    monsters or bodies (see `_sight_line_squares`). The view, the previews, and every check that asks whether ground
+    is seen read this one answer.
     """
+    return _memo("squares", session, grid, None, lambda: _seen_squares_now(session, grid))  # type: ignore[return-value]
+
+
+def _seen_squares_now(session, grid: TacticalBattle) -> frozenset[Square] | None:
+    """`_seen_squares`'s answer, worked out from the session."""
     field = grid.field
     if field is None:
         return None
@@ -498,7 +505,36 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
     shown = set(_members_by_id(session)) | set(_seen_monsters(session, grid))
     squares.update(where.square for combatant_id, where in grid.positions.items() if combatant_id in shown)
     squares.update(_bodies(session, grid).values())
+    squares.update(_sight_line_squares(session, grid))
     return frozenset(squares)
+
+
+def _sight_line_squares(session, grid: TacticalBattle) -> set[Square]:
+    """The squares along each open line of sight from a member to a monster the party sees or a body on the field.
+
+    The members are the ones `_members_seeing` counts: on the field, living, and not blind. The squares of a line are
+    the ones the kernel's line-of-sight test walks from the member's square to the target's, so they're exactly the
+    ground the test found open, and a line the test refuses gives none. They show the players nothing the monster's
+    or the body's place on the field doesn't: the way between is open. The squares are worked out from where the
+    combatants stand now and never join the party's map memory, so a line's squares go dark again when a wall, a
+    closed door, or a move closes it, unless something else shows them.
+    """
+    from osrlib.crawl._tactical_monsters import _bodies
+
+    present = _present(session, grid)
+    eyes = [
+        present[member.id]
+        for member in session.party.living_members()
+        if member.id in present and not has_condition(member, Condition.BLIND)
+    ]
+    targets = {present[monster_id] for monster_id in _seen_monsters(session, grid)}
+    targets.update(_bodies(session, grid).values())
+    terrain = _kernel._grid(grid.battlefield)
+    squares: set[Square] = set()
+    for here in eyes:
+        for there in targets:
+            squares.update(_kernel._sight_line(terrain, here, there) or ())
+    return squares
 
 
 def _remember(session, grid: TacticalBattle, squares: Iterable[Square]) -> None:

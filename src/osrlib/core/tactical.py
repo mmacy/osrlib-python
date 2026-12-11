@@ -1711,15 +1711,22 @@ def _aim(grid: _Grid, centre: Square, aim: Square | None, kind: AreaShape) -> Sq
 
 
 def _sees(grid: _Grid, a: Square, b: Square) -> bool:
-    """Return whether two squares on the map see each other, walking the line between their centres exactly.
+    """Return whether two squares on the map see each other, as `_sight_line` walks the line between their centres."""
+    return _sight_line(grid, a, b) is not None
 
-    In doubled coordinates a square's centre is at `(2x + 1, 2y + 1)` and its edges at even values. The line crosses
-    each even `x` and each even `y` between its ends once. Crossing an even `x` alone is a straight step east or west,
-    an even `y` alone a straight step north or south, and both at once a corner, which is a diagonal step. The line
-    sees when the terrain allows each of those steps, which is the same check walked from either end.
+
+def _sight_line(grid: _Grid, a: Square, b: Square) -> tuple[Square, ...] | None:
+    """Return the squares the line of sight from `a` to `b` walks, both ends included, or None when sight is blocked.
+
+    The walk follows the line between the two squares' centres exactly. In doubled coordinates a square's centre is
+    at `(2x + 1, 2y + 1)` and its edges at even values. The line crosses each even `x` and each even `y` between its
+    ends once. Crossing an even `x` alone is a straight step east or west, an even `y` alone a straight step north or
+    south, and both at once a corner, which is a diagonal step. The line sees when the terrain allows each of those
+    steps, which is the same check walked from either end, so the squares from `b` to `a` are these in reverse. A
+    diagonal step walks neither of the two squares beside the corner, which the check only requires to be open.
     """
     if a in grid.blocked or b in grid.blocked:
-        return False
+        return None
     ax, ay = 2 * a[0] + 1, 2 * a[1] + 1
     dx, dy = 2 * (b[0] - a[0]), 2 * (b[1] - a[1])
     sx, sy = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0)
@@ -1728,6 +1735,7 @@ def _sees(grid: _Grid, a: Square, b: Square) -> bool:
     crossings_x = [((2 * k - ax) * sx) * scale_x for k in _between(a[0], b[0])]
     crossings_y = [((2 * k - ay) * sy) * scale_y for k in _between(a[1], b[1])]
     here = a
+    walked = [a]
     i = j = 0
     while i < len(crossings_x) or j < len(crossings_y):
         next_x = crossings_x[i] if i < len(crossings_x) else None
@@ -1739,9 +1747,10 @@ def _sees(grid: _Grid, a: Square, b: Square) -> bool:
         else:
             step, i, j = (sx, sy), i + 1, j + 1
         if grid.step_problem(here, _FACING_OF_VECTOR[step]) is not None:
-            return False
+            return None
         here = (here[0] + step[0], here[1] + step[1])
-    return True
+        walked.append(here)
+    return tuple(walked)
 
 
 def _between(start: int, stop: int) -> range:

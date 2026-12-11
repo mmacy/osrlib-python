@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- On a battlefield built from the dungeon map, [`TacticalView.seen`][osrlib.crawl.views.TacticalView.seen] also holds the squares along each open line of sight from a member to a monster the party sees or to a body, so a monster beyond the party's light no longer stands on a lone seen square. Those squares show only while the line is open and never join the party's map memory, so `seen` can now lose squares between two views ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
+- On a battlefield built from the dungeon map, [`TacticalView.walls`][osrlib.crawl.views.TacticalView.walls] also lists each side of a seen square where the ground ends in solid rock or at the battlefield's end, so a front end can tell rock from ground the party hasn't seen: a side that is in neither `walls` nor `exits` and has no seen square past it faces unseen ground ([#785](https://github.com/mmacy/osrlib-python/pull/785)).
+
 ## [2.26.0] - 2026-12-11
 
 ### Changed

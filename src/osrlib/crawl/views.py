@@ -2026,15 +2026,21 @@ class TacticalView(_Model):
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
     [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for a member in `acting`.
 
-    On a battlefield the session built from the dungeon map, the view shows only the squares of cells in the party's
-    map memory, the cells it has walked into or its light has shown it, so the battle never gives away the map beyond
-    them. The walls, blocked squares, and exits it lists are the ones that touch a seen square, and it gives no width,
-    height, or origin, so size a drawing from the squares in `seen`. Its squares are numbered on the dungeon level, two
-    to a 10-foot cell: cell `(x, y)` holds the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so you can
-    draw the battle over your dungeon map without an offset, and no square's numbers depend on ground the party hasn't
-    seen. A battlefield a referee supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells,
-    so the view shows all of it, with its width, height, and origin, and `seen` is `None`. Its squares are numbered as
-    the referee numbered them, from its [`origin`][osrlib.core.tactical.Battlefield.origin]. The model is frozen.
+    On a battlefield the session built from the dungeon map, the view shows the squares of cells in the party's map
+    memory, the cells it has walked into or its light has shown it, and the squares the fight itself shows: the
+    square of each member, each listed monster, and each body, and the squares along each open line of sight from a
+    member to one of those monsters or bodies. The battle gives away no more of the map than that. A line's squares
+    are seen only while the line is open and never join the map memory, so `seen` can lose squares from one view to
+    the next as well as gain them. The walls, blocked squares, and exits the view lists are the ones that touch a seen
+    square, and `walls` also lists each side of a seen square where the ground ends, in solid rock or at the end of
+    the battlefield. So draw a wall where a side of a seen square is in `walls`, an exit where it's in `exits`, and
+    darkness where the square past it isn't in `seen`. The view gives no width, height, or origin, so size a drawing
+    from the squares in `seen`. Its squares are numbered on the dungeon level, two to a 10-foot cell: cell `(x, y)`
+    holds the squares from `(2 * x, 2 * y)` to `(2 * x + 1, 2 * y + 1)`, so you can draw the battle over your dungeon
+    map without an offset, and no square's numbers depend on ground the party hasn't seen. A battlefield a referee
+    supplied with [`SetBattlefield`][osrlib.crawl.commands.SetBattlefield] has no cells, so the view shows all of it,
+    with its width, height, and origin, and `seen` is `None`. Its squares are numbered as the referee numbered them,
+    from its [`origin`][osrlib.core.tactical.Battlefield.origin]. The model is frozen.
 
     Examples:
         ```python
@@ -2059,11 +2065,32 @@ class TacticalView(_Model):
     """The northwest square of a battlefield a referee supplied, its
     [`Battlefield.origin`][osrlib.core.tactical.Battlefield.origin], or `None` for one built from the map."""
     seen: tuple[tuple[int, int], ...] | None = None
-    """The squares the party has seen, ordered by `y`, then `x`, or `None` when it can see the whole battlefield."""
+    """The squares the party sees, ordered by `y`, then `x`, or `None` when it can see the whole battlefield.
+
+    On a battlefield built from the map, they're the squares of the cells in the party's map memory, the squares of
+    the members, of the monsters in `combatants`, and of the `bodies`, and the squares along each line of sight from
+    a member to one of those monsters or bodies. A member has a line when the member is on the field, living, and not
+    blind, and [`has_line_of_sight`][osrlib.core.tactical.has_line_of_sight] finds the line open. The line's squares
+    are the ones the straight line between the centres of the two squares passes through. They aren't added to the
+    map memory, so they leave `seen` when a wall, a closed door, or a move closes the line, unless something else
+    shows them."""
     blocked: tuple[tuple[int, int], ...] = ()
     """The seen squares nobody can enter."""
     walls: tuple[str, ...] = ()
-    """The walls beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]."""
+    """The walls beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key], ordered by the
+    key's `y`, then its `x`, with `north` before `west`.
+
+    On a battlefield built from the map, they also include each side of a seen square that isn't blocked where the
+    ground ends: the square past that side is off the battlefield or is a blocked square that isn't in `seen`, and the
+    side isn't in `exits`. On the level such a side is a wall, a closed door, or the side of a passage. A side of a
+    seen square that is in neither `walls` nor `exits`, with no seen square past it, faces ground the party hasn't
+    seen. A step across a listed side into a square that isn't in `seen` is still accepted, and the member is stopped
+    there, as on any step into unseen ground.
+
+    Every key names the north or west side of a square. A square's south side comes as the north side of the square
+    below it, and its east side as the west side of the square to its east, which names a square one past the
+    battlefield at its south and east ends. An exit inside the battlefield is in `walls` as well as in `exits`, as
+    [`Battlefield.exits`][osrlib.core.tactical.Battlefield.exits] describes, so read `exits` first."""
     exits: tuple[str, ...] = ()
     """The exits beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]. A member who stands
     beside one can leave the battle across it with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant]."""
@@ -4698,6 +4725,43 @@ def _edge_parts(key: str) -> tuple[int, int, str]:
     return int(x), int(y), side
 
 
+def _shown_walls(battlefield, squares, shown) -> tuple[str, ...]:
+    """The walls the player view lists on a derived battlefield whose seen squares are `squares`.
+
+    They're the battlefield's walls that `shown` says touch a seen square, and each side of a seen square a combatant
+    can stand on where the ground ends: the square on the other side is off the battlefield or is a blocked square
+    the party hasn't seen, and the edge isn't one of the battlefield's exits. `derive_field` records neither kind of
+    edge as a wall, since the boundary and a blocked square stop a move without one, so without them the view would
+    show solid rock and floor the party hasn't seen alike. On the level such an edge is a wall, a closed door, or a
+    passage's side, because the field's flood stops at open floor only where it leaves an exit. A blocked square the
+    party has seen gets no walls of its own, since it's a cell off the field and nothing says what lies past it.
+
+    The keys are `edge_key`'s, each once, in the battlefield's order: by `y`, then `x`, with `north` before `west`.
+    """
+    from osrlib.core.tactical import Facing
+    from osrlib.core.tactical import edge_key as square_edge_key
+
+    blocked = set(battlefield.blocked)
+    exits = set(battlefield.exits)
+    walls = {key for key in battlefield.walls if shown(key)}
+    for square in squares:
+        if square in blocked:
+            continue
+        for side in (Facing.NORTH, Facing.EAST, Facing.SOUTH, Facing.WEST):
+            dx, dy = side.vector
+            beyond = (square[0] + dx, square[1] + dy)
+            if not battlefield.in_bounds(beyond) or (beyond in blocked and beyond not in squares):
+                key = square_edge_key(square, side)
+                if key not in exits:
+                    walls.add(key)
+
+    def order(key: str) -> tuple[int, int, str]:
+        x, y, side = _edge_parts(key)
+        return y, x, side
+
+    return tuple(sorted(walls, key=order))
+
+
 def _tactical_view(session) -> TacticalView | None:
     from osrlib.crawl import _tactical_monsters
     from osrlib.crawl._tactical_battle import (
@@ -4764,7 +4828,7 @@ def _tactical_view(session) -> TacticalView | None:
         origin=battlefield.origin if squares is None else None,
         seen=None if squares is None else tuple(sorted(squares, key=lambda square: (square[1], square[0]))),
         blocked=tuple(square for square in battlefield.blocked if squares is None or square in squares),
-        walls=tuple(key for key in battlefield.walls if shown(key)),
+        walls=tuple(battlefield.walls) if squares is None else _shown_walls(battlefield, squares, shown),
         exits=tuple(key for key in battlefield.exits if shown(key)),
         combatants=tuple(combatants),
         waiting=tuple(combatant_id for combatant_id in grid.waiting if _is_member(session, combatant_id)),

@@ -46,26 +46,32 @@ Members and monsters need short names a player can type. A member goes by a numb
 --8<-- "examples/tactical_battle/draw.py:handles"
 ```
 
-`draw` reads only the player view: the [`EncounterView`][osrlib.crawl.views.EncounterView], the [`TacticalView`][osrlib.crawl.views.TacticalView] in it, and the members, so the drawing shows what the party knows. A battlefield built from the map gives no width or height, so the drawing is sized from `seen`, with a border around it. Every square of the drawing that the party hasn't seen is drawn `#`, as rock is. Each square is two characters wide, with a one-character edge between squares where a wall, a door, or an exit goes. Walls and exits come as edge keys such as `"10,2:north"`, and each door as the squares it touches with the side of each, so the function folds every edge onto the west or north side of a square before it draws:
+`draw` reads only the player view: the [`EncounterView`][osrlib.crawl.views.EncounterView], the [`TacticalView`][osrlib.crawl.views.TacticalView] in it, and the members, so the drawing shows what the party knows. A battlefield built from the map gives no width or height, so the drawing is sized from `seen`, with a border around it. Redraw from each view's own `seen`, because the list can lose squares as well as gain them: it holds the squares along each open line of sight from a member to a monster or a body, and those go dark again when the line closes.
+
+Three lists draw the edge of the seen ground. Where a side of a seen square is in `walls`, draw a wall. Where it's in `exits`, draw an exit. Where it's in neither and the square past it isn't in `seen`, draw nothing: that's ground the party hasn't seen yet. On a battlefield built from the map, `walls` lists each side of a seen square where the ground ends in solid rock or at the end of the battlefield, so the drawing never guesses which of the squares outside `seen` are rock. `draw` leaves every square outside `seen` blank, and `#` marks a square in `blocked`.
+
+Each square is two characters wide, with a one-character edge between squares where a wall, a door, or an exit goes. Walls and exits come as edge keys such as `"10,2:north"`, each naming the north or west side of a square, and each door as the squares it touches with the side of each, so the function folds every edge onto the west or north side of a square before it draws. It draws exits after walls, because an exit inside the battlefield is in both lists:
 
 ```{.python .no-run}
 --8<-- "examples/tactical_battle/draw.py:draw"
 ```
 
-With seed 39, the battle opens with this drawing. The party stands in the room's west end, inside the open door from the corridor, and the closed door in the north wall and the partition wall lie on the rows of edges:
+With seed 39, the battle opens with this drawing. The party stands in the room's west end, inside the open door from the corridor. The walls around the corridor and the room are the sides where the ground ends, and the closed door in the room's north wall and the partition wall under row 5 lie on the same rows of edges:
 
 ```text
     -1  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14
-  1  #  #  #  #  #  #  #  #  #  #  #  #  #  #  #  #
-                                      ++ ++
-  2  #  #  #  #  #  #  #  .  .  .  .  .  b  a  c  #
-  3  #  #  #  #  #  #  #  .  3  .  .  .  .  d  e  #
-  4  #  .  .  .  .  .  . '.  1  .  .  .  .  .  .  #
-  5  #  .  .  .  .  .  . '.  2  .  .  .  .  .  .  #
-                                      -- --
-  6  #  #  #  #  #  #  #  .  4  .  .  .  .  .  .  #
-  7  #  #  #  #  #  #  #  .  .  .  .  .  .  .  .  #
-  8  #  #  #  #  #  #  #  #  #  #  #  #  #  #  #  #
+  1
+                          -- -- -- -- ++ ++ -- --
+  2                      |.  .  .  .  .  b  a  c |
+  3                      |.  3  .  .  .  .  d  e |
+        -- -- -- -- -- --
+  4    |.  .  .  .  .  . '.  1  .  .  .  .  .  . |
+  5    |.  .  .  .  .  . '.  2  .  .  .  .  .  . |
+        -- -- -- -- -- --             -- --
+  6                      |.  4  .  .  .  .  .  . |
+  7                      |.  .  .  .  .  .  .  . |
+                          -- -- -- -- -- -- -- --
+  8
   1 Brakka, fighter, 9/9 hp (character-0001) at 7,4 facing E
   2 Wynn, cleric, 6/6 hp (character-0002) at 7,5 facing NE
   3 Sable, thief, 4/4 hp (character-0003) at 7,3 facing E
@@ -75,7 +81,7 @@ With seed 39, the battle opens with this drawing. The party stands in the room's
   c goblin (monster-0003) at 13,2 facing W
   d kobold (monster-0004) at 12,3 facing W
   e kobold (monster-0005) at 13,3 facing W
-  . floor  # rock or unseen  | - wall  + closed door  ' open door  = exit  " web  ~ burning oil  * area
+  . floor  # blocked  | - wall  + closed door  ' open door  = exit  " web  ~ burning oil  * area
 ```
 
 The legend names each combatant with its id, because the events name combatants by id. A member's hit points come from the player view's members. A monster's never appear, and an invisible monster isn't in `combatants`, so it isn't drawn.

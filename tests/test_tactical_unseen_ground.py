@@ -7,8 +7,10 @@ refuses, with a `CombatantBlockedEvent` that says why.
 The battle is the issue's: a dark level two cells high, with the party at its west end and one torch, which shows
 the squares up to x = 7. The tests build the battle on levels that differ only beyond the light, in rock, walls, and
 where the field ends, and check that the players' views of them are equal, so the sessions differ only in what the
-player view doesn't show. The party sees every monster on the field that isn't invisible (#778), so the goblin is
-invisible unless a test reveals it.
+player view doesn't show. The one difference a view shows is the wall it lists where a level's rock meets a square the
+party sees (#784). A step across such a wall goes into a square the party hasn't seen, so the check doesn't read it
+either. The party sees every monster on the field that isn't invisible (#778), so the goblin is invisible unless a
+test reveals it.
 """
 
 import copy
@@ -195,12 +197,24 @@ SPREAD = [
 ]
 
 
-def variants_of(battles: dict[str, GameSession], *, revealed=False, **squares) -> dict[str, GameSession]:
-    """The battle on each level with the combatants moved as `squares` say, checked to look alike to the players."""
+# The walls a view lists where a level's rock meets a square the party sees, by level: on "rock", the east sides of
+# (7, 2) and (7, 3), the last lit squares of row 1.
+ROCK_FACES = {"rock": ("8,2:west", "8,3:west")}
+
+
+def variants_of(
+    battles: dict[str, GameSession], *, revealed=False, faces=ROCK_FACES, **squares
+) -> dict[str, GameSession]:
+    """The battle on each level with the combatants moved as `squares` say, checked to look alike to the players.
+
+    The views are equal but for the walls in `faces`, which a level's view lists where its rock ends seen ground.
+    """
     sessions = {name: arranged(battle, revealed=revealed, **squares) for name, battle in battles.items()}
     views = {name: tactical_view(session) for name, session in sessions.items()}
     for name, view in views.items():
-        assert view == views["open"], f"the {name} battle has to look like the others to the players"
+        assert set(view.walls) == {*views["open"].walls, *faces.get(name, ())}, name
+        alike = view.model_copy(update={"walls": views["open"].walls})
+        assert alike == views["open"], f"the {name} battle has to look like the others to the players"
     return sessions
 
 
@@ -308,9 +322,16 @@ class TestTheRule:
 
     def test_a_diagonal_step_between_seen_squares_past_an_unseen_corner_reads_no_terrain(self, battles):
         # Wat stands on (9, 1) and Hild on (10, 2), so both squares are seen, but the corners (10, 1) and (9, 2)
-        # aren't. Under the pillar, (9, 2) is rock.
+        # aren't. Under the pillar, (9, 2) is rock, and the view lists the pillar's faces beside the lit squares and
+        # beside the two members.
         pillar = dark_battle(solid=(4,), closed=(SHOWN_WALL,))
-        sessions = variants_of({"open": battles["open"], "pillar": pillar}, wat=(9, 1), hild=(10, 2), goblin=(2, 3))
+        sessions = variants_of(
+            {"open": battles["open"], "pillar": pillar},
+            faces={"pillar": ("8,2:west", "8,3:west", "9,2:north", "10,2:west")},
+            wat=(9, 1),
+            hild=(10, 2),
+            goblin=(2, 3),
+        )
         assert not {(10, 1), (9, 2)} & seen_of(sessions["open"])
         assert (9, 2) in sessions["pillar"].battle.grid.battlefield.blocked
         for path in (((9, 1), (10, 2), (11, 2)), ((9, 1), (10, 2), (11, 3)), ((9, 1), (10, 2))):
