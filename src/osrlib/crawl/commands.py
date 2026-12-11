@@ -5117,7 +5117,7 @@ class TacticalAction(_Model):
     targets: tuple[str, ...] = Field(default=(), max_length=64)
     """The ids of the creatures the action is aimed at. An `attack`, a thrown flask, and a staff's strike name exactly
     one: a living monster on the field that the party can see. An `attack` and a thrown flask can name a fallen
-    monster's body instead, on a square the party sees, as
+    monster's body instead, on the field, as
     [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists them, such as to put fire to a fallen troll:
     a blow from a square next to the body, and a shot or a throw from within the weapon's or the flask's range and in
     the member's line of sight. A spell names the creatures its usage takes, each a member on the field or a living
@@ -5247,7 +5247,7 @@ class TakeTacticalAction(Command):
         - `tactical.action.no_target` - an `attack`, a thrown flask, a staff's strike, or a *sleep* names no target.
         - `tactical.action.too_many_targets` - one of those names more than one target.
         - `tactical.target.unknown` - a target names no living monster on the field that the party can see, no member
-          on the field, and, for an `attack` or a thrown flask, no fallen monster's body on a square the party sees.
+          on the field, and, for an `attack` or a thrown flask, no fallen monster's body on the field.
           Any action gets it for a member with no square, and a spell or a scroll gets it for a dead member, except
           *raise dead*, which takes a body on the field.
         - `tactical.action.not_adjacent` - a melee attack or a staff's strike names a target that isn't next to the

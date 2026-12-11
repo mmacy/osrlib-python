@@ -549,9 +549,10 @@ class TestNamedTargets:
         seen, hidden = monster_ids(session)
         stand(session, seen, (9, 3))
         stand(session, hidden, (11, 0))
+        unseen(session, hidden)
         ready(session, "charm_person")
         assert hidden not in _seen_monsters(session, session.battle.grid)
-        unseen = refuse(
+        invisible = refuse(
             session,
             MAGIC_USER,
             "cast",
@@ -569,7 +570,7 @@ class TestNamedTargets:
             spell_mode="charm",
             targets=("monster-9999",),
         )
-        assert set(unseen.params) == set(unknown.params) == {"character", "target"}
+        assert set(invisible.params) == set(unknown.params) == {"character", "target"}
 
     def test_up_to_n_targets_each_need_range_and_sight(self):
         session = magic_session(count=3, field=WALLED)
@@ -1826,11 +1827,12 @@ class TestTheView:
 class TestUnseenInTheEvents:
     PILLAR = Battlefield(width=12, height=4, blocked=((4, 0), (4, 1), (4, 2)), exits=("0,1:west",))
 
-    def test_a_fire_ball_tells_the_players_nothing_of_a_monster_behind_a_pillar(self):
+    def test_a_fire_ball_tells_the_players_nothing_of_an_invisible_monster_behind_a_pillar(self):
         session = magic_session(count=2, field=self.PILLAR, seed=2)
         seen, hidden = monster_ids(session)
         stand(session, seen, (7, 3))
         stand(session, hidden, (5, 0))
+        unseen(session, hidden)
         toughen(session.combatant(hidden), 1)
         assert hidden not in _seen_monsters(session, session.battle.grid)
         ready(session, "fire_ball")

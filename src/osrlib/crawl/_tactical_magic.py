@@ -383,7 +383,7 @@ def _by_scope(session, grid: TacticalBattle, creatures: list, scope: str, *, hel
 
 
 def _seen_among(session, grid: TacticalBattle, creatures: list) -> bool:
-    """Whether the party sees one of the creatures: a member, or a monster a member sees."""
+    """Whether the party sees one of the creatures: a member, or a monster the party sees (see `_seen_monsters`)."""
     seen = _seen_monsters(session, grid)
     return any(_is_member(session, creature.id) or creature.id in seen for creature in creatures)
 
@@ -677,10 +677,10 @@ def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[s
 
 
 def _unseen_now(session, grid: TacticalBattle) -> frozenset[str]:
-    """The living monsters of the encounter that no member sees now.
+    """The living monsters of the encounter that the party doesn't see now (see `_seen_monsters`).
 
-    They're those on the field out of every member's sight, the invisible ones, and those waiting off the field. A
-    body on the field isn't among them, because the party saw the creature fall or sees the body where it lies.
+    They're the invisible ones on the field and those waiting off the field. A body on the field isn't among them,
+    because the party saw the creature fall or sees the body where it lies.
     """
     seen = _seen_monsters(session, grid)
     present = _present(session, grid)
@@ -792,7 +792,7 @@ def _creature_plan(
 ) -> tuple[Any, Any, Rejection | None]:
     """The seen monster a throw or a strike names, with its group, or the refusal: one target, its distance, sight.
 
-    A throw can name a fallen creature's body on a square a member sees instead, as a thrown flask in an abstract battle
+    A throw can name a fallen creature's body on the field instead, as a thrown flask in an abstract battle
     can. A staff's strike can't, because it's a blow at a living foe.
     """
     from osrlib.crawl import _tactical_monsters
@@ -804,7 +804,7 @@ def _creature_plan(
     target_id = action.targets[0]
     seen = _seen_target(session, grid, target_id)
     if seen is None and missile:
-        seen = _tactical_monsters._seen_body(session, grid, target_id)
+        seen = _tactical_monsters._body_target(session, grid, target_id)
     if seen is None:
         return None, None, Rejection(code="tactical.target.unknown", params={**params, "target": target_id})
     target, group = seen

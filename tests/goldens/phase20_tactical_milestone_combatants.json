@@ -572,16 +572,20 @@
               2
             ],
             [
-              12,
+              13,
               1
+            ],
+            [
+              12,
+              0
             ],
             [
               11,
-              1
+              0
             ],
             [
               10,
-              1
+              0
             ],
             [
               9,
@@ -1422,7 +1426,7 @@
             9,
             7
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1435,7 +1439,7 @@
             8,
             6
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1508,10 +1512,7 @@
             "monster-0005",
             "monster-0006"
           ],
-          "unseen": [
-            "monster-0004",
-            "monster-0005"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -1559,22 +1560,10 @@
             "monster-0001",
             "monster-0002",
             "monster-0003",
-            "monster-0006"
-          ],
-          "visibility": "player"
-        },
-        {
-          "code": "combat.targeting.selected",
-          "event_type": "targets_selected",
-          "mode": "area",
-          "target_ids": [
-            "monster-0001",
-            "monster-0002",
-            "monster-0003",
             "monster-0004",
             "monster-0006"
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "spells",
@@ -1776,7 +1765,7 @@
           "required": 18,
           "roll": 11,
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "amount": 21,
@@ -1796,7 +1785,7 @@
             3
           ],
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -1815,14 +1804,14 @@
           "target_dead": true,
           "target_id": "monster-0004",
           "target_petrified": false,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.death.died",
           "event_type": "death",
           "poison": false,
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -1910,7 +1899,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.morale.broke",
@@ -1963,21 +1952,8 @@
               5
             ]
           ],
-          "player_cost": 4,
-          "player_path": [
-            [
-              9,
-              5
-            ],
-            [
-              10,
-              5
-            ],
-            [
-              11,
-              5
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2539,13 +2515,8 @@
               5
             ]
           ],
-          "player_cost": 0,
-          "player_path": [
-            [
-              15,
-              5
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2554,7 +2525,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -2912,9 +2883,7 @@
             "character-0002",
             "character-0004"
           ],
-          "unseen": [
-            "monster-0005"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -2923,7 +2892,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.left",
@@ -2932,7 +2901,7 @@
           "exit": "20,5:west",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -3503,29 +3472,33 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "character-0002",
-          "cost": 10,
+          "cost": 11,
           "event_type": "combatant_moved",
-          "facing": "northwest",
+          "facing": "west",
           "group_id": null,
           "label": "",
           "move": "retreat",
-          "movement_left": 2,
+          "movement_left": 1,
           "path": [
             [
               13,
               2
             ],
             [
-              12,
+              13,
               1
+            ],
+            [
+              12,
+              0
             ],
             [
               11,
-              1
+              0
             ],
             [
               10,
-              1
+              0
             ],
             [
               9,
@@ -3618,10 +3591,7 @@
             "monster-0008",
             "monster-0009"
           ],
-          "unseen": [
-            "monster-0008",
-            "monster-0009"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -3705,17 +3675,8 @@
               1
             ]
           ],
-          "player_cost": 0,
-          "player_path": [
-            [
-              12,
-              2
-            ],
-            [
-              10,
-              1
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -3759,7 +3720,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -3785,17 +3746,8 @@
               0
             ]
           ],
-          "player_cost": 3,
-          "player_path": [
-            [
-              11,
-              1
-            ],
-            [
-              10,
-              0
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -3839,7 +3791,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -3847,7 +3799,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.round.ended",
@@ -3897,9 +3849,7 @@
             "character-0003",
             "character-0002"
           ],
-          "unseen": [
-            "monster-0009"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -4026,7 +3976,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4034,7 +3984,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5168,7 +5118,7 @@
           "xp": 20000
         }
       ],
-      "final_state_sha256": "f6da4aa477c278e3a181a733c40ba69dc5938f5faa1ab291f72d830eae3720e9",
+      "final_state_sha256": "d84f7bc0f0656ee3a111d3f8cb960415524ec51952971b647baa62671d5e8abd",
       "final_stream_states": {
         "combat": {
           "inc": 300563040099624068046648481363569962569,
@@ -5201,7 +5151,7 @@
       },
       "master_seed": 22,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.25.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -5920,6 +5870,32 @@
         },
         {
           "code": "tactical.combatant.placed",
+          "combatant_id": "monster-0004",
+          "event_type": "combatant_placed",
+          "facing": "north",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "square": [
+            9,
+            7
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "monster-0005",
+          "event_type": "combatant_placed",
+          "facing": "northeast",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "square": [
+            8,
+            6
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
           "combatant_id": "monster-0006",
           "event_type": "combatant_placed",
           "facing": "north",
@@ -5985,6 +5961,8 @@
             "monster-0001",
             "monster-0002",
             "monster-0003",
+            "monster-0004",
+            "monster-0005",
             "monster-0006"
           ],
           "unseen": [],
@@ -6035,6 +6013,7 @@
             "monster-0001",
             "monster-0002",
             "monster-0003",
+            "monster-0004",
             "monster-0006"
           ],
           "visibility": "player"
@@ -6189,6 +6168,54 @@
           "event_type": "saving_throw_rolled",
           "modifier": 0,
           "required": 18,
+          "roll": 11,
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "amount": 21,
+          "attacker_id": "character-0004",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [
+            "magic",
+            "fire"
+          ],
+          "non_regenerable": false,
+          "rolls": [
+            6,
+            5,
+            5,
+            2,
+            3
+          ],
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0004",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "category": "spells",
+          "code": "combat.save.failed",
+          "event_type": "saving_throw_rolled",
+          "modifier": 0,
+          "required": 18,
           "roll": 4,
           "target_id": "monster-0006",
           "visibility": "player"
@@ -6240,6 +6267,14 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "battle.side.fled",
           "count": 1,
           "distance_feet": null,
@@ -6255,7 +6290,7 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0005",
-          "cost": 4,
+          "cost": 7,
           "event_type": "combatant_moved",
           "facing": "east",
           "group_id": "group-0001",
@@ -6263,6 +6298,10 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              8,
+              6
+            ],
             [
               9,
               5
@@ -6781,9 +6820,9 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0005",
-          "cost": 0,
+          "cost": 8,
           "event_type": "combatant_moved",
-          "facing": null,
+          "facing": "east",
           "group_id": "group-0001",
           "label": "goblin",
           "move": null,
@@ -6792,10 +6831,34 @@
             [
               15,
               5
+            ],
+            [
+              16,
+              5
+            ],
+            [
+              17,
+              5
+            ],
+            [
+              18,
+              5
+            ],
+            [
+              19,
+              5
             ]
           ],
           "player_cost": null,
           "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -7137,6 +7200,7 @@
           "fixed": [],
           "mode": "side",
           "order": [
+            "monster-0005",
             "monster-0007",
             "monster-0008",
             "monster-0009",
@@ -7146,6 +7210,23 @@
             "character-0004"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.left",
+          "combatant_id": "monster-0005",
+          "event_type": "combatant_left",
+          "exit": "20,5:west",
+          "group_id": "group-0001",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -7677,29 +7758,33 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "character-0002",
-          "cost": 10,
+          "cost": 11,
           "event_type": "combatant_moved",
-          "facing": "northwest",
+          "facing": "west",
           "group_id": null,
           "label": "",
           "move": "retreat",
-          "movement_left": 2,
+          "movement_left": 1,
           "path": [
             [
               13,
               2
             ],
             [
-              12,
+              13,
               1
+            ],
+            [
+              12,
+              0
             ],
             [
               11,
-              1
+              0
             ],
             [
               10,
-              1
+              0
             ],
             [
               9,
@@ -7788,7 +7873,9 @@
             "character-0003",
             "character-0002",
             "character-0004",
-            "monster-0007"
+            "monster-0007",
+            "monster-0008",
+            "monster-0009"
           ],
           "unseen": [],
           "visibility": "player"
@@ -7853,7 +7940,7 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0007",
-          "cost": 0,
+          "cost": 5,
           "event_type": "combatant_moved",
           "facing": "northwest",
           "group_id": "group-0002",
@@ -7863,6 +7950,10 @@
           "path": [
             [
               12,
+              2
+            ],
+            [
+              11,
               2
             ],
             [
@@ -7910,9 +8001,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0008",
-          "cost": 3,
+          "cost": 6,
           "event_type": "combatant_moved",
           "facing": "northwest",
           "group_id": "group-0002",
@@ -7920,6 +8019,10 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              10,
+              2
+            ],
             [
               11,
               1
@@ -7969,6 +8072,22 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.round.ended",
           "event_type": "tactical_round",
           "moves": {},
@@ -8011,6 +8130,7 @@
           "order": [
             "monster-0007",
             "monster-0008",
+            "monster-0009",
             "character-0001",
             "character-0003",
             "character-0002"
@@ -8115,6 +8235,22 @@
         {
           "code": "tactical.turn.ended",
           "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
@@ -8781,8 +8917,7 @@
         "character-0003 is done for the round.",
         "character-0002 is done for the round.",
         "character-0004 may act.",
-        "character-0004 casts fire_ball [Damage] at monster-0001, monster-0002, monster-0003, and monster-0006.",
-        "Targets (area): monster-0001, monster-0002, monster-0003, monster-0004, monster-0006.",
+        "character-0004 casts fire_ball [Damage] at monster-0001, monster-0002, monster-0003, monster-0004, and monster-0006.",
         "monster-0001 fails a save versus spells: rolled 5+0, needing 18.",
         "monster-0001 takes 20 damage from character-0004.",
         "monster-0001 is at 0/1 hit points.",
@@ -8938,7 +9073,7 @@
         "character-0003 retreats to (9, 1), facing west.",
         "character-0003 is done for the round.",
         "character-0002 may act.",
-        "character-0002 retreats to (9, 0), facing northwest.",
+        "character-0002 retreats to (9, 0), facing west.",
         "character-0002 is done for the round.",
         "character-0004 may act.",
         "The door west of (4, 0) opens.",

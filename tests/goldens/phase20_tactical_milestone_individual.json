@@ -15,9 +15,9 @@
         "the thief back-stabs from the rear arc"
       ],
       "checkpoints": {
-        "end": 116,
+        "end": 109,
         "first_round": 30,
-        "fled": 86,
+        "fled": 79,
         "opened": 29,
         "second_band": 37
       },
@@ -583,20 +583,12 @@
               2
             ],
             [
+              12,
+              1
+            ],
+            [
               11,
-              3
-            ],
-            [
-              10,
-              3
-            ],
-            [
-              9,
-              3
-            ],
-            [
-              8,
-              2
+              0
             ]
           ],
           "source": null
@@ -634,34 +626,6 @@
               "spell_id": null,
               "weapon_id": null
             }
-          ],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": null,
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              3
-            ],
-            [
-              10,
-              3
-            ],
-            [
-              9,
-              3
-            ],
-            [
-              8,
-              2
-            ]
           ],
           "source": null
         },
@@ -710,34 +674,25 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            },
+            {
+              "character_id": "character-0004",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -785,34 +740,16 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -824,34 +761,16 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -863,34 +782,16 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -902,34 +803,16 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -941,34 +824,16 @@
         },
         {
           "command_type": "declare_tactical_round",
-          "declarations": [],
-          "source": null
-        },
-        {
-          "character_id": "character-0002",
-          "command_type": "move_combatant",
-          "exit": "8,0:west",
-          "path": [
-            [
-              12,
-              2
-            ],
-            [
-              11,
-              2
-            ],
-            [
-              10,
-              1
-            ],
-            [
-              9,
-              1
-            ],
-            [
-              8,
-              0
-            ]
+          "declarations": [
+            {
+              "character_id": "character-0002",
+              "gaze_defense": null,
+              "item_id": null,
+              "move": "retreat",
+              "reversed": false,
+              "spell_id": null,
+              "weapon_id": null
+            }
           ],
           "source": null
         },
@@ -1678,7 +1543,7 @@
             9,
             7
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1691,7 +1556,7 @@
             8,
             6
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1836,10 +1701,7 @@
             "monster-0003",
             "monster-0004"
           ],
-          "unseen": [
-            "monster-0005",
-            "monster-0004"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -1880,7 +1742,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -1910,21 +1772,8 @@
               3
             ]
           ],
-          "player_cost": 5,
-          "player_path": [
-            [
-              8,
-              5
-            ],
-            [
-              8,
-              4
-            ],
-            [
-              9,
-              3
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2169,23 +2018,11 @@
           "target_ids": [
             "monster-0001",
             "monster-0003",
-            "monster-0005",
-            "monster-0006"
-          ],
-          "visibility": "player"
-        },
-        {
-          "code": "combat.targeting.selected",
-          "event_type": "targets_selected",
-          "mode": "area",
-          "target_ids": [
-            "monster-0001",
-            "monster-0003",
             "monster-0004",
             "monster-0005",
             "monster-0006"
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "spells",
@@ -2323,7 +2160,7 @@
           "required": 18,
           "roll": 1,
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "amount": 24,
@@ -2343,7 +2180,7 @@
             5
           ],
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -2362,14 +2199,14 @@
           "target_dead": true,
           "target_id": "monster-0004",
           "target_petrified": false,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.death.died",
           "event_type": "death",
           "poison": false,
           "target_id": "monster-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -3052,17 +2889,8 @@
               4
             ]
           ],
-          "player_cost": 3,
-          "player_path": [
-            [
-              14,
-              3
-            ],
-            [
-              15,
-              4
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -3071,7 +2899,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -3377,9 +3205,7 @@
             "monster-0008",
             "character-0003"
           ],
-          "unseen": [
-            "monster-0002"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -3759,7 +3585,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -3785,9 +3611,9 @@
               4
             ]
           ],
-          "player_cost": 0,
-          "player_path": [],
-          "visibility": "referee"
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.left",
@@ -3796,7 +3622,7 @@
           "exit": "20,4:west",
           "group_id": "group-0001",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4058,7 +3884,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -4080,13 +3906,8 @@
               1
             ]
           ],
-          "player_cost": 0,
-          "player_path": [
-            [
-              10,
-              1
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -4208,17 +4029,31 @@
           "visibility": "player"
         },
         {
-          "code": "tactical.combatant.blocked",
+          "code": "tactical.combatant.moved",
           "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
+          "cost": 5,
+          "event_type": "combatant_moved",
+          "facing": "northwest",
           "group_id": null,
           "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            3
+          "move": "retreat",
+          "movement_left": 7,
+          "path": [
+            [
+              12,
+              2
+            ],
+            [
+              12,
+              1
+            ],
+            [
+              11,
+              0
+            ]
           ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -4235,23 +4070,61 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "monster-0007",
+          "cost": 4,
+          "event_type": "combatant_moved",
+          "facing": "north",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              11,
+              3
+            ],
+            [
+              11,
+              2
+            ],
+            [
+              11,
+              1
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0007",
+          "event_type": "combatant_faced",
+          "facing": "northwest",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0004",
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": true,
+          "defender_ac": 9,
+          "defender_id": "character-0004",
+          "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 2,
+          "modifier": 0,
           "natural": null,
-          "required": 12,
+          "required": 10,
           "roll": 10,
-          "total": 12,
+          "total": 10,
           "visibility": "player"
         },
         {
@@ -4264,16 +4137,26 @@
           "rolls": [
             4
           ],
-          "target_id": "character-0002",
+          "target_id": "character-0004",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 49,
+          "current_hp": 55,
           "event_type": "hit_points_reported",
           "max_hp": 60,
-          "target_id": "character-0002",
+          "target_id": "character-0004",
           "visibility": "referee"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0004",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4281,7 +4164,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -4393,9 +4276,7 @@
             "monster-0009",
             "monster-0007"
           ],
-          "unseen": [
-            "monster-0007"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -4404,20 +4285,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            3
-          ],
           "visibility": "player"
         },
         {
@@ -4481,6 +4348,40 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "monster-0008",
+          "cost": 3,
+          "event_type": "combatant_moved",
+          "facing": "northeast",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              11,
+              2
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0008",
+          "event_type": "combatant_faced",
+          "facing": "northwest",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0008",
           "back_stab": false,
@@ -4512,21 +4413,11 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 44,
+          "current_hp": 48,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "referee"
-        },
-        {
-          "code": "tactical.combatant.faced",
-          "combatant_id": "character-0002",
-          "event_type": "combatant_faced",
-          "facing": "west",
-          "group_id": null,
-          "label": "",
-          "toward_id": "monster-0008",
-          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4567,21 +4458,31 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0009",
+          "event_type": "combatant_faced",
+          "facing": "northeast",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 9,
-          "defender_id": "character-0004",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
           "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
           "modifier": 2,
           "natural": null,
-          "required": 10,
+          "required": 12,
           "roll": 16,
           "total": 18,
           "visibility": "player"
@@ -4596,16 +4497,26 @@
           "rolls": [
             5
           ],
-          "target_id": "character-0004",
+          "target_id": "character-0002",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 54,
+          "current_hp": 43,
           "event_type": "hit_points_reported",
           "max_hp": 60,
-          "target_id": "character-0004",
+          "target_id": "character-0002",
           "visibility": "referee"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southwest",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0009",
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -4613,7 +4524,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -4621,21 +4532,21 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
+          "defender_ac": 9,
+          "defender_id": "character-0004",
           "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
           "modifier": 2,
           "natural": null,
-          "required": 12,
+          "required": 10,
           "roll": 12,
           "total": 14,
           "visibility": "player"
@@ -4650,15 +4561,15 @@
           "rolls": [
             6
           ],
-          "target_id": "character-0002",
+          "target_id": "character-0004",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 38,
+          "current_hp": 49,
           "event_type": "hit_points_reported",
           "max_hp": 60,
-          "target_id": "character-0002",
+          "target_id": "character-0004",
           "visibility": "referee"
         },
         {
@@ -4667,7 +4578,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.round.ended",
@@ -4679,7 +4590,10 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat",
+            "character-0004": "retreat"
+          },
           "round": 7,
           "visibility": "player"
         },
@@ -4756,11 +4670,7 @@
             "character-0003",
             "monster-0007"
           ],
-          "unseen": [
-            "monster-0009",
-            "monster-0008",
-            "monster-0007"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -4769,23 +4679,23 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 9,
-          "defender_id": "character-0004",
-          "defender_retreating": false,
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
-          "required": 10,
+          "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -4798,15 +4708,15 @@
           "rolls": [
             2
           ],
-          "target_id": "character-0004",
+          "target_id": "character-0002",
           "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 52,
+          "current_hp": 41,
           "event_type": "hit_points_reported",
           "max_hp": 60,
-          "target_id": "character-0004",
+          "target_id": "character-0002",
           "visibility": "referee"
         },
         {
@@ -4815,7 +4725,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -4823,20 +4733,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -4863,7 +4759,7 @@
           "facing": "west",
           "group_id": null,
           "label": "",
-          "move": null,
+          "move": "retreat",
           "movement_left": 10,
           "path": [
             [
@@ -4906,7 +4802,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -4915,14 +4811,24 @@
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 9,
-          "total": 9,
+          "total": 11,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0008",
           "visibility": "player"
         },
         {
@@ -4931,7 +4837,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -4988,7 +4894,17 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0007",
+          "event_type": "combatant_faced",
+          "facing": "north",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -4997,14 +4913,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -5022,7 +4938,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 34,
+          "current_hp": 37,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5034,7 +4950,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.round.ended",
@@ -5046,7 +4962,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 8,
           "visibility": "player"
         },
@@ -5095,11 +5013,7 @@
             "monster-0009",
             "character-0002"
           ],
-          "unseen": [
-            "monster-0007",
-            "monster-0008",
-            "monster-0009"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -5108,7 +5022,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5117,14 +5031,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 17,
-          "total": 17,
+          "total": 19,
           "visibility": "player"
         },
         {
@@ -5142,7 +5056,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 29,
+          "current_hp": 32,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5154,7 +5068,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5162,7 +5076,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5171,14 +5085,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -5196,7 +5110,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 28,
+          "current_hp": 31,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5208,7 +5122,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5216,41 +5130,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.combatant.moved",
-          "combatant_id": "monster-0009",
-          "cost": 2,
-          "event_type": "combatant_moved",
-          "facing": "east",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "move": null,
-          "movement_left": null,
-          "path": [
-            [
-              10,
-              1
-            ],
-            [
-              11,
-              1
-            ]
-          ],
-          "player_cost": 0,
-          "player_path": [],
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.combatant.faced",
-          "combatant_id": "monster-0009",
-          "event_type": "combatant_faced",
-          "facing": "southeast",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "toward_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5259,14 +5139,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 12,
-          "total": 12,
+          "total": 14,
           "visibility": "player"
         },
         {
@@ -5284,7 +5164,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 24,
+          "current_hp": 27,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5296,7 +5176,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5304,20 +5184,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -5338,7 +5204,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 9,
           "visibility": "player"
         },
@@ -5389,11 +5257,7 @@
             "character-0002",
             "monster-0007"
           ],
-          "unseen": [
-            "monster-0009",
-            "monster-0008",
-            "monster-0007"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -5402,7 +5266,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5411,14 +5275,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 20,
-          "total": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -5436,11 +5300,21 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 20,
+          "current_hp": 23,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "referee"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southwest",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0009",
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5448,7 +5322,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5456,7 +5330,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5465,14 +5339,14 @@
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 5,
-          "total": 5,
+          "total": 7,
           "visibility": "player"
         },
         {
@@ -5481,7 +5355,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5489,20 +5363,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -5519,7 +5379,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5528,14 +5388,24 @@
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 7,
-          "total": 7,
+          "total": 9,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "south",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
           "visibility": "player"
         },
         {
@@ -5544,7 +5414,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.round.ended",
@@ -5556,7 +5426,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 10,
           "visibility": "player"
         },
@@ -5607,11 +5479,7 @@
             "monster-0007",
             "character-0002"
           ],
-          "unseen": [
-            "monster-0008",
-            "monster-0009",
-            "monster-0007"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -5620,7 +5488,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5629,14 +5497,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 19,
-          "total": 19,
+          "total": 21,
           "visibility": "player"
         },
         {
@@ -5654,7 +5522,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 16,
+          "current_hp": 19,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5666,7 +5534,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5674,7 +5542,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5683,14 +5551,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 16,
-          "total": 16,
+          "total": 18,
           "visibility": "player"
         },
         {
@@ -5708,7 +5576,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 14,
+          "current_hp": 17,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5720,7 +5588,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5728,7 +5596,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5737,14 +5605,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 17,
-          "total": 17,
+          "total": 19,
           "visibility": "player"
         },
         {
@@ -5762,7 +5630,7 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 13,
+          "current_hp": 16,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
@@ -5774,7 +5642,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5782,20 +5650,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -5816,7 +5670,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 11,
           "visibility": "player"
         },
@@ -5867,11 +5723,7 @@
             "monster-0007",
             "monster-0009"
           ],
-          "unseen": [
-            "monster-0008",
-            "monster-0007",
-            "monster-0009"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -5880,7 +5732,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5889,14 +5741,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 20,
-          "total": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -5914,11 +5766,21 @@
         },
         {
           "code": "combat.state.hit_points",
-          "current_hp": 9,
+          "current_hp": 12,
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
           "visibility": "referee"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0008",
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -5926,7 +5788,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -5934,20 +5796,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -5964,7 +5812,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -5973,241 +5821,89 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 12,
+          "total": 14,
+          "visibility": "player"
+        },
+        {
+          "amount": 4,
+          "attacker_id": "monster-0007",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            4
+          ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "combat.state.hit_points",
+          "current_hp": 8,
+          "event_type": "hit_points_reported",
+          "max_hp": 60,
+          "target_id": "character-0002",
+          "visibility": "referee"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "south",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "weapon",
+          "attacker_id": "monster-0009",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": true,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 2,
+          "natural": null,
+          "required": 12,
+          "roll": 10,
           "total": 12,
           "visibility": "player"
         },
         {
-          "amount": 4,
-          "attacker_id": "monster-0007",
-          "code": "combat.damage.dealt",
-          "event_type": "damage_dealt",
-          "keys": [],
-          "non_regenerable": false,
-          "rolls": [
-            4
-          ],
-          "target_id": "character-0002",
-          "visibility": "player"
-        },
-        {
-          "code": "combat.state.hit_points",
-          "current_hp": 5,
-          "event_type": "hit_points_reported",
-          "max_hp": 60,
-          "target_id": "character-0002",
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.turn.ended",
-          "combatant_id": "monster-0007",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.turn.started",
-          "combatant_id": "monster-0009",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0009",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 10,
-          "total": 10,
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.turn.ended",
-          "combatant_id": "monster-0009",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.round.ended",
-          "event_type": "tactical_round",
-          "moves": {},
-          "round": 11,
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.round.opened",
-          "event_type": "tactical_round",
-          "moves": {},
-          "round": 12,
-          "visibility": "player"
-        },
-        {
-          "code": "combat.initiative.rolled",
-          "entries": [
-            {
-              "key": "character-0002",
-              "modifier": 0,
-              "rolls": [
-                6
-              ],
-              "total": 6
-            },
-            {
-              "key": "monster-0007",
-              "modifier": 0,
-              "rolls": [
-                4
-              ],
-              "total": 4
-            },
-            {
-              "key": "monster-0008",
-              "modifier": 0,
-              "rolls": [
-                1
-              ],
-              "total": 1
-            },
-            {
-              "key": "monster-0009",
-              "modifier": 0,
-              "rolls": [
-                3
-              ],
-              "total": 3
-            }
-          ],
-          "event_type": "tactical_initiative_rolled",
-          "fixed": [],
-          "mode": "individual",
-          "order": [
-            "character-0002",
-            "monster-0007",
-            "monster-0009",
-            "monster-0008"
-          ],
-          "unseen": [
-            "monster-0007",
-            "monster-0009",
-            "monster-0008"
-          ],
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.turn.started",
-          "combatant_id": "character-0002",
-          "event_type": "tactical_turn",
-          "group_id": null,
-          "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.turn.ended",
-          "combatant_id": "character-0002",
-          "event_type": "tactical_turn",
-          "group_id": null,
-          "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.turn.started",
-          "combatant_id": "monster-0007",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0007",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 4,
-          "total": 4,
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.turn.ended",
-          "combatant_id": "monster-0007",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "code": "tactical.turn.started",
-          "combatant_id": "monster-0009",
-          "event_type": "tactical_turn",
-          "group_id": "group-0002",
-          "label": "goblin",
-          "visibility": "referee"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0009",
-          "back_stab": false,
-          "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 20,
-          "total": 20,
-          "visibility": "player"
-        },
-        {
-          "amount": 3,
+          "amount": 6,
           "attacker_id": "monster-0009",
           "code": "combat.damage.dealt",
           "event_type": "damage_dealt",
           "keys": [],
           "non_regenerable": false,
           "rolls": [
-            3
+            6
           ],
           "target_id": "character-0002",
           "visibility": "player"
@@ -6226,7 +5922,120 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.round.ended",
+          "event_type": "tactical_round",
+          "moves": {},
+          "round": 11,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.round.opened",
+          "event_type": "tactical_round",
+          "moves": {
+            "character-0002": "retreat"
+          },
+          "round": 12,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.initiative.rolled",
+          "entries": [
+            {
+              "key": "character-0002",
+              "modifier": 0,
+              "rolls": [
+                4
+              ],
+              "total": 4
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                3
+              ],
+              "total": 3
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                6
+              ],
+              "total": 6
+            }
+          ],
+          "event_type": "tactical_initiative_rolled",
+          "fixed": [],
+          "mode": "individual",
+          "order": [
+            "monster-0009",
+            "character-0002",
+            "monster-0008",
+            "monster-0007"
+          ],
+          "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "weapon",
+          "attacker_id": "monster-0009",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": true,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 2,
+          "natural": null,
+          "required": 12,
+          "roll": 4,
+          "total": 6,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "character-0002",
+          "event_type": "tactical_turn",
+          "group_id": null,
+          "label": "",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "character-0002",
+          "event_type": "tactical_turn",
+          "group_id": null,
+          "label": "",
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -6234,7 +6043,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -6243,14 +6052,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
-          "roll": 19,
-          "total": 19,
+          "roll": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -6306,7 +6115,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "goblin",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "exploration.party.moved",
@@ -6349,203 +6158,203 @@
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 1,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 2,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 3,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 4,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 5,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 6,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 7,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 8,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 9,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 10,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 11,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 12,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 13,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 14,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 15,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 16,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 17,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 18,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 19,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 20,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 21,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 22,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 23,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 24,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 25,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 26,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 27,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 28,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 29,
           "visibility": "player"
         },
@@ -6617,7 +6426,7 @@
         {
           "code": "encounter.pursuit.escaped",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 30,
           "visibility": "player"
         },
@@ -7130,7 +6939,7 @@
               "effect_id": "effect-0004"
             }
           ],
-          "current_hp": 52,
+          "current_hp": 49,
           "custom_class": null,
           "extra_languages": [],
           "id": "character-0004",
@@ -7239,11 +7048,11 @@
           "xp": 20000
         }
       ],
-      "final_state_sha256": "da98cf5577352cc82468cfd46974677e26b5d86fe7458e9cf9e0da6cf6b4b409",
+      "final_state_sha256": "7e4a91f9bca113111c90a134ceec45b8a6ffa5d850fddefcb46510396176fca4",
       "final_stream_states": {
         "combat": {
           "inc": 300563040099624068046648481363569962569,
-          "state": 33524672205855657319441303802521656882
+          "state": 158084575094283634537458429258146227100
         },
         "effects": {
           "inc": 151443614109674453043350028204192984691,
@@ -7263,7 +7072,7 @@
         },
         "monster_action": {
           "inc": 114690926946336137313081721740750142141,
-          "state": 213652029569333998818284491288739360908
+          "state": 1263306174706988146367857668498487043
         },
         "monster_spawn": {
           "inc": 115591505042366267731710477648044305973,
@@ -7272,7 +7081,7 @@
       },
       "master_seed": 22,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.25.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -7991,6 +7800,32 @@
         },
         {
           "code": "tactical.combatant.placed",
+          "combatant_id": "monster-0004",
+          "event_type": "combatant_placed",
+          "facing": "north",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "square": [
+            9,
+            7
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "monster-0005",
+          "event_type": "combatant_placed",
+          "facing": "northeast",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "square": [
+            8,
+            6
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
           "combatant_id": "monster-0006",
           "event_type": "combatant_placed",
           "facing": "north",
@@ -8092,6 +7927,23 @@
               "total": 2
             },
             {
+              "key": "monster-0004",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0005",
+              "modifier": 0,
+              "rolls": [
+                5,
+                3
+              ],
+              "total": 5
+            },
+            {
               "key": "monster-0006",
               "modifier": 0,
               "rolls": [
@@ -8106,12 +7958,14 @@
           "order": [
             "character-0002",
             "character-0001",
+            "monster-0005",
             "monster-0006",
             "character-0003",
             "monster-0002",
             "monster-0001",
             "character-0004",
-            "monster-0003"
+            "monster-0003",
+            "monster-0004"
           ],
           "unseen": [],
           "visibility": "player"
@@ -8149,9 +8003,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0005",
-          "cost": 5,
+          "cost": 7,
           "event_type": "combatant_moved",
           "facing": "northeast",
           "group_id": "group-0001",
@@ -8159,6 +8021,10 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              8,
+              6
+            ],
             [
               8,
               5
@@ -8418,6 +8284,7 @@
           "target_ids": [
             "monster-0001",
             "monster-0003",
+            "monster-0004",
             "monster-0005",
             "monster-0006"
           ],
@@ -8517,6 +8384,54 @@
           "event_type": "death",
           "poison": false,
           "target_id": "monster-0003",
+          "visibility": "player"
+        },
+        {
+          "category": "spells",
+          "code": "combat.save.failed",
+          "event_type": "saving_throw_rolled",
+          "modifier": 0,
+          "required": 18,
+          "roll": 1,
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "amount": 24,
+          "attacker_id": "character-0004",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [
+            "magic",
+            "fire"
+          ],
+          "non_regenerable": false,
+          "rolls": [
+            5,
+            2,
+            6,
+            6,
+            5
+          ],
+          "target_id": "monster-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "effects.condition.gained",
+          "condition": "dead",
+          "effect_id": null,
+          "event_type": "condition_gained",
+          "player_effect_id": null,
+          "target_dead": true,
+          "target_id": "monster-0004",
+          "target_petrified": false,
+          "visibility": "player"
+        },
+        {
+          "code": "combat.death.died",
+          "event_type": "death",
+          "poison": false,
+          "target_id": "monster-0004",
           "visibility": "player"
         },
         {
@@ -9112,9 +9027,9 @@
         {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0002",
-          "cost": 3,
+          "cost": 7,
           "event_type": "combatant_moved",
-          "facing": null,
+          "facing": "east",
           "group_id": "group-0001",
           "label": "goblin",
           "move": null,
@@ -9127,10 +9042,26 @@
             [
               15,
               4
+            ],
+            [
+              16,
+              4
+            ],
+            [
+              17,
+              4
             ]
           ],
           "player_cost": null,
           "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0002",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -9386,6 +9317,16 @@
               "total": 3
             },
             {
+              "key": "monster-0002",
+              "modifier": 0,
+              "rolls": [
+                2,
+                2,
+                5
+              ],
+              "total": 2
+            },
+            {
               "key": "monster-0007",
               "modifier": 0,
               "rolls": [
@@ -9423,6 +9364,7 @@
             "monster-0007",
             "character-0001",
             "character-0004",
+            "monster-0002",
             "monster-0008",
             "character-0003"
           ],
@@ -9769,6 +9711,51 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0002",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "monster-0002",
+          "cost": 4,
+          "event_type": "combatant_moved",
+          "facing": "east",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              17,
+              4
+            ],
+            [
+              18,
+              4
+            ],
+            [
+              19,
+              4
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.left",
+          "combatant_id": "monster-0002",
+          "event_type": "combatant_left",
+          "exit": "20,4:west",
+          "group_id": "group-0001",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "battle.side.escaped",
           "count": 1,
           "event_type": "monster_escaped",
@@ -10015,9 +10002,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "monster-0009",
-          "cost": 0,
+          "cost": 2,
           "event_type": "combatant_moved",
           "facing": "north",
           "group_id": "group-0002",
@@ -10025,6 +10020,10 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              10,
+              2
+            ],
             [
               10,
               1
@@ -10137,17 +10136,31 @@
           "visibility": "player"
         },
         {
-          "code": "tactical.combatant.blocked",
+          "code": "tactical.combatant.moved",
           "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
+          "cost": 5,
+          "event_type": "combatant_moved",
+          "facing": "northwest",
           "group_id": null,
           "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            3
+          "move": "retreat",
+          "movement_left": 7,
+          "path": [
+            [
+              12,
+              2
+            ],
+            [
+              12,
+              1
+            ],
+            [
+              11,
+              0
+            ]
           ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -10159,20 +10172,66 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "monster-0007",
+          "cost": 4,
+          "event_type": "combatant_moved",
+          "facing": "north",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              11,
+              3
+            ],
+            [
+              11,
+              2
+            ],
+            [
+              11,
+              1
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0007",
+          "event_type": "combatant_faced",
+          "facing": "northwest",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0004",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": true,
+          "defender_ac": 9,
+          "defender_id": "character-0004",
+          "defender_retreating": false,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 2,
+          "modifier": 0,
           "natural": null,
-          "required": 12,
+          "required": 10,
           "roll": 10,
-          "total": 12,
+          "total": 10,
           "visibility": "player"
         },
         {
@@ -10185,7 +10244,25 @@
           "rolls": [
             4
           ],
-          "target_id": "character-0002",
+          "target_id": "character-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0004",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10261,6 +10338,14 @@
               "total": 4
             },
             {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
+            },
+            {
               "key": "monster-0008",
               "modifier": 0,
               "rolls": [
@@ -10287,7 +10372,8 @@
             "character-0004",
             "monster-0008",
             "character-0001",
-            "monster-0009"
+            "monster-0009",
+            "monster-0007"
           ],
           "unseen": [],
           "visibility": "player"
@@ -10298,20 +10384,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            3
-          ],
           "visibility": "player"
         },
         {
@@ -10375,6 +10447,40 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "monster-0008",
+          "cost": 3,
+          "event_type": "combatant_moved",
+          "facing": "northeast",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              11,
+              2
+            ],
+            [
+              12,
+              1
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0008",
+          "event_type": "combatant_faced",
+          "facing": "northwest",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0008",
           "back_stab": false,
@@ -10402,16 +10508,6 @@
             5
           ],
           "target_id": "character-0002",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.faced",
-          "combatant_id": "character-0002",
-          "event_type": "combatant_faced",
-          "facing": "west",
-          "group_id": null,
-          "label": "",
-          "toward_id": "monster-0008",
           "visibility": "player"
         },
         {
@@ -10448,18 +10544,36 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0009",
+          "event_type": "combatant_faced",
+          "facing": "northeast",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 9,
-          "defender_id": "character-0004",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
           "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
           "modifier": 2,
           "natural": null,
-          "required": 10,
+          "required": 12,
           "roll": 16,
           "total": 18,
           "visibility": "player"
@@ -10474,7 +10588,33 @@
           "rolls": [
             5
           ],
-          "target_id": "character-0004",
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southwest",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0009",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10482,14 +10622,14 @@
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
+          "defender_ac": 9,
+          "defender_id": "character-0004",
           "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
           "modifier": 2,
           "natural": null,
-          "required": 12,
+          "required": 10,
           "roll": 12,
           "total": 14,
           "visibility": "player"
@@ -10504,7 +10644,15 @@
           "rolls": [
             6
           ],
-          "target_id": "character-0002",
+          "target_id": "character-0004",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10517,7 +10665,10 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat",
+            "character-0004": "retreat"
+          },
           "round": 7,
           "visibility": "player"
         },
@@ -10553,17 +10704,56 @@
                 1
               ],
               "total": 5
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1,
+                5,
+                5,
+                2,
+                5
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                2
+              ],
+              "total": 2
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                6
+              ],
+              "total": 6
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
+            "monster-0009",
             "character-0002",
             "character-0004",
-            "character-0003"
+            "monster-0008",
+            "character-0003",
+            "monster-0007"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10571,16 +10761,16 @@
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
-          "defender_ac": 9,
-          "defender_id": "character-0004",
-          "defender_retreating": false,
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
-          "required": 10,
+          "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -10593,7 +10783,15 @@
           "rolls": [
             2
           ],
-          "target_id": "character-0004",
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10602,20 +10800,6 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -10642,7 +10826,7 @@
           "facing": "west",
           "group_id": null,
           "label": "",
-          "move": null,
+          "move": "retreat",
           "movement_left": 10,
           "path": [
             [
@@ -10680,20 +10864,46 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0008",
           "back_stab": false,
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 9,
-          "total": 9,
+          "total": 11,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0008",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10746,20 +10956,38 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "monster-0007",
+          "event_type": "combatant_faced",
+          "facing": "north",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "toward_id": "character-0002",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -10776,6 +11004,14 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.round.ended",
           "event_type": "tactical_round",
           "moves": {},
@@ -10785,7 +11021,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 8,
           "visibility": "player"
         },
@@ -10799,15 +11037,50 @@
                 2
               ],
               "total": 2
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                6
+              ],
+              "total": 6
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                5
+              ],
+              "total": 5
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                4
+              ],
+              "total": 4
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
+            "monster-0007",
+            "monster-0008",
+            "monster-0009",
             "character-0002"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10817,14 +11090,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 17,
-          "total": 17,
+          "total": 19,
           "visibility": "player"
         },
         {
@@ -10841,20 +11114,36 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0008",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 13,
-          "total": 13,
+          "total": 15,
           "visibility": "player"
         },
         {
@@ -10871,20 +11160,36 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 12,
-          "total": 12,
+          "total": 14,
           "visibility": "player"
         },
         {
@@ -10901,25 +11206,19 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.started",
           "combatant_id": "character-0002",
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -10940,7 +11239,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 9,
           "visibility": "player"
         },
@@ -10955,15 +11256,51 @@
                 4
               ],
               "total": 1
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1,
+                3
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                5
+              ],
+              "total": 5
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                6
+              ],
+              "total": 6
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
-            "character-0002"
+            "monster-0009",
+            "monster-0008",
+            "character-0002",
+            "monster-0007"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -10973,14 +11310,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 20,
-          "total": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -10997,20 +11334,54 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southwest",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0009",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0008",
           "back_stab": false,
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 5,
-          "total": 5,
+          "total": 7,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11022,25 +11393,19 @@
           "visibility": "player"
         },
         {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
-          "visibility": "player"
-        },
-        {
           "code": "tactical.turn.ended",
           "combatant_id": "character-0002",
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11050,14 +11415,32 @@
           "code": "combat.attack.missed",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 7,
-          "total": 7,
+          "total": 9,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "south",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11070,7 +11453,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 10,
           "visibility": "player"
         },
@@ -11085,15 +11470,51 @@
                 5
               ],
               "total": 1
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1,
+                6
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                5
+              ],
+              "total": 5
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                4
+              ],
+              "total": 4
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
+            "monster-0008",
+            "monster-0009",
+            "monster-0007",
             "character-0002"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11103,14 +11524,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 19,
-          "total": 19,
+          "total": 21,
           "visibility": "player"
         },
         {
@@ -11127,20 +11548,36 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 16,
-          "total": 16,
+          "total": 18,
           "visibility": "player"
         },
         {
@@ -11157,20 +11594,36 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0007",
           "back_stab": false,
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 17,
-          "total": 17,
+          "total": 19,
           "visibility": "player"
         },
         {
@@ -11187,25 +11640,19 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.turn.started",
           "combatant_id": "character-0002",
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
-          "visibility": "player"
-        },
-        {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
           "visibility": "player"
         },
         {
@@ -11226,7 +11673,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 11,
           "visibility": "player"
         },
@@ -11241,15 +11690,51 @@
                 4
               ],
               "total": 5
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                3
+              ],
+              "total": 3
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                5,
+                5
+              ],
+              "total": 5
+            },
+            {
+              "key": "monster-0009",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
-            "character-0002"
+            "monster-0008",
+            "character-0002",
+            "monster-0007",
+            "monster-0009"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11259,14 +11744,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 20,
-          "total": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -11280,6 +11765,24 @@
             4
           ],
           "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "southeast",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0008",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11291,25 +11794,19 @@
           "visibility": "player"
         },
         {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
-          "visibility": "player"
-        },
-        {
           "code": "tactical.turn.ended",
           "combatant_id": "character-0002",
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11319,14 +11816,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 12,
-          "total": 12,
+          "total": 14,
           "visibility": "player"
         },
         {
@@ -11343,20 +11840,67 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.faced",
+          "combatant_id": "character-0002",
+          "event_type": "combatant_faced",
+          "facing": "south",
+          "group_id": null,
+          "label": "",
+          "toward_id": "monster-0007",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0007",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
           "attack_name": "weapon",
           "attacker_id": "monster-0009",
           "back_stab": false,
-          "code": "combat.attack.missed",
+          "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
           "roll": 10,
-          "total": 10,
+          "total": 12,
+          "visibility": "player"
+        },
+        {
+          "amount": 6,
+          "attacker_id": "monster-0009",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            6
+          ],
+          "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11369,7 +11913,9 @@
         {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
-          "moves": {},
+          "moves": {
+            "character-0002": "retreat"
+          },
           "round": 12,
           "visibility": "player"
         },
@@ -11378,6 +11924,30 @@
           "entries": [
             {
               "key": "character-0002",
+              "modifier": 0,
+              "rolls": [
+                4
+              ],
+              "total": 4
+            },
+            {
+              "key": "monster-0007",
+              "modifier": 0,
+              "rolls": [
+                1
+              ],
+              "total": 1
+            },
+            {
+              "key": "monster-0008",
+              "modifier": 0,
+              "rolls": [
+                3
+              ],
+              "total": 3
+            },
+            {
+              "key": "monster-0009",
               "modifier": 0,
               "rolls": [
                 6
@@ -11389,9 +11959,45 @@
           "fixed": [],
           "mode": "individual",
           "order": [
-            "character-0002"
+            "monster-0009",
+            "character-0002",
+            "monster-0008",
+            "monster-0007"
           ],
           "unseen": [],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "weapon",
+          "attacker_id": "monster-0009",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 7,
+          "defender_id": "character-0002",
+          "defender_retreating": true,
+          "event_type": "attack_rolled",
+          "missile": false,
+          "modifier": 2,
+          "natural": null,
+          "required": 12,
+          "roll": 4,
+          "total": 6,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0009",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11403,20 +12009,6 @@
           "visibility": "player"
         },
         {
-          "code": "tactical.combatant.blocked",
-          "combatant_id": "character-0002",
-          "cost": 0,
-          "event_type": "combatant_blocked",
-          "group_id": null,
-          "label": "",
-          "problem": "occupied",
-          "square": [
-            11,
-            2
-          ],
-          "visibility": "player"
-        },
-        {
           "code": "tactical.turn.ended",
           "combatant_id": "character-0002",
           "event_type": "tactical_turn",
@@ -11425,50 +12017,11 @@
           "visibility": "player"
         },
         {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0007",
-          "back_stab": false,
-          "code": "combat.attack.missed",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 4,
-          "total": 4,
-          "visibility": "player"
-        },
-        {
-          "attack_name": "weapon",
-          "attacker_id": "monster-0009",
-          "back_stab": false,
-          "code": "combat.attack.hit",
-          "defender_ac": 7,
-          "defender_id": "character-0002",
-          "defender_retreating": false,
-          "event_type": "attack_rolled",
-          "missile": false,
-          "modifier": 0,
-          "natural": null,
-          "required": 12,
-          "roll": 20,
-          "total": 20,
-          "visibility": "player"
-        },
-        {
-          "amount": 3,
-          "attacker_id": "monster-0009",
-          "code": "combat.damage.dealt",
-          "event_type": "damage_dealt",
-          "keys": [],
-          "non_regenerable": false,
-          "rolls": [
-            3
-          ],
-          "target_id": "character-0002",
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11478,14 +12031,14 @@
           "code": "combat.attack.hit",
           "defender_ac": 7,
           "defender_id": "character-0002",
-          "defender_retreating": false,
+          "defender_retreating": true,
           "event_type": "attack_rolled",
           "missile": false,
-          "modifier": 0,
+          "modifier": 2,
           "natural": null,
           "required": 12,
-          "roll": 19,
-          "total": 19,
+          "roll": 20,
+          "total": 22,
           "visibility": "player"
         },
         {
@@ -11517,6 +12070,14 @@
           "event_type": "death",
           "poison": false,
           "target_id": "character-0002",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0008",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "goblin",
           "visibility": "player"
         },
         {
@@ -11560,203 +12121,203 @@
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 1,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 2,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 3,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 4,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 5,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 6,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 7,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 8,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 9,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 10,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 11,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 12,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 13,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 14,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 15,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 16,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 17,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 18,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 19,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 20,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 21,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 22,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 23,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 24,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 25,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 26,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 27,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 28,
           "visibility": "player"
         },
         {
           "code": "encounter.pursuit.round",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 29,
           "visibility": "player"
         },
@@ -11801,7 +12362,7 @@
         {
           "code": "encounter.pursuit.escaped",
           "event_type": "pursuit",
-          "gap_feet": 22,
+          "gap_feet": 17,
           "round": 30,
           "visibility": "player"
         },
@@ -12013,8 +12574,7 @@
         "The goblin monster-0001 moves to (11, 3), facing northeast.",
         "The goblin monster-0001 is done for the round.",
         "character-0004 may act.",
-        "character-0004 casts fire_ball [Damage] at monster-0001, monster-0003, monster-0005, and monster-0006.",
-        "Targets (area): monster-0001, monster-0003, monster-0004, monster-0005, monster-0006.",
+        "character-0004 casts fire_ball [Damage] at monster-0001, monster-0003, monster-0004, monster-0005, and monster-0006.",
         "monster-0001 fails a save versus spells: rolled 5+0, needing 18.",
         "monster-0001 takes 20 damage from character-0004.",
         "monster-0001 is at 0/1 hit points.",
@@ -12167,12 +12727,15 @@
         "character-0002 is at 53/60 hit points.",
         "The goblin monster-0008 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 3).",
+        "character-0002 retreats to (11, 0), facing northwest.",
         "character-0002 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits the retreating character-0002 with weapon: rolled 10+2 = 12, needing 12.",
-        "character-0002 takes 4 damage from monster-0007.",
-        "character-0002 is at 49/60 hit points.",
+        "The goblin monster-0007 moves to (11, 1), facing north.",
+        "The goblin monster-0007 turns to face northwest.",
+        "monster-0007 hits character-0004 with weapon: rolled 10+0 = 10, needing 10.",
+        "character-0004 takes 4 damage from monster-0007.",
+        "character-0004 is at 55/60 hit points.",
+        "character-0004 turns to face southeast.",
         "The goblin monster-0007 is done for the round.",
         "character-0004 may act.",
         "character-0004 is done for the round.",
@@ -12180,7 +12743,6 @@
         "Round 6 begins on the battlefield.",
         "Initiative (individual): character-0001 3, character-0003 4, character-0002 4, character-0004 4, monster-0007 1, monster-0008 3, monster-0009 2. Order: character-0002, character-0003, character-0004, monster-0008, character-0001, monster-0009, monster-0007.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 3).",
         "character-0002 is done for the round.",
         "character-0003 may act.",
         "The door west of (4, 0) opens.",
@@ -12188,147 +12750,145 @@
         "character-0004 may act.",
         "character-0004 is done for the round.",
         "The goblin monster-0008 may act.",
+        "The goblin monster-0008 moves to (12, 1), facing northeast.",
+        "The goblin monster-0008 turns to face northwest.",
         "monster-0008 hits the retreating character-0002 with weapon: rolled 10+2 = 12, needing 12.",
         "character-0002 takes 5 damage from monster-0008.",
-        "character-0002 is at 44/60 hit points.",
-        "character-0002 turns to face west.",
+        "character-0002 is at 48/60 hit points.",
         "The goblin monster-0008 is done for the round.",
         "character-0001 may act.",
         "character-0001 leaves the battle.",
         "character-0001 is done for the round.",
         "The goblin monster-0009 may act.",
-        "monster-0009 hits the retreating character-0004 with weapon: rolled 16+2 = 18, needing 10.",
-        "character-0004 takes 5 damage from monster-0009.",
-        "character-0004 is at 54/60 hit points.",
+        "The goblin monster-0009 turns to face northeast.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 16+2 = 18, needing 12.",
+        "character-0002 takes 5 damage from monster-0009.",
+        "character-0002 is at 43/60 hit points.",
+        "character-0002 turns to face southwest.",
         "The goblin monster-0009 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits the retreating character-0002 with weapon: rolled 12+2 = 14, needing 12.",
-        "character-0002 takes 6 damage from monster-0007.",
-        "character-0002 is at 38/60 hit points.",
+        "monster-0007 hits the retreating character-0004 with weapon: rolled 12+2 = 14, needing 10.",
+        "character-0004 takes 6 damage from monster-0007.",
+        "character-0004 is at 49/60 hit points.",
         "The goblin monster-0007 is done for the round.",
         "Round 6 ends.",
         "Round 7 begins on the battlefield.",
         "Initiative (individual): character-0003 1, character-0002 5, character-0004 5, monster-0007 1, monster-0008 2, monster-0009 6. Order: monster-0009, character-0002, character-0004, monster-0008, character-0003, monster-0007.",
         "The goblin monster-0009 may act.",
-        "monster-0009 hits character-0004 with weapon: rolled 13+0 = 13, needing 10.",
-        "character-0004 takes 2 damage from monster-0009.",
-        "character-0004 is at 52/60 hit points.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 13+2 = 15, needing 12.",
+        "character-0002 takes 2 damage from monster-0009.",
+        "character-0002 is at 41/60 hit points.",
         "The goblin monster-0009 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
         "character-0002 is done for the round.",
         "character-0004 may act.",
-        "character-0004 moves to (8, 0), facing west.",
+        "character-0004 retreats to (8, 0), facing west.",
         "character-0004 leaves the battle.",
         "character-0004 is done for the round.",
         "The goblin monster-0008 may act.",
-        "monster-0008 misses character-0002 with weapon: rolled 9+0 = 9, needing 12.",
+        "monster-0008 misses the retreating character-0002 with weapon: rolled 9+2 = 11, needing 12.",
+        "character-0002 turns to face southeast.",
         "The goblin monster-0008 is done for the round.",
         "character-0003 may act.",
         "character-0003 moves to (8, 0), facing north.",
         "character-0003 leaves the battle.",
         "character-0003 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits character-0002 with weapon: rolled 13+0 = 13, needing 12.",
+        "The goblin monster-0007 turns to face north.",
+        "monster-0007 hits the retreating character-0002 with weapon: rolled 13+2 = 15, needing 12.",
         "character-0002 takes 4 damage from monster-0007.",
-        "character-0002 is at 34/60 hit points.",
+        "character-0002 is at 37/60 hit points.",
         "The goblin monster-0007 is done for the round.",
         "Round 7 ends.",
         "Round 8 begins on the battlefield.",
         "Initiative (individual): character-0002 2, monster-0007 6, monster-0008 5, monster-0009 4. Order: monster-0007, monster-0008, monster-0009, character-0002.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits character-0002 with weapon: rolled 17+0 = 17, needing 12.",
+        "monster-0007 hits the retreating character-0002 with weapon: rolled 17+2 = 19, needing 12.",
         "character-0002 takes 5 damage from monster-0007.",
-        "character-0002 is at 29/60 hit points.",
+        "character-0002 is at 32/60 hit points.",
         "The goblin monster-0007 is done for the round.",
         "The goblin monster-0008 may act.",
-        "monster-0008 hits character-0002 with weapon: rolled 13+0 = 13, needing 12.",
+        "monster-0008 hits the retreating character-0002 with weapon: rolled 13+2 = 15, needing 12.",
         "character-0002 takes 1 damage from monster-0008.",
-        "character-0002 is at 28/60 hit points.",
+        "character-0002 is at 31/60 hit points.",
         "The goblin monster-0008 is done for the round.",
         "The goblin monster-0009 may act.",
-        "The goblin monster-0009 moves to (11, 1), facing east.",
-        "The goblin monster-0009 turns to face southeast.",
-        "monster-0009 hits character-0002 with weapon: rolled 12+0 = 12, needing 12.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 12+2 = 14, needing 12.",
         "character-0002 takes 4 damage from monster-0009.",
-        "character-0002 is at 24/60 hit points.",
+        "character-0002 is at 27/60 hit points.",
         "The goblin monster-0009 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
         "character-0002 is done for the round.",
         "Round 8 ends.",
         "Round 9 begins on the battlefield.",
         "Initiative (individual): character-0002 1, monster-0007 1, monster-0008 5, monster-0009 6. Order: monster-0009, monster-0008, character-0002, monster-0007.",
         "The goblin monster-0009 may act.",
-        "monster-0009 hits character-0002 with weapon: rolled 20+0 = 20, needing 12.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 20+2 = 22, needing 12.",
         "character-0002 takes 4 damage from monster-0009.",
-        "character-0002 is at 20/60 hit points.",
+        "character-0002 is at 23/60 hit points.",
+        "character-0002 turns to face southwest.",
         "The goblin monster-0009 is done for the round.",
         "The goblin monster-0008 may act.",
-        "monster-0008 misses character-0002 with weapon: rolled 5+0 = 5, needing 12.",
+        "monster-0008 misses the retreating character-0002 with weapon: rolled 5+2 = 7, needing 12.",
         "The goblin monster-0008 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
         "character-0002 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 misses character-0002 with weapon: rolled 7+0 = 7, needing 12.",
+        "monster-0007 misses the retreating character-0002 with weapon: rolled 7+2 = 9, needing 12.",
+        "character-0002 turns to face south.",
         "The goblin monster-0007 is done for the round.",
         "Round 9 ends.",
         "Round 10 begins on the battlefield.",
         "Initiative (individual): character-0002 1, monster-0007 1, monster-0008 5, monster-0009 4. Order: monster-0008, monster-0009, monster-0007, character-0002.",
         "The goblin monster-0008 may act.",
-        "monster-0008 hits character-0002 with weapon: rolled 19+0 = 19, needing 12.",
+        "monster-0008 hits the retreating character-0002 with weapon: rolled 19+2 = 21, needing 12.",
         "character-0002 takes 4 damage from monster-0008.",
-        "character-0002 is at 16/60 hit points.",
+        "character-0002 is at 19/60 hit points.",
         "The goblin monster-0008 is done for the round.",
         "The goblin monster-0009 may act.",
-        "monster-0009 hits character-0002 with weapon: rolled 16+0 = 16, needing 12.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 16+2 = 18, needing 12.",
         "character-0002 takes 2 damage from monster-0009.",
-        "character-0002 is at 14/60 hit points.",
+        "character-0002 is at 17/60 hit points.",
         "The goblin monster-0009 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits character-0002 with weapon: rolled 17+0 = 17, needing 12.",
+        "monster-0007 hits the retreating character-0002 with weapon: rolled 17+2 = 19, needing 12.",
         "character-0002 takes 1 damage from monster-0007.",
-        "character-0002 is at 13/60 hit points.",
+        "character-0002 is at 16/60 hit points.",
         "The goblin monster-0007 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
         "character-0002 is done for the round.",
         "Round 10 ends.",
         "Round 11 begins on the battlefield.",
         "Initiative (individual): character-0002 5, monster-0007 3, monster-0008 5, monster-0009 1. Order: monster-0008, character-0002, monster-0007, monster-0009.",
         "The goblin monster-0008 may act.",
-        "monster-0008 hits character-0002 with weapon: rolled 20+0 = 20, needing 12.",
+        "monster-0008 hits the retreating character-0002 with weapon: rolled 20+2 = 22, needing 12.",
         "character-0002 takes 4 damage from monster-0008.",
-        "character-0002 is at 9/60 hit points.",
+        "character-0002 is at 12/60 hit points.",
+        "character-0002 turns to face southeast.",
         "The goblin monster-0008 is done for the round.",
         "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
         "character-0002 is done for the round.",
         "The goblin monster-0007 may act.",
-        "monster-0007 hits character-0002 with weapon: rolled 12+0 = 12, needing 12.",
+        "monster-0007 hits the retreating character-0002 with weapon: rolled 12+2 = 14, needing 12.",
         "character-0002 takes 4 damage from monster-0007.",
-        "character-0002 is at 5/60 hit points.",
+        "character-0002 is at 8/60 hit points.",
+        "character-0002 turns to face south.",
         "The goblin monster-0007 is done for the round.",
         "The goblin monster-0009 may act.",
-        "monster-0009 misses character-0002 with weapon: rolled 10+0 = 10, needing 12.",
+        "monster-0009 hits the retreating character-0002 with weapon: rolled 10+2 = 12, needing 12.",
+        "character-0002 takes 6 damage from monster-0009.",
+        "character-0002 is at 2/60 hit points.",
         "The goblin monster-0009 is done for the round.",
         "Round 11 ends.",
         "Round 12 begins on the battlefield.",
-        "Initiative (individual): character-0002 6, monster-0007 4, monster-0008 1, monster-0009 3. Order: character-0002, monster-0007, monster-0009, monster-0008.",
-        "character-0002 may act.",
-        "character-0002 is stopped by something unseen at (11, 2).",
-        "character-0002 is done for the round.",
-        "The goblin monster-0007 may act.",
-        "monster-0007 misses character-0002 with weapon: rolled 4+0 = 4, needing 12.",
-        "The goblin monster-0007 is done for the round.",
+        "Initiative (individual): character-0002 4, monster-0007 1, monster-0008 3, monster-0009 6. Order: monster-0009, character-0002, monster-0008, monster-0007.",
         "The goblin monster-0009 may act.",
-        "monster-0009 hits character-0002 with weapon: rolled 20+0 = 20, needing 12.",
-        "character-0002 takes 3 damage from monster-0009.",
-        "character-0002 is at 2/60 hit points.",
+        "monster-0009 misses the retreating character-0002 with weapon: rolled 4+2 = 6, needing 12.",
         "The goblin monster-0009 is done for the round.",
+        "character-0002 may act.",
+        "character-0002 is done for the round.",
         "The goblin monster-0008 may act.",
-        "monster-0008 hits character-0002 with weapon: rolled 19+0 = 19, needing 12.",
+        "monster-0008 hits the retreating character-0002 with weapon: rolled 20+2 = 22, needing 12.",
         "character-0002 takes 3 damage from monster-0008.",
         "character-0002 is at 0/60 hit points.",
         "character-0002 is dead.",
@@ -12339,35 +12899,35 @@
         "The door west of (4, 0) closes.",
         "The party flees the battle.",
         "The door west of (4, 0) opens.",
-        "Pursuit round 1: the gap is 22'.",
-        "Pursuit round 2: the gap is 22'.",
-        "Pursuit round 3: the gap is 22'.",
-        "Pursuit round 4: the gap is 22'.",
-        "Pursuit round 5: the gap is 22'.",
-        "Pursuit round 6: the gap is 22'.",
-        "Pursuit round 7: the gap is 22'.",
-        "Pursuit round 8: the gap is 22'.",
-        "Pursuit round 9: the gap is 22'.",
-        "Pursuit round 10: the gap is 22'.",
-        "Pursuit round 11: the gap is 22'.",
-        "Pursuit round 12: the gap is 22'.",
-        "Pursuit round 13: the gap is 22'.",
-        "Pursuit round 14: the gap is 22'.",
-        "Pursuit round 15: the gap is 22'.",
-        "Pursuit round 16: the gap is 22'.",
-        "Pursuit round 17: the gap is 22'.",
-        "Pursuit round 18: the gap is 22'.",
-        "Pursuit round 19: the gap is 22'.",
-        "Pursuit round 20: the gap is 22'.",
-        "Pursuit round 21: the gap is 22'.",
-        "Pursuit round 22: the gap is 22'.",
-        "Pursuit round 23: the gap is 22'.",
-        "Pursuit round 24: the gap is 22'.",
-        "Pursuit round 25: the gap is 22'.",
-        "Pursuit round 26: the gap is 22'.",
-        "Pursuit round 27: the gap is 22'.",
-        "Pursuit round 28: the gap is 22'.",
-        "Pursuit round 29: the gap is 22'.",
+        "Pursuit round 1: the gap is 17'.",
+        "Pursuit round 2: the gap is 17'.",
+        "Pursuit round 3: the gap is 17'.",
+        "Pursuit round 4: the gap is 17'.",
+        "Pursuit round 5: the gap is 17'.",
+        "Pursuit round 6: the gap is 17'.",
+        "Pursuit round 7: the gap is 17'.",
+        "Pursuit round 8: the gap is 17'.",
+        "Pursuit round 9: the gap is 17'.",
+        "Pursuit round 10: the gap is 17'.",
+        "Pursuit round 11: the gap is 17'.",
+        "Pursuit round 12: the gap is 17'.",
+        "Pursuit round 13: the gap is 17'.",
+        "Pursuit round 14: the gap is 17'.",
+        "Pursuit round 15: the gap is 17'.",
+        "Pursuit round 16: the gap is 17'.",
+        "Pursuit round 17: the gap is 17'.",
+        "Pursuit round 18: the gap is 17'.",
+        "Pursuit round 19: the gap is 17'.",
+        "Pursuit round 20: the gap is 17'.",
+        "Pursuit round 21: the gap is 17'.",
+        "Pursuit round 22: the gap is 17'.",
+        "Pursuit round 23: the gap is 17'.",
+        "Pursuit round 24: the gap is 17'.",
+        "Pursuit round 25: the gap is 17'.",
+        "Pursuit round 26: the gap is 17'.",
+        "Pursuit round 27: the gap is 17'.",
+        "Pursuit round 28: the gap is 17'.",
+        "Pursuit round 29: the gap is 17'.",
         "Effect effect-0002 (exhausted) attached to character-0001.",
         "character-0001 is exhausted.",
         "Effect effect-0003 (exhausted) attached to character-0003.",

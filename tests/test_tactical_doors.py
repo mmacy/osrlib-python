@@ -68,6 +68,7 @@ from test_tactical_battle import (
     PHASES,
     RULESET_IDS,
     THIEF,
+    afflict,
     codes,
     monster_ids,
     put,
@@ -765,12 +766,14 @@ class TestADoorExit:
         assert any(event.code == "tactical.combatant.left" and event.combatant_id == goblin for event in events)
 
     def test_a_door_the_party_cannot_see_opened_is_the_referee_s_alone(self, monkeypatch):
-        # The party stands east of the shut interior door, so it doesn't see the goblin, and the test narrows the
-        # squares it has seen to its own, so no square beside the door exit is one of them.
+        # The goblin is invisible, so the party doesn't see it, and the test narrows the squares the party has seen to
+        # its own, so no square beside the door exit is one of them.
+        from osrlib.core.effects import Condition
         from osrlib.crawl import _tactical_battle
 
         session = door_session(PHASES)
-        stage(session, fighter=(14, 0), monster=(4, 0))
+        goblin = stage(session, fighter=(14, 0), monster=(4, 0))
+        afflict(session.combatant(goblin), Condition.INVISIBLE)
         put(session, thief=(15, 0), cleric=(15, 1), magic_user=(14, 1))
         monkeypatch.setattr(
             _tactical_battle, "_seen_squares", lambda session, grid: frozenset({(14, 0), (14, 1), (15, 0), (15, 1)})

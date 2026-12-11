@@ -1,9 +1,10 @@
 """A group's `distance_feet` in the player view: measured on the grid in a tactical battle, from what the party sees.
 
 In a tactical battle the encounter state's distance stays where the encounter opened, so the view measures the grid
-instead, from the nearest member on the field to the nearest monster of the group that a member sees. It's `None` while
-no member sees a monster of the group on the field. An abstract battle and an encounter before a battle show the state's
-distance, which moves as the battle runs.
+instead, from the nearest member on the field to the nearest monster of the group that the party sees, which is every
+monster on the field that isn't invisible, in the light or not. It's `None` while the party sees no monster of the group
+on the field. An abstract battle and an encounter before a battle show the state's distance, which moves as the battle
+runs.
 """
 
 import pytest
@@ -82,30 +83,28 @@ def distance_from_combatants(session: GameSession) -> int | None:
 
 
 class TestTheReproduction:
-    def test_in_the_dark_the_distance_is_none_while_the_goblins_close(self):
+    def test_in_the_dark_the_distance_is_the_grid_distance_while_the_goblins_close(self):
         session = dark_corridor_session(torch=False)
-        member_squares = [session.battle.grid.positions[member.id].square for member in session.party.members]
-        assert group_distance(session) is None
+        distances = []
         for _ in range(6):
+            distances.append(group_distance(session))
+            assert distances[-1] == distance_from_combatants(session)
             advance(session)
-            assert group_distance(session) is None
-        # The goblins reached the party, and the view still has no distance for them.
-        goblins = [session.battle.grid.positions[monster_id].square for monster_id in monster_ids(session)]
-        assert min(kernel.distance_feet(member, goblin) for member in member_squares for goblin in goblins) == 5
+        # The party sees every goblin on the field, light or none (#778), so the view measures them from the start.
+        assert None not in distances
+        assert distances[0] > 5
+        assert group_distance(session) == distance_from_combatants(session) == 5
         assert session.encounter.groups[0].distance_feet == 40
 
-    def test_once_a_member_sees_a_goblin_the_distance_is_the_grid_distance_and_it_changes(self):
+    def test_with_a_torch_the_distance_is_the_grid_distance_from_the_start_and_it_changes(self):
         session = dark_corridor_session(torch=True)
         seen = []
         for _ in range(4):
             seen.append(group_distance(session))
             assert seen[-1] == distance_from_combatants(session)
             advance(session)
-        # The goblins open beyond the torch's light, so the view has none, and then it measures them on the grid.
-        assert seen[0] is None
-        assert any(distance is not None for distance in seen)
-        measured = [distance for distance in seen if distance is not None]
-        assert measured[0] < 40
+        assert None not in seen
+        assert seen[0] > seen[-1]
         assert session.encounter.groups[0].distance_feet == 40
 
     def test_the_distance_follows_a_goblin_that_moves(self):
@@ -154,6 +153,12 @@ class TestALitBattle:
         assert group_distance(session) is not None
         for monster_id in monster_ids(session):
             afflict(session.combatant(monster_id), Condition.DEAD)
+        assert group_distance(session) is None
+
+    def test_a_group_with_every_monster_invisible_has_no_distance(self):
+        session = tactical_session(count=2)
+        for monster_id in monster_ids(session):
+            afflict(session.combatant(monster_id), Condition.INVISIBLE)
         assert group_distance(session) is None
 
     def test_a_group_with_every_monster_off_the_field_has_no_distance(self):

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- In a tactical battle the party sees every monster on the field that isn't invisible, in the light or not, so a group beyond the party's light is on the map when the battle opens and monsters attacking a party in the dark can be struck back. Only invisibility keeps a monster out of [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] ([#780](https://github.com/mmacy/osrlib-python/pull/780)).
+
 ## [2.25.0] - 2026-12-10
 
 ### Added

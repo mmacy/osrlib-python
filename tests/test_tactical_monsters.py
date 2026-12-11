@@ -747,19 +747,24 @@ class TestBodies:
         )
         assert rejection.params == {"character": THIEF, "target": near}
 
-    def test_a_body_the_party_cant_see_gets_the_unknown_code(self):
+    def test_a_body_beyond_a_wall_is_listed_and_a_blow_from_afar_is_not_adjacent(self):
         walled = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4)))
         session = magic_session(PHASES, template="troll", count=2, field=walled, hold=True)
         near, far = monster_ids(session)
         stand(session, near, (3, 0))
         stand(session, far, (30, 3))
         afflict(session.combatant(far), Condition.DEAD)
-        assert far not in {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
+        assert far in {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
         open_round(session)
         until_acting(session, FIGHTER)
         refused_without_change(
             session,
             TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", targets=(far,))),
+            "tactical.action.not_adjacent",
+        )
+        refused_without_change(
+            session,
+            TakeTacticalAction(action=TacticalAction(character_id=FIGHTER, action="attack", targets=("monster-9999",))),
             "tactical.target.unknown",
         )
 
@@ -2033,7 +2038,7 @@ class TestAFlaskOrAShotAtABody:
             code,
         )
 
-    def test_a_body_the_party_cant_see_takes_no_flask(self):
+    def test_a_body_out_of_line_of_sight_takes_no_flask(self):
         walled = Battlefield(width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4)))
         session = magic_session(PHASES, template="troll", count=2, field=walled, hold=True)
         near, far = monster_ids(session)
@@ -2048,7 +2053,7 @@ class TestAFlaskOrAShotAtABody:
             TakeTacticalAction(
                 action=TacticalAction(character_id=FIGHTER, action="use_item", item_id="oil_flask", targets=(far,))
             ),
-            "tactical.target.unknown",
+            "tactical.action.out_of_sight",
         )
 
     def test_the_previews_offer_the_flask_and_the_shot(self):

@@ -1392,37 +1392,39 @@ class EncounterGroupView(_Model):
     count: int
     """How many of the group are still alive."""
     distance_feet: int | None
-    """How far away the group is, in feet, or `None` in a tactical battle while no member sees the group.
+    """How far away the group is, in feet, or `None` in a tactical battle while the party sees none of its monsters.
 
     In an encounter before a battle, in an abstract battle, and during a chase, it's the group's distance from the party
     line, as in [`EncounterGroup.distance_feet`][osrlib.crawl.encounter.EncounterGroup.distance_feet], and it's always
     a number. In a tactical battle, while [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] is
     set, it's measured on the grid and changes as the combatants move: the straight-line distance, as
     [`distance_feet`][osrlib.core.tactical.distance_feet] measures it, from the nearest member on the field to the
-    nearest monster of the group that a member sees. Those monsters are the ones
+    nearest monster of the group that the party sees, which is every monster of the group on the field that isn't
+    invisible, in the light or not. Those monsters are the ones
     [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists, so the number shows nothing that the
-    battlefield doesn't. It's `None` while no member sees a monster of the group on the field, which covers a group in
-    the dark beyond every member's light and infravision, a group whose monsters are all dead or gone, and a battle
-    with no member on the field."""
+    battlefield doesn't. It's `None` while the party sees no monster of the group on the field, which covers a group
+    whose monsters are all invisible, dead, or gone, and a battle with no member on the field."""
     visible_conditions: tuple[str, ...]
     """The conditions visible on the living members of the group, as
     [`Condition`][osrlib.core.effects.Condition] serialized values, sorted and deduplicated so
     the same condition on six goblins appears once. `condition_counts` says how many members have
     each one.
 
-    In a battle it's empty while no living member can see the group, as
+    In an abstract battle it's empty while no living member can see the group, as
     [`seen_by`][osrlib.crawl.views.EncounterGroupView.seen_by] reports, for example a group in the dark beyond
-    every member's infravision, because the players can't see what such a group is doing. The condition events about
-    such a group's creatures have referee visibility for the same reason, decided by the sight of the party once the
-    command has resolved, so the players' copy of a command's events agrees with this field after the command. Outside
-    a battle the view has no sight model, and the field lists the conditions of every living member."""
+    every member's infravision, because the players can't see what such a group is doing. In a tactical battle it's
+    empty while the party sees none of the group's monsters on the field, which only invisibility, death, and leaving
+    the field bring about. The condition events about such a group's creatures have referee visibility for the same
+    reason, decided by the sight of the party once the command has resolved, so the players' copy of a command's
+    events agrees with this field after the command. Outside a battle the view has no sight model, and the field lists
+    the conditions of every living member."""
     condition_counts: dict[str, int] = {}
     """How many living members of the group have each visible condition, keyed by the condition's
     serialized value. Its keys are the values in `visible_conditions`, in the same order.
 
     When *sleep* takes 4 of 11 orcs, `count` is 11 and this is `{"asleep": 4}`, so you can show "4 of 11
     orcs asleep" and tell whether a second *sleep* is worth casting. Like `visible_conditions`, it's empty in a
-    battle while no living member can see the group."""
+    battle while the players can't see the group."""
     fled: bool = False
     """True once the group has run away and left the battle, or left an encounter outside a battle, as in
     [`EncounterGroup.fled`][osrlib.crawl.encounter.EncounterGroup.fled].
@@ -1542,11 +1544,13 @@ class EncounterGroupView(_Model):
     seen_by: tuple[str, ...] = ()
     """The living members who can see this group, in marching order. Empty outside a battle.
 
-    A member sees the group when it's `lit`, or when the member has working infravision and the group
-    is within its range. A dwarf's and an elf's infravision reaches 60', and so does infravision an
+    In an abstract battle, a member sees the group when it's `lit`, or when the member has working infravision and
+    the group is within its range. A dwarf's and an elf's infravision reaches 60', and so does infravision an
     effect grants. A darkness effect that stops infravision, as
     [`GameSession.party_light`][osrlib.crawl.session.GameSession.party_light] reports, leaves it
-    working for nobody. A blind member sees nothing."""
+    working for nobody. In a tactical battle, the party sees every monster on the field that isn't invisible, in the
+    light or not, and a member is listed here while they have a line of sight to one of the group's monsters that
+    isn't invisible. A blind member sees nothing."""
     members: tuple[EncounterMemberView, ...] = ()
     """Every member of this group in the group's existing order, including dead and fled members.
 
@@ -1877,7 +1881,7 @@ class TacticalCombatantView(_Model):
     """One combatant on the battlefield of a tactical battle, as the party sees it: its square and facing.
 
     [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] lists one for each member on the field and
-    each monster on the field that a member can see. The model is frozen.
+    each monster on the field that isn't invisible. The model is frozen.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -1954,11 +1958,11 @@ class TacticalEffectView(_Model):
 
 
 class TacticalBodyView(_Model):
-    """A fallen creature's body on the battlefield of a tactical battle, on a square the party sees.
+    """A fallen creature's body on the battlefield of a tactical battle.
 
     [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists one for each fallen monster or NPC
-    adventurer whose square a member sees. A body lies on the square where the creature fell, and it stops nobody's
-    move or sight. A member next to it can strike it with
+    adventurer of the encounter on the field, in the light or not. A body lies on the square where the creature
+    fell, and it stops nobody's move or sight. A member next to it can strike it with
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], such as to put fire to a fallen troll. The model
     is frozen.
 
@@ -2014,8 +2018,9 @@ class TacticalView(_Model):
 
     You get one from [`EncounterView.tactical`][osrlib.crawl.views.EncounterView.tactical] while the session is in
     `tactical` mode. Draw the squares in `seen`, put each combatant on its square, and offer the members in `acting`
-    the tactical commands. A monster no member can see isn't listed, as an abstract battle's view withholds a group no
-    member can see. The view holds no list of legal choices. For those, call
+    the tactical commands. Every monster on the field is listed, in the light or not, from the moment the battle opens,
+    except an invisible one, which is listed once its invisibility ends. The view holds no list of legal choices. For
+    those, call
     [`preview_tactical_declaration`][osrlib.crawl.tactical.preview_tactical_declaration] between rounds and
     [`preview_tactical_turn`][osrlib.crawl.tactical.preview_tactical_turn] for a member in `acting`.
 
@@ -2061,8 +2066,8 @@ class TacticalView(_Model):
     """The exits beside a seen square, as keys from [`edge_key`][osrlib.core.tactical.edge_key]. A member who stands
     beside one can leave the battle across it with [`MoveCombatant`][osrlib.crawl.commands.MoveCombatant]."""
     combatants: tuple[TacticalCombatantView, ...] = ()
-    """Each member on the field in marching order, then each monster on the field a member can see, in the
-    encounter's order. A slain monster isn't listed."""
+    """Each member on the field in marching order, then each monster on the field that isn't invisible, in the
+    encounter's order. Light, infravision, and line of sight don't decide it. A slain monster isn't listed."""
     waiting: tuple[str, ...] = ()
     """The members waiting off the field to enter, in the order they enter."""
     left: tuple[str, ...] = ()
@@ -2091,7 +2096,7 @@ class TacticalView(_Model):
     npc_casting: tuple[TacticalNpcCastView, ...] = ()
     """The NPC adventurers who declared a spell this round that the players were told of, and haven't had their turn,
     in the order they declared, leaving out those whose spell was disrupted. An NPC is listed only while the party
-    sees it: one that moves out of sight leaves the list, as it leaves `combatants`, and comes back if the party sees
+    sees it: one that turns invisible leaves the list, as it leaves `combatants`, and comes back if the party sees
     it again before its turn. An NPC the party didn't see as the round opened is never listed, because its
     declaration went to the referee alone. Members who are casting are in `casting`. Empty between rounds."""
     disrupted: tuple[str, ...] = ()
@@ -2111,8 +2116,8 @@ class TacticalView(_Model):
     round for a side that surprised the other counts as round 1. It's 0 before the first round."""
     order: tuple[str, ...] = ()
     """Under individual initiative, the round's order as the party knows it: the members and the monsters it sees,
-    in the order their initiative rolls set. A monster the party can't see isn't listed, so the order doesn't give
-    away how many creatures it can't see, or where their turns come. Empty under side initiative and between
+    in the order their initiative rolls set. An invisible monster isn't listed, so the order doesn't give
+    away how many creatures the party can't see, or where their turns come. Empty under side initiative and between
     rounds."""
     side_acting: Literal["party", "monsters"] | None = None
     """Under side initiative, the side whose turn it is in the round in progress. `None` under individual initiative,
@@ -2125,8 +2130,8 @@ class TacticalView(_Model):
     effect bound to a place that can't be seen, such as a stationary *silence*, isn't listed. A battlefield a referee
     supplied has none, since its squares belong to no dungeon cell."""
     bodies: tuple[TacticalBodyView, ...] = ()
-    """The bodies of the fallen monsters and NPC adventurers on squares a member sees, in the order of the
-    battle's positions."""
+    """The bodies of the fallen monsters and NPC adventurers of the encounter on the field, in the light or not, in
+    the order of the battle's positions. A body's square is in `seen`."""
 
 
 class ObjectiveView(_Model):
@@ -4515,6 +4520,7 @@ def _encounter_view(session) -> EncounterView | None:
     from osrlib.core.combat import cannot_move
     from osrlib.crawl._tactical_battle import _group_distance as _tactical_group_distance
     from osrlib.crawl._tactical_battle import _group_sight as _tactical_group_sight
+    from osrlib.crawl._tactical_battle import _seen_monsters as _tactical_seen_monsters
     from osrlib.crawl.battle import (
         _able_declarers,
         _back_stabbers,
@@ -4541,6 +4547,9 @@ def _encounter_view(session) -> EncounterView | None:
     )
     # The movement events' rank fields read the same function, so a client that applies them arrives at this view.
     group_front_ranks = _group_front_ranks(session, placement) if battle is not None else {}
+    grid_seen = (
+        _tactical_seen_monsters(session, battle.grid) if battle is not None and battle.grid is not None else frozenset()
+    )
     groups = []
     for group in state.groups:
         members = [session.combatant(monster_id) for monster_id in group.monster_ids]
@@ -4563,11 +4572,14 @@ def _encounter_view(session) -> EncounterView | None:
                 if battle.grid is not None
                 else _group_sight(session, group, placement)
             )
+            known = bool(seen_by)
             if battle.grid is not None:
-                # On the grid the distance is measured to the monsters `TacticalView.combatants` lists.
+                # On the grid the distance is measured to the monsters `TacticalView.combatants` lists, and the
+                # players see the conditions of a group with a monster there, whoever has it in view.
                 distance_feet = _tactical_group_distance(session, battle.grid, group)
-            if not seen_by:
-                # In a battle the players see a group's conditions only while a member can see the group.
+                known = any(monster_id in grid_seen for monster_id in group.monster_ids)
+            if not known:
+                # In a battle the players see a group's conditions only while they can see the group.
                 held, conditions = [], []
         groups.append(
             EncounterGroupView(
@@ -4778,7 +4790,7 @@ def _tactical_view(session) -> TacticalView | None:
         delayed=tuple(round_.delayed) if round_ is not None else (),
         bodies=tuple(
             TacticalBodyView(id=body_id, group_id=group_of[body_id], square=square)
-            for body_id, square in _tactical_monsters._seen_bodies(session, grid).items()
+            for body_id, square in _tactical_monsters._bodies(session, grid).items()
         ),
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
         round=session.battle.round,

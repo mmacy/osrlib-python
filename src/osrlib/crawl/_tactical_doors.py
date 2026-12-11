@@ -439,7 +439,7 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
     `exploration.door.opened` one when they see the monster or a square beside the door. Opening a door springs no
     trap.
     """
-    from osrlib.crawl._tactical_battle import _members_seeing, _seen_squares
+    from osrlib.crawl._tactical_battle import _seen_monsters, _seen_squares
 
     field = grid.field
     if field is None:  # unreachable: a monster plans through doors only on a field with door records
@@ -462,7 +462,7 @@ def _monster_opens(session, grid: TacticalBattle, monster_id: str, ref: str) -> 
     stored.open = True
     stored.opened_by_party = False
     seen = _seen_squares(session, grid)
-    shown = bool(_members_seeing(session, grid, monster_id)) or (
+    shown = monster_id in _seen_monsters(session, grid) or (
         seen is None or any(square in seen for square in field.door_squares(ref))
     )
     _set_field_door(grid, ref, True)

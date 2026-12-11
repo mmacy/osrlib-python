@@ -35,7 +35,6 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
-    _One,
     _present,
     _visible_enemies,
 )
@@ -1009,36 +1008,14 @@ class _BodyAim(_Aim):
             self._present = {**self._present, focus_id: where.square}
 
 
-def _body_seen(session, grid: TacticalBattle, body_id: str) -> bool:
-    """Whether a member sees the square a fallen creature's body lies on, by the sight test for a living monster.
-
-    A member who isn't blind sees it along a line of sight when the party's light reaches the square or the square is
-    within the member's infravision (see `_tactical_battle._members_seeing`). A body is never invisible.
-    """
-    from osrlib.crawl.battle import _group_lit, _infravision_feet
-
-    geometry = _BodyAim(session, grid, body_id)
-    if body_id not in geometry._present:
-        return False
-    lit = _group_lit(session, _One(body_id), geometry)
-    _, infravision_works = session.party_light()
-    for member in session.party.living_members():
-        if has_condition(member, Condition.BLIND):
-            continue
-        feet = geometry.between(member.id, body_id)
-        if feet >= _FAR:
-            continue
-        if lit or (infravision_works and 0 < feet <= _infravision_feet(session, member)):
-            return True
-    return False
-
-
 def _bodies(session, grid: TacticalBattle) -> dict[str, Square]:
     """The squares of the fallen creatures of the encounter's groups on the field, keyed by id, in `positions` order.
 
     A creature that falls keeps its square in `positions`, so its body lies where it fell. A body fills no square: it
     stops nobody's move or sight, because only present creatures do (see `_present`). The bodies of a group that fled
-    aren't listed.
+    aren't listed. The party sees every body listed here, in the light or not, as it sees every monster on the field
+    that isn't invisible (see `_tactical_battle._seen_monsters`), and a body is never invisible. Line of sight limits
+    only what a member can do to a body, through the reach checks of an attack or a magic action.
     """
     found: dict[str, Square] = {}
     for combatant_id, where in grid.positions.items():
@@ -1051,15 +1028,10 @@ def _bodies(session, grid: TacticalBattle) -> dict[str, Square]:
     return found
 
 
-def _seen_bodies(session, grid: TacticalBattle) -> dict[str, Square]:
-    """The bodies in `_bodies` on squares a member sees (see `_body_seen`)."""
-    return {body_id: square for body_id, square in _bodies(session, grid).items() if _body_seen(session, grid, body_id)}
-
-
-def _seen_body(session, grid: TacticalBattle, target_id: str):
-    """The fallen creature with this id and its group when the party sees its body on the field, else `None`."""
+def _body_target(session, grid: TacticalBattle, target_id: str):
+    """The fallen creature with this id and its group when its body lies on the field (see `_bodies`), else `None`."""
     group = _group_of(session, target_id)
-    if group is None or target_id not in _bodies(session, grid) or not _body_seen(session, grid, target_id):
+    if group is None or target_id not in _bodies(session, grid):
         return None
     return session.combatant(target_id), group
 
