@@ -28,7 +28,8 @@ from osrlib.crawl.events import (
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.persistence import load_game, save_game
 from test_battle import battle_session, hold_all
-from test_encounter import quiet_session, start
+from test_encounter import start
+from test_pursuit_distances import corridor_session
 
 CLERIC = "character-0003"
 MAGIC_USER = "character-0004"
@@ -276,8 +277,11 @@ class TestInABattle:
 
 class TestOutsideABattle:
     def test_an_afraid_orc_drops_out_of_the_chase_and_falls_behind(self):
-        """Two orcs chase the party at 40' (seed 6), and the wand frightens one of them in the chase's second round."""
-        session = quiet_session(seed=6)
+        """Two orcs chase the party at 40' (seed 6), and the wand frightens one of them in the chase's second round.
+
+        The party stands at the west end of a long corridor, so the orcs open 40' away.
+        """
+        session = corridor_session(seed=6)
         start(session, template_id="orc", count=2, distance=40, pinned_stance=ReactionResult.HOSTILE)
         give_wand(session)
         assert session.execute(Evade()).accepted and session.encounter.pursuit is not None
@@ -348,7 +352,7 @@ def test_end_encounter_splits_off_afraid_members_it_finds_in_a_group(afraid_coun
     `EndEncounter` splits a partly afraid group before it decides the outcomes, so the afraid goblin is routed. A
     group that's wholly afraid, or has nobody afraid, isn't split and gets no `MonsterFledEvent`.
     """
-    session = quiet_session(seed=6)
+    session = corridor_session(seed=6)
     start(session, count=2, distance=30, pinned_stance=ReactionResult.INDIFFERENT)
     goblin_ids = session.encounter.groups[0].monster_ids
     for monster_id in goblin_ids[:afraid_count]:

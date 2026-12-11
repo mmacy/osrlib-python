@@ -130,8 +130,9 @@ def attach(game: GameSession, definition: EffectDefinition, target_id: str) -> s
 
 
 def open_battle(game: GameSession, template_id: str, *, count: int, distance_feet: int) -> None:
-    """Spawn monsters and make sure a battle is open with them."""
+    """Spawn monsters `distance_feet` away and make sure a battle is open with them."""
     assert game.execute(SpawnMonsters(template_id=template_id, count_fixed=count, distance_feet=distance_feet)).accepted
+    assert game.encounter.groups[0].distance_feet == distance_feet, "precondition: the space holds the distance"
     if game.battle is None:
         assert game.execute(EngageBattle()).accepted
     assert game.battle is not None
@@ -165,7 +166,7 @@ class TestTurningEndsConcentration:
     """
 
     def _cleric_in_battle(self) -> tuple[GameSession, Character, str]:
-        game = session(members=[hero("Osric", "cleric")])
+        game = session(levels=[corridor(width=7)], members=[hero("Osric", "cleric")])  # the party sees 60' down it
         open_battle(game, "skeleton", count=2, distance_feet=60)
         osric = game.party.members[0]
         return game, osric, maintain(game, osric.id)
@@ -218,7 +219,7 @@ class TestOneConcentrationSpellAtATime:
     """
 
     def _mage_in_battle(self) -> tuple[GameSession, Character, str]:
-        game = session(members=[mage()])
+        game = session(levels=[corridor(width=13)], members=[mage()])  # the party sees 120' down it
         open_battle(game, "goblin", count=2, distance_feet=120)
         mira = game.party.members[0]
         return game, mira, maintain(game, mira.id)

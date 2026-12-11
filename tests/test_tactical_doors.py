@@ -1,10 +1,10 @@
 """Doors in a tactical battle: members opening and closing them, monsters opening them, flight, and saves.
 
 The battles here are fought on fields the session builds from a small level, a loop of two corridors. The north
-corridor runs from cell 1 to cell 8 with a door between cells 4 and 5, and the south corridor runs beside it. The two
-join at cells 1 and 8, so the session's flood takes the whole loop and the door is a door between two cells of the
-field. Another door on the west side of cell 1 leads off the field, so it's a door exit. The field's squares match the
-level's: square `(x, y)` lies in cell `(x // 2, y // 2)`.
+corridor runs from cell 1 to cell 8 with a door between cells 4 and 5, and the south corridor runs beside it and on
+into cell 9. The two join at cells 1 and 8, so the session's flood takes the whole loop and the door is a door between
+two cells of the field. Another door on the west side of cell 1 leads off the field, so it's a door exit. The field's
+squares match the level's: square `(x, y)` lies in cell `(x // 2, y // 2)`.
 
 Squares that matter:
 
@@ -33,6 +33,7 @@ from osrlib.crawl.commands import (
     EnterDungeon,
     GrantItem,
     MoveCombatant,
+    PlaceParty,
     SessionMode,
     SetBattlefield,
     SetDoorState,
@@ -49,6 +50,7 @@ from osrlib.crawl.dungeon import (
     Edge,
     EdgeKind,
     LevelSpec,
+    PartyLocation,
     TransitionSpec,
     TrapEffect,
     TrapSpec,
@@ -92,16 +94,22 @@ OPEN = DoorSpec(starts_open=True)
 def loop_adventure(
     door: DoorSpec | None = None, exit_door: DoorSpec | None = None, areas: tuple[AreaSpec, ...] = ()
 ) -> Adventure:
-    """The loop of two corridors, lit by daylight, with the party's entrance at cell 3 of the north corridor."""
+    """The loop of two corridors, lit by daylight, with the party's entrance at cell 1 of the south corridor.
+
+    The south corridor runs on past the loop's corner into cell 9, so the party's sight line from its entrance is 80
+    feet, the eight cells east to cell 9. That's room for an encounter 80 feet off, and a flood that far takes the
+    whole loop.
+    """
     edges = {}
     for x in range(2, 9):
         edges[f"{x},0:west"] = Edge(kind=EdgeKind.OPEN)
         edges[f"{x},1:west"] = Edge(kind=EdgeKind.OPEN)
+    edges["9,1:west"] = Edge(kind=EdgeKind.OPEN)
     edges["5,0:west"] = Edge(kind=EdgeKind.DOOR, door=door or DoorSpec())
     edges["1,0:west"] = Edge(kind=EdgeKind.DOOR, door=exit_door or DoorSpec())
     edges["1,1:north"] = Edge(kind=EdgeKind.OPEN)
     edges["8,1:north"] = Edge(kind=EdgeKind.OPEN)
-    level = LevelSpec(number=1, width=10, height=2, entrance=(3, 0), edges=edges, light="daylight", areas=areas)
+    level = LevelSpec(number=1, width=10, height=2, entrance=(1, 1), edges=edges, light="daylight", areas=areas)
     return Adventure(
         name="Loop",
         town=TownSpec(name="Town", travel_turns={"crypt": 1}),
@@ -137,7 +145,7 @@ def door_session(
         session,
         groups=[(template, instances)],
         kind="spawned",
-        distance_feet=150,
+        distance_feet=80,
         monsters_roll_surprise=False,
         party_aware=True,
         pinned_stance=ReactionResult.HOSTILE,
@@ -904,14 +912,19 @@ class TestSaves:
 def scripted_door_battle(ruleset=COMBATANTS, seed=11) -> GameSession:
     """Play a battle with doors by commands alone, and return the session.
 
-    The fighter walks to the open door and shuts it, the goblin opens it, and the fighter shuts it again whenever it
-    stands at the open door on its turn. The other members end their turns. The script reads the session to choose
-    each command, so it adapts to what the seed rolls, but every choice lands in the command log as an ordinary
-    command.
+    The party stands in the north corridor west of the open door, with the goblin east of it. The fighter walks to the
+    open door and shuts it, the goblin opens it, and the fighter shuts it again whenever it stands at the open door on
+    its turn. The other members end their turns. The script reads the session to choose each command, so it adapts to
+    what the seed rolls, but every choice lands in the command log as an ordinary command.
     """
     session = GameSession.new(build_party(), loop_adventure(OPEN), seed=seed, ruleset=ruleset)
     session.execute(EnterDungeon(dungeon_id="crypt"))
-    session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=150))
+    # The party stands west of the open door in the north corridor, and sees 50 feet east through it to cell 8.
+    north_corridor = PartyLocation(
+        kind="dungeon", dungeon_id="crypt", level_number=1, position=(3, 0), facing=Direction.NORTH
+    )
+    assert session.execute(PlaceParty(location=north_corridor)).accepted
+    session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=50))
     if session.mode is SessionMode.ENCOUNTER:
         session.execute(EngageBattle())
     for _ in range(40):

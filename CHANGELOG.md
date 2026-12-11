@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - In a tactical battle the party sees every monster on the field that isn't invisible, in the light or not, so a group beyond the party's light is on the map when the battle opens and monsters attacking a party in the dark can be struck back. Only invisibility keeps a monster out of [`TacticalView.combatants`][osrlib.crawl.views.TacticalView.combatants] ([#780](https://github.com/mmacy/osrlib-python/pull/780)).
+- A distance that a caller supplies in [`SpawnMonsters.distance_feet`][osrlib.crawl.commands.SpawnMonsters.distance_feet], [`SpawnNpcParty.distance_feet`][osrlib.crawl.commands.SpawnNpcParty.distance_feet], [`KeyedEncounter.distance_feet`][osrlib.crawl.dungeon.KeyedEncounter.distance_feet], or [`start_encounter`][osrlib.crawl.encounter.start_encounter] is now a ceiling: the session caps it at a keyed area's extent or the party's line of sight, as it caps a rolled distance, so a group never appears farther away than the space around the party allows ([#781](https://github.com/mmacy/osrlib-python/pull/781)).
+
+### Fixed
+
+- [`load_game`][osrlib.persistence.load_game] refuses a save whose open encounter started at a later round than the clock shows, because ending that encounter ran the clock on by the difference and could hang the session ([#781](https://github.com/mmacy/osrlib-python/pull/781)).
 
 ## [2.25.0] - 2026-12-10
 

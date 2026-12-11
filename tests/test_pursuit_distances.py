@@ -10,23 +10,76 @@ A group that has dropped out of the chase joins it again only while it stands wi
 monsters will stop pursuing if they lose sight of characters".
 
 The party runs at 120' a round. Orcs run at 120' too, so they chase at a steady gap, and wolves run at 180'.
+
+A group can't open an encounter farther away than the party can see, so these chases start in `long_corridor`, where the
+party sees far enough down the corridor for every distance the tests ask for.
 """
 
+from crawl_fixtures import build_party
 from osrlib.core.effects import Condition, has_condition
 from osrlib.core.events import ConditionGainedEvent, SavingThrowRolledEvent, Visibility
 from osrlib.core.items import MagicItemInstance
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import encounter as encounter_module
-from osrlib.crawl.commands import EngageBattle, EquipItem, Evade, GrantItem, SpawnMonsters, UseItem, Wait
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    EngageBattle,
+    EnterDungeon,
+    EquipItem,
+    Evade,
+    GrantItem,
+    LightSource,
+    SpawnMonsters,
+    UseItem,
+    Wait,
+)
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec, WanderingSpec
 from osrlib.crawl.encounter import PURSUIT_ROUND_CAP
 from osrlib.crawl.events import EncounterEndedEvent, PursuitEvent
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.persistence import load_game, save_game
-from test_encounter import quiet_session
 
 MAGIC_USER = "character-0004"
 WAND_ID = "magic-item-9001"
 PARTY_RATE = 120
+CORRIDOR_CELLS = 100
+
+
+def long_corridor() -> Adventure:
+    """The delve as one straight 10' corridor, 1,000' long, with the entrance at its west end and no wandering monsters.
+
+    From the entrance the party sees 990' down the corridor, so a group spawned there at any distance up to 990' opens
+    at that distance. The delve's dungeon id and travel time are those of `build_adventure`, so entering it and lighting
+    a torch draws what the stock delve draws, and a seed plays the same here.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, CORRIDOR_CELLS)}
+    level = LevelSpec(
+        number=1,
+        width=CORRIDOR_CELLS,
+        height=1,
+        entrance=(0, 0),
+        edges=edges,
+        wandering=WanderingSpec(chance_in_six=0),
+    )
+    return Adventure(
+        name="The Long Corridor",
+        town=TownSpec(name="Startingdale", travel_turns={"delve": 6}),
+        dungeons=(DungeonSpec(id="delve", name="The Delve", levels=(level,)),),
+    )
+
+
+def corridor_session(seed: int = 5, ruleset: Ruleset | None = None) -> GameSession:
+    """The stock party at the west end of `long_corridor`, torch lit, as `test_encounter.quiet_session` sets it up."""
+    session = GameSession.new(build_party(), long_corridor(), seed=seed, ruleset=ruleset)
+    session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
+    session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
+    session.execute(EnterDungeon(dungeon_id="delve"))
+    for _ in range(20):
+        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
+        if any(event.code == "exploration.light.lit" for event in lit.events):
+            break
+    return session
 
 
 def chase(seed: int, *groups: tuple[str, int], distance: int, armoured: bool = False) -> GameSession:
@@ -34,7 +87,7 @@ def chase(seed: int, *groups: tuple[str, int], distance: int, armoured: bool = F
 
     With `armoured`, the fighter wears plate mail, so the party runs at 60' a round.
     """
-    session = quiet_session(seed=seed)
+    session = corridor_session(seed=seed)
     if armoured:
         assert session.execute(GrantItem(character_id="character-0001", item_id="plate_mail")).accepted
         assert session.execute(EquipItem(character_id="character-0001", item_id="plate_mail")).accepted
@@ -223,7 +276,7 @@ def test_a_group_that_recovers_beyond_120_feet_has_lost_sight_of_the_party():
 
 def test_a_pursuer_farther_than_120_feet_keeps_up_the_chase():
     """Orcs that a referee spawns 200' away chase the party from there, as they did before the sight rule."""
-    session = quiet_session(seed=1)
+    session = corridor_session(seed=1)
     assert session.execute(SpawnMonsters(template_id="orc", count_fixed=2, distance_feet=200)).accepted
     session.encounter.stance = ReactionResult.HOSTILE.value
     assert session.execute(Evade()).accepted and session.encounter.pursuit is not None
@@ -234,7 +287,7 @@ def test_a_pursuer_farther_than_120_feet_keeps_up_the_chase():
 
 def test_the_gap_grows_to_the_next_pursuer_when_the_nearest_drops_out():
     """Orcs at 40' and orcs a referee adds at 100' (seed 1). The wand paralyses the nearer orcs mid-chase."""
-    session = quiet_session(seed=1)
+    session = corridor_session(seed=1)
     encounter_module.start_encounter(
         session,
         groups=[("orc", session.spawn("orc", 2))],

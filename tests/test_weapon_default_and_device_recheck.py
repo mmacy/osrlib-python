@@ -57,6 +57,7 @@ from osrlib.core.spells import MAGIC_STREAM
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import battle as battle_module
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure
 from osrlib.crawl.battle import MELEE_RANGE_FEET
 from osrlib.crawl.commands import (
     BattleDeclaration,
@@ -71,6 +72,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnMonsters,
 )
+from osrlib.crawl.dungeon import Direction, Edge, EdgeKind, LevelSpec, edge_key
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_equipment, load_magic_items
 from osrlib.messages import format_message
@@ -94,6 +96,24 @@ SCAN_SEEDS = range(16)
 def _held_id(held) -> str:
     """The id a declaration names a wielded item by: a magic item's instance id, a mundane item's catalog id."""
     return held.instance_id if isinstance(held, MagicItemInstance) else held.template.id
+
+
+def long_delve() -> Adventure:
+    """`build_adventure` with no wandering monsters and its entrance corridor run on east to 200 feet.
+
+    The session caps an encounter's distance at the party's longest sight line, and the entrance corridor of
+    `build_adventure` gives 20 feet. Here the party enters at the corridor's west end and sees 200 feet down it, past
+    the short bow's long range, so a group spawned at any distance up to 200 feet opens at that distance. The corridor
+    stays one cell wide, so the formation is the same.
+    """
+    adventure = build_adventure(wandering_chance=0)
+    dungeon = adventure.dungeons[0]
+    level_1 = dungeon.levels[0]
+    edges = dict(level_1.edges)
+    edges.update({edge_key((x, 0), Direction.EAST): Edge(kind=EdgeKind.OPEN) for x in range(2, 20)})
+    level_1 = LevelSpec(**{**dict(level_1), "width": 21, "edges": edges})
+    dungeon = dungeon.model_copy(update={"levels": (level_1, *dungeon.levels[1:])})
+    return adventure.model_copy(update={"dungeons": (dungeon,)})
 
 
 def _light_and_enter(session: GameSession) -> None:
@@ -121,7 +141,7 @@ def armed_battle_or_none(
     wielded: tuple[str, ...], *, distance: int, seed: int, carried: tuple[str, ...] = (), ammunition: bool = True
 ) -> GameSession | None:
     """The battle `armed_battle` builds, or None when the seed gives the goblins a free round that moves them."""
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), long_delve(), seed=seed)
     for item_id in wielded:
         assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
         assert session.execute(EquipItem(character_id=FIGHTER, item_id=item_id)).accepted
@@ -151,7 +171,7 @@ def armed_battle(
     The fighter equips `wielded` in that order and carries `carried` unequipped, and, with `ammunition`, 20 plain
     units for each launcher in `wielded`. Two goblins appear at `distance` and the battle is engaged.
     """
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), long_delve(), seed=seed)
     for item_id in wielded:
         assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
         equipped = session.execute(EquipItem(character_id=FIGHTER, item_id=item_id))
@@ -455,7 +475,7 @@ def staff_battle(seed: int):
     5 feet of the group when the round was accepted, so the strike still reaches it, as a slow swing would. The
     group is still inside 120 feet, so it hasn't fled and the battle goes on.
     """
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), long_delve(), seed=seed)
     _light_and_enter(session)
     assert session.execute(ReorderParty(order=(CLERIC, FIGHTER, THIEF, MAGIC_USER))).accepted
     instances = session.spawn("goblin", 2)
@@ -490,7 +510,7 @@ def wand_battle(seed: int):
     When the monsters win initiative, the first group runs past 120 feet and leaves the battle before the magic
     phase. The second group keeps the battle going. When the party wins, the wand goes off at 100 feet.
     """
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), long_delve(), seed=seed)
     _light_and_enter(session)
     first = session.spawn("goblin", 2)
     second = session.spawn("goblin", 2)
@@ -663,7 +683,7 @@ def weaken_the_cleric_after_party_movement(monkeypatch) -> None:
 
 
 def skeleton_battle(seed: int) -> GameSession:
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), long_delve(), seed=seed)
     _light_and_enter(session)
     instances = session.spawn("skeleton", 2)
     encounter_module.start_encounter(

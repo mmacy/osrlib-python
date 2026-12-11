@@ -32,8 +32,11 @@ from osrlib.crawl.session import GameSession
 from test_tactical_battle import PHASES, afflict, lit, monster_ids, put, tactical_session
 
 
-def dark_corridor_session(*, torch: bool, seed: int = 3) -> GameSession:
-    """A tactical battle in a dark corridor with three goblins 40 feet from the party, which carries a torch or not."""
+def dark_corridor_session(*, torch: bool, seed: int = 3, engage: bool = True) -> GameSession:
+    """A tactical battle in a dark corridor with three goblins 40 feet from the party, which carries a torch or not.
+
+    With `engage` cleared, the encounter stays open without a battle.
+    """
     edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 20)}
     level = LevelSpec(number=1, width=20, height=1, entrance=(2, 0), edges=edges)
     adventure = Adventure(
@@ -55,8 +58,9 @@ def dark_corridor_session(*, torch: bool, seed: int = 3) -> GameSession:
         party_aware=True,
         pinned_stance=ReactionResult.HOSTILE,
     )
-    assert session.execute(EngageBattle()).accepted
-    assert session.mode is SessionMode.TACTICAL
+    if engage:
+        assert session.execute(EngageBattle()).accepted
+        assert session.mode is SessionMode.TACTICAL
     return session
 
 
@@ -184,7 +188,7 @@ class TestALitBattle:
 
 class TestOutsideATacticalBattle:
     def test_an_encounter_before_a_battle_shows_the_distance_it_opened_at(self):
-        session = tactical_session(engage=False)
+        session = dark_corridor_session(torch=True, engage=False)
         assert session.mode is SessionMode.ENCOUNTER
         assert group_distance(session) == 40 == session.encounter.groups[0].distance_feet
 

@@ -35,15 +35,20 @@ REFUSED_REFS = (
     "cell:",
     "cell:crypt:1",
 )
-"""References that name no cell of the level the party stands on, `crypt` level 1, two cells wide and one deep.
+"""References that name no cell of the level the party stands on, `crypt` level 1, four cells wide and one deep.
 
 The first five name no cell of the adventure. `cell:crypt:2:0,0` and `cell:barrow:1:0,0` name real cells on
 another level and in another dungeon. The rest don't parse, or aren't in the canonical form `cell_ref` builds."""
 
 
 def two_levels() -> Adventure:
-    """The fixtures' corridor as `crypt` level 1, with a level 2 below it and a second dungeon, `barrow`."""
-    first = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+    """A corridor 40' long as `crypt` level 1, with a level 2 below it and a second dungeon, `barrow`.
+
+    The party enters at the corridor's west end, where it sees 30' down it, so `positions_fixtures.battle`'s group
+    opens at its 30' there.
+    """
+    corridor = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 4)}
+    first = LevelSpec(number=1, width=4, height=1, entrance=(0, 0), edges=corridor)
     second = LevelSpec(number=2, width=2, height=1, edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(first, second))
     barrow = DungeonSpec(id="barrow", name="Barrow", levels=(LevelSpec(number=1, width=1, height=1, entrance=(0, 0)),))

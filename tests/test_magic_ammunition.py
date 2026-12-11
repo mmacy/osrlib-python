@@ -15,7 +15,7 @@ import pytest
 
 import osrlib.core.npc as npc_module
 import positions_fixtures
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.abilities import AbilityScore
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import Character
@@ -54,7 +54,7 @@ from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_equipment, load_magic_items, load_monsters
 from osrlib.persistence import load_game, save_game
 from pair_worlds import player_view
-from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations
+from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations, long_delve
 
 RULES = Ruleset()
 
@@ -221,7 +221,7 @@ def _battle(
     It takes the first seed under which the monsters don't move before the party's first round.
     """
     for seed in seeds:
-        session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+        session = GameSession.new(build_party(), long_delve(), seed=seed)
         for item_id in wielded:
             assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
             granted = _stacks(session)
@@ -467,14 +467,15 @@ source. Its embedded long bow and the catalog's arrows under the stack come from
 
 class TestASave2_19_0:
     def test_the_stack_fires_after_the_load(self):
+        # The save stands the party at the delve's entrance, whose sight line is 20 feet, so the goblins appear there.
         for seed_offset in range(20):
             session = load_game(json.loads(SAVE_2_19_0.read_text(encoding="utf-8")))
             for _ in range(seed_offset):
                 session.execute(RollDice(expression="1d6"))
-            session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40))
+            session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=20))
             if session.mode is SessionMode.ENCOUNTER:
                 session.execute(EngageBattle())
-            if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == 40:
+            if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == 20:
                 break
         else:
             raise AssertionError("no battle")

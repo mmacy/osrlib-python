@@ -52,10 +52,13 @@ class ScenarioFailed(Exception):
 
 
 def corridor(light: str = "dark") -> Adventure:
-    """One level: a 10' corridor two cells long, so the formation is two wide. `light` is the level's light."""
-    level = LevelSpec(
-        number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)}, light=light
-    )
+    """One level: a 10' corridor 150' long, so the formation is two wide. `light` is the level's light.
+
+    The party enters at the west end, where it sees 140' down the corridor, so a group spawned at any distance up to
+    140' opens there.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 15)}
+    level = LevelSpec(number=1, width=15, height=1, entrance=(0, 0), edges=edges, light=light)
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(
         name="Proving ground", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,)
@@ -63,15 +66,15 @@ def corridor(light: str = "dark") -> Adventure:
 
 
 def hall() -> Adventure:
-    """One level: a room two cells square, so the formation is four wide."""
-    edges = {
-        "1,0:west": Edge(kind=EdgeKind.OPEN),
-        "1,1:west": Edge(kind=EdgeKind.OPEN),
-        "0,1:north": Edge(kind=EdgeKind.OPEN),
-        "1,1:north": Edge(kind=EdgeKind.OPEN),
-    }
-    room = AreaSpec(id="hall", name="Hall", cells=((0, 0), (1, 0), (0, 1), (1, 1)))
-    level = LevelSpec(number=1, width=2, height=2, entrance=(0, 0), edges=edges, areas=(room,))
+    """One level: a room two cells deep and 150' long, so the formation is four wide.
+
+    The party enters at the room's west end, where it sees 140' down the room, so a group spawned at any distance up
+    to 140' opens there.
+    """
+    edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 15) for y in (0, 1)}
+    edges.update({f"{x},1:north": Edge(kind=EdgeKind.OPEN) for x in range(15)})
+    room = AreaSpec(id="hall", name="Hall", cells=tuple((x, y) for y in (0, 1) for x in range(15)))
+    level = LevelSpec(number=1, width=15, height=2, entrance=(0, 0), edges=edges, areas=(room,))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(
         name="Proving ground", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,)

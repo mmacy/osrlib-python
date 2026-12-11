@@ -90,14 +90,17 @@ def tactical_session(
     engage=True,
     hold=False,
 ):
-    """A session in a tactical battle on an explicit field, the party lit, and nobody surprised."""
+    """A session in a tactical battle on an explicit field, the party lit, and nobody surprised.
+
+    The encounter opens 20' away, the sight line from the delve's entrance, which is as far as the space allows.
+    """
     session = GameSession_new(ruleset, seed)
     instances = session.spawn(template, count)
     encounter_module.start_encounter(
         session,
         groups=[(template, instances)],
         kind="spawned",
-        distance_feet=40,
+        distance_feet=20,
         monsters_roll_surprise=False,
         party_aware=True,
         pinned_stance=ReactionResult.HOSTILE,

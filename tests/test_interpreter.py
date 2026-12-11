@@ -420,10 +420,13 @@ class TestDrops:
         assert notes(session) == []
         spawns = [command for command in session.command_log if command.command_type == "spawn_monsters"]
         assert len(spawns) == 1
+        assert spawns[0].distance_feet == 30
         joined = session.encounter.groups[-1]
         assert joined.label == "goblin"
         assert len(joined.monster_ids) == 1
-        assert joined.distance_feet == 30
+        # The trigger asks for 30', but the guardroom is one cell, so the session caps the joining goblin at the
+        # keyed area's extent from the party's cell, 10'.
+        assert joined.distance_feet == 10
 
     def test_a_dropped_consequence_does_not_stop_the_ones_after_it(self):
         trigger = TriggerSpec(

@@ -6466,7 +6466,8 @@ class SpawnMonsters(Command):
     `count_dice` and `count_fixed`, or constructing the command fails validation.
 
     When no encounter is open, the command opens one with the monsters. When an encounter
-    or a battle is open, the monsters join it as one new group at `distance_feet`:
+    or a battle is open, the monsters join it as one new group at `distance_feet`, or nearer
+    when the encounter's space is smaller:
 
     - The group rolls no surprise and no reaction. It shares the encounter's surprise and its
       stance, which is the monsters' reaction to the party. So when the party surprised the
@@ -6538,11 +6539,15 @@ class SpawnMonsters(Command):
     command again while the encounter is open, and the new group joins it. The session refuses
     that second command during a pursuit."""
     distance_feet: int = Field(ge=0)
-    """How far away the monsters appear, in feet. A new encounter opens at this distance, and
-    a group that joins an open encounter starts at it. The distance determines whether
-    missiles reach, how long closing in takes, and whether the party can outrun the monsters.
-    B/X uses 2d6 times 10 feet for a wandering encounter, so a number in that range is
-    typical. `0` puts them right next to the party."""
+    """The farthest away the monsters appear, in feet. A new encounter opens at this distance, and
+    a group that joins an open encounter starts at it, unless the space around the party is
+    smaller. The session caps the distance at that space, as it caps a rolled one: a keyed
+    area's extent from the party's cell when the encounter is the area's, and otherwise the
+    party's longest straight line of sight. So 60 feet in a room 20 feet across puts the
+    monsters 20 feet away, and the encounter reports 20. The cap draws nothing. The distance
+    determines whether missiles reach, how long closing in takes, and whether the party can
+    outrun the monsters. B/X uses 2d6 times 10 feet for a wandering encounter, so a number in
+    that range is typical. `0` puts them right next to the party."""
     stance: ReactionResult | None = None
     """The monsters' reaction, used instead of a reaction roll, as
     [`KeyedEncounter.stance`][osrlib.crawl.dungeon.KeyedEncounter.stance] sets it for a keyed room. Set

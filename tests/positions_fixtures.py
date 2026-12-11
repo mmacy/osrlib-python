@@ -81,22 +81,27 @@ def character(name: str, class_id: str, *, level: int = 3, hp: int = 400) -> Cha
 
 
 def corridor() -> Adventure:
-    """One level: a 10' corridor two cells long, so the formation is two wide."""
-    level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+    """One level: a 10' corridor 130' long, so the formation is two wide.
+
+    The party enters at the west end, where it sees 120' down the corridor, so a group spawned at any distance up to
+    120' opens there.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 13)}
+    level = LevelSpec(number=1, width=13, height=1, entrance=(0, 0), edges=edges)
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def hall() -> Adventure:
-    """One level: a room two cells square, so the formation is four wide."""
-    edges = {
-        "1,0:west": Edge(kind=EdgeKind.OPEN),
-        "1,1:west": Edge(kind=EdgeKind.OPEN),
-        "0,1:north": Edge(kind=EdgeKind.OPEN),
-        "1,1:north": Edge(kind=EdgeKind.OPEN),
-    }
-    room = AreaSpec(id="hall", name="Hall", cells=((0, 0), (1, 0), (0, 1), (1, 1)))
-    level = LevelSpec(number=1, width=2, height=2, entrance=(0, 0), edges=edges, areas=(room,))
+    """One level: a room two cells deep and 130' long, so the formation is four wide.
+
+    The party enters at the room's west end, where it sees 120' down the room, so a group spawned at any distance up
+    to 120' opens there.
+    """
+    edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 13) for y in (0, 1)}
+    edges.update({f"{x},1:north": Edge(kind=EdgeKind.OPEN) for x in range(13)})
+    room = AreaSpec(id="hall", name="Hall", cells=tuple((x, y) for y in (0, 1) for x in range(13)))
+    level = LevelSpec(number=1, width=13, height=2, entrance=(0, 0), edges=edges, areas=(room,))
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 

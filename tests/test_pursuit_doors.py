@@ -18,8 +18,9 @@ unless they are blocked, magically closed, or wedged shut with spikes." The cont
   caster pass the lock.
 
 The corridor runs west to east along y0. Cells (0, 0) to (3, 0) are a corridor, a door on (3, 0)'s east side leads
-into the lair, (4, 0) and (5, 0), and an open edge leads on to (6, 0). The stock party runs at 120' a round, as orcs
-do, so a chase against orcs keeps its gap. Goblins run at 60', so the party outruns them.
+into the lair, (4, 0) and (5, 0), and an open edge leads on to (6, 0). A side passage runs 150' south from (3, 0) to
+(3, 15), so a group can open an encounter up to 150' from the party at the door. The stock party runs at 120' a round,
+as orcs do, so a chase against orcs keeps its gap. Goblins run at 60', so the party outruns them.
 """
 
 import pytest
@@ -73,6 +74,8 @@ DOOR = {"dungeon_id": "hall", "level_number": 1, "x": 3, "y": 0, "direction": EA
 CASTER = "character-0004"
 """Elara, the stock party's magic-user."""
 DOOR_SPELLS = ("hold_portal", "wizard_lock")
+SIDE_PASSAGE_CELLS = 15
+"""The side passage runs 150' south from (3, 0), so the party at the door sees a group 150' away."""
 
 
 def build_hall(
@@ -82,10 +85,12 @@ def build_hall(
     for x in (0, 1, 2, 4, 5):
         edges[edge_key((x, 0), EAST)] = Edge(kind=EdgeKind.OPEN)
     edges[edge_key((3, 0), EAST)] = Edge(kind=EdgeKind.DOOR, door=DoorSpec(stuck=stuck))
+    for y in range(SIDE_PASSAGE_CELLS):
+        edges[edge_key((3, y), Direction.SOUTH)] = Edge(kind=EdgeKind.OPEN)
     areas = ()
     if lair is not None or lair_trap is not None:
         areas = (AreaSpec(id="lair", name="Lair", cells=((4, 0), (5, 0)), encounter=lair, trap=lair_trap),)
-    level = LevelSpec(number=1, width=7, height=1, entrance=(0, 0), edges=edges, areas=areas)
+    level = LevelSpec(number=1, width=7, height=SIDE_PASSAGE_CELLS + 1, entrance=(0, 0), edges=edges, areas=areas)
     hall = DungeonSpec(id="hall", name="Hall", levels=(level,))
     return Adventure(
         name="Doors",

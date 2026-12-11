@@ -14,10 +14,11 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.character import party_to_document
 from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -30,6 +31,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnMonsters,
 )
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.events import MonstersSpawnedEvent
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_monsters
@@ -48,8 +50,20 @@ there, not inside an expected failure.
 FIGHTER = "character-0001"
 
 
+def build_adventure() -> Adventure:
+    """One level of a dungeon `delve`: a 10' corridor 250' long, with the entrance at its west end.
+
+    From the entrance the party sees 240' down the corridor, so a group spawned at any distance up to 240' appears
+    at that distance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 25)}
+    level = LevelSpec(number=1, width=25, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
+
+
 def start_session(seed: int = SEED) -> GameSession:
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
+    session = GameSession.new(build_party(), build_adventure(), seed=seed)
     setup = (
         GrantItem(character_id=FIGHTER, item_id="torch", quantity=6),
         GrantItem(character_id=FIGHTER, item_id="tinder_box"),
@@ -100,7 +114,7 @@ def attacks(events) -> list[AttackRolledEvent]:
 
 def replay(session: GameSession, seed: int = SEED) -> GameSession:
     party_document = party_to_document(build_party().members)
-    return replay_game(seed, party_document, build_adventure(wandering_chance=0), Ruleset(), session.command_log)
+    return replay_game(seed, party_document, build_adventure(), Ruleset(), session.command_log)
 
 
 class TestFixtures:
@@ -376,7 +390,7 @@ def craven_session(seed: int = SEED) -> GameSession:
     craven = (
         load_monsters().get("goblin").model_copy(update={"id": "craven_goblin", "name": "Craven Goblin", "morale": 2})
     )
-    adventure = build_adventure(wandering_chance=0).model_copy(update={"monsters": (craven,)})
+    adventure = build_adventure().model_copy(update={"monsters": (craven,)})
     session = GameSession.new(build_party(), adventure, seed=seed)
     setup = (
         GrantItem(character_id=FIGHTER, item_id="torch", quantity=6),

@@ -516,6 +516,13 @@ def _open_state_problems(session: GameSession) -> list[str]:
             problems.extend(_grid_problems(session, session.encounter, session.battle.grid))
     if session.mode in _DUNGEON_MODES and session.dungeon_state.location.kind != "dungeon":
         problems.append(f"mode is {session.mode.value!r}, and the party location isn't in a dungeon")
+    if session.encounter is not None and session.encounter.started_round > session.clock.rounds:
+        # Closing the encounter runs the clock on to at least one turn after it opened, so a start in the future would
+        # run it on for as many rounds as the start lies ahead.
+        problems.append(
+            f"the encounter started at round {session.encounter.started_round}, "
+            f"after the clock's round {session.clock.rounds}"
+        )
     if session.encounter is not None:
         for group in session.encounter.groups:
             for combatant_id in group.monster_ids:

@@ -27,7 +27,7 @@ from osrlib.core.events import SpellCastEvent, Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import MemorizedSpell, SpellMode, SpellTemplate, memorize_spells
 from osrlib.core.validation import Rejection
-from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import BattleCandidate, BattleCandidateJudgement, preview_battle_round
 from osrlib.crawl.commands import (
     BattleDeclaration,
@@ -38,7 +38,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnMonsters,
 )
-from osrlib.crawl.dungeon import cell_ref
+from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, Edge, EdgeKind, LevelSpec, cell_ref
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import PlayerView
@@ -57,6 +57,20 @@ GROUPS = (("goblin", 4, 30), ("orc", 2, 100), ("orc", 2, 250))
 # ---------------------------------------------------------------------- setup
 
 
+def _hall() -> Adventure:
+    """One level: a room two cells deep and 260' long, so the formation is four wide.
+
+    The party enters at the room's west end, where it sees 250' down the room, so every group of `GROUPS` opens at
+    its distance.
+    """
+    edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 26) for y in (0, 1)}
+    edges.update({f"{x},1:north": Edge(kind=EdgeKind.OPEN) for x in range(26)})
+    room = AreaSpec(id="hall", name="Hall", cells=tuple((x, y) for y in (0, 1) for x in range(26)))
+    level = LevelSpec(number=1, width=26, height=2, entrance=(0, 0), edges=edges, areas=(room,))
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
+
+
 def _battle(members: list[Character], adventure: Adventure | None = None, *, light: bool = False) -> GameSession:
     """The members against `GROUPS` in a hall four wide, at round 0, with the party unsurprised and the monsters held.
 
@@ -65,7 +79,7 @@ def _battle(members: list[Character], adventure: Adventure | None = None, *, lig
     """
     document = Party(members=members).model_dump()
     for seed in pf.SEEDS:
-        game = GameSession.new(Party.model_validate(document), adventure or pf.hall(), seed=seed)
+        game = GameSession.new(Party.model_validate(document), adventure or _hall(), seed=seed)
         first = game.party.members[0].id
         if light:
             assert game.execute(GrantItem(character_id=first, item_id="torch")).accepted
@@ -466,7 +480,7 @@ def _twin_dart() -> SpellTemplate:
 
 
 def _bundling(*spells: SpellTemplate) -> Adventure:
-    return Adventure.model_validate({**pf.hall().model_dump(), "spells": [spell.model_dump() for spell in spells]})
+    return Adventure.model_validate({**_hall().model_dump(), "spells": [spell.model_dump() for spell in spells]})
 
 
 @cache

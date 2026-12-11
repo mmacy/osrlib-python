@@ -12,6 +12,7 @@ from osrlib.core.spells import MemorizedSpell, memorize_spells
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import battle as battle_module
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -25,10 +26,22 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnNpcParty,
 )
-from osrlib.crawl.dungeon import Direction
+from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_equipment, load_spells
 from osrlib.persistence import save_game
+
+
+def corridor_delve() -> Adventure:
+    """One level of a dungeon `delve`: a 10' corridor 170' long, with the entrance at its west end.
+
+    From the entrance the party sees 160' down the corridor, so a group spawned at any distance up to 160' opens
+    there, and the formation is two wide, as at the shared adventure's entrance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 17)}
+    level = LevelSpec(number=1, width=17, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
 
 
 def battle_session(
@@ -40,8 +53,11 @@ def battle_session(
     engage=True,
     order=None,
     npc=False,
+    adventure: Adventure | None = None,
 ) -> GameSession:
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    """A session in `adventure`'s `delve`, by default `corridor_delve`, with a group `distance` feet away."""
+    adventure = corridor_delve() if adventure is None else adventure
+    session = GameSession.new(build_party(), adventure, seed=seed, ruleset=ruleset)
     session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
     session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
     session.execute(GrantItem(character_id="character-0001", item_id="sword"))
@@ -823,7 +839,7 @@ class TestFormationWidth:
         )
 
     def test_a_corridor_holds_two_and_a_room_its_shorter_side(self):
-        session = battle_session(engage=False)
+        session = battle_session(engage=False, adventure=build_adventure(wandering_chance=0))
         assert battle_module._formation_width(session) == 2  # entrance corridor: RAW's 10' passage
         self._stand_at(session, (2, 1))
         assert battle_module._formation_width(session) == 4  # room_a is 2 cells square
@@ -858,7 +874,7 @@ class TestDeclarationShape:
         from osrlib.crawl.commands import PlaceParty
         from osrlib.crawl.dungeon import PartyLocation
 
-        session = battle_session(distance=5, engage=False)
+        session = battle_session(distance=5, engage=False, adventure=build_adventure(wandering_chance=0))
         assert session.view(Visibility.PLAYER).encounter.front_rank == ("character-0001", "character-0002")
         # Stand the party inside keyed room_a, where the formation is three wide.
         # A teleport is illegal with an encounter open, so the encounter is stashed

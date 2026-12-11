@@ -13,12 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.effects import Condition, grant_condition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -28,6 +29,7 @@ from osrlib.crawl.commands import (
     SessionMode,
     TurnUndead,
 )
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import PlayerView
 from osrlib.persistence import load_game, save_game, session_state
@@ -44,11 +46,23 @@ MONSTERS = {"undead": "skeleton", "living": "goblin"}
 """The same battle against undead and against creatures that aren't."""
 
 
+def corridor() -> Adventure:
+    """One level of a dungeon `delve`: a 10' corridor 210' long, with the entrance at its west end.
+
+    From the entrance the party sees 200' down the corridor, so a group spawned at any distance up to 200' appears
+    at that distance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 21)}
+    level = LevelSpec(number=1, width=21, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
+
+
 def encounter_session(
     *, monster: str = "skeleton", stance: ReactionResult = ReactionResult.INDIFFERENT, distance: int = 40
 ) -> GameSession:
     """The stock party in a dungeon, facing two monsters of one kind, in the `encounter` mode."""
-    game = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=5)
+    game = GameSession.new(build_party(), corridor(), seed=5)
     assert game.execute(EnterDungeon(dungeon_id="delve")).accepted
     assert [member.id for member in game.party.members] == [FIGHTER, THIEF, CLERIC, MAGIC_USER]
     monsters = game.spawn(monster, 2)
@@ -293,7 +307,7 @@ def test_the_cleric_is_accepted_in_front_of_goblins_and_turns_nothing():
 
 
 def test_there_is_no_encounter_view_outside_an_encounter():
-    game = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=5)
+    game = GameSession.new(build_party(), corridor(), seed=5)
     assert game.execute(EnterDungeon(dungeon_id="delve")).accepted
     assert game.view(Visibility.PLAYER).encounter is None
     result = game.execute(TurnUndead(character_id=CLERIC))

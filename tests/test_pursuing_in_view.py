@@ -29,8 +29,7 @@ from osrlib.crawl.views import PlayerView
 from osrlib.persistence import load_game, save_game
 from test_afraid_members_break_away import frightened
 from test_battle import hold_all
-from test_encounter import quiet_session
-from test_pursuit_distances import MAGIC_USER, PARTY_RATE, WAND_ID, chase, give_wand, use_wand
+from test_pursuit_distances import MAGIC_USER, PARTY_RATE, WAND_ID, chase, corridor_session, give_wand, use_wand
 
 
 def pursuing(session: GameSession) -> list[bool]:
@@ -90,7 +89,7 @@ def test_a_group_paralysed_mid_chase_stops_pursuing_in_the_view_after_the_wand()
 
 def test_an_afraid_orc_that_splits_off_mid_chase_isnt_a_pursuer():
     """Two orcs chase at 40' (seed 6), and the wand of fear frightens one of them in the chase's second round."""
-    session = quiet_session(seed=6)
+    session = corridor_session(seed=6)
     encounter_module.start_encounter(
         session,
         groups=[("orc", session.spawn("orc", 2))],
@@ -155,7 +154,7 @@ def test_a_group_that_cant_pursue_when_a_chase_starts_isnt_flagged():
     the start of a chase by retreating from the battle. Only the second group follows, and the view shows that before
     the chase's first round.
     """
-    session = quiet_session(seed=1)
+    session = corridor_session(seed=1)
     encounter_module.start_encounter(
         session,
         groups=[("orc", session.spawn("orc", 2))],
@@ -186,7 +185,7 @@ def test_a_group_that_cant_pursue_when_a_chase_starts_isnt_flagged():
 
 
 def test_no_group_is_flagged_without_a_chase_or_in_a_battle():
-    session = quiet_session(seed=1)
+    session = corridor_session(seed=1)
     encounter_module.start_encounter(
         session,
         groups=[("orc", session.spawn("orc", 2))],

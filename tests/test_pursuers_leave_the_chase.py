@@ -24,7 +24,8 @@ from osrlib.crawl.events import (
 )
 from osrlib.crawl.session import GameSession, SessionMode
 from test_battle import battle_session, hold_all
-from test_encounter import quiet_session, start
+from test_encounter import start
+from test_pursuit_distances import corridor_session
 
 MAGIC_USER = "character-0004"
 WAND_ID = "magic-item-9001"
@@ -32,7 +33,7 @@ ORC_XP = 10
 
 
 def chased_by_orcs(wand: str) -> GameSession:
-    session = quiet_session(seed=1)
+    session = corridor_session(seed=1)
     start(session, template_id="orc", count=2, distance=30, pinned_stance=ReactionResult.HOSTILE)
     session.member(MAGIC_USER).inventory.items.append(
         MagicItemInstance(instance_id=WAND_ID, template_id=wand, identified=True, charges_remaining=5)

@@ -11,8 +11,10 @@ import pytest
 
 import positions_fixtures as pf
 from osrlib.core.events import SpellCastEvent, SpellDisruptedEvent
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import MonsterAction, NpcPartyPolicy
 from osrlib.crawl.commands import EngageBattle, SessionMode, SpawnNpcParty
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.events import SpellDeclaredEvent
 
 DAMAGE_SPELLS = {"magic_missile", "fire_ball", "lightning_bolt"}
@@ -32,9 +34,17 @@ class Logged:
         return actions
 
 
+def _long_corridor() -> Adventure:
+    """The fixtures' corridor run out to 210', so from its west end, where the party enters, the party sees 200'."""
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 21)}
+    level = LevelSpec(number=1, width=21, height=1, entrance=(0, 0), edges=edges)
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
+
+
 def _npc_battle(seed: int, kind: str, distance: int):
     """A battle against an NPC party of `kind` at `distance`, or None when the seed doesn't open one."""
-    game = pf.session(seed)
+    game = pf.session(seed, adventure=_long_corridor())
     game.execute(SpawnNpcParty(party_kind=kind, distance_feet=distance))
     if game.mode is SessionMode.ENCOUNTER:
         game.execute(EngageBattle())

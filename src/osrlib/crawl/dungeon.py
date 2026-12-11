@@ -1677,8 +1677,9 @@ class KeyedEncounter(_Model):
     it. A rolled distance is 2d6 × 10 feet, capped at the area's extent from the party's cell: the farthest
     cell of the area, at least 10 feet. Set it when the key says where the monsters stand, such as a
     guard at the door (`10`) or a shaman at the far end of a hall. Then the session rolls nothing for the
-    distance and doesn't cap it. It's from 0 to 120, the longest distance the SRD's 2d6 × 10 feet can
-    roll. The players see the distance, as they see any encounter's."""
+    distance, but it still caps it at the area's extent, so the monsters are never farther away than the
+    area reaches. It's from 0 to 120, the longest distance the SRD's 2d6 × 10 feet can roll. The players
+    see the distance, as they see any encounter's."""
 
     in_lair: bool = False
     """Whether the party meets the monsters in their lair, such as rocs in their nest. With the default, `False`, the

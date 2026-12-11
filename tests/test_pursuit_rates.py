@@ -20,7 +20,6 @@ The stock party runs at 120' a round. Under detailed encumbrance, a member who c
 
 import pytest
 
-from crawl_fixtures import build_adventure, build_party
 from osrlib.core.effects import EffectDefinition, kill
 from osrlib.core.events import Visibility
 from osrlib.core.ruleset import Ruleset
@@ -30,11 +29,8 @@ from osrlib.crawl.commands import (
     BattleDeclaration,
     DropItems,
     EngageBattle,
-    EnterDungeon,
     Evade,
     GrantCoins,
-    GrantItem,
-    LightSource,
     ResolveBattleRound,
     SessionMode,
     Wait,
@@ -46,18 +42,15 @@ from osrlib.data import load_monsters
 from osrlib.persistence import save_game
 from test_battle import battle_session
 from test_keyed_areas import enter_den, new_game, recorded_ids
+from test_pursuit_distances import corridor_session
 
 
 def encounter(seed: int, *groups: tuple[str, int], distance: int, ruleset: Ruleset | None = None) -> GameSession:
-    """Open a hostile encounter with `groups` of `(template_id, count)`, all at `distance`, with a lit torch."""
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
-    session.execute(GrantItem(character_id="character-0001", item_id="torch", quantity=6))
-    session.execute(GrantItem(character_id="character-0001", item_id="tinder_box"))
-    session.execute(EnterDungeon(dungeon_id="delve"))
-    for _ in range(20):
-        lit = session.execute(LightSource(character_id="character-0001", item_id="torch"))
-        if any(event.code == "exploration.light.lit" for event in lit.events):
-            break
+    """Open a hostile encounter with `groups` of `(template_id, count)`, all at `distance`, with a lit torch.
+
+    The party stands at the west end of a long corridor, so every group opens at `distance`.
+    """
+    session = corridor_session(seed=seed, ruleset=ruleset)
     encounter_module.start_encounter(
         session,
         groups=[(template_id, session.spawn(template_id, count)) for template_id, count in groups],

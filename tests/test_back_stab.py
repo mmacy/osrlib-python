@@ -102,8 +102,13 @@ def _character(name: str, class_id: str, *, level: int = 3, hp: int = 400) -> Ch
 
 
 def _adventure() -> Adventure:
-    """One level: a 10' corridor two cells long, so the party's front rank is two abreast."""
-    level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+    """One level: a 10' corridor 130' long, so the party's front rank is two abreast.
+
+    The party enters at the west end, where it sees 120' down the corridor, so a group spawned at any distance up to
+    120' opens there.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 13)}
+    level = LevelSpec(number=1, width=13, height=1, entrance=(0, 0), edges=edges)
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 

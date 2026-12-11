@@ -5,13 +5,25 @@ monster of an open encounter before any battle starts. The encounter then ends w
 battle ends it: each slain monster gets its experience record, and a keyed area is marked resolved.
 """
 
+from crawl_fixtures import build_party
 from osrlib.core.clock import TimeUnit
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import ReactionRolledEvent
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.tables import ReactionResult
-from osrlib.crawl.commands import AdvanceTime, Evade, MoveParty, PlaceParty, UseItem, Wait
-from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.adventure import Adventure, TownSpec
+from osrlib.crawl.commands import (
+    AdvanceTime,
+    EnterDungeon,
+    Evade,
+    GrantItem,
+    LightSource,
+    MoveParty,
+    PlaceParty,
+    UseItem,
+    Wait,
+)
+from osrlib.crawl.dungeon import Direction, DungeonSpec, Edge, EdgeKind, LevelSpec, PartyLocation
 from osrlib.crawl.events import BattleStartedEvent, EncounterEndedEvent
 from osrlib.crawl.session import GameSession, SessionMode
 from test_encounter import quiet_session, start
@@ -23,8 +35,28 @@ ITEM_ID = "magic-item-9001"
 GOBLIN_XP = 5
 
 
+def _corridor_session(seed: int) -> GameSession:
+    """The stock party with a lit torch at the west end of a 10' corridor 130' long, as `quiet_session` lights it.
+
+    The party sees 120' down the corridor, so a group started at any distance up to 120' opens at that distance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 13)}
+    level = LevelSpec(number=1, width=13, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
+    session = GameSession.new(build_party(), adventure, seed=seed)
+    assert session.execute(GrantItem(character_id=MEMBERS[0], item_id="torch", quantity=6)).accepted
+    assert session.execute(GrantItem(character_id=MEMBERS[0], item_id="tinder_box")).accepted
+    assert session.execute(EnterDungeon(dungeon_id="delve")).accepted
+    for _ in range(20):
+        lit = session.execute(LightSource(character_id=MEMBERS[0], item_id="torch"))
+        if any(event.code == "exploration.light.lit" for event in lit.events):
+            break
+    return session
+
+
 def _goblins(count: int = 1, seed: int = 1) -> GameSession:
-    session = quiet_session(seed=seed)
+    session = _corridor_session(seed)
     start(session, template_id="goblin", count=count, distance=30, pinned_stance=ReactionResult.INDIFFERENT)
     assert session.mode is SessionMode.ENCOUNTER
     return session
@@ -120,7 +152,7 @@ def test_an_effect_that_kills_the_last_monster_in_an_encounter_round_ends_the_en
 
 def test_a_wand_that_kills_the_last_pursuer_ends_the_chase_in_victory():
     """Seed 1: a hostile dire wolf 60' away chases the party when it runs."""
-    session = quiet_session(seed=1)
+    session = _corridor_session(1)
     start(session, template_id="dire_wolf", count=1, distance=60, pinned_stance=ReactionResult.HOSTILE)
     assert session.execute(Evade(drop="none")).accepted
     assert session.encounter is not None and session.encounter.pursuit is not None, "precondition: the wolf gives chase"
@@ -151,7 +183,7 @@ def test_a_dead_group_rolls_no_reaction_after_the_kill():
 
 
 def test_a_hostile_group_killed_at_its_deadline_opens_no_battle():
-    session = quiet_session(seed=1)
+    session = _corridor_session(1)
     start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.HOSTILE)
     assert session.mode is SessionMode.ENCOUNTER
     _wand(session)
@@ -249,7 +281,7 @@ def test_a_poison_that_fells_the_party_after_the_referee_moves_the_clock_ends_th
 
 
 def test_an_uncertain_group_killed_in_an_encounter_round_rolls_no_reaction():
-    session = quiet_session(seed=1)
+    session = _corridor_session(1)
     start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.UNCERTAIN)
     (goblin_id,) = session.encounter.groups[0].monster_ids
     _splash(session, goblin_id)
@@ -261,7 +293,7 @@ def test_an_uncertain_group_killed_in_an_encounter_round_rolls_no_reaction():
 
 
 def test_a_hostile_group_killed_in_the_round_of_its_deadline_opens_no_battle():
-    session = quiet_session(seed=1)
+    session = _corridor_session(1)
     start(session, template_id="goblin", count=1, distance=30, pinned_stance=ReactionResult.HOSTILE)
     session.encounter.hostile_deadline = session.encounter.round + 1
     (goblin_id,) = session.encounter.groups[0].monster_ids

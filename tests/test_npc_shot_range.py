@@ -43,7 +43,7 @@ def _attacks_by(events, attacker_id: str) -> list[AttackRolledEvent]:
 
 
 def test_an_npc_closes_instead_of_throwing_a_dagger_past_its_long_range():
-    game = pf.battle(npc_party=True, distance=200, adventure=pf.hall())
+    game = pf.battle(npc_party=True, distance=120, adventure=pf.hall())
     npc = _dagger_thrower(game)
     policy = Logged()
     game.action_policies[pf.group_id(game)] = policy
@@ -68,7 +68,7 @@ def test_an_npc_throws_the_dagger_within_its_long_range():
 
 
 def test_the_session_skips_a_shot_a_policy_aims_past_long_range():
-    game = pf.battle(npc_party=True, distance=200, adventure=pf.hall())
+    game = pf.battle(npc_party=True, distance=120, adventure=pf.hall())
     npc = _dagger_thrower(game)
     target = game.party.members[0].id
 
