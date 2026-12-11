@@ -804,7 +804,7 @@ class Monsters:
     def npcs(self) -> None:
         """An expert NPC band that won't break, until one of its casters has declared a spell and cast it."""
         run = self.run
-        run.x(SpawnNpcParty(party_kind="expert", count_fixed=6, distance_feet=60))
+        run.x(SpawnNpcParty(party_kind="expert", count_fixed=6, distance_feet=50))
         run.x(SetGroupMorale(group_id=run.group(), score=12))
         if run.session.mode is SessionMode.ENCOUNTER:
             run.x(EngageBattle())
@@ -1055,10 +1055,11 @@ def gaze_beat(golden: dict) -> bool:
     return bool(met) and not met & {"character-0001", "character-0002"} and bool(averted)
 
 
-MONSTERS_SEEDS = {"phases": 0, "combatants": 0, "individual": 0}
-"""The seed of each ordering's run of the monsters' scenario. Seed 0 reaches every beat under each ordering: an NPC
-cleric declares a cure and casts it, the dragon's line of acid catches Hild alone, a troll falls while the other
-still fights, and the basilisk's gaze meets Brakk while Hild averts her eyes."""
+MONSTERS_SEEDS = {"phases": 0, "combatants": 0, "individual": 2}
+"""The seed of each ordering's run of the monsters' scenario, the first that reaches every beat: an NPC cleric
+declares a cure and casts it, the dragon's line of acid catches Hild alone, a troll falls while the other still
+fights, and the basilisk's gaze meets Brakk while Hild averts her eyes. Under the individual ordering, seed 0 leaves
+the fallen troll's body unburned."""
 
 
 def monsters(ordering: str, ruleset: Ruleset) -> Scenario:

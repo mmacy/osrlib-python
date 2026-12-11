@@ -3,10 +3,11 @@
 import json
 from pathlib import Path
 
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.effects import kill
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -17,15 +18,28 @@ from osrlib.crawl.commands import (
     SessionMode,
     SpawnMonsters,
 )
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.session import GameSession
 from osrlib.persistence import load_game
 
 FIGHTER = "character-0001"
 
 
+def _corridor() -> Adventure:
+    """One level of a dungeon `delve`: a 10' corridor 210' long, with the entrance at its west end.
+
+    From the entrance the party sees 200' down the corridor, so a group spawned at any distance up to 200' appears
+    at that distance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 21)}
+    level = LevelSpec(number=1, width=21, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
+
+
 def _battle(groups, *, seed=5, distance=40, ruleset=None) -> GameSession:
     """A battle against one group per `(template_id, count)` pair, all hostile and aware of the party."""
-    session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    session = GameSession.new(build_party(), _corridor(), seed=seed, ruleset=ruleset)
     session.execute(GrantItem(character_id=FIGHTER, item_id="sword"))
     session.execute(EquipItem(character_id=FIGHTER, item_id="sword"))
     session.execute(EnterDungeon(dungeon_id="delve"))
@@ -149,7 +163,7 @@ class TestTheSideSharesItsMoraleTriggers:
     def test_an_npc_party_checks_for_a_death_among_the_monsters_on_its_side(self):
         from osrlib.crawl.commands import SpawnNpcParty
 
-        session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=3)
+        session = GameSession.new(build_party(), _corridor(), seed=3)
         session.execute(EnterDungeon(dungeon_id="delve"))
         assert session.execute(SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=60)).accepted
         assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60)).accepted

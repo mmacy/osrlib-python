@@ -10,6 +10,7 @@ from osrlib.core.tables import ReactionResult
 from osrlib.core.validation import Rejection
 from osrlib.crawl import _light, exploration
 from osrlib.crawl import encounter as encounter_module
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import (
     BattleDeclaration,
     EngageBattle,
@@ -23,11 +24,26 @@ from osrlib.crawl.commands import (
     Parley,
     PlaceParty,
     ResolveBattleRound,
+    SpawnMonsters,
+    SpawnNpcParty,
     TurnUndead,
     Wait,
 )
-from osrlib.crawl.dungeon import Direction, PartyLocation
+from osrlib.crawl.dungeon import (
+    AreaSpec,
+    Direction,
+    DungeonSpec,
+    Edge,
+    EdgeKind,
+    KeyedEncounter,
+    KeyedMonster,
+    LevelSpec,
+    PartyLocation,
+    WanderingSpec,
+    edge_key,
+)
 from osrlib.crawl.session import ENCOUNTER_STREAM, GameSession
+from osrlib.crawl.views import build_player_view
 from osrlib.persistence import session_state
 
 
@@ -266,9 +282,20 @@ class TestNoParleyOrTurningDuringAChase:
     CLERIC = "character-0003"
 
     def in_pursuit(self, template_id: str) -> GameSession:
-        """A hostile pair chases the party. Wolves and spectres both outrun the party's 120' rate."""
-        session = quiet_session(seed=1)
-        start(session, template_id=template_id, count=2, distance=200, pinned_stance=ReactionResult.HOSTILE)
+        """A hostile pair chases the party. Wolves and wraiths both outrun the party's 120' rate.
+
+        The pair starts 130' away, the whole corridor, so a wraith flying 240' doesn't catch the party in the first
+        round.
+        """
+        session = TestEncounterDistance.sighting_session(seed=1, cell=CORRIDOR_CELL)
+        start(
+            session,
+            template_id=template_id,
+            count=2,
+            distance=130,
+            pinned_stance=ReactionResult.HOSTILE,
+            party_aware=True,  # the unlit party isn't surprised, so it gets to evade
+        )
         assert session.execute(Evade(drop="none")).accepted
         assert session.encounter is not None and session.encounter.pursuit is not None, "precondition: a chase is on"
         return session
@@ -295,7 +322,7 @@ class TestNoParleyOrTurningDuringAChase:
         assert session.execute(Parley(character_id=self.CLERIC)).accepted
 
     def test_turning_during_a_pursuit_is_refused_and_changes_nothing(self):
-        session = self.in_pursuit("spectre")
+        session = self.in_pursuit("wraith")
         before = self.state_of(session)
         result = session.execute(TurnUndead(character_id=self.CLERIC))
         assert not result.accepted
@@ -450,9 +477,21 @@ class TestEncounterDistance:
         assert _light._sight_line_feet(dark) == 130
         assert max(self.rolled(seed, CORRIDOR_CELL) for seed in range(60)) > 30  # past a torch's radius
 
-    def test_an_explicit_distance_is_never_bounded(self):
-        # The referee places what the referee spawns.
+    def test_an_explicit_distance_is_a_ceiling(self):
+        # A distance the caller passes is capped like a rolled one: the sealed cell holds no group 90' away.
         session = self.sighting_session(seed=3, cell=SEALED_CELL)
+        instances = session.spawn("goblin", 2)
+        encounter_module.start_encounter(
+            session,
+            groups=[("goblin", instances)],
+            kind="spawned",
+            distance_feet=90,
+            pinned_stance=ReactionResult.INDIFFERENT,
+        )
+        assert session.encounter.groups[0].distance_feet == 10
+
+    def test_an_explicit_distance_inside_the_space_is_kept(self):
+        session = self.sighting_session(seed=3, cell=CORRIDOR_CELL)
         instances = session.spawn("goblin", 2)
         encounter_module.start_encounter(
             session,
@@ -510,6 +549,135 @@ class TestEncounterDistance:
         return session.encounter.groups[0].distance_feet
 
 
+def den_adventure(keyed: KeyedEncounter | None = None) -> Adventure:
+    """A room 20 feet square, (2,0) to (3,1), that opens west onto a 20-foot corridor, (0,0) to (1,0).
+
+    From the room's west cell (2,0), the longest sight line runs 20 feet back down the corridor, and the room
+    reaches 10 feet. With `keyed`, the room is a keyed area with that encounter.
+    """
+    edges: dict[str, Edge] = {}
+    for cell, side in (
+        ((0, 0), Direction.EAST),
+        ((1, 0), Direction.EAST),
+        ((2, 0), Direction.EAST),
+        ((2, 0), Direction.SOUTH),
+        ((3, 0), Direction.SOUTH),
+        ((2, 1), Direction.EAST),
+    ):
+        edges[edge_key(cell, side)] = Edge(kind=EdgeKind.OPEN)
+    areas = () if keyed is None else (AreaSpec(id="den", cells=((2, 0), (3, 0), (2, 1), (3, 1)), encounter=keyed),)
+    level = LevelSpec(
+        number=1,
+        width=4,
+        height=2,
+        entrance=(0, 0),
+        edges=edges,
+        areas=areas,
+        wandering=WanderingSpec(chance_in_six=0),
+    )
+    return Adventure(
+        name="The Den",
+        town=TownSpec(name="Startingdale", travel_turns={"den": 1}),
+        dungeons=(DungeonSpec(id="den", name="The Den", levels=(level,)),),
+    )
+
+
+def in_the_den(seed: int = 3, keyed: KeyedEncounter | None = None) -> tuple[GameSession, list]:
+    """A session whose party has walked east from the corridor into the den's west cell, and the move's events."""
+    session = GameSession.new(build_party(), den_adventure(keyed), seed=seed)
+    assert session.execute(EnterDungeon(dungeon_id="den")).accepted
+    assert session.execute(MoveParty(direction=Direction.EAST)).accepted
+    result = session.execute(MoveParty(direction=Direction.EAST))
+    assert result.accepted
+    assert session.dungeon_state.location.position == (2, 0)
+    return session, list(result.events)
+
+
+def wolves(distance_feet: int, **fields) -> SpawnMonsters:
+    return SpawnMonsters(
+        template_id="normal_wolf",
+        count_fixed=4,
+        distance_feet=distance_feet,
+        stance=fields.pop("stance", ReactionResult.INDIFFERENT),
+        stance_fixed=True,
+        **fields,
+    )
+
+
+class TestSuppliedDistanceIsCappedBySpace:
+    """A supplied distance is a ceiling: no group appears farther away than the encounter's space allows (#779)."""
+
+    def test_a_spawn_beyond_the_room_opens_at_the_sight_line(self):
+        session, _ = in_the_den()
+        result = session.execute(wolves(60))
+        assert result.accepted
+        opened = next(event for event in result.events if event.code == "encounter.started")
+        assert opened.distance_feet == 20
+        assert session.encounter.groups[0].distance_feet == 20
+        assert build_player_view(session).encounter.groups[0].distance_feet == 20
+
+    def test_the_abstract_battle_range_starts_at_the_capped_distance(self):
+        session, _ = in_the_den()
+        result = session.execute(wolves(60, stance=ReactionResult.ATTACKS, party_aware=True))
+        assert result.accepted and session.battle is not None
+        started = next(event for event in result.events if event.code == "battle.started")
+        assert dict(started.group_distance_feet) == {session.encounter.groups[0].id: 20}
+
+    def test_a_spawn_inside_the_space_keeps_its_distance(self):
+        session, _ = in_the_den()
+        assert session.execute(wolves(10)).accepted
+        assert session.encounter.groups[0].distance_feet == 10
+
+    def test_an_npc_party_is_capped_the_same_way(self):
+        session, _ = in_the_den()
+        result = session.execute(SpawnNpcParty(party_kind="basic", count_fixed=2, distance_feet=60))
+        assert result.accepted
+        opened = next(event for event in result.events if event.code == "encounter.started")
+        assert opened.distance_feet == 20
+
+    def test_a_keyed_areas_authored_distance_is_capped_at_the_area(self):
+        keyed = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="normal_wolf", count_fixed=4),),
+            distance_feet=60,
+            stance=ReactionResult.INDIFFERENT,
+        )
+        session, events = in_the_den(keyed=keyed)
+        assert session.encounter is not None and session.encounter.kind == "keyed"
+        opened = next(event for event in events if event.code == "encounter.started")
+        assert opened.distance_feet == 10  # the room's extent, not the 20-foot sight line down the corridor
+
+    def test_a_group_that_joins_a_keyed_encounter_is_capped_at_the_area(self):
+        keyed = KeyedEncounter(
+            monsters=(KeyedMonster(template_id="normal_wolf", count_fixed=2),), stance=ReactionResult.INDIFFERENT
+        )
+        session, _ = in_the_den(keyed=keyed)
+        result = session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60))
+        assert result.accepted
+        joined = next(event for event in result.events if event.code == "encounter.group.joined")
+        assert joined.distance_feet == 10
+        assert session.encounter.groups[-1].distance_feet == 10
+
+    def test_a_group_that_joins_an_open_battle_is_capped(self):
+        session, _ = in_the_den()
+        assert session.execute(wolves(10, stance=ReactionResult.ATTACKS, party_aware=True)).accepted
+        assert session.battle is not None
+        result = session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60))
+        assert result.accepted
+        joined = next(event for event in result.events if event.code == "encounter.group.joined")
+        assert joined.distance_feet == 20
+        assert session.encounter.groups[-1].distance_feet == 20
+
+    def test_the_cap_draws_nothing(self):
+        states = []
+        for distance in (60, 20):
+            session, _ = in_the_den(seed=11)
+            assert session.execute(wolves(distance)).accepted
+            states.append(
+                {name: state.model_dump(mode="json") for name, state in session.streams.export_states().items()}
+            )
+        assert states[0] == states[1]
+
+
 class TestSurpriseFreeRounds:
     def test_surprised_monsters_grant_the_party_a_free_battle_round(self):
         # Scan for a seed where the monsters roll surprised while the party
@@ -553,8 +721,7 @@ class TestSurpriseFreeRounds:
         # fires on the party's lost beat and battle opens with the monsters'
         # machine-run free round: they close before the party can act.
         for seed in range(60):
-            session = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=seed)
-            session.execute(EnterDungeon(dungeon_id="delve"))
+            session = TestEncounterDistance.sighting_session(seed=seed, cell=CORRIDOR_CELL)  # unlit, 130' of corridor
             instances = session.spawn("goblin", 2)
             events = encounter_module.start_encounter(
                 session,

@@ -72,7 +72,7 @@ from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
 from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import EnterDungeon, SpawnMonsters
-from osrlib.crawl.dungeon import DungeonSpec, LevelSpec
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 
@@ -85,14 +85,16 @@ hero = create_character(
     ruleset=rules,
     stream=stream,
 ).character
-level = LevelSpec(number=1, width=1, height=1, entrance=(0, 0))
+# A corridor four cells long, so the party sees 30 feet down it.
+corridor = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 4)}
+level = LevelSpec(number=1, width=4, height=1, entrance=(0, 0), edges=corridor)
 crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
 adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
 session = GameSession.new(Party(members=[hero]), adventure, seed=7)
 session.execute(EnterDungeon(dungeon_id="crypt"))
 session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30))
 
-# The player sees the party's sheets and the goblins across the room, not their hit points.
+# The player sees the party's sheets and the goblins down the corridor, not their hit points.
 player = session.view(Visibility.PLAYER)
 for member in player.party:
     print(member.name, member.current_hp, member.max_hp)

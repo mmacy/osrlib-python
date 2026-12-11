@@ -58,6 +58,7 @@ from osrlib.crawl.events import MemberMovedEvent, MemberWithdrewEvent
 from osrlib.crawl.session import GameSession
 from osrlib.data import load_classes, load_equipment, load_spells
 from osrlib.persistence import load_game, replay_game, save_game, session_state
+from test_pursuit_distances import long_corridor
 
 BRAKK = "character-0001"
 """The fighter, with a sword. Front rank in the stock marching order."""
@@ -91,12 +92,14 @@ REPLAY_SEED = 0
 
 
 def _delve(*, roster=STOCK_ROSTER, seed=5, ruleset=None, shield=False, laden=()) -> GameSession:
-    """The party in the delve's entrance corridor, two abreast, torch lit, Brakk and Sable armed.
+    """The party at the west end of a long corridor, two abreast, torch lit, Brakk and Sable armed.
+
+    The corridor runs far enough that a group spawned at any distance these tests use opens at that distance.
 
     `laden` names fighters who put on plate mail and haul treasure: 30' a turn under basic
     encumbrance, so a 10' encounter rate.
     """
-    session = GameSession.new(build_party(roster), build_adventure(wandering_chance=0), seed=seed, ruleset=ruleset)
+    session = GameSession.new(build_party(roster), long_corridor(), seed=seed, ruleset=ruleset)
     grants = [(BRAKK, "torch", 6), (BRAKK, "tinder_box", 1), (BRAKK, "sword", 1), (SABLE, "crossbow", 1)]
     grants.append((SABLE, "crossbow_bolts", 1))
     equips = [(BRAKK, "sword"), (SABLE, "crossbow")]

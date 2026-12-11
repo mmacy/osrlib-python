@@ -19,8 +19,10 @@ from osrlib.core.events import AttackRolledEvent, DamageDealtEvent
 from osrlib.core.monsters import MissileSupply, MonsterAttack, spawn_monster
 from osrlib.core.rng import RngStreams
 from osrlib.core.ruleset import Ruleset
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import MonsterAction, group_front_rank
 from osrlib.crawl.commands import AdvanceTime, BattleDeclaration, ResolveBattleRound, SessionMode
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.events import GroupMovedEvent
 from osrlib.data import load_monsters
 from osrlib.messages import format_message
@@ -209,8 +211,20 @@ class HoldPolicy:
         return [MonsterAction(monster_id=monster_id, kind="hold") for monster_id in group.monster_ids]
 
 
+def _far_delve() -> Adventure:
+    """One level of a dungeon `delve`: a 10' corridor 260' long, with the entrance at its west end.
+
+    From the entrance the party sees 250' down the corridor, past the cyclops's 200' rock, so a group spawned at any
+    distance up to 250' opens there, and the formation is two wide, as in `battle_session`'s default corridor.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 26)}
+    level = LevelSpec(number=1, width=26, height=1, entrance=(0, 0), edges=edges)
+    delve = DungeonSpec(id="delve", name="The Delve", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"delve": 1}), dungeons=(delve,))
+
+
 def _shooting(template_id: str, *, count: int = 1, distance: int = 60, seed: int = 5, routine: int = 1, target=0):
-    session = battle_session(template_id, count=count, distance=distance, seed=seed)
+    session = battle_session(template_id, count=count, distance=distance, seed=seed, adventure=_far_delve())
     assert session.mode is SessionMode.BATTLE
     for member in session.party.members:
         # Enough hit points to take a whole volley, so the attacks don't stop at the target's death.
@@ -394,7 +408,7 @@ class TestTheKernel:
 
 
 def _default(template_id: str, *, count: int = 1, distance: int = 60, seed: int = 5):
-    session = battle_session(template_id, count=count, distance=distance, seed=seed)
+    session = battle_session(template_id, count=count, distance=distance, seed=seed, adventure=_far_delve())
     assert session.mode is SessionMode.BATTLE
     for member in session.party.members:
         member.max_hp = member.current_hp = 400

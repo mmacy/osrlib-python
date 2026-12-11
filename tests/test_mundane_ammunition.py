@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import positions_fixtures
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.character import party_from_document, party_to_document
 from osrlib.core.combat import AttackContext, check_immunity, damage_source_for, validate_attack
 from osrlib.core.effects import EffectDefinition
@@ -46,7 +46,7 @@ from osrlib.messages import format_message
 from osrlib.persistence import load_game, save_game
 from pair_worlds import player_view
 from test_npc_magic_weapon import _adventurer, _rolls
-from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations
+from test_weapon_default_and_device_recheck import FIGHTER, _light_and_enter, declarations, long_delve
 
 RULES = Ruleset()
 CATALOG = load_equipment()
@@ -122,7 +122,7 @@ def _battle(
     `party` builds the party each seed starts from.
     """
     for seed in range(40):
-        session = GameSession.new(party(), build_adventure(wandering_chance=0), seed=seed)
+        session = GameSession.new(party(), long_delve(), seed=seed)
         for item_id in wielded:
             assert session.execute(GrantItem(character_id=FIGHTER, item_id=item_id)).accepted
             held = session.member(FIGHTER).inventory.items[-1]
@@ -236,16 +236,19 @@ class TestTheRefusal:
         assert codes == [["battle.declaration.no_ammunition"], []]
 
     def test_a_save_from_before_the_change_loads_and_its_archer_is_refused(self):
-        """The 2.19.0 save's fighter wields a long bow and carries arrows +1 and no plain arrows."""
+        """The 2.19.0 save's fighter wields a long bow and carries arrows +1 and no plain arrows.
+
+        The save stands the party at the delve's entrance, whose sight line is 20 feet, so the goblins appear there.
+        """
         path = Path(__file__).parent / "saves" / "magic_arrows_2.19.0.json"
         for seed_offset in range(20):
             session = load_game(json.loads(path.read_text(encoding="utf-8")))
             for _ in range(seed_offset):
                 session.execute(RollDice(expression="1d6"))
-            session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=40))
+            session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=20))
             if session.mode is SessionMode.ENCOUNTER:
                 session.execute(EngageBattle())
-            if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == 40:
+            if session.mode is SessionMode.BATTLE and session.encounter.groups[0].distance_feet == 20:
                 break
         else:
             raise AssertionError("no battle")

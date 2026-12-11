@@ -22,7 +22,8 @@ from osrlib.crawl.commands import Evade, Wait
 from osrlib.crawl.events import EvasionEvent, PursuitEvent
 from osrlib.crawl.session import GameSession, SessionMode
 from osrlib.persistence import session_state
-from test_encounter import quiet_session, start
+from test_encounter import start
+from test_pursuit_distances import corridor_session
 
 NOBODY_ABLE = Rejection(code="encounter.evade.nobody_able_to_act")
 WOLF_RATE_FEET = 180
@@ -41,7 +42,7 @@ def fingerprint(game: GameSession) -> dict:
 @pytest.mark.parametrize("condition", [Condition.PARALYSED, Condition.ASLEEP])
 @pytest.mark.parametrize("drop", ["none", "treasure", "food"])
 def test_a_party_with_nobody_able_to_act_cannot_evade(condition, drop):
-    session = quiet_session()
+    session = corridor_session()
     start(session, template_id="normal_wolf", pinned_stance=ReactionResult.INDIFFERENT)
     for member in session.party.members:
         grant_condition(member, condition, None)
@@ -56,7 +57,7 @@ def test_a_party_with_nobody_able_to_act_cannot_evade(condition, drop):
 
 
 def test_the_dead_do_not_count_as_able_to_act():
-    session = quiet_session()
+    session = corridor_session()
     start(session, template_id="normal_wolf", pinned_stance=ReactionResult.INDIFFERENT)
     first, *rest = session.party.members
     kill(first)
@@ -68,7 +69,7 @@ def test_the_dead_do_not_count_as_able_to_act():
 
 def test_one_member_able_to_act_carries_the_rest_at_the_partys_rate():
     """Three paralysed members don't slow the party: the members who can act carry them at no extra cost."""
-    session = quiet_session()
+    session = corridor_session()
     start(session, template_id="normal_wolf", pinned_stance=ReactionResult.INDIFFERENT)
     rate = encounter_module._party_run_rate(session)
     for member in session.party.members[1:]:
@@ -90,7 +91,8 @@ def test_one_member_able_to_act_carries_the_rest_at_the_partys_rate():
     ],
 )
 def test_a_party_that_is_stopped_mid_pursuit_is_caught(stopped):
-    session = quiet_session()
+    """The wolves start 900' down a long corridor, so the chase runs several rounds before they catch the party."""
+    session = corridor_session()
     start(session, template_id="normal_wolf", distance=900, pinned_stance=ReactionResult.HOSTILE)
     assert session.execute(Evade()).accepted
     pursuit = session.encounter.pursuit

@@ -53,13 +53,14 @@ BUDGET = 16  # A fighter's movement points in a round.
 SHOWN_WALL = "3,1:north"  # A closed edge between two seen cells: walls between (6, 1) and (6, 2), (7, 1) and (7, 2).
 
 # Levels that differ only beyond the torch's light: the cells of row 1 that are rock, the edges that are closed, and
-# the width in cells. "issue" is the issue's level.
+# the width in cells. "issue" is the issue's level. The goblin opens as far away as each level's sight line from the
+# party's cell allows, up to 60': the wall across row 0 of "walls" stops the line at 40', and "narrow" ends at 50'.
 LEVELS = {
     "issue": {"solid": (6, 7)},
     "open": {"solid": ()},
     "rock": {"solid": (4, 5, 6, 7, 8, 9)},
-    "walls": {"solid": (), "closed": ("5,0:west", "4,1:north")},
-    "narrow": {"solid": (), "width": 6},
+    "walls": {"solid": (), "closed": ("5,0:west", "4,1:north"), "distance_feet": 40},
+    "narrow": {"solid": (), "width": 6, "distance_feet": 50},
 }
 
 
@@ -100,6 +101,7 @@ def dark_battle(
             break
     spawned = SpawnMonsters(template_id=template_id, count_fixed=count, distance_feet=distance_feet)
     assert session.execute(spawned).accepted
+    assert session.encounter.groups[-1].distance_feet == distance_feet, "precondition: the level holds the distance"
     if unseen:
         goblin = session.combatant(GOBLIN)
         goblin.conditions = (

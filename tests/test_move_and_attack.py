@@ -28,8 +28,10 @@ import pytest
 from osrlib.core.effects import ActiveCondition, Condition
 from osrlib.core.events import DeclarationFizzledEvent, SpellCastEvent, Visibility
 from osrlib.crawl import battle as battle_module
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import BattleRoundPreview, group_front_rank, preview_battle_round
 from osrlib.crawl.commands import GrantItem, ResolveBattleRound
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.events import parse_any_event
 from osrlib.messages import format_message
 from positions_fixtures import (
@@ -59,6 +61,14 @@ CAST_CANNOT_MOVE = "battle.declaration.cast_cannot_move"
 MOVE_NOT_COMBINABLE = "battle.declaration.move_not_combinable"
 
 MISSILE_SPELLS = {"Wren": ("magic_missile", "magic_missile")}
+
+
+def _long_corridor() -> Adventure:
+    """One level: a 10' corridor 210' long, so the party sees 200' down it from the west end it enters at."""
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 21)}
+    level = LevelSpec(number=1, width=21, height=1, entrance=(0, 0), edges=edges)
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
 
 
 def _held(**battle_args):
@@ -139,7 +149,7 @@ class TestCloseAndAttack:
 
     def test_a_spell_reaches_from_the_casters_own_place(self):
         """Magic missile reaches 150'. Wren closed 40' alone, so Wren stands 150' from goblins 190' off the line."""
-        game = _held(distance=190, spells=MISSILE_SPELLS)
+        game = _held(distance=190, spells=MISSILE_SPELLS, adventure=_long_corridor())
         wren = named(game, "Wren")
         play(game, close(game, wren))
         assert advance(game, wren) == 40, "precondition: Wren closed alone"

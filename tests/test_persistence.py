@@ -296,6 +296,15 @@ class TestModeNeedsWhatItSaysIsOpen:
         with pytest.raises(ContentValidationError, match="mode is 'encounter', and the save has no open encounter"):
             load_game(document)
 
+    def test_an_encounter_that_starts_after_the_clock_is_refused(self):
+        # Closing such an encounter ran the clock on by the trillion rounds it lay ahead, and play hung.
+        document = save_game(self._in_encounter())
+        document["payload"]["encounter"]["started_round"] = 1_000_000_000_000
+        with pytest.raises(
+            ContentValidationError, match="the encounter started at round 1000000000000, after the clock"
+        ):
+            load_game(document)
+
     def test_battle_mode_with_no_battle_is_refused(self):
         session = self._in_encounter()
         assert session.battle is None  # this seed's goblins don't attack at once

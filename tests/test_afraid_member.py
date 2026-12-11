@@ -31,8 +31,8 @@ from osrlib.crawl.session import SessionMode
 from osrlib.persistence import save_game
 from test_battle import battle_session, hold_all
 from test_battle_ranks import Board, as_board, as_view, encounter
-from test_encounter import quiet_session, start
-from test_pursuit_distances import chase
+from test_encounter import start
+from test_pursuit_distances import chase, corridor_session
 
 FIGHTER = "character-0001"
 
@@ -201,7 +201,7 @@ class TestInBattle:
         from osrlib.crawl.commands import CastSpell
         from osrlib.data import load_classes, load_spells
 
-        session = quiet_session()
+        session = corridor_session()
         _frighten(session)
         cleric = session.member("character-0003")
         cleric.level = 2
@@ -241,7 +241,7 @@ class TestPlayback:
 
 class TestOutsideBattle:
     def _encounter(self):
-        session = quiet_session()
+        session = corridor_session()
         _frighten(session)
         start(session, pinned_stance=ReactionResult.UNCERTAIN, party_aware=True)
         assert session.mode is SessionMode.ENCOUNTER
@@ -290,7 +290,7 @@ class TestOutsideBattle:
         assert session.view(Visibility.PLAYER).supplies.light_reserve_usable
 
     def test_while_exploring_fear_limits_nothing(self):
-        session = quiet_session()
+        session = corridor_session()
         _frighten(session)
         result = session.execute(GiveItems(character_id=FIGHTER, recipient_id="character-0002", item_ids=("torch",)))
         assert result.accepted, _codes(result)

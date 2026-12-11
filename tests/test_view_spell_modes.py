@@ -10,8 +10,9 @@ import positions_fixtures as pf
 from osrlib.core.combat import TargetingMode
 from osrlib.core.events import Visibility
 from osrlib.core.spells import MemorizedSpell, SpellTemplate
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.commands import BattleDeclaration, CastSpell, EnterDungeon, PrepareSpells, Rest
-from osrlib.crawl.dungeon import cell_ref
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec, cell_ref
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import PlayerView, SpellModeView
@@ -309,11 +310,21 @@ def test_each_form_has_its_printed_range():
     assert view.reversed_spell_range_texts["light_c"] == view.spell_range_texts["light_c"]
 
 
+def _long_corridor() -> Adventure:
+    """The fixtures' corridor run out to 170', so from its west end, where the party enters, the party sees 160'."""
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 17)}
+    level = LevelSpec(number=1, width=17, height=1, entrance=(0, 0), edges=edges)
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
+
+
 def test_a_battle_cast_is_refused_beyond_the_range_the_view_shows():
     """*Magic missile* reaches 150', so a group at 150' is in range and one at 160' isn't."""
     reach = None
     for distance, accepted in ((150, True), (160, False)):
-        game = pf.battle((pf.HILD, pf.WREN), spells={"Wren": ("magic_missile",)}, distance=distance)
+        game = pf.battle(
+            (pf.HILD, pf.WREN), spells={"Wren": ("magic_missile",)}, distance=distance, adventure=_long_corridor()
+        )
         wren = pf.named(game, "Wren")
         view = _player_view(game)
         reach = view.spell_ranges["magic_missile"]

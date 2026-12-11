@@ -643,15 +643,20 @@ class TestKeyedDistance:
         from osrlib.crawl.session import ENCOUNTER_STREAM
 
         rolled = new_game(goblins())
-        fixed = new_game(goblins(distance_feet=60))
+        fixed = new_game(goblins(distance_feet=10))
         for game in (rolled, fixed):
             enter_den(game)
-        assert opened_distance(fixed) == 60
+        assert opened_distance(fixed) == 10
         draws = {
             name: game.streams.get(ENCOUNTER_STREAM).export_state().model_dump(mode="json")
             for name, game in (("rolled", rolled), ("fixed", fixed))
         }
         assert draws["rolled"] != draws["fixed"]
+
+    def test_an_authored_distance_beyond_the_room_is_capped_at_its_extent(self):
+        game = new_game(goblins(distance_feet=60))
+        enter_den(game)
+        assert opened_distance(game) == 20
 
     def test_the_fixed_distance_is_bounded(self):
         import pytest

@@ -24,6 +24,7 @@ from osrlib.crawl.commands import EngageBattle, EnterDungeon, Evade, GrantCoins,
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import PlayerView
 from osrlib.persistence import session_state
+from test_pursuit_distances import long_corridor
 
 DROPS = get_args(Evade.model_fields["drop"].annotation)
 
@@ -40,12 +41,12 @@ SECOND_OVERLOADED = (Rejection(code=CANNOT_MOVE, params={"character": "character
 
 
 def encounter_session(*, stance: ReactionResult = ReactionResult.INDIFFERENT, distance: int = 40) -> GameSession:
-    """The stock party in a dungeon, with empty purses and no food, facing two wolves.
+    """The stock party at the west end of a long corridor, with empty purses and no food, facing two wolves.
 
     Indifferent wolves don't pursue, so an accepted `Evade` ends the encounter. Wolves outrun the party, so hostile
-    ones start a pursuit.
+    ones start a pursuit. The corridor is long enough that the wolves open at `distance`.
     """
-    game = GameSession.new(build_party(), build_adventure(wandering_chance=0), seed=5)
+    game = GameSession.new(build_party(), long_corridor(), seed=5)
     assert game.execute(EnterDungeon(dungeon_id="delve")).accepted
     for member in game.party.members:
         assert member.inventory.purse.total_coins == 0

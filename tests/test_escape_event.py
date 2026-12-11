@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 import test_turned_undead_flee as turned_fixture
-from crawl_fixtures import build_adventure, build_party
+from crawl_fixtures import build_party
 from osrlib.core.alignment import Alignment
 from osrlib.core.character import CHARACTER_CREATION_STREAM, create_character
 from osrlib.core.effects import Condition, has_condition
@@ -75,6 +75,7 @@ from osrlib.crawl.views import PlayerView
 from osrlib.data import load_monsters
 from osrlib.messages import format_message
 from test_battle import battle_session, hold_all
+from test_pursuit_distances import long_corridor
 from test_spawn_into_encounter import craven_session
 
 FIGHTER = "character-0001"
@@ -154,11 +155,14 @@ def view_fled(session: GameSession, group_id: str) -> bool:
 
 
 def craven_exploring(seed: int) -> GameSession:
-    """The party in the delve with a lit torch, and an adventure that bundles a goblin of morale 2."""
+    """The party in a long corridor with a lit torch, and an adventure that bundles a goblin of morale 2.
+
+    The party stands at the corridor's west end, so a group spawned there opens at the distance the spawn names.
+    """
     craven = (
         load_monsters().get("goblin").model_copy(update={"id": "craven_goblin", "name": "Craven Goblin", "morale": 2})
     )
-    adventure = build_adventure(wandering_chance=0).model_copy(update={"monsters": (craven,)})
+    adventure = long_corridor().model_copy(update={"monsters": (craven,)})
     session = GameSession.new(build_party(), adventure, seed=seed)
     for command in (
         GrantItem(character_id=FIGHTER, item_id="torch", quantity=6),
@@ -421,7 +425,9 @@ def give_treasure(group: EncounterGroup) -> None:
 def skeletons_at(distance_feet: int) -> tuple[GameSession, EncounterGroup]:
     """Six skeletons `distance_feet` away from a cleric and two fighters, with the battle open.
 
-    Return the session and the skeletons' group, which carries a shared bundle and a bundle for its first member.
+    The party stands at the west end of a corridor 140' long, so it sees 130' down it and the skeletons open at
+    `distance_feet`. Return the session and the skeletons' group, which carries a shared bundle and a bundle for its
+    first member.
     """
     draw = RngStreams(master_seed=TURNED_SEED).get(CHARACTER_CREATION_STREAM)
     members = [
@@ -430,7 +436,8 @@ def skeletons_at(distance_feet: int) -> tuple[GameSession, EncounterGroup]:
         ).character
         for index, class_id in enumerate(turned_fixture.TRIO)
     ]
-    level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 14)}
+    level = LevelSpec(number=1, width=14, height=1, entrance=(0, 0), edges=edges)
     adventure = Adventure(
         name="Turning",
         town=TownSpec(name="Town", travel_turns={"crypt": 1}),

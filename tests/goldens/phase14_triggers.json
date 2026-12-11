@@ -293,7 +293,7 @@
     {
       "code": "encounter.group.joined",
       "count": 1,
-      "distance_feet": 30,
+      "distance_feet": 10,
       "event_type": "encounter_group_joined",
       "group_id": "group-0002",
       "label": "goblin",
@@ -416,7 +416,7 @@
     "Reaction roll: 7+0 = 7 (uncertain).",
     "Trigger guard-ambush fired. A third goblin drops from the rafters.",
     "Spawned 1 goblin: monster-0003.",
-    "More monsters join the encounter: 1 goblin at 30'.",
+    "More monsters join the encounter: 1 goblin at 10'.",
     "Journal: Something moved in the rafters of the guardroom."
   ]
 }

@@ -821,7 +821,6 @@ def _open_keyed(session, area: AreaSpec, area_ref: str, groups, entered_from: Po
         pinned_stance=encounter.stance,
         stance_fixed=encounter.stance_fixed,
         distance_feet=encounter.distance_feet,
-        distance_cap_feet=_area_extent_feet(area, _position(session)),
     )
     if session.encounter is not None and entered_from is not None and _level(session).area_at(entered_from) is not area:
         # Only a step from outside the area leads back out of it. A step inside the area that opens the encounter,
@@ -834,9 +833,9 @@ def _area_extent_feet(area: AreaSpec, origin: Position) -> int:
     """How far a keyed area reaches from the party's cell, in feet: the farthest of its cells, at least one cell.
 
     It's the grid (Chebyshev) distance to the farthest cell of the area, times 10 feet, the measure the sight line
-    takes inside a rectangular room. The monsters are in the area with the party, so a rolled distance can't be
-    longer than this. A one-cell area gives one cell, 10 feet, so no encounter opens at 0 feet. The walls don't
-    shorten it, so an area that bends round a corner reaches its far end. It draws nothing.
+    takes inside a rectangular room. The monsters are in the area with the party, so an encounter distance can't be
+    longer than this. A one-cell area gives one cell, 10 feet, so the cap never brings a distance down to 0 feet.
+    The walls don't shorten it, so an area that bends round a corner reaches its far end. It draws nothing.
     """
     farthest = max(max(abs(x - origin[0]), abs(y - origin[1])) for x, y in area.cells)
     return max(1, farthest) * _CELL_FEET

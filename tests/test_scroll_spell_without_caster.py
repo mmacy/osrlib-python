@@ -14,15 +14,16 @@ import positions_fixtures as pf
 from osrlib.core.events import Visibility
 from osrlib.core.items import MagicItemInstance
 from osrlib.core.spells import SpellTemplate
-from osrlib.crawl.adventure import Adventure
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import BattleCandidate, preview_battle_round
 from osrlib.crawl.commands import EnterDungeon, GrantItem, LightSource, UseItem
+from osrlib.crawl.dungeon import AreaSpec, DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.party import Party
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.views import PlayerView
 from osrlib.data import load_spells
 from test_custom_class import custom, member
-from test_preview_missile_candidates import _battle, _bundling
+from test_preview_missile_candidates import _battle
 
 UNKNOWN_SPELL = "items.scroll.unknown_spell"
 
@@ -61,7 +62,22 @@ def _scroll(instance_id: str, spell_list: str, spell_id: str) -> MagicItemInstan
 
 
 def _adventure() -> Adventure:
-    return _bundling(_druid_dart(), _deep_prayer())
+    """A hall two cells deep and 260' long, bundling *druid dart* and *deep prayer*.
+
+    The party enters at the hall's west end, where it sees 250' down the hall, so each of `_battle`'s groups, the
+    farthest at 250', opens at its distance.
+    """
+    edges = {f"{x},{y}:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 26) for y in (0, 1)}
+    edges.update({f"{x},1:north": Edge(kind=EdgeKind.OPEN) for x in range(26)})
+    room = AreaSpec(id="hall", name="Hall", cells=tuple((x, y) for y in (0, 1) for x in range(26)))
+    level = LevelSpec(number=1, width=26, height=2, entrance=(0, 0), edges=edges, areas=(room,))
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(
+        name="A",
+        town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}),
+        dungeons=(crypt,),
+        spells=(_druid_dart(), _deep_prayer()),
+    )
 
 
 def _party():

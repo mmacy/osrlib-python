@@ -976,12 +976,13 @@ class ActionPolicy(Protocol):
             ruleset=rules,
             stream=draw,
         ).character
+        # A corridor four cells long, so the party sees 30 feet down it.
         level = LevelSpec(
             number=1,
-            width=2,
+            width=4,
             height=1,
             entrance=(0, 0),
-            edges={"1,0:west": Edge(kind=EdgeKind.OPEN)},
+            edges={f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 4)},
         )
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
         town = TownSpec(name="Startingdale", travel_turns={"crypt": 1})
@@ -1419,7 +1420,9 @@ class NpcPartyPolicy:
             ruleset=rules,
             stream=draw,
         ).character
-        level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+        # A corridor seven cells long, so the party sees 60 feet down it.
+        corridor = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 7)}
+        level = LevelSpec(number=1, width=7, height=1, entrance=(0, 0), edges=corridor)
         crypt = DungeonSpec(id="crypt", name="The Old Crypt", levels=(level,))
         adventure = Adventure(name="A First Delve", town=TownSpec(name="Startingdale"), dungeons=(crypt,))
         session = GameSession.new(Party(members=[hild]), adventure, seed=7)

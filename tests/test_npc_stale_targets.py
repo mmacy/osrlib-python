@@ -14,8 +14,10 @@ import pytest
 import positions_fixtures as pf
 from osrlib.core.events import AttackRolledEvent, SpellCastEvent, SpellDisruptedEvent
 from osrlib.core.spells import MemorizedSpell, memorize_spells
+from osrlib.crawl.adventure import Adventure, TownSpec
 from osrlib.crawl.battle import MonsterAction
 from osrlib.crawl.commands import EngageBattle, SessionMode, SpawnNpcParty
+from osrlib.crawl.dungeon import DungeonSpec, Edge, EdgeKind, LevelSpec
 from osrlib.crawl.events import SpellDeclaredEvent
 from osrlib.data import load_classes, load_spells
 
@@ -448,10 +450,18 @@ def test_an_npc_cure_on_itself_resolves_after_the_party_makes_it_invisible():
     raise AssertionError("precondition: no seed had the party act first against a cleric with a cure")
 
 
+def _long_corridor() -> Adventure:
+    """The fixtures' corridor run out to 150', so from its west end, where the party enters, the party sees 140'."""
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 15)}
+    level = LevelSpec(number=1, width=15, height=1, entrance=(0, 0), edges=edges)
+    crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
+    return Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
+
+
 def test_a_cast_at_a_member_who_steps_out_of_range_after_the_declaration_fizzles():
     """A cast that was legal when it was declared and that the target's retreat takes out of range fizzles."""
     for seed in pf.SEEDS:
-        game = pf.session(seed, roster=(pf.HILD, pf.WREN))
+        game = pf.session(seed, roster=(pf.HILD, pf.WREN), adventure=_long_corridor())
         game.execute(SpawnNpcParty(party_kind="basic", distance_feet=140))
         if game.mode is SessionMode.ENCOUNTER:
             game.execute(EngageBattle())

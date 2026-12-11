@@ -80,8 +80,12 @@ def _character(name: str = "Hild", class_id: str = "fighter", *, level: int = 3,
 
 
 def _game(seed: int, members: list[Character]) -> GameSession:
-    """A session standing at the entrance of a one-cell-wide, two-cell corridor."""
-    level = LevelSpec(number=1, width=2, height=1, entrance=(0, 0), edges={"1,0:west": Edge(kind=EdgeKind.OPEN)})
+    """A session standing at the west end of a one-cell-wide corridor 130' long.
+
+    The party sees 120' down the corridor, so a monster spawned at any distance up to 120' appears at that distance.
+    """
+    edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 13)}
+    level = LevelSpec(number=1, width=13, height=1, entrance=(0, 0), edges=edges)
     crypt = DungeonSpec(id="crypt", name="Crypt", levels=(level,))
     adventure = Adventure(name="A", town=TownSpec(name="Startingdale", travel_turns={"crypt": 1}), dungeons=(crypt,))
     game = GameSession.new(Party(members=members), adventure, seed=seed)

@@ -94,7 +94,8 @@ When `start_encounter` rolls the distance, it rolls 2d6 × 10 feet and caps the 
 longest straight line of sight from the party's cell. In a room, that's the room's span. In a
 corridor, it's the length of the corridor, whatever the light. The SRD calls for the roll only
 "if there is uncertainty", and osrlib treats the walls around the party as settling that
-uncertainty. A distance you pass in `distance_feet` isn't capped.
+uncertainty. A distance you pass in `distance_feet` is capped the same way, so it's the farthest
+the group can be, and no group appears farther away than the space around the party allows.
 
 The members of this module, in the order you're likely to need them:
 
@@ -145,7 +146,8 @@ session.execute(EnterDungeon(dungeon_id="crypt"))
 session.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30))
 assert session.mode is SessionMode.ENCOUNTER
 assert session.encounter.stance == "indifferent"  # seed 7 rolls a reaction of 10 on 2d6
-assert session.encounter.groups[0].distance_feet == 30
+# The two-cell level gives a sight line of 10 feet, so the 30 feet asked for is capped at 10.
+assert session.encounter.groups[0].distance_feet == 10
 
 # Parley takes one encounter round and rolls the reaction again with Hild's CHA modifier.
 result = session.execute(Parley(character_id=hild.id))
@@ -718,9 +720,11 @@ def start_encounter(
             it in [`EncounterState.kind`][osrlib.crawl.encounter.EncounterState.kind].
         area_ref: The keyed area's reference, when `kind` is `"keyed"`. When the party slays or
             routs every monster, the session marks that area's encounter resolved.
-        distance_feet: The starting distance for every group, in feet. With None, the function rolls
-            2d6 × 10 on the encounter stream and caps the result at the longest line of sight from
-            the party's cell. The function doesn't cap a distance you pass.
+        distance_feet: The farthest starting distance for every group, in feet. With None, the
+            function rolls 2d6 × 10 on the encounter stream. Either way, it caps the distance at the
+            space around the party: a keyed area's extent from the party's cell for a `"keyed"`
+            encounter, and otherwise the longest line of sight from the party's cell. The cap draws
+            nothing.
         monsters_roll_surprise: False when these monsters can't be surprised, like wandering
             monsters.
         monsters_aware: True when the monsters already expect intruders. They then don't roll for
@@ -836,15 +840,13 @@ def _open_encounter(
     party_aware: bool = False,
     pinned_stance: ReactionResult | None = None,
     stance_fixed: bool = False,
-    distance_cap_feet: int | None = None,
 ) -> list[Event]:
     """Open an encounter as `start_encounter` describes, with each group given as `(label, plural, instances)`.
 
     The session opens every encounter it starts through this function, with the labels that
-    `_group_labels` gives the groups it makes. A rolled distance is capped at `distance_cap_feet` when the
-    caller gives one, as a keyed encounter gives its area's extent, and otherwise at the party's sight line.
+    `_group_labels` gives the groups it makes. The distance, rolled or supplied, is capped by
+    `_space_capped_feet`.
     """
-    from osrlib.crawl import _light
     from osrlib.crawl import battle as battle_module
     from osrlib.crawl.session import ENCOUNTER_STREAM
 
@@ -891,17 +893,7 @@ def _open_encounter(
     if distance_feet is None:
         rolled_tens: int = stream.randbelow(6) + 1 + stream.randbelow(6) + 1
         distance_feet = rolled_tens * 10
-        # The rules as written call for 2d6 × 10' only "if there is uncertainty".
-        # Otherwise "the situation in which the encounter occurs" fixes the
-        # distance, and the walls the party is standing between are that
-        # situation. So the roll is capped at the cell's longest straight sight
-        # line: a corridor allows the full 120 feet, but an encounter in a
-        # twenty-foot room can't start at eighty. The cap applies to the result
-        # and draws nothing from the stream, so the draw sequence is the same
-        # with or without the cap.
-        ceiling = distance_cap_feet if distance_cap_feet is not None else _light._sight_line_feet(session)
-        if ceiling is not None:
-            distance_feet = min(distance_feet, ceiling)
+    distance_feet = _space_capped_feet(session, distance_feet, kind=kind, area_ref=area_ref)
 
     group_models = [
         EncounterGroup(
@@ -983,6 +975,30 @@ def _open_encounter(
     return events
 
 
+def _space_capped_feet(session, distance_feet: int, *, kind: str, area_ref: str | None) -> int:
+    """Cap an encounter distance at the space around the party, so no group appears farther away than it allows.
+
+    The rules as written call for 2d6 × 10' only "if there is uncertainty". Otherwise "the situation in which
+    the encounter occurs" fixes the distance, and the walls around the party are that situation. A keyed
+    encounter's space is its area, so the cap is the area's extent from the party's cell. Any other encounter's
+    space is what the party can see from its cell, so the cap is the longest straight sight line: a corridor
+    allows the full 120 feet, but a twenty-foot room can't hold a group eighty feet away. Outside a dungeon
+    there's no cap.
+
+    A rolled distance and a supplied one are capped alike, so a referee's or an author's distance is a ceiling,
+    and a group that joins an open encounter is capped by that encounter's space. The cap reads only the map and
+    draws nothing from any stream, so the draw sequence is the same with or without it.
+    """
+    from osrlib.crawl import _arrival, _light
+
+    area = _party_area(session) if kind == "keyed" else None
+    if area is not None and _party_location._area_ref(session, area.id) == area_ref:
+        ceiling = _arrival._area_extent_feet(area, _party_location._position(session))
+    else:
+        ceiling = _light._sight_line_feet(session)
+    return distance_feet if ceiling is None else min(distance_feet, ceiling)
+
+
 def _always_attacks(instance) -> bool:
     """Return whether a monster's template says it always attacks. An NPC adventurer has no template, so it doesn't."""
     template = getattr(instance, "template", None)
@@ -1006,6 +1022,9 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
     """
     events = _attach_regeneration(session, instances)
     label, plural = _group_labels(session, instances)
+    distance_feet = _space_capped_feet(
+        session, distance_feet, kind=session.encounter.kind, area_ref=session.encounter.area_ref
+    )
     group = EncounterGroup(
         id=session.allocator.allocate("group"),
         label=label,
