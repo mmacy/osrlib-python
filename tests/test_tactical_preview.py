@@ -164,16 +164,16 @@ def check_gaze_defenses(session) -> None:
 def check_body_attacks(session, member_id: str, data) -> None:
     """Every blow at a body the turn preview offers is accepted, and a sample of the blows it leaves out is refused.
 
-    A body on a square no member sees is never offered, and a blow at it is refused.
+    The view lists every body on the field, in the light or not, and the preview offers blows only at those.
     """
     from osrlib.crawl import _tactical_monsters
 
     grid = session.battle.grid
     preview = preview_tactical_turn(session, member_id)
-    seen_bodies = _tactical_monsters._seen_bodies(session, grid)
+    bodies = _tactical_monsters._bodies(session, grid)
     viewed = {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies}
-    assert set(seen_bodies) == viewed
-    assert {option.target_id for option in preview.body_attacks} <= set(seen_bodies)
+    assert set(bodies) == viewed
+    assert {option.target_id for option in preview.body_attacks} <= set(bodies)
     for option in preview.body_attacks:
         command = act(
             member_id,
@@ -1391,7 +1391,7 @@ class TestTheMonsterPreviews:
             command = act(FIGHTER, "attack", targets=(near,), weapon_id=option.weapon_id)
             assert accepted(session, command)
 
-    def test_a_body_out_of_reach_or_out_of_sight_is_not_offered(self):
+    def test_a_body_out_of_reach_or_out_of_line_of_sight_is_not_offered(self):
         walled = kernel.Battlefield(
             width=40, height=4, exits=("0,1:west",), walls=tuple(f"10,{y}:west" for y in range(4))
         )
@@ -1403,12 +1403,13 @@ class TestTheMonsterPreviews:
         afflict(session.combatant(near), Condition.DEAD)
         afflict(session.combatant(far), Condition.DEAD)
         put(session, magic_user=(10, 0))
-        # The far body lies next to the magic-user, beyond the wall that keeps the light of the torch from it.
-        assert {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies} == {near}
+        # The far body lies next to the magic-user, beyond the wall that keeps the light of the torch from it. The
+        # view lists it all the same, and only the magic-user can reach it.
+        assert {body.id for body in session.view(Visibility.PLAYER).encounter.tactical.bodies} == {near, far}
         open_round(session)
         assert {option.target_id for option in preview_tactical_turn(session, FIGHTER).body_attacks} == {near}
         assert preview_tactical_turn(session, THIEF).body_attacks == ()
-        assert preview_tactical_turn(session, MAGIC_USER).body_attacks == ()
+        assert {option.target_id for option in preview_tactical_turn(session, MAGIC_USER).body_attacks} == {far}
 
 
 @settings(max_examples=30, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
@@ -1439,13 +1440,7 @@ def test_the_previews_of_flasks_and_blows_at_bodies_agree_with_execute(data):
         assert session.execute(GrantItem(character_id=member_id, item_id="oil_flask", quantity=2)).accepted
     open_round(session)
     before = frozen(session)
-    from osrlib.crawl._tactical_monsters import _bodies, _seen_bodies
-
-    unseen_bodies = set(_bodies(session, session.battle.grid)) - set(_seen_bodies(session, session.battle.grid))
     for member_id in session.view(Visibility.PLAYER).encounter.tactical.acting:
-        for option in preview_tactical_turn(session, member_id).magic:
-            # No option names a body on a square no member sees.
-            assert not unseen_bodies & set(option.targets), option
         check_magic(session, member_id, data)
         check_body_attacks(session, member_id, data)
     assert frozen(session) == before

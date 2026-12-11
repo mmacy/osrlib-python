@@ -226,7 +226,7 @@ def _attack_rejections(session, grid: TacticalBattle, member, action: TacticalAc
     seen = _seen_target(session, grid, target_id)
     body = seen is None
     if seen is None:
-        seen = _tactical_monsters._seen_body(session, grid, target_id)
+        seen = _tactical_monsters._body_target(session, grid, target_id)
     if seen is None:
         return [Rejection(code="tactical.target.unknown", params={**params, "target": target_id})], empty
     target, group = seen

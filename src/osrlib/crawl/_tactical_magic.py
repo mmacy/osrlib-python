@@ -792,7 +792,7 @@ def _creature_plan(
 ) -> tuple[Any, Any, Rejection | None]:
     """The seen monster a throw or a strike names, with its group, or the refusal: one target, its distance, sight.
 
-    A throw can name a fallen creature's body on a square a member sees instead, as a thrown flask in an abstract battle
+    A throw can name a fallen creature's body on the field instead, as a thrown flask in an abstract battle
     can. A staff's strike can't, because it's a blow at a living foe.
     """
     from osrlib.crawl import _tactical_monsters
@@ -804,7 +804,7 @@ def _creature_plan(
     target_id = action.targets[0]
     seen = _seen_target(session, grid, target_id)
     if seen is None and missile:
-        seen = _tactical_monsters._seen_body(session, grid, target_id)
+        seen = _tactical_monsters._body_target(session, grid, target_id)
     if seen is None:
         return None, None, Rejection(code="tactical.target.unknown", params={**params, "target": target_id})
     target, group = seen

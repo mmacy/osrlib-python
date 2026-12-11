@@ -10,6 +10,7 @@ or a spell ends it.
 import pytest
 
 from crawl_fixtures import build_adventure, build_party
+from osrlib.core import tactical as kernel
 from osrlib.core.effects import Condition, EffectDefinition, has_condition
 from osrlib.core.events import AttackRolledEvent, Visibility
 from osrlib.core.tables import ReactionResult
@@ -25,12 +26,13 @@ from osrlib.crawl.commands import (
     TacticalAction,
     TakeTacticalAction,
 )
-from osrlib.crawl.events import player_copy
+from osrlib.crawl.events import FallenStruckEvent, player_copy
 from osrlib.crawl.session import GameSession
 from osrlib.crawl.tactical import preview_tactical_turn
-from test_tactical_attacks import armed_session, open_round, stand
+from test_tactical_attacks import armed_session, open_round, stand, until_acting
 from test_tactical_battle import (
     FIGHTER,
+    MAGIC_USER,
     PHASES,
     ROOM,
     afflict,
@@ -40,6 +42,7 @@ from test_tactical_battle import (
     put,
     tactical_session,
 )
+from test_tactical_magic import HALL, magic_session
 from test_tactical_unseen_ground import dark_battle
 
 
@@ -131,6 +134,30 @@ class TestDuringTheBattle:
         hidden, shown = monster_ids(session)
         invisible(session, hidden)
         assert listed(session) == [shown]
+
+
+class TestBodies:
+    """The party sees every body on the field, in the light or not, and a member with reach can strike it."""
+
+    def test_a_troll_fallen_beyond_the_light_is_listed_and_burned_by_a_thrown_flask(self):
+        session = magic_session(PHASES, template="troll", count=2, field=HALL, hold=True)
+        near, far = monster_ids(session)
+        stand(session, near, (3, 0))
+        stand(session, far, (30, 3))
+        afflict(session.combatant(far), Condition.DEAD)
+        torch = session.battle.grid.positions[FIGHTER].square
+        assert kernel.distance_feet(torch, (30, 3)) > 30
+        bodies = session.view(Visibility.PLAYER).encounter.tactical.bodies
+        assert [(body.id, body.square) for body in bodies] == [(far, (30, 3))]
+        assert session.execute(GrantItem(character_id=MAGIC_USER, item_id="oil_flask")).accepted
+        stand(session, MAGIC_USER, (26, 3))
+        open_round(session)
+        until_acting(session, MAGIC_USER)
+        action = TacticalAction(character_id=MAGIC_USER, action="use_item", item_id="oil_flask", targets=(far,))
+        result = session.execute(TakeTacticalAction(action=action))
+        assert result.accepted, result.rejections
+        (blow,) = [event for event in result.events if isinstance(event, FallenStruckEvent)]
+        assert blow.target_id == far and blow.visibility is Visibility.PLAYER
 
 
 class TestAttackersInTheDark:

@@ -1958,11 +1958,11 @@ class TacticalEffectView(_Model):
 
 
 class TacticalBodyView(_Model):
-    """A fallen creature's body on the battlefield of a tactical battle, on a square the party sees.
+    """A fallen creature's body on the battlefield of a tactical battle.
 
     [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies] lists one for each fallen monster or NPC
-    adventurer whose square a member sees. A body lies on the square where the creature fell, and it stops nobody's
-    move or sight. A member next to it can strike it with
+    adventurer of the encounter on the field, in the light or not. A body lies on the square where the creature
+    fell, and it stops nobody's move or sight. A member next to it can strike it with
     [`TakeTacticalAction`][osrlib.crawl.commands.TakeTacticalAction], such as to put fire to a fallen troll. The model
     is frozen.
 
@@ -2130,8 +2130,8 @@ class TacticalView(_Model):
     effect bound to a place that can't be seen, such as a stationary *silence*, isn't listed. A battlefield a referee
     supplied has none, since its squares belong to no dungeon cell."""
     bodies: tuple[TacticalBodyView, ...] = ()
-    """The bodies of the fallen monsters and NPC adventurers on squares a member sees, in the order of the
-    battle's positions."""
+    """The bodies of the fallen monsters and NPC adventurers of the encounter on the field, in the light or not, in
+    the order of the battle's positions. A body's square is in `seen`."""
 
 
 class ObjectiveView(_Model):
@@ -4790,7 +4790,7 @@ def _tactical_view(session) -> TacticalView | None:
         delayed=tuple(round_.delayed) if round_ is not None else (),
         bodies=tuple(
             TacticalBodyView(id=body_id, group_id=group_of[body_id], square=square)
-            for body_id, square in _tactical_monsters._seen_bodies(session, grid).items()
+            for body_id, square in _tactical_monsters._bodies(session, grid).items()
         ),
         movement_left={member_id: _movement_left(session, grid, member_id) for member_id in members},
         round=session.battle.round,

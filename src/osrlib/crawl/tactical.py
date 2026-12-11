@@ -2020,7 +2020,7 @@ class TacticalBodyAttackOption(_Model):
     """A blow or a shot a member can make this turn at a fallen creature's body.
 
     You get these from [`TacticalTurnPreview.body_attacks`][osrlib.crawl.tactical.TacticalTurnPreview.body_attacks].
-    The body lies on a square the party sees, as [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]
+    The body lies on the field, as [`TacticalView.bodies`][osrlib.crawl.views.TacticalView.bodies]
     lists it: next to the member for a blow in melee, such as a burning torch put to a fallen troll, and in range and
     line of sight for a shot. The attack makes no attack roll, so it has no range band and no back-stab. Send it as a
     [`TacticalAction`][osrlib.crawl.commands.TacticalAction] with `action="attack"`, `targets` set to `(target_id,)`,
@@ -2128,7 +2128,7 @@ class TacticalTurnPreview(_Model):
     """The attacks the member can make, for each monster the party sees, in the encounter's order, and each weapon
     the member wields."""
     body_attacks: tuple[TacticalBodyAttackOption, ...] = ()
-    """The blows and shots the member can make at the bodies of fallen creatures on squares the party sees, for each
+    """The blows and shots the member can make at the bodies of fallen creatures on the field, for each
     body in the order of the battle's positions and each weapon the member wields. A weapon that fires ammunition is
     listed once for each stack it can fire, by the stack's `ammunition_id`."""
     can_hide: bool = False

@@ -402,7 +402,7 @@ def _attacks(session, grid: TacticalBattle, member) -> tuple[TacticalAttackOptio
 
 
 def _body_attacks(session, grid: TacticalBattle, member) -> tuple[TacticalBodyAttackOption, ...]:
-    """Every blow or shot the member can make now at a body the party sees, by the attack's own checks.
+    """Every blow or shot the member can make now at a body on the field, by the attack's own checks.
 
     A shot from a weapon that fires ammunition is listed once for each stack it can fire, as in `_attacks`.
     """
@@ -411,7 +411,7 @@ def _body_attacks(session, grid: TacticalBattle, member) -> tuple[TacticalBodyAt
 
     options: list[TacticalBodyAttackOption] = []
     stacks = _ammunition_ids(member)
-    for body_id in _tactical_monsters._seen_bodies(session, grid):
+    for body_id in _tactical_monsters._bodies(session, grid):
         taken: set[tuple[str | None, str, str | None]] = set()
         for weapon_id in (None, *_weapon_ids(session, member)):
             for ammunition_id in (None, *stacks):
@@ -544,10 +544,10 @@ def _magic_candidates(session, grid: TacticalBattle, member) -> list[dict]:
 
 
 def _nameable(session, grid: TacticalBattle) -> list[str]:
-    """The creatures an action may name: the members with a square, then the seen monsters, then the seen bodies.
+    """The creatures an action may name: the members with a square, then the seen monsters, then the bodies.
 
     The members come in marching order, and a dead member's body is among them, because it's the target of *raise
-    dead*. A fallen monster's body on a square a member sees follows, because a thrown flask can name it. The action's
+    dead*. A fallen monster's body on the field follows, because a thrown flask can name it. The action's
     checks decide which of them each action accepts.
     """
     from osrlib.crawl import _tactical_monsters
@@ -561,7 +561,7 @@ def _nameable(session, grid: TacticalBattle) -> list[str]:
         for monster_id in group.monster_ids
         if monster_id in present and monster_id in seen
     ]
-    return [*members, *monsters, *_tactical_monsters._seen_bodies(session, grid)]
+    return [*members, *monsters, *_tactical_monsters._bodies(session, grid)]
 
 
 def _aim_rule(session, member, fields: dict) -> TacticalAimRule | None:

@@ -260,13 +260,6 @@ def _movement_left(session, grid: TacticalBattle, member_id: str) -> int:
 # ---------------------------------------------------------------------- sight
 
 
-class _One:
-    """One monster standing in for its group, so the abstract battle's light helpers measure to it alone."""
-
-    def __init__(self, monster_id: str) -> None:
-        self.monster_ids = (monster_id,)
-
-
 class _GridGeometry:
     """The battle helpers' geometry on a grid: distances in feet between squares, along lines of sight.
 
@@ -484,8 +477,8 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
     """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
 
     They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
-    and the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies a member
-    sees.
+    and the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies on the
+    field (see `_tactical_monsters._bodies`).
     """
     field = grid.field
     if field is None:
@@ -500,11 +493,11 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
             squares.update(field.squares_of(cell))
         except ValueError:
             continue
-    from osrlib.crawl._tactical_monsters import _seen_bodies
+    from osrlib.crawl._tactical_monsters import _bodies
 
     shown = set(_members_by_id(session)) | set(_seen_monsters(session, grid))
     squares.update(where.square for combatant_id, where in grid.positions.items() if combatant_id in shown)
-    squares.update(_seen_bodies(session, grid).values())
+    squares.update(_bodies(session, grid).values())
     return frozenset(squares)
 
 

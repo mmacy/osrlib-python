@@ -1434,7 +1434,7 @@ def tactical_command(draw, session: GameSession):
 def check_tactical_view(session: GameSession) -> None:
     """The player view of a tactical battle has the reviewed keys and shows no monster the party can't see."""
     from osrlib.crawl._tactical_battle import _seen_monsters
-    from osrlib.crawl._tactical_monsters import _seen_bodies
+    from osrlib.crawl._tactical_monsters import _bodies
 
     parsed = json.loads(session.view(Visibility.PLAYER).model_dump_json())
     tactical = parsed["encounter"]["tactical"]
@@ -1478,9 +1478,10 @@ def check_tactical_view(session: GameSession) -> None:
                 assert ref is not None and grid.field.door_is_open(ref) is door["open"]
         for effect in tactical["effects"]:
             assert {tuple(square) for square in effect["squares"]} <= shown_squares
-    bodies = _seen_bodies(session, grid)
+    bodies = _bodies(session, grid)
+    assert [body["id"] for body in tactical["bodies"]] == list(bodies)
     for body in tactical["bodies"]:
-        # A body is listed only on a square a member sees, where the creature fell.
+        # Every body on the field is listed, in the light or not, on the square where the creature fell.
         assert set(body) == {"id", "group_id", "square"}
         assert tuple(body["square"]) == bodies[body["id"]] == grid.positions[body["id"]].square
     members = {member.id for member in session.party.members}
