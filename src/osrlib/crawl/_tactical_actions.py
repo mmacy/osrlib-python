@@ -37,9 +37,9 @@ from osrlib.crawl._tactical_battle import (
     _group_of,
     _is_member,
     _members_by_id,
-    _members_seeing,
     _naming,
     _present,
+    _seen_monsters,
     _side_sees,
     _sides,
     _stopping_squares,
@@ -144,9 +144,12 @@ def _advance_phase(session, grid: TacticalBattle, phase: str) -> None:
 
 
 def _seen_target(session, grid: TacticalBattle, target_id: str):
-    """The monster with this id when it's present on the field and the party sees it, with its group, else `None`."""
+    """The monster with this id when the party sees it on the field (see `_seen_monsters`), with its group, else `None`.
+
+    The party needn't have it in a member's line of sight: the attack's or the magic's own checks judge the reach.
+    """
     group = _group_of(session, target_id)
-    if group is None or target_id not in _present(session, grid) or not _members_seeing(session, grid, target_id):
+    if group is None or target_id not in _seen_monsters(session, grid):
         return None
     return session.combatant(target_id), group
 
@@ -786,29 +789,18 @@ def _cell_effects(session, grid: TacticalBattle, monster_id: str, walked: list[S
 def _moved(session, grid: TacticalBattle, monster_id: str, walked: list[Square], blocked: Square | None) -> list[Event]:
     """Carry out a monster's walk, and return its move and any block. The block goes into the monster's memory."""
     events: list[Event] = []
-    seen_before = bool(_members_seeing(session, grid, monster_id))
     if len(walked) > 1:
         facing = _relocate(grid, monster_id, walked)
         _spend(grid, monster_id, _path_cost(walked))
-        # The players' copy keeps the squares a member could see the monster on as it stood there (issue #725).
-        seen = [square for square in walked if _members_seeing(session, grid, monster_id, at=square)]
-        shown = None if len(seen) == len(walked) else tuple(seen)
-        # The copy's cost counts only the steps the party saw whole, so it doesn't tell how far the monster went
-        # out of sight (issue #742).
-        seen_cost = sum(
-            _kernel.distance_points(walked[i - 1], walked[i])
-            for i in range(1, len(walked))
-            if walked[i - 1] in seen and walked[i] in seen
-        )
+        # The party sees a monster on the field that isn't invisible wherever it walks, and a walk changes no
+        # invisibility, so the players get the whole walk or none of it.
         events.append(
             CombatantMovedEvent(
                 combatant_id=monster_id,
                 path=tuple(walked),
-                player_path=shown,
-                player_cost=None if shown is None else seen_cost,
                 facing=facing.value,
                 cost=_path_cost(walked),
-                visibility=_visibility(session, grid, monster_id, seen_before=seen_before),
+                visibility=_visibility(session, grid, monster_id),
                 **_naming(session, monster_id),
             )
         )

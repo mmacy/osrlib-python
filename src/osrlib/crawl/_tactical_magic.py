@@ -383,7 +383,7 @@ def _by_scope(session, grid: TacticalBattle, creatures: list, scope: str, *, hel
 
 
 def _seen_among(session, grid: TacticalBattle, creatures: list) -> bool:
-    """Whether the party sees one of the creatures: a member, or a monster a member sees."""
+    """Whether the party sees one of the creatures: a member, or a monster the party sees (see `_seen_monsters`)."""
     seen = _seen_monsters(session, grid)
     return any(_is_member(session, creature.id) or creature.id in seen for creature in creatures)
 
@@ -677,10 +677,10 @@ def _watch(session, grid: TacticalBattle, events: list[Event], *, acted: tuple[s
 
 
 def _unseen_now(session, grid: TacticalBattle) -> frozenset[str]:
-    """The living monsters of the encounter that no member sees now.
+    """The living monsters of the encounter that the party doesn't see now (see `_seen_monsters`).
 
-    They're those on the field out of every member's sight, the invisible ones, and those waiting off the field. A
-    body on the field isn't among them, because the party saw the creature fall or sees the body where it lies.
+    They're the invisible ones on the field and those waiting off the field. A body on the field isn't among them,
+    because the party saw the creature fall or sees the body where it lies.
     """
     seen = _seen_monsters(session, grid)
     present = _present(session, grid)

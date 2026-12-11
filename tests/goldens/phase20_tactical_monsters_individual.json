@@ -1620,7 +1620,7 @@
             11,
             5
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1633,7 +1633,7 @@
             10,
             5
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1646,7 +1646,7 @@
             11,
             4
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1659,7 +1659,7 @@
             10,
             4
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1672,7 +1672,7 @@
             9,
             5
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.placed",
@@ -1685,7 +1685,7 @@
             11,
             3
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.round.opened",
@@ -1807,14 +1807,7 @@
             "npc-0001",
             "character-0002"
           ],
-          "unseen": [
-            "npc-0004",
-            "npc-0006",
-            "npc-0005",
-            "npc-0002",
-            "npc-0003",
-            "npc-0001"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -1823,7 +1816,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -1857,13 +1850,8 @@
               4
             ]
           ],
-          "player_cost": 0,
-          "player_path": [
-            [
-              6,
-              4
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -1896,7 +1884,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Spear",
@@ -1913,7 +1901,7 @@
           "required": 14,
           "roll": 12,
           "total": 12,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -1921,7 +1909,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -1945,7 +1933,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -1987,21 +1975,8 @@
               5
             ]
           ],
-          "player_cost": 4,
-          "player_path": [
-            [
-              5,
-              5
-            ],
-            [
-              4,
-              5
-            ],
-            [
-              3,
-              5
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2034,7 +2009,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -2076,17 +2051,8 @@
               5
             ]
           ],
-          "player_cost": 2,
-          "player_path": [
-            [
-              5,
-              5
-            ],
-            [
-              4,
-              5
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2103,7 +2069,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sling",
@@ -2120,7 +2086,7 @@
           "required": 11,
           "roll": 1,
           "total": 2,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -2128,7 +2094,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -2136,7 +2102,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -2170,9 +2136,9 @@
               5
             ]
           ],
-          "player_cost": 0,
-          "player_path": [],
-          "visibility": "referee"
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -2180,7 +2146,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -2318,11 +2284,7 @@
             "npc-0004",
             "npc-0002"
           ],
-          "unseen": [
-            "npc-0001",
-            "npc-0003",
-            "npc-0006"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -2347,7 +2309,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.combatant.moved",
@@ -2373,13 +2335,8 @@
               5
             ]
           ],
-          "player_cost": 0,
-          "player_path": [
-            [
-              5,
-              5
-            ]
-          ],
+          "player_cost": null,
+          "player_path": null,
           "visibility": "player"
         },
         {
@@ -2543,7 +2500,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sling",
@@ -2560,7 +2517,7 @@
           "required": 11,
           "roll": 4,
           "total": 5,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -2568,7 +2525,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -2576,7 +2533,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Spear",
@@ -2593,7 +2550,7 @@
           "required": 14,
           "roll": 12,
           "total": 12,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -2601,7 +2558,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -2949,10 +2906,7 @@
             "npc-0002",
             "character-0003"
           ],
-          "unseen": [
-            "npc-0003",
-            "npc-0006"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -3089,7 +3043,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sling",
@@ -3106,7 +3060,7 @@
           "required": 11,
           "roll": 13,
           "total": 14,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "amount": 1,
@@ -3119,7 +3073,7 @@
             1
           ],
           "target_id": "character-0003",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -3135,7 +3089,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -3250,7 +3204,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Spear",
@@ -3267,7 +3221,7 @@
           "required": 14,
           "roll": 7,
           "total": 7,
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.ended",
@@ -3275,7 +3229,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -3596,7 +3550,7 @@
             8,
             0
           ],
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.morale.ruled",
@@ -3671,9 +3625,7 @@
             "character-0002",
             "character-0003"
           ],
-          "unseen": [
-            "monster-0001"
-          ],
+          "unseen": [],
           "visibility": "player"
         },
         {
@@ -3698,7 +3650,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "black dragon",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "breath",
@@ -3721,7 +3673,7 @@
           "non_regenerable": false,
           "rolls": [],
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "combat.state.hit_points",
@@ -3737,7 +3689,7 @@
           "event_type": "tactical_turn",
           "group_id": "group-0002",
           "label": "black dragon",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "tactical.turn.started",
@@ -6968,7 +6920,7 @@
       },
       "master_seed": 0,
       "party_document": {
-        "engine_version": "2.22.0",
+        "engine_version": "2.25.0",
         "kind": "party",
         "payload": {
           "characters": [
@@ -7636,6 +7588,84 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0001",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            11,
+            5
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0002",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            10,
+            5
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0003",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            11,
+            4
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0004",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            10,
+            4
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0005",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            9,
+            5
+          ],
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "npc-0006",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "square": [
+            11,
+            3
+          ],
+          "visibility": "player"
+        },
+        {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
           "moves": {},
@@ -7683,24 +7713,93 @@
                 5
               ],
               "total": 4
+            },
+            {
+              "key": "npc-0001",
+              "modifier": 0,
+              "rolls": [
+                1,
+                5
+              ],
+              "total": 1
+            },
+            {
+              "key": "npc-0002",
+              "modifier": 0,
+              "rolls": [
+                4,
+                2
+              ],
+              "total": 4
+            },
+            {
+              "key": "npc-0003",
+              "modifier": 0,
+              "rolls": [
+                3
+              ],
+              "total": 3
+            },
+            {
+              "key": "npc-0004",
+              "modifier": 0,
+              "rolls": [
+                6,
+                6
+              ],
+              "total": 6
+            },
+            {
+              "key": "npc-0005",
+              "modifier": 0,
+              "rolls": [
+                4,
+                5,
+                4
+              ],
+              "total": 4
+            },
+            {
+              "key": "npc-0006",
+              "modifier": 0,
+              "rolls": [
+                6,
+                5,
+                3
+              ],
+              "total": 6
             }
           ],
           "event_type": "tactical_initiative_rolled",
           "fixed": [],
           "mode": "individual",
           "order": [
+            "npc-0004",
             "character-0003",
+            "npc-0006",
             "character-0004",
+            "npc-0005",
             "character-0001",
+            "npc-0002",
+            "npc-0003",
+            "npc-0001",
             "character-0002"
           ],
           "unseen": [],
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0004",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "npc-0004",
-          "cost": 0,
+          "cost": 8,
           "event_type": "combatant_moved",
           "facing": "west",
           "group_id": "group-0001",
@@ -7708,6 +7807,22 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              10,
+              4
+            ],
+            [
+              9,
+              4
+            ],
+            [
+              8,
+              4
+            ],
+            [
+              7,
+              4
+            ],
             [
               6,
               4
@@ -7743,6 +7858,39 @@
         },
         {
           "code": "tactical.turn.started",
+          "combatant_id": "npc-0006",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Spear",
+          "attacker_id": "npc-0006",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0003",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 0,
+          "natural": null,
+          "required": 14,
+          "roll": 12,
+          "total": 12,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0006",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
           "combatant_id": "character-0004",
           "event_type": "tactical_turn",
           "group_id": null,
@@ -7758,9 +7906,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "npc-0005",
-          "cost": 4,
+          "cost": 12,
           "event_type": "combatant_moved",
           "facing": "west",
           "group_id": "group-0001",
@@ -7768,6 +7924,22 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              9,
+              5
+            ],
+            [
+              8,
+              5
+            ],
+            [
+              7,
+              5
+            ],
+            [
+              6,
+              5
+            ],
             [
               5,
               5
@@ -7810,9 +7982,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0002",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "npc-0002",
-          "cost": 2,
+          "cost": 12,
           "event_type": "combatant_moved",
           "facing": "west",
           "group_id": "group-0001",
@@ -7820,6 +8000,26 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              10,
+              5
+            ],
+            [
+              9,
+              5
+            ],
+            [
+              8,
+              5
+            ],
+            [
+              7,
+              5
+            ],
+            [
+              6,
+              5
+            ],
             [
               5,
               5
@@ -7836,6 +8036,91 @@
         {
           "code": "tactical.turn.ended",
           "combatant_id": "npc-0002",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Sling",
+          "attacker_id": "npc-0003",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0002",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 1,
+          "natural": null,
+          "required": 11,
+          "roll": 1,
+          "total": 2,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0001",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.combatant.moved",
+          "combatant_id": "npc-0001",
+          "cost": 8,
+          "event_type": "combatant_moved",
+          "facing": "west",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "move": null,
+          "movement_left": null,
+          "path": [
+            [
+              11,
+              5
+            ],
+            [
+              10,
+              5
+            ],
+            [
+              9,
+              5
+            ],
+            [
+              8,
+              5
+            ],
+            [
+              7,
+              5
+            ]
+          ],
+          "player_cost": null,
+          "player_path": null,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0001",
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
@@ -7910,6 +8195,14 @@
               "total": 3
             },
             {
+              "key": "npc-0001",
+              "modifier": 0,
+              "rolls": [
+                5
+              ],
+              "total": 5
+            },
+            {
               "key": "npc-0002",
               "modifier": 0,
               "rolls": [
@@ -7917,6 +8210,15 @@
                 3
               ],
               "total": 1
+            },
+            {
+              "key": "npc-0003",
+              "modifier": 0,
+              "rolls": [
+                2,
+                5
+              ],
+              "total": 2
             },
             {
               "key": "npc-0004",
@@ -7934,6 +8236,15 @@
                 4
               ],
               "total": 4
+            },
+            {
+              "key": "npc-0006",
+              "modifier": 0,
+              "rolls": [
+                2,
+                3
+              ],
+              "total": 2
             }
           ],
           "event_type": "tactical_initiative_rolled",
@@ -7941,9 +8252,12 @@
           "mode": "individual",
           "order": [
             "character-0003",
+            "npc-0001",
             "npc-0005",
             "character-0002",
             "character-0004",
+            "npc-0003",
+            "npc-0006",
             "character-0001",
             "npc-0004",
             "npc-0002"
@@ -7968,9 +8282,17 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0001",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
           "code": "tactical.combatant.moved",
           "combatant_id": "npc-0001",
-          "cost": 0,
+          "cost": 4,
           "event_type": "combatant_moved",
           "facing": "west",
           "group_id": "group-0001",
@@ -7978,6 +8300,14 @@
           "move": null,
           "movement_left": null,
           "path": [
+            [
+              7,
+              5
+            ],
+            [
+              6,
+              5
+            ],
             [
               5,
               5
@@ -8132,6 +8462,72 @@
           "event_type": "tactical_turn",
           "group_id": null,
           "label": "",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Sling",
+          "attacker_id": "npc-0003",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0004",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 1,
+          "natural": null,
+          "required": 11,
+          "roll": 4,
+          "total": 5,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0006",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Spear",
+          "attacker_id": "npc-0006",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 0,
+          "natural": null,
+          "required": 14,
+          "roll": 12,
+          "total": 12,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0006",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
           "visibility": "player"
         },
         {
@@ -8412,6 +8808,16 @@
               "total": 1
             },
             {
+              "key": "npc-0003",
+              "modifier": 0,
+              "rolls": [
+                6,
+                3,
+                2
+              ],
+              "total": 6
+            },
+            {
               "key": "npc-0004",
               "modifier": 0,
               "rolls": [
@@ -8428,6 +8834,15 @@
                 6
               ],
               "total": 3
+            },
+            {
+              "key": "npc-0006",
+              "modifier": 0,
+              "rolls": [
+                3,
+                2
+              ],
+              "total": 3
             }
           ],
           "event_type": "tactical_initiative_rolled",
@@ -8436,8 +8851,10 @@
           "order": [
             "character-0002",
             "character-0001",
+            "npc-0003",
             "character-0004",
             "npc-0005",
+            "npc-0006",
             "npc-0001",
             "npc-0004",
             "npc-0002",
@@ -8560,6 +8977,52 @@
         },
         {
           "code": "tactical.turn.started",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Sling",
+          "attacker_id": "npc-0003",
+          "back_stab": false,
+          "code": "combat.attack.hit",
+          "defender_ac": 3,
+          "defender_id": "character-0003",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 1,
+          "natural": null,
+          "required": 11,
+          "roll": 13,
+          "total": 14,
+          "visibility": "player"
+        },
+        {
+          "amount": 1,
+          "attacker_id": "npc-0003",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [],
+          "non_regenerable": false,
+          "rolls": [
+            1
+          ],
+          "target_id": "character-0003",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0003",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
           "combatant_id": "character-0004",
           "event_type": "tactical_turn",
           "group_id": null,
@@ -8652,6 +9115,39 @@
         {
           "code": "tactical.turn.ended",
           "combatant_id": "npc-0005",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.started",
+          "combatant_id": "npc-0006",
+          "event_type": "tactical_turn",
+          "group_id": "group-0001",
+          "label": "adventurer",
+          "visibility": "player"
+        },
+        {
+          "attack_name": "Spear",
+          "attacker_id": "npc-0006",
+          "back_stab": false,
+          "code": "combat.attack.missed",
+          "defender_ac": 3,
+          "defender_id": "character-0001",
+          "defender_retreating": false,
+          "event_type": "attack_rolled",
+          "missile": true,
+          "modifier": 0,
+          "natural": null,
+          "required": 14,
+          "roll": 7,
+          "total": 7,
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "npc-0006",
           "event_type": "tactical_turn",
           "group_id": "group-0001",
           "label": "adventurer",
@@ -8921,6 +9417,19 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.combatant.placed",
+          "combatant_id": "monster-0001",
+          "event_type": "combatant_placed",
+          "facing": "west",
+          "group_id": "group-0002",
+          "label": "black dragon",
+          "square": [
+            8,
+            0
+          ],
+          "visibility": "player"
+        },
+        {
           "code": "tactical.round.opened",
           "event_type": "tactical_round",
           "moves": {},
@@ -8965,6 +9474,15 @@
                 5
               ],
               "total": 4
+            },
+            {
+              "key": "monster-0001",
+              "modifier": 0,
+              "rolls": [
+                4,
+                3
+              ],
+              "total": 4
             }
           ],
           "event_type": "tactical_initiative_rolled",
@@ -8972,6 +9490,7 @@
           "mode": "individual",
           "order": [
             "character-0001",
+            "monster-0001",
             "character-0004",
             "character-0002",
             "character-0003"
@@ -8996,6 +9515,14 @@
           "visibility": "player"
         },
         {
+          "code": "tactical.turn.started",
+          "combatant_id": "monster-0001",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "black dragon",
+          "visibility": "player"
+        },
+        {
           "category": "breath",
           "code": "combat.save.failed",
           "event_type": "saving_throw_rolled",
@@ -9003,6 +9530,27 @@
           "required": 8,
           "roll": 4,
           "target_id": "character-0001",
+          "visibility": "player"
+        },
+        {
+          "amount": 32,
+          "attacker_id": "monster-0001",
+          "code": "combat.damage.dealt",
+          "event_type": "damage_dealt",
+          "keys": [
+            "acid"
+          ],
+          "non_regenerable": false,
+          "rolls": [],
+          "target_id": "character-0001",
+          "visibility": "player"
+        },
+        {
+          "code": "tactical.turn.ended",
+          "combatant_id": "monster-0001",
+          "event_type": "tactical_turn",
+          "group_id": "group-0002",
+          "label": "black dragon",
           "visibility": "player"
         },
         {

@@ -33,7 +33,7 @@ from osrlib.crawl.tactical import (
 )
 
 _FAR = 10**9
-"""A distance no light or infravision reaches, for a combatant the other can't see or that isn't on the field."""
+"""A distance no light, infravision, or missile reaches, for a combatant out of line of sight or off the field."""
 
 _MELEE_FEET = 5
 """The reach of a melee attack, the SRD's "5’ or less", which a combatant on a square next to another has."""
@@ -172,8 +172,8 @@ def _neighbours(battlefield: Battlefield, square: Square) -> list[Square]:
 def _side_sees(session, grid: TacticalBattle, viewer_id: str) -> frozenset[str]:
     """The ids of the present enemies of `viewer_id` that its side can see.
 
-    The party sees a monster when a member sees it, by the test `_members_seeing` runs, which is the abstract battle's
-    test for an unseen creature measured on the grid. The monsters see every member who isn't invisible.
+    The party sees every monster on the field that isn't invisible (see `_seen_monsters`), and the monsters see every
+    member who isn't invisible.
     """
     present = _present(session, grid)
     if _is_member(session, viewer_id):
@@ -271,8 +271,8 @@ class _GridGeometry:
     """The battle helpers' geometry on a grid: distances in feet between squares, along lines of sight.
 
     It measures a member to a group as the nearest of the group's present monsters the member has line of sight
-    to, and two members by the squares they stand on. A combatant off the field, or out of sight, is too far for any
-    light or infravision. A member is in a group's front rank when they stand next to one of its monsters.
+    to, and two members by the squares they stand on. A combatant off the field, or out of line of sight, is too far
+    for any light or infravision. A member is in a group's front rank when they stand next to one of its monsters.
     """
 
     aim: Square | None = None
@@ -330,7 +330,7 @@ class _GridGeometry:
         return _grid_device_area(session, self, member, template)
 
     def turns(self, session, member_id: str, monster) -> bool:
-        """Whether the member sees the monster, which a turning on the grid needs."""
+        """Whether the member has the monster in view (see `_members_seeing`), which a turning on the grid needs."""
         return member_id in _members_seeing(session, self._grid, monster.id)
 
     def silenced(self, session, member_id: str) -> bool:
@@ -366,49 +366,51 @@ class _Aim(_GridGeometry):
         return self.distance(member_id, group) == _MELEE_FEET
 
 
-def _members_seeing(session, grid: TacticalBattle, monster_id: str, at: Square | None = None) -> tuple[str, ...]:
-    """The members on the field who see the monster, in marching order, or who would see it on the square `at`.
+def _members_seeing(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:
+    """The members on the field who have the monster in view, in marching order.
 
-    A member sees a monster on the field that isn't invisible when the member isn't blind, has line of sight to its
-    square, and either the party's light reaches the monster or the monster is within the member's infravision,
-    which a darkness effect can stop. That is the abstract battle's sight test (see `battle._group_sight`), measured
-    along lines of sight on the grid. With `at`, the test puts the monster on that square and everyone else where
-    they stand, so a monster's move can be judged square by square.
+    A member has a monster in view when the member is living and isn't blind, the monster is on the field and isn't
+    invisible, and the member has line of sight to its square. Light and infravision don't enter into it, because in
+    a tactical battle the party sees every monster on the field that isn't invisible (see `_seen_monsters`). This
+    test says which members have it in view, which a turning needs and `EncounterGroupView.seen_by` reports.
     """
-    if at is None:
-        return _memo(  # type: ignore[return-value]
-            "seeing", session, grid, monster_id, lambda: _members_seeing_now(session, grid, monster_id, None)
-        )
-    return _members_seeing_now(session, grid, monster_id, at)
+    return _memo(  # type: ignore[return-value]
+        "seeing", session, grid, monster_id, lambda: _members_seeing_now(session, grid, monster_id)
+    )
 
 
-def _members_seeing_now(session, grid: TacticalBattle, monster_id: str, at: Square | None) -> tuple[str, ...]:
+def _members_seeing_now(session, grid: TacticalBattle, monster_id: str) -> tuple[str, ...]:
     """`_members_seeing`'s answer, worked out from the session."""
-    from osrlib.crawl.battle import _group_lit, _infravision_feet
-
     present = _present(session, grid)
-    if monster_id not in present:
+    there = present.get(monster_id)
+    if there is None or not _visible_monster(session, monster_id):
         return ()
-    geometry = _GridGeometry(session, grid, None if at is None else {monster_id: at})
+    return tuple(
+        member.id
+        for member in session.party.living_members()
+        if not has_condition(member, Condition.BLIND)
+        and (here := present.get(member.id)) is not None
+        and _kernel.has_line_of_sight(grid.battlefield, here, there)
+    )
+
+
+def _visible_monster(session, monster_id: str) -> bool:
+    """Whether the monster isn't invisible, so the party sees it while it's on the field."""
     monster = session.combatant(monster_id)
-    if monster is None or has_condition(monster, Condition.INVISIBLE):
-        return ()
-    lit = _group_lit(session, _One(monster_id), geometry)
-    _, infravision_works = session.party_light()
-    seeing = []
-    for member in session.party.living_members():
-        if has_condition(member, Condition.BLIND):
-            continue
-        feet = geometry.between(member.id, monster_id)
-        if feet >= _FAR:
-            continue
-        if lit or (infravision_works and 0 < feet <= _infravision_feet(session, member)):
-            seeing.append(member.id)
-    return tuple(seeing)
+    return monster is not None and not has_condition(monster, Condition.INVISIBLE)
 
 
 def _seen_monsters(session, grid: TacticalBattle) -> frozenset[str]:
-    """The ids of the monsters on the field that some member sees."""
+    """The ids of the monsters the party sees: every monster of the encounter on the field that isn't invisible.
+
+    Light, infravision, and line of sight don't hide a monster in a tactical battle. The OSE SRD's one rule of sight
+    in combat is that a blind character can't attack, and the abstract battle accepts an attack at a group in the
+    dark, so every monster of a group the party meets is on the field for the players from the moment the battle
+    opens, and stays there when it walks out of the light or around a corner. Only invisibility takes a monster out
+    of view, until an attack or a spell ends it. This is the party's knowledge, which `TacticalView.combatants`, the
+    group's `distance_feet`, the visibility of the events about a monster, and the squares in `TacticalView.seen`
+    read. Which members have a monster in view is `_members_seeing`.
+    """
     return _memo("seen", session, grid, None, lambda: _seen_monsters_now(session, grid))  # type: ignore[return-value]
 
 
@@ -418,12 +420,12 @@ def _seen_monsters_now(session, grid: TacticalBattle) -> frozenset[str]:
     return frozenset(
         combatant_id
         for combatant_id in _present(session, grid)
-        if combatant_id not in members and _members_seeing(session, grid, combatant_id)
+        if combatant_id not in members and _visible_monster(session, combatant_id)
     )
 
 
 def _unseen_creatures(session, grid: TacticalBattle) -> frozenset[str]:
-    """The ids of the encounter's creatures the party can't see: every one that isn't on the field and seen."""
+    """The ids of the encounter's creatures the party can't see: every one that isn't on the field and visible."""
     seen = _seen_monsters(session, grid)
     return frozenset(
         monster_id for group in session.encounter.groups for monster_id in group.monster_ids if monster_id not in seen
@@ -431,7 +433,11 @@ def _unseen_creatures(session, grid: TacticalBattle) -> frozenset[str]:
 
 
 def _group_sight(session, grid: TacticalBattle, group) -> tuple[bool, tuple[str, ...]]:
-    """Whether the party's light reaches one of the group's monsters, and the members who see one of them."""
+    """Whether the party's light reaches one of the group's monsters, and the members who have one of them in view.
+
+    These are `EncounterGroupView.lit` and `seen_by` on the grid. Neither decides whether the players see the group's
+    monsters, which `_seen_monsters` does.
+    """
     from osrlib.crawl.battle import _group_lit
 
     lit = _group_lit(session, group, _GridGeometry(session, grid))
@@ -442,12 +448,13 @@ def _group_sight(session, grid: TacticalBattle, group) -> tuple[bool, tuple[str,
 
 
 def _group_distance(session, grid: TacticalBattle, group) -> int | None:
-    """The distance on the grid from the nearest member to the nearest monster of the group that a member sees.
+    """The distance on the grid from the nearest member to the nearest monster of the group that the party sees.
 
     The distance is in feet, a straight line between squares as [`distance_feet`][osrlib.core.tactical.distance_feet]
-    measures it. The monsters it measures to are the ones `TacticalView.combatants` lists, so the number shows the
-    players nothing that the battlefield doesn't. It's `None` when no member sees a monster of the group on the field,
-    such as a group in the dark, a group whose monsters are all dead or gone, or a battle with no member on the field.
+    measures it. The monsters it measures to are the ones `TacticalView.combatants` lists (see `_seen_monsters`), so
+    the number shows the players nothing that the battlefield doesn't. It's `None` when the party sees no monster of
+    the group on the field, such as a group whose monsters are all invisible, dead, or gone, or a battle with no member
+    on the field.
     """
     present = _present(session, grid)
     seen = _seen_monsters(session, grid)
@@ -458,9 +465,9 @@ def _group_distance(session, grid: TacticalBattle, group) -> int | None:
     return min(_kernel.distance_feet(member, monster) for member in members for monster in monsters)
 
 
-def _visibility(session, grid: TacticalBattle, combatant_id: str, *, seen_before: bool = False) -> Visibility:
-    """Player visibility for an event about a member, or about a monster the party sees now or saw before."""
-    if _is_member(session, combatant_id) or seen_before or _members_seeing(session, grid, combatant_id):
+def _visibility(session, grid: TacticalBattle, combatant_id: str) -> Visibility:
+    """Player visibility for an event about a member, or about a monster the party sees (see `_seen_monsters`)."""
+    if _is_member(session, combatant_id) or combatant_id in _seen_monsters(session, grid):
         return Visibility.PLAYER
     return Visibility.REFEREE
 
@@ -477,7 +484,8 @@ def _seen_squares(session, grid: TacticalBattle) -> frozenset[Square] | None:
     """The squares of a derived battlefield the party has seen, or `None` for a supplied one, where it sees them all.
 
     They're the squares of cells in the party's map memory, the cells it has walked into or its light has shown it,
-    and the squares of the members, of the monsters a member sees, and of the bodies a member sees.
+    and the squares of the members, of the monsters the party sees (see `_seen_monsters`), and of the bodies a member
+    sees.
     """
     field = grid.field
     if field is None:

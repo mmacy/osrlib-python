@@ -1010,10 +1010,11 @@ class _BodyAim(_Aim):
 
 
 def _body_seen(session, grid: TacticalBattle, body_id: str) -> bool:
-    """Whether a member sees the square a fallen creature's body lies on, by the sight test for a living monster.
+    """Whether a member sees the square a fallen creature's body lies on, by light or infravision.
 
     A member who isn't blind sees it along a line of sight when the party's light reaches the square or the square is
-    within the member's infravision (see `_tactical_battle._members_seeing`). A body is never invisible.
+    within the member's infravision. A body isn't a monster on the field, so the party's sight of every monster there
+    (see `_tactical_battle._seen_monsters`) doesn't cover it. A body is never invisible.
     """
     from osrlib.crawl.battle import _group_lit, _infravision_feet
 

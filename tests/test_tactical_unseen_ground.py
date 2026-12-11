@@ -7,7 +7,8 @@ refuses, with a `CombatantBlockedEvent` that says why.
 The battle is the issue's: a dark level two cells high, with the party at its west end and one torch, which shows
 the squares up to x = 7. The tests build the battle on levels that differ only beyond the light, in rock, walls, and
 where the field ends, and check that the players' views of them are equal, so the sessions differ only in what the
-player view doesn't show.
+player view doesn't show. The party sees every monster on the field that isn't invisible (#778), so the goblin is
+invisible unless a test reveals it.
 """
 
 import copy
@@ -62,11 +63,14 @@ LEVELS = {
 }
 
 
-def dark_battle(solid=(6, 7), closed=(), width=20) -> GameSession:
+def dark_battle(
+    solid=(6, 7), closed=(), width=20, *, unseen=True, template_id="goblin", count=1, distance_feet=60, declare=True
+) -> GameSession:
     """The issue's battle: the party at the west end of a dark level, with one torch lit, in a tactical round.
 
     The level is two rows of `width` cells. The cells of row 1 that `solid` names are rock, and the edges `closed`
-    names are walls.
+    names are walls. The goblin 60' away is invisible when `unseen` is set, so the party doesn't see it. The other
+    keywords spawn other monsters, and leave the battle before its first round when `declare` isn't set.
     """
     rules = Ruleset(combat_mode="tactical")
     stream = RngStreams(master_seed=7).get(CHARACTER_CREATION_STREAM)
@@ -94,11 +98,19 @@ def dark_battle(solid=(6, 7), closed=(), width=20) -> GameSession:
         assert result.accepted, result.rejections
         if any(event.code == "exploration.light.lit" for event in result.events):
             break
-    assert session.execute(SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60)).accepted
+    spawned = SpawnMonsters(template_id=template_id, count_fixed=count, distance_feet=distance_feet)
+    assert session.execute(spawned).accepted
+    if unseen:
+        goblin = session.combatant(GOBLIN)
+        goblin.conditions = (
+            *goblin.conditions,
+            ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9004"),
+        )
     if session.mode is SessionMode.ENCOUNTER:
         assert session.execute(EngageBattle()).accepted
     assert session.mode is SessionMode.TACTICAL
-    assert session.execute(DeclareTacticalRound()).accepted
+    if declare:
+        assert session.execute(DeclareTacticalRound()).accepted
     return session
 
 
@@ -116,9 +128,12 @@ def battles() -> dict[str, GameSession]:
     }
 
 
-def arranged(base: GameSession, **squares) -> GameSession:
-    """A copy of the battle with the combatants moved."""
+def arranged(base: GameSession, *, revealed=False, **squares) -> GameSession:
+    """A copy of the battle with the combatants moved, and the goblin's invisibility gone when `revealed` is set."""
     session = copy.deepcopy(base)
+    if revealed:
+        goblin = session.combatant(GOBLIN)
+        goblin.conditions = tuple(held for held in goblin.conditions if held.condition is not Condition.INVISIBLE)
     grid = session.battle.grid
     places = {"hild": HILD, "wat": WAT, "goblin": GOBLIN}
     positions = dict(grid.positions)
@@ -178,9 +193,9 @@ SPREAD = [
 ]
 
 
-def variants_of(battles: dict[str, GameSession], **squares) -> dict[str, GameSession]:
+def variants_of(battles: dict[str, GameSession], *, revealed=False, **squares) -> dict[str, GameSession]:
     """The battle on each level with the combatants moved as `squares` say, checked to look alike to the players."""
-    sessions = {name: arranged(battle, **squares) for name, battle in battles.items()}
+    sessions = {name: arranged(battle, revealed=revealed, **squares) for name, battle in battles.items()}
     views = {name: tactical_view(session) for name, session in sessions.items()}
     for name, view in views.items():
         assert view == views["open"], f"the {name} battle has to look like the others to the players"
@@ -219,12 +234,15 @@ def sessions(battles) -> dict[str, GameSession]:
 
 @pytest.fixture(scope="module")
 def beside_a_hidden_wall():
-    """Wat on (6, 3), and a goblin Hild's torch shows on (7, 1). The square (8, 2) is unseen and diagonal to it.
+    """Wat on (6, 3), and a goblin the party sees on (7, 1). The square (8, 2) is unseen and diagonal to it.
 
     On "walls", a wall the party hasn't seen stands between (8, 1) and (8, 2), so the goblin's melee doesn't reach
     (8, 2) there. On "open", it does.
     """
-    battles = {"open": dark_battle(solid=()), "walls": dark_battle(solid=(), closed=("4,1:north",))}
+    battles = {
+        "open": dark_battle(solid=(), unseen=False),
+        "walls": dark_battle(solid=(), closed=("4,1:north",), unseen=False),
+    }
     sessions = variants_of(battles, wat=(6, 3), hild=(5, 1), goblin=(7, 1))
     assert GOBLIN in _seen_monsters(sessions["open"], sessions["open"].battle.grid)
     assert (8, 2) not in seen_of(sessions["open"])
@@ -327,7 +345,7 @@ class TestTheRule:
             ], name
 
     def test_an_enemy_the_party_sees_still_stops_and_blocks_a_path_in_the_dark(self, battles):
-        sessions = variants_of(battles, wat=(6, 1), hild=(1, 0), goblin=(4, 2))
+        sessions = variants_of(battles, revealed=True, wat=(6, 1), hild=(1, 0), goblin=(4, 2))
         assert GOBLIN in _seen_monsters(sessions["open"], sessions["open"].battle.grid)
         path = ((6, 1), (7, 1), (8, 1), (8, 2), (7, 2), (6, 2), (5, 2), (4, 2))
         for name, session in sessions.items():
@@ -462,7 +480,7 @@ class TestTheWalk:
         assert session.battle.grid.positions[WAT].square == (6, 2)
 
     def test_a_retreat_that_ends_off_the_field_stops_at_the_edge(self, issue_battle):
-        session = arranged(issue_battle, wat=(6, 0), hild=(1, 0), goblin=(5, 0))
+        session = arranged(issue_battle, revealed=True, wat=(6, 0), hild=(1, 0), goblin=(5, 0))
         grid = session.battle.grid
         assert GOBLIN in _seen_monsters(session, grid)
         grid.round.declarations = {WAT: TacticalDeclaration(character_id=WAT, move="retreat")}

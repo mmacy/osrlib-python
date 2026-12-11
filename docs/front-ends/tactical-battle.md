@@ -78,7 +78,7 @@ With seed 39, the battle opens with this drawing. The party stands in the room's
   . floor  # rock or unseen  | - wall  + closed door  ' open door  = exit  " web  ~ burning oil  * area
 ```
 
-The legend names each combatant with its id, because the events name combatants by id. A member's hit points come from the player view's members. A monster's never appear, and a monster no member can see isn't in `combatants`, so it isn't drawn.
+The legend names each combatant with its id, because the events name combatants by id. A member's hit points come from the player view's members. A monster's never appear, and an invisible monster isn't in `combatants`, so it isn't drawn.
 
 ## Run the turn loop
 

@@ -912,13 +912,23 @@ class TestTheView:
         assert listed[FIGHTER].square == (2, 0) and listed[FIGHTER].group_id is None
         assert set(view.movement_left) == {FIGHTER, THIEF, CLERIC, MAGIC_USER}
 
-    def test_a_monster_no_member_can_see_is_withheld(self):
+    def test_a_monster_behind_a_wall_is_listed_and_seen_by_nobody(self):
         session = tactical_session(PHASES, hold=True)
         park(session)
         grid = session.battle.grid
         grid.battlefield = ROOM.model_copy(update={"walls": tuple(f"10,{y}:west" for y in range(4))})
+        view = session.view(Visibility.PLAYER).encounter
+        listed = [combatant.id for combatant in view.tactical.combatants if combatant.group_id is not None]
+        assert listed == monster_ids(session)
+        assert view.groups[0].seen_by == ()
+        assert view.groups[0].distance_feet is not None
+
+    def test_an_invisible_monster_is_withheld(self):
+        session = tactical_session(PHASES, hold=True)
+        park(session)
+        afflict(session.combatant("monster-0001"), Condition.INVISIBLE)
         view = session.view(Visibility.PLAYER).encounter.tactical
-        assert not [combatant for combatant in view.combatants if combatant.group_id is not None]
+        assert [combatant.id for combatant in view.combatants if combatant.group_id is not None] == ["monster-0002"]
 
     def test_a_derived_field_shows_only_the_squares_of_cells_the_party_has_seen(self):
         session = tactical_session(PHASES, field=None)

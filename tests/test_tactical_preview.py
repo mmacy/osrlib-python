@@ -32,6 +32,7 @@ from osrlib.crawl.commands import (
     TakeTacticalAction,
 )
 from osrlib.crawl.dungeon import Direction, DoorSpec, cell_ref
+from osrlib.crawl.events import player_copy
 from osrlib.crawl.tactical import (
     TacticalAimRule,
     preview_tactical_area,
@@ -488,21 +489,17 @@ class TestTheCommandPreview:
 # ---------------------------------------------------------------------- the players' copy of a monster's path
 
 
-def sight_lines(session, square) -> bool:
-    """Whether a member on the field has a line of sight to `square`."""
-    grid = session.battle.grid
-    members = {member.id for member in session.party.living_members()}
-    return any(
-        kernel.has_line_of_sight(grid.battlefield, where, square)
-        for combatant_id, where in _present(session, grid).items()
-        if combatant_id in members
-    )
+def invisible(session, monster_id: str) -> None:
+    creature = session.combatant(monster_id)
+    held = ActiveCondition(condition=Condition.INVISIBLE, effect_id="effect-9100")
+    creature.conditions = (*creature.conditions, held)
 
 
 class TestThePlayersCopyOfAMonstersPath:
-    """The players' copy keeps only the squares a member could see the monster on as it stood there (#725)."""
+    """The players' copy of a monster's walk is the whole walk, because the party sees a monster on the field wherever
+    it goes, and only an invisible monster's walk is the referee's alone (#778)."""
 
-    def test_on_a_supplied_field_a_square_behind_a_pillar_is_dropped(self):
+    def test_on_a_supplied_field_a_walk_behind_a_pillar_is_shown_whole(self):
         pillar = kernel.Battlefield(width=12, height=4, blocked=((5, 0), (5, 1), (5, 2)), exits=("0,1:west",))
         session = armed_session(PHASES, field=pillar)
         goblin = monster_ids(session)[0]
@@ -511,25 +508,20 @@ class TestThePlayersCopyOfAMonstersPath:
         open_round(session)
         walked = [(6, 3), (7, 2), (7, 1), (7, 0)]
         (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
-        # The supplied field shows every square, but the pillar hides the end of the walk.
-        assert moved.player_path == ((6, 3),)
-        assert moved.visibility is Visibility.PLAYER
+        assert not kernel.has_line_of_sight(session.battle.grid.battlefield, (3, 3), (7, 0))
+        assert moved.player_path is None and moved.visibility is Visibility.PLAYER
+        copy = player_copy(moved)
+        assert copy.path == tuple(walked) and copy.cost == moved.cost == 7 and copy.facing == "north"
 
-    def test_on_a_derived_field_a_remembered_square_out_of_sight_is_dropped(self):
+    def test_on_a_derived_field_a_walk_behind_a_wall_is_shown_whole(self):
         session = door_session()
         goblin = stage(session, fighter=(12, 0), monster=(17, 1))
         put(session, thief=(12, 1), cleric=(13, 0), magic_user=(13, 1))
         declare(session)
-        grid = session.battle.grid
-        # The party remembers the south corridor, behind the wall between the corridors.
-        memory = session.dungeon_state
-        memory.seen["crypt:1"] = sorted({*map(tuple, memory.seen.get("crypt:1", ())), (6, 1), (7, 1), (8, 1)})
         walked = [(17, 1), (17, 2), (16, 3), (15, 3), (14, 3)]
-        assert set(walked) <= _seen_squares(session, grid)
-        (moved,) = _moved(session, grid, goblin, walked, None)
-        # The level is lit by daylight, so line of sight alone decides.
-        assert moved.player_path == tuple(square for square in walked if sight_lines(session, square))
-        assert moved.player_path == ((17, 1), (17, 2))
+        (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
+        assert moved.player_path is None and moved.visibility is Visibility.PLAYER
+        assert (14, 3) in _seen_squares(session, session.battle.grid)
 
     def test_a_walk_the_party_sees_whole_keeps_its_path(self):
         session = armed_session(PHASES)
@@ -539,7 +531,7 @@ class TestThePlayersCopyOfAMonstersPath:
         (moved,) = _moved(session, session.battle.grid, goblin, [(6, 1), (5, 1), (4, 1)], None)
         assert moved.player_path is None
 
-    def test_a_walk_out_of_the_light_is_cut_where_the_light_ends(self):
+    def test_a_walk_out_of_the_light_is_shown_whole(self):
         long_hall = kernel.Battlefield(width=40, height=4, exits=("0,0:west",))
         session = armed_session(PHASES, field=long_hall)
         goblin = monster_ids(session)[0]
@@ -547,10 +539,20 @@ class TestThePlayersCopyOfAMonstersPath:
         open_round(session)
         walked = [(x, 1) for x in range(5, 13)]
         (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
-        # The cleric's torch lights 30 feet, six squares, and no member sees in the dark.
-        cleric = where(session, CLERIC)
-        assert moved.player_path == tuple(square for square in walked if kernel.distance_feet(cleric, square) <= 30)
-        assert moved.player_path and len(moved.player_path) < len(walked)
+        # The cleric's torch lights 30 feet, six squares, and the goblin walks on past it.
+        assert kernel.distance_feet(where(session, CLERIC), walked[-1]) > 30
+        assert moved.player_path is None and moved.visibility is Visibility.PLAYER
+        assert goblin in {combatant.id for combatant in tactical_view(session).combatants}
+
+    def test_an_invisible_monster_s_walk_is_the_referee_s_alone(self):
+        session = armed_session(PHASES)
+        goblin = monster_ids(session)[0]
+        stand(session, goblin, (6, 1))
+        invisible(session, goblin)
+        open_round(session)
+        (moved,) = _moved(session, session.battle.grid, goblin, [(6, 1), (5, 1), (4, 1)], None)
+        assert moved.visibility is Visibility.REFEREE
+        assert player_copy(moved) is None
 
 
 # ---------------------------------------------------------------------- the view
@@ -701,7 +703,18 @@ def check_area(session, member_id: str, option, action, *, compare: bool = True)
     assert tuple(result.rejections) == area.rejections, (action, area)
     if result.rejections or not compare:
         return
-    selected = selected_ids(result.events)
+    # The monsters' turns that follow the member's can roll saving throws of their own, so only the events up to the
+    # end of the member's turn tell what the action selected.
+    events = list(result.events)
+    ended = next(
+        (
+            index
+            for index, event in enumerate(events)
+            if event.code == "tactical.turn.ended" and getattr(event, "combatant_id", None) == member_id
+        ),
+        len(events),
+    )
+    selected = selected_ids(events[:ended])
     if selected is None:
         return
     shown = selected & seen
@@ -1336,54 +1349,6 @@ def test_the_memo_changes_no_answer(data):
         assert answers() == remembered
     finally:
         previews._memoized = real
-
-
-class TestThePlayersCopyOfAMonstersCost:
-    """The players' copy counts only the steps the party saw, and gives a facing only for a monster in view (#742)."""
-
-    def pillar_session(self):
-        pillar = kernel.Battlefield(width=12, height=4, blocked=((5, 0), (5, 1), (5, 2)), exits=("0,1:west",))
-        session = armed_session(PHASES, field=pillar)
-        goblin = monster_ids(session)[0]
-        put(session, fighter=(3, 3), thief=(3, 2), cleric=(2, 3), magic_user=(2, 2))
-        stand(session, goblin, (6, 3))
-        open_round(session)
-        return session, goblin
-
-    def test_a_walk_out_of_sight_keeps_neither_its_cost_nor_its_facing(self):
-        from osrlib.crawl.events import player_copy
-
-        session, goblin = self.pillar_session()
-        (moved,) = _moved(session, session.battle.grid, goblin, [(6, 3), (7, 2), (7, 1), (7, 0)], None)
-        copy = player_copy(moved)
-        assert copy.path == ((6, 3),) and copy.cost == 0 and copy.facing is None
-        assert moved.cost == 7 and moved.facing == "north"
-        from osrlib.messages import format_message
-
-        assert format_message(copy).endswith("and out of sight.")
-
-    def test_a_walk_into_sight_keeps_the_cost_of_the_seen_steps_and_its_facing(self):
-        from osrlib.crawl.events import player_copy
-
-        session, goblin = self.pillar_session()
-        stand(session, goblin, (7, 0))
-        walked = [(7, 0), (7, 1), (7, 2), (6, 3)]
-        (moved,) = _moved(session, session.battle.grid, goblin, walked, None)
-        copy = player_copy(moved)
-        seen = copy.path
-        assert seen[-1] == (6, 3) and copy.facing == moved.facing
-        steps = [(walked[i - 1], walked[i]) for i in range(1, len(walked))]
-        assert copy.cost == sum(kernel.distance_points(a, b) for a, b in steps if a in seen and b in seen)
-        assert copy.cost < moved.cost
-
-    def test_a_walk_the_party_never_sees_is_withheld(self):
-        from osrlib.crawl.events import player_copy
-
-        session, goblin = self.pillar_session()
-        stand(session, goblin, (7, 0))
-        (moved,) = _moved(session, session.battle.grid, goblin, [(7, 0), (8, 0), (9, 0)], None)
-        assert moved.visibility is Visibility.REFEREE
-        assert player_copy(moved) is None
 
 
 class TestTheMonsterPreviews:
