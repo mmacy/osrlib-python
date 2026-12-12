@@ -16,6 +16,8 @@ from osrlib.core.character import Character
 from osrlib.core.effects import kill
 from osrlib.core.events import Visibility
 from osrlib.core.items import Coins, GearTemplate, Inventory, ItemInstance, ValuableInstance
+from osrlib.core.tables import MonsterEncounterEntry
+from osrlib.crawl import exploration
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
     AddMember,
@@ -45,6 +47,9 @@ from osrlib.crawl.dungeon import (
     FeatureSpec,
     LevelSpec,
     ValuableSpec,
+    WanderingRow,
+    WanderingSpec,
+    WanderingTable,
 )
 from osrlib.crawl.events import (
     ItemAcquiredEvent,
@@ -52,6 +57,7 @@ from osrlib.crawl.events import (
     ItemsRemovedEvent,
     NoteRecordedEvent,
     TreasureSoldEvent,
+    WanderingCheckEvent,
     player_copy,
 )
 from osrlib.crawl.gates import GateSpec, HasItemCondition, first_holder
@@ -660,3 +666,41 @@ def test_a_description_variant_can_name_a_valuable():
     session = _played(adventure)
     _take_altar(session)
     assert _holds(session)
+
+
+def _guarded_shrine() -> Adventure:
+    """The shrine, with a wandering table whose rows, the idol's guardians, come only while the party has the idol."""
+    guardians = tuple(
+        WanderingRow(
+            roll=roll,
+            name=name,
+            entry=MonsterEncounterEntry(kind="monster", monster_ids=("ogre",)),
+            count_fixed=1,
+            requires=HasItemCondition(item_id=IDOL),
+        )
+        for roll, name in ((1, "the idol's guardian"), (2, "the idol's second guardian"))
+    )
+    table = WanderingTable(id="shrine", label="The shrine", min_level=1, max_level=1, dice="1d2", rows=guardians)
+    adventure = _shrine()
+    level = adventure.dungeons[0].levels[0]
+    level = level.model_copy(update={"wandering": WanderingSpec(chance_in_six=6, interval_turns=1, table=table)})
+    return adventure.model_copy(update={"dungeons": (adventure.dungeons[0].model_copy(update={"levels": (level,)}),)})
+
+
+def test_a_wandering_row_can_require_a_valuable_and_reads_it_alone():
+    adventure = _guarded_shrine()
+    validate_adventure(adventure, load_monsters(), load_equipment())
+    session = _played(adventure)
+    assert session.execute(EnterDungeon(dungeon_id="vault")).accepted
+    added = session.execute(AddMember(character=_recruit_with(GearTemplate(id=IDOL, name="Idol", cost_gp=0))))
+    assert added.accepted, added.rejections
+
+    events, encountered = exploration.wandering_check(session)
+    (check,) = [event for event in events if isinstance(event, WanderingCheckEvent)]
+    assert not encountered and check.absent_row is not None, "gear named like the idol doesn't count"
+
+    (feature,) = session.view(Visibility.PLAYER).explored[0].features
+    taken = session.execute(TakeTreasure(feature_id=feature.id))
+    assert taken.accepted
+    (check,) = [event for event in taken.events if isinstance(event, WanderingCheckEvent)]
+    assert check.encounter and check.absent_row is None, "the guardian comes once a member carries the idol"
