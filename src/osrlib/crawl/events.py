@@ -194,6 +194,7 @@ __all__ = [
     "TimeAdvancedEvent",
     "TrapEvent",
     "TrapStateSetEvent",
+    "ParleyAnsweredEvent",
     "ParleyUnansweredEvent",
     "AreaResolvedEvent",
     "TreasureSoldEvent",
@@ -1383,6 +1384,11 @@ class EncounterStartedEvent(Event):
     `monster_name` and `monster_name_plural` name the first group, and `count` counts the
     creatures of every group. `group_labels`, `group_labels_plural`, and `group_counts` give
     each group in the encounter's order, so a line like "2 goblins and 3 orcs" can name them all.
+    `group_intros` gives each group's description, for a client that shows the players what they
+    meet.
+
+    An [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern] matches it, so an
+    adventure can react to a meeting however the encounter opened. The pattern reads `monster_ids`.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.started"})
@@ -1424,6 +1430,28 @@ class EncounterStartedEvent(Event):
     `"goblins"`, in the order of `group_labels`."""
     group_counts: tuple[int, ...] = ()
     """How many creatures each group has when the encounter opens, in the order of `group_labels`."""
+    group_intros: tuple[str, ...] = ()
+    """Each group's description, in the order of `group_labels`: the
+    [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players are shown for the group's first
+    creature, like the OSE SRD's description of a goblin. It's the empty string for a party of NPC adventurers and for
+    a template with no intro. A creature disguised with
+    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the template it appears as, so
+    the text never tells the players what it is. It's the same text as each group's
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view.
+
+    osrlib doesn't print it. A client decides when to show it, such as on the first meeting with a kind of creature.
+    The tuple is empty, or has one entry for each group, and an event whose tuple has another length is refused when
+    it's built or loaded. It's empty on an event that osrlib 2.28.0 or earlier wrote."""
+    monster_ids: tuple[str, ...] = ()
+    """The session ids of every creature in the encounter as it opens, group by group in the order of `group_labels`,
+    the same ids as each group's [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members].
+    An [`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern] with a `template_id` reads them.
+    It's empty on an event that osrlib 2.28.0 or earlier wrote."""
+    area_ref: str | None = None
+    """The keyed area the encounter opened in, as
+    [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, like `"crypt:1:guardroom"`,
+    or `None` for a wandering or spawned encounter. The party stands in the area, so the players know it already. It's
+    `None` on an event that osrlib 2.28.0 or earlier wrote."""
 
     @field_validator("monster_name_plural")
     @classmethod
@@ -1434,6 +1462,8 @@ class EncounterStartedEvent(Event):
     def _group_fields_line_up(self) -> EncounterStartedEvent:
         if not len(self.group_labels) == len(self.group_labels_plural) == len(self.group_counts):
             raise ValueError("group_labels, group_labels_plural, and group_counts must have one entry for each group")
+        if self.group_intros and len(self.group_intros) != len(self.group_labels):
+            raise ValueError("group_intros must be empty or have one entry for each group")
         return self
 
 
@@ -1526,10 +1556,17 @@ class StanceChangedEvent(Event):
     [`Parley`][osrlib.crawl.commands.Parley] changes the monsters' mood, when an
     uncertain stance is rolled again on a later encounter round and changes, and when
     undead that [`TurnUndead`][osrlib.crawl.commands.TurnUndead] failed to turn attack.
+    `cause` says which. A parley or a later roll that gives the stance the monsters already had emits no
+    `StanceChangedEvent`. A [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent] reports every parley
+    that rolls a reaction, whether the stance changed or not.
 
     The 2d6 reaction roll behind a stance is a kernel event at referee visibility. An
     encounter whose stance the adventure's author fixed has no roll. What reaches the
     party is how the creatures are acting.
+
+    A [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern] matches it. The pattern reads `stance`,
+    `cause`, and `monster_ids`, because the encounter can have closed by the time the
+    [`Interpreter`][osrlib.crawl.interpreter.Interpreter] reads the event.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.stance.changed"})
@@ -1546,6 +1583,68 @@ class StanceChangedEvent(Event):
     [`ReactionResult`][osrlib.core.combat.ReactionResult] value: `"attacks"`, `"hostile"`,
     `"uncertain"`, `"indifferent"`, or `"friendly"`. An attacking stance opens battle in the same
     result."""
+    cause: Literal["opened", "parley", "reroll", "turn_failed"] | None = None
+    """What set the stance:
+
+    - `"opened"`: the encounter opened with it, from the reaction roll or from the stance the adventure's author
+      wrote.
+    - `"parley"`: a [`Parley`][osrlib.crawl.commands.Parley] rolled it.
+    - `"reroll"`: an uncertain stance was rolled again at the end of an encounter round.
+    - `"turn_failed"`: undead that a [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn attack.
+
+    It's `None` on an event that osrlib 2.28.0 or earlier wrote."""
+    monster_ids: tuple[str, ...] = ()
+    """The session ids of every creature in the encounter's groups when the stance changed, group by group in the
+    order of [`EncounterState.groups`][osrlib.crawl.encounter.EncounterState.groups], the dead and the fled
+    included. They're the ids of each group's
+    [`EncounterGroupView.members`][osrlib.crawl.views.EncounterGroupView.members]. It's empty on an event that osrlib
+    2.28.0 or earlier wrote."""
+    area_ref: str | None = None
+    """The keyed area of the encounter, as
+    [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, or `None` for a wandering
+    or spawned encounter and on an event that osrlib 2.28.0 or earlier wrote."""
+
+
+class ParleyAnsweredEvent(Event):
+    """The party parleyed, and the monsters answered with the stance in `stance`.
+
+    Emitted by [`Parley`][osrlib.crawl.commands.Parley] for every parley that rolls a reaction, right after the
+    reaction roll's kernel event and before the
+    [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent] that follows when the stance changed. A parley
+    in an encounter whose stance is fixed rolls no reaction and emits a
+    [`ParleyUnansweredEvent`][osrlib.crawl.events.ParleyUnansweredEvent] instead. When the answer is `"attacks"`, the
+    battle's events follow. Otherwise the events of the round's end follow.
+
+    It's the event to react to when the party talks to monsters, because it comes whether or not the stance changed.
+    A group that met the party friendly and is parleyed friendly again emits no `StanceChangedEvent`, and emits this.
+    A [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern] matches it.
+
+    The players see it, because they see how the monsters respond. The roll behind it stays at referee visibility.
+    """
+
+    allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.parley.answered"})
+    """The only message code this event uses."""
+
+    event_type: Literal["parley_answered"] = "parley_answered"
+    """The event type, `parley_answered`, which identifies this class in serialized form."""
+    code: str = "encounter.parley.answered"
+    """The message code, always `encounter.parley.answered`."""
+    visibility: Visibility = Visibility.PLAYER
+    """Player visibility: the party hears the monsters' answer."""
+    character_id: str
+    """The member who spoke, as [`Parley.character_id`][osrlib.crawl.commands.Parley.character_id] named them."""
+    stance: str
+    """The stance after the roll, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value: `"attacks"`,
+    `"hostile"`, `"uncertain"`, `"indifferent"`, or `"friendly"`."""
+    changed: bool
+    """Whether the roll changed the stance. When it did, a `StanceChangedEvent` with `cause="parley"` follows."""
+    monster_ids: tuple[str, ...] = ()
+    """The session ids of every creature in the encounter's groups when the monsters answered, as
+    [`StanceChangedEvent.monster_ids`][osrlib.crawl.events.StanceChangedEvent.monster_ids] lists them."""
+    area_ref: str | None = None
+    """The keyed area of the encounter, as
+    [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, or `None` for a wandering
+    or spawned encounter."""
 
 
 class ParleyUnansweredEvent(Event):
@@ -1780,6 +1879,9 @@ class EncounterEndedEvent(Event):
     passes after this event even when the fight was short. The
     [`MonsterDefeatedEvent`][osrlib.crawl.events.MonsterDefeatedEvent]s and the
     [`LootDroppedEvent`][osrlib.crawl.events.LootDroppedEvent] come before it.
+
+    An [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern] matches it. The pattern reads `outcome`
+    and `monster_ids`, because the encounter is closed when the event is emitted.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"encounter.ended"})
@@ -1802,6 +1904,15 @@ class EncounterEndedEvent(Event):
       [`EndEncounter`][osrlib.crawl.commands.EndEncounter].
     - `"departed"`: the party walked away from monsters that let it go, through an `EndEncounter`.
     """
+    monster_ids: tuple[str, ...] = ()
+    """The session ids of every creature the encounter held when it closed, group by group, the slain and the fled
+    included. A creature's id still resolves through
+    [`GameSession.combatant`][osrlib.crawl.session.GameSession.combatant] after the encounter closes. It's empty on an
+    event that osrlib 2.28.0 or earlier wrote."""
+    area_ref: str | None = None
+    """The keyed area the encounter came from, as
+    [`EncounterState.area_ref`][osrlib.crawl.encounter.EncounterState.area_ref] spells it, or `None` for a wandering
+    or spawned encounter and on an event that osrlib 2.28.0 or earlier wrote."""
 
 
 class BattleStartedEvent(Event):
@@ -4499,6 +4610,7 @@ CRAWL_EVENT_CLASSES: tuple[type[Event], ...] = (
     CombatantPlacedEvent,
     CombatantLeftEvent,
     BattlefieldSetEvent,
+    ParleyAnsweredEvent,
 )
 """The event classes defined in this module, in the order they're declared.
 

@@ -54,13 +54,18 @@ from osrlib.crawl.commands import (
     RevealObjective,
     RollDice,
 )
+from osrlib.crawl.encounter import _creature_template_id
 from osrlib.crawl.events import (
     DawnDuskEvent,
     DiceRolledEvent,
+    EncounterEndedEvent,
+    EncounterStartedEvent,
     FlagSetEvent,
     ItemAcquiredEvent,
     LocationEnteredEvent,
     MonsterDefeatedEvent,
+    ParleyAnsweredEvent,
+    StanceChangedEvent,
 )
 from osrlib.crawl.gates import ConditionSpec, flag_values_equal
 from osrlib.crawl.narrative import _speaker
@@ -70,10 +75,14 @@ from osrlib.crawl.triggers import (
     AreaEnteredPattern,
     DawnDuskPattern,
     DungeonEnteredPattern,
+    EncounterEndedPattern,
+    EncounterStartedPattern,
     FlagSetPattern,
     ItemAcquiredPattern,
     LevelEnteredPattern,
     MonsterDefeatedPattern,
+    ParleyAnsweredPattern,
+    StanceChangedPattern,
     TownEnteredPattern,
     TriggerPattern,
     TriggerSpec,
@@ -210,12 +219,63 @@ def _matches_dawn_dusk(pattern: DawnDuskPattern, event: Event) -> bool:
     return isinstance(event, DawnDuskEvent) and event.moment == pattern.moment
 
 
+def _holds_template(template_id: str | None, monster_ids: Sequence[str], session: GameSession) -> bool:
+    """Whether the event's creatures include one of that template, or any creature at all when it names none.
+
+    Each id resolves through the session, whose monster table keeps a creature after its encounter closes. A monster
+    counts by its own template, a disguise notwithstanding, and an NPC adventurer as `npc:<class_id>`, the id its
+    defeat records. An id that no longer resolves matches nothing.
+    """
+    if template_id is None:
+        return True
+    return any(_creature_template_id(session.combatant(monster_id)) == template_id for monster_id in monster_ids)
+
+
+def _matches_encounter_started(pattern: EncounterStartedPattern, event: Event, session: GameSession) -> bool:
+    """An encounter opened, holding a creature of that template when the pattern names one."""
+    return isinstance(event, EncounterStartedEvent) and _holds_template(pattern.template_id, event.monster_ids, session)
+
+
+def _matches_parley_answered(pattern: ParleyAnsweredPattern, event: Event, session: GameSession) -> bool:
+    """The monsters answered a parley, with that stance and of that template when the pattern names them."""
+    return (
+        isinstance(event, ParleyAnsweredEvent)
+        and (pattern.stance is None or event.stance == pattern.stance)
+        and _holds_template(pattern.template_id, event.monster_ids, session)
+    )
+
+
+def _matches_stance_changed(pattern: StanceChangedPattern, event: Event, session: GameSession) -> bool:
+    """The stance changed, to that stance, for that cause, and of that template when the pattern names them."""
+    return (
+        isinstance(event, StanceChangedEvent)
+        and (pattern.stance is None or event.stance == pattern.stance)
+        and (pattern.cause is None or event.cause == pattern.cause)
+        and _holds_template(pattern.template_id, event.monster_ids, session)
+    )
+
+
+def _matches_encounter_ended(pattern: EncounterEndedPattern, event: Event, session: GameSession) -> bool:
+    """An encounter ended, with that outcome and holding a creature of that template when the pattern names them."""
+    return (
+        isinstance(event, EncounterEndedEvent)
+        and (pattern.outcome is None or event.outcome == pattern.outcome)
+        and _holds_template(pattern.template_id, event.monster_ids, session)
+    )
+
+
 def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> bool:
     """Whether one event satisfies one authored pattern.
 
     Matching reads the event's facts and never the party's current position: a
     consequence can relocate the party mid-batch, while an event still describes the
-    moment it was emitted.
+    moment it was emitted. For the same reason an encounter pattern never reads
+    `session.encounter`: by the time the interpreter reads a command's events, the
+    encounter an event describes can have closed, and another can have opened.
+
+    Raises:
+        TypeError: If the pattern is of no class this function knows, which only a
+            member added to `TriggerPattern` without a branch here can be.
     """
     if isinstance(pattern, AreaEnteredPattern):
         return _matches_area_entered(pattern, event)
@@ -231,7 +291,17 @@ def _matches(pattern: TriggerPattern, event: Event, session: GameSession) -> boo
         return _matches_monster_defeated(pattern, event)
     if isinstance(pattern, DawnDuskPattern):
         return _matches_dawn_dusk(pattern, event)
-    return _matches_flag_set(pattern, event)
+    if isinstance(pattern, FlagSetPattern):
+        return _matches_flag_set(pattern, event)
+    if isinstance(pattern, EncounterStartedPattern):
+        return _matches_encounter_started(pattern, event, session)
+    if isinstance(pattern, ParleyAnsweredPattern):
+        return _matches_parley_answered(pattern, event, session)
+    if isinstance(pattern, StanceChangedPattern):
+        return _matches_stance_changed(pattern, event, session)
+    if isinstance(pattern, EncounterEndedPattern):
+        return _matches_encounter_ended(pattern, event, session)
+    raise TypeError(f"no matcher for the pattern {type(pattern).__name__}")
 
 
 class Interpreter:

@@ -841,6 +841,7 @@ _allow(
     "RestedEvent.kind",
     "ProvisionsEvent.kind",
     "StanceChangedEvent.stance",
+    "ParleyAnsweredEvent.stance",
     "EncounterEndedEvent.outcome",
     "MemberMovedEvent.move",
     "CombatantMovedEvent.move",
@@ -1055,7 +1056,32 @@ _allow(
     "QuestCompletedEvent.speaker",
     "AdventureCompletedEvent.speaker",
 )
-_allow("the id of the party member who spoke, never authored (issue #484)", "ParleyUnansweredEvent.character_id")
+_allow(
+    "the id of the party member who spoke, never authored (issues #484 and #791)",
+    "ParleyUnansweredEvent.character_id",
+    "ParleyAnsweredEvent.character_id",
+)
+_allow(
+    "the session ids of the creatures of the encounter, never authored, the ids the player view lists in each group's"
+    " members (issue #791)",
+    "EncounterStartedEvent.monster_ids",
+    "StanceChangedEvent.monster_ids",
+    "ParleyAnsweredEvent.monster_ids",
+    "EncounterEndedEvent.monster_ids",
+)
+_allow(
+    "the keyed area the party stands in as the encounter opens, which the player view lists from then on, as"
+    " LocationEnteredEvent.location_id names it (issue #791)",
+    "EncounterStartedEvent.area_ref",
+    "StanceChangedEvent.area_ref",
+    "ParleyAnsweredEvent.area_ref",
+    "EncounterEndedEvent.area_ref",
+)
+_allow(
+    "the description of the template the players are shown for a group, never a disguised creature's own, the text"
+    " the player view gives each group (issue #797)",
+    "EncounterStartedEvent.group_intros",
+)
 _allow(
     "session-assigned ids of the monsters the party sees work a spell together and of the member it is aimed at, "
     "never authored "

@@ -666,7 +666,7 @@ To ground a flier, bundle a copy of the monster whose `movement` lists only its 
 
 ### Disguise a monster as another
 
-A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, and the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:
+A doppelganger takes the form of a creature it has seen, and an adventure can put a wight among bandits. Set [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] on a template you bundle to the id of the template the players should see. Until the creature dies, the player view and the players' copy of each event show it as that template: its group's label, the group's [`family_id`][osrlib.crawl.views.EncounterGroupView.family_id] and [`categories`][osrlib.crawl.views.EncounterGroupView.categories], and the group's [`intro`][osrlib.crawl.views.EncounterGroupView.intro]. The rules still act on your template, so its Hit Dice, its attacks, its saving throws, and its own categories decide what happens:
 
 ```python
 from osrlib.core.alignment import Alignment

@@ -718,7 +718,8 @@ def _digest(game: GameSession) -> str:
     living counts (#562), and the condition events' `target_dead` and `target_petrified` (#541), and
     `ItemAcquiredEvent.item_quantities` and `GameOverEvent.cause` (#252), and the player effect ids of the condition
     and dispel events (#612). It reads every `HitPointsReportedEvent` at referee visibility, which each had before the
-    session began to show the players the ones about party members (#787).
+    session began to show the players the ones about party members (#787). It leaves out the encounter events'
+    `monster_ids`, `area_ref`, `cause`, and `group_intros` (#791, #797).
     """
     events = [event.model_dump(mode="json") for event in game.event_log]
     # The rule above leaves out a new field only while it has its default value. The rank fields, the battle start's
@@ -773,6 +774,10 @@ def _digest(game: GameSession) -> str:
         if event["event_type"] == "magic_dispelled":
             del event["released_player_effect_ids"]
             del event["surviving_player_effect_ids"]
+        # The encounter events restate the encounter's creatures, area, and groups, and take no draw (#791, #797).
+        if event["event_type"] in ("encounter_started", "stance_changed", "encounter_ended"):
+            for key in ("monster_ids", "area_ref", "cause", "group_intros"):
+                event.pop(key, None)
         # The visibility of a member's hit points event restates whose event it is and takes no draw (#787).
         if event["event_type"] == "hit_points_reported":
             event["visibility"] = "referee"

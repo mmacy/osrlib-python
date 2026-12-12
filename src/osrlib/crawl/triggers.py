@@ -36,7 +36,12 @@ A trigger has these parts:
   [`DungeonEnteredPattern`][osrlib.crawl.triggers.DungeonEnteredPattern],
   [`TownEnteredPattern`][osrlib.crawl.triggers.TownEnteredPattern]), a member acquiring an item
   ([`ItemAcquiredPattern`][osrlib.crawl.triggers.ItemAcquiredPattern]), a monster defeated
-  ([`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]), or a flag written
+  ([`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern]), a meeting with
+  monsters opening, answering a parley, changing its stance, or ending
+  ([`EncounterStartedPattern`][osrlib.crawl.triggers.EncounterStartedPattern],
+  [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern],
+  [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern],
+  [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]), a flag written
   ([`FlagSetPattern`][osrlib.crawl.triggers.FlagSetPattern]), or dawn or dusk
   ([`DawnDuskPattern`][osrlib.crawl.triggers.DawnDuskPattern]). The interpreter matches a pattern
   against the event, never against the current state. A command that the interpreter runs for
@@ -80,10 +85,14 @@ __all__ = [
     "AreaEnteredPattern",
     "DawnDuskPattern",
     "DungeonEnteredPattern",
+    "EncounterEndedPattern",
+    "EncounterStartedPattern",
     "FlagSetPattern",
     "ItemAcquiredPattern",
     "LevelEnteredPattern",
     "MonsterDefeatedPattern",
+    "ParleyAnsweredPattern",
+    "StanceChangedPattern",
     "TownEnteredPattern",
     "TriggerPattern",
     "TriggerSpec",
@@ -333,6 +342,186 @@ class MonsterDefeatedPattern(_Model):
     `None` for either."""
 
 
+class EncounterStartedPattern(_Model):
+    """A pattern that matches an encounter opening, optionally one that holds a creature of `template_id`.
+
+    It matches an [`EncounterStartedEvent`][osrlib.crawl.events.EncounterStartedEvent], however the encounter
+    opened: the party walking into a keyed area, a wandering-monster check, or a
+    [`SpawnMonsters`][osrlib.crawl.commands.SpawnMonsters] or
+    [`SpawnNpcParty`][osrlib.crawl.commands.SpawnNpcParty]. A group that joins an open encounter doesn't open
+    one, so it doesn't match. Use it for the line the players read when they first meet a creature: a trigger
+    that fires once gives that line on the first meeting only. An
+    [`AreaEnteredPattern`][osrlib.crawl.triggers.AreaEnteredPattern] can't do this for a wandering or spawned
+    group, because such a group belongs to no area.
+
+    The interpreter reads a command's events after the command is done. By then the opening's whole result has
+    happened, such as an attacking stance's battle and its first round, so the trigger's consequences run after
+    them, and its conditions are checked against the state the command left.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import EncounterStartedPattern
+
+        meeting = EncounterStartedPattern(template_id="ogre")
+        print(meeting.model_dump(mode="json"))
+        # {'pattern_type': 'encounter_started', 'template_id': 'ogre'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["encounter_started"] = "encounter_started"
+    """The discriminator value, `encounter_started`. It appears in the document, and you
+    never set it yourself."""
+    template_id: str | None = Field(default=None, min_length=1)
+    """The creature to watch for, or `None`, the default, for any encounter. The pattern matches when the
+    encounter holds at least one creature of this template. Write a monster's id from the monster catalog, which is
+    the built-in monsters plus the adventure's bundled monsters, or `npc:<class_id>`, like `"npc:fighter"`, for an
+    NPC adventurer of that class, as
+    [`MonsterDefeatedEvent.template_id`][osrlib.crawl.events.MonsterDefeatedEvent.template_id] records one. A
+    creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] matches by its own
+    template, not the one the players see.
+    [`validate_adventure`][osrlib.crawl.adventure.validate_adventure] reports an id that resolves to neither."""
+
+
+class ParleyAnsweredPattern(_Model):
+    """A pattern that matches the monsters answering a parley, optionally with `stance`.
+
+    It matches a [`ParleyAnsweredEvent`][osrlib.crawl.events.ParleyAnsweredEvent], which
+    [`Parley`][osrlib.crawl.commands.Parley] emits for every parley that rolls a reaction. It's the pattern for
+    "the party talked to the creatures and they're friendly": set `stance="friendly"`. A
+    [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern] can't say that, because a parley that rolls
+    the stance the monsters already had emits no
+    [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent], so a group that met the party friendly and
+    stays friendly would never match it. A parley in an encounter whose stance is fixed rolls nothing and doesn't
+    match.
+
+    The interpreter reads a command's events after the command is done, so the trigger fires after the parley's
+    encounter round has ended, and after the battle a parley answered with `"attacks"` opens. A consequence that
+    ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], runs only when the encounter is
+    still open then. When the round has already closed it, or the session refuses the command for any other
+    reason, the interpreter drops it and records a note, and runs the trigger's other consequences.
+
+    Examples:
+        ```python
+        from osrlib.crawl.commands import EndEncounter, GrantItem, SetFlag
+        from osrlib.crawl.narrative import NarrativeBlock
+        from osrlib.crawl.triggers import ParleyAnsweredPattern, TriggerSpec
+
+        befriended = TriggerSpec(
+            id="hermit-befriended",
+            when=ParleyAnsweredPattern(template_id="hermit", stance="friendly"),
+            consequences=(
+                GrantItem(character_id="@first", item_id="brass_key"),
+                SetFlag(key="hermit.befriended", value=True),
+                EndEncounter(outcome="parley", resolve_area=True),
+            ),
+            narrative=NarrativeBlock(journal="The hermit presses a brass key into your hand."),
+        )
+        print(befriended.when.model_dump(mode="json"))
+        # {'pattern_type': 'parley_answered', 'template_id': 'hermit', 'stance': 'friendly'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["parley_answered"] = "parley_answered"
+    """The discriminator value, `parley_answered`. It appears in the document, and you
+    never set it yourself."""
+    template_id: str | None = Field(default=None, min_length=1)
+    """The creature to watch for, or `None`, the default, for any encounter. It matches as
+    [`EncounterStartedPattern.template_id`][osrlib.crawl.triggers.EncounterStartedPattern.template_id] does: the
+    encounter holds a creature of this template, written as a monster catalog id or as `npc:<class_id>`."""
+    stance: Literal["attacks", "hostile", "uncertain", "indifferent", "friendly"] | None = None
+    """The answer to match, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value, or `None`, the
+    default, for any answer. It matches the stance after the roll, whether or not the roll changed it."""
+
+
+class StanceChangedPattern(_Model):
+    """A pattern that matches the monsters' stance changing, optionally to `stance` and for a `cause`.
+
+    It matches a [`StanceChangedEvent`][osrlib.crawl.events.StanceChangedEvent]. The session emits one when an
+    encounter opens, with the first stance, so with `cause=None` the pattern also matches the stance an encounter
+    opens with. Set `cause` to narrow it: `"opened"` for the opening stance, `"parley"` for a
+    [`Parley`][osrlib.crawl.commands.Parley] that changed it, `"reroll"` for an uncertain stance rolled again at the
+    end of an encounter round, and `"turn_failed"` for undead that a
+    [`TurnUndead`][osrlib.crawl.commands.TurnUndead] didn't turn, which attack.
+
+    The event comes only when the stance changes. To react to the party talking the creatures round, whether or
+    not their stance moved, use a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern].
+
+    The interpreter reads a command's events after the command is done, so the trigger fires after that command's
+    encounter round has ended, and after the battle an attacking stance opens. A consequence that ends the
+    encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], runs only when the encounter is still open
+    then. When the round has already closed it, or the session refuses the command for any other reason, the
+    interpreter drops it and records a note, and runs the trigger's other consequences.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import StanceChangedPattern
+
+        turned_hostile = StanceChangedPattern(template_id="bandit", stance="hostile", cause="parley")
+        print(turned_hostile.model_dump(mode="json"))
+        # {'pattern_type': 'stance_changed', 'template_id': 'bandit', 'stance': 'hostile', 'cause': 'parley'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["stance_changed"] = "stance_changed"
+    """The discriminator value, `stance_changed`. It appears in the document, and you
+    never set it yourself."""
+    template_id: str | None = Field(default=None, min_length=1)
+    """The creature to watch for, or `None`, the default, for any encounter. It matches as
+    [`EncounterStartedPattern.template_id`][osrlib.crawl.triggers.EncounterStartedPattern.template_id] does: the
+    encounter holds a creature of this template, written as a monster catalog id or as `npc:<class_id>`."""
+    stance: Literal["attacks", "hostile", "uncertain", "indifferent", "friendly"] | None = None
+    """The new stance to match, as a [`ReactionResult`][osrlib.core.tables.ReactionResult] value, or `None`, the
+    default, for any stance."""
+    cause: Literal["opened", "parley", "reroll", "turn_failed"] | None = None
+    """What set the stance, as [`StanceChangedEvent.cause`][osrlib.crawl.events.StanceChangedEvent.cause] gives it,
+    or `None`, the default, for any cause, the opening stance included."""
+
+
+class EncounterEndedPattern(_Model):
+    """A pattern that matches an encounter ending, optionally with `outcome`.
+
+    It matches an [`EncounterEndedEvent`][osrlib.crawl.events.EncounterEndedEvent], however the encounter ended.
+    Use it for a meeting that ended without a fight, such as a journal line when the party backs away from a group
+    it didn't defeat, with `outcome="evaded"`. To react to each monster slain or routed, use a
+    [`MonsterDefeatedPattern`][osrlib.crawl.triggers.MonsterDefeatedPattern].
+
+    The interpreter reads a command's events after the command is done, so the trigger fires after everything the
+    command did after the encounter closed: the clock advancing to the next turn and, for a party that got away
+    through a door or out of a keyed area, its move, which can open the next area's encounter. The event names
+    the creatures of the encounter that ended, so a `template_id` matches against them, never against an encounter
+    open when the trigger fires.
+
+    Examples:
+        ```python
+        from osrlib.crawl.triggers import EncounterEndedPattern
+
+        backed_away = EncounterEndedPattern(template_id="troll", outcome="evaded")
+        print(backed_away.model_dump(mode="json"))
+        # {'pattern_type': 'encounter_ended', 'template_id': 'troll', 'outcome': 'evaded'}
+        ```
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    pattern_type: Literal["encounter_ended"] = "encounter_ended"
+    """The discriminator value, `encounter_ended`. It appears in the document, and you
+    never set it yourself."""
+    template_id: str | None = Field(default=None, min_length=1)
+    """The creature to watch for, or `None`, the default, for any encounter. It matches as
+    [`EncounterStartedPattern.template_id`][osrlib.crawl.triggers.EncounterStartedPattern.template_id] does: the
+    encounter held a creature of this template when it closed, slain and fled ones included, written as a monster
+    catalog id or as `npc:<class_id>`."""
+    outcome: Literal["victory", "evaded", "escaped", "turned", "parley", "departed"] | None = None
+    """How the encounter ended, as the [`EncounterEndedEvent.outcome`][osrlib.crawl.events.EncounterEndedEvent.outcome]
+    values, or `None`, the default, for any ending."""
+
+
 class FlagSetPattern(_Model):
     """A pattern that matches a write to a session flag.
 
@@ -412,7 +601,11 @@ TriggerPattern = Annotated[
     | ItemAcquiredPattern
     | MonsterDefeatedPattern
     | FlagSetPattern
-    | DawnDuskPattern,
+    | DawnDuskPattern
+    | EncounterStartedPattern
+    | ParleyAnsweredPattern
+    | StanceChangedPattern
+    | EncounterEndedPattern,
     Field(discriminator="pattern_type"),
 ]
 """The pattern union, discriminated on `pattern_type`.

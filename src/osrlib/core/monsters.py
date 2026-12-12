@@ -1425,7 +1425,13 @@ class MonsterTemplate(_Model):
     """
 
     intro: str = ""
-    """The SRD's description of the creature, for a referee or a narrator to read out."""
+    """The SRD's description of the creature, for a referee or a narrator to read out.
+
+    A session gives it to the players when they meet the creature, in
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] and
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro]. For a creature disguised with
+    `appears_as`, they get the intro of the template it appears as.
+    """
 
     ac: int | None = None
     """Armour class in the descending presentation, where lower is better.

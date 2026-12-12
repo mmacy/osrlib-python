@@ -221,6 +221,7 @@ from osrlib.crawl.encounter import (
     _chase_pursuers,
     _engage_rejections,
     _evade_rejections,
+    _group_intro,
     _group_kind,
     _turn_undead_rejections,
 )
@@ -1408,6 +1409,18 @@ class EncounterGroupView(_Model):
     categories, so a turning or a *hold person* tried on it still acts on what it is. Which members can turn is the
     other half of offering a turning, and
     [`EncounterView.turn_undead_rejections`][osrlib.crawl.views.EncounterView.turn_undead_rejections] gives it."""
+    intro: str = ""
+    """The group's description, to show the players what they meet: the
+    [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players are shown for the group's first
+    creature, like the OSE SRD's description of a goblin. It's the empty string for a party of NPC adventurers and for
+    a template with no intro.
+
+    A creature disguised with [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the
+    template it appears as, so the text never tells the players what it is. Once a disguised first creature has died
+    and reverted, the text is its own template's, as `family_id` is. It's the text that
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] gives the group
+    when the encounter opens. osrlib doesn't print it. A client decides when to show it, such as on the first meeting
+    with a kind of creature. A view built by osrlib 2.28.0 or earlier validates with it empty."""
     count: int
     """How many of the group are still alive."""
     distance_feet: int | None
@@ -4621,6 +4634,7 @@ def _encounter_view(session) -> EncounterView | None:
                 **_group_fields(session, group),
                 family_id=family_id,
                 categories=categories,
+                intro=_group_intro(session, group),
                 distance_feet=distance_feet,
                 visible_conditions=tuple(conditions),
                 condition_counts={condition: sum(condition in values for values in held) for condition in conditions},
