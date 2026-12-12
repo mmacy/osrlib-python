@@ -583,8 +583,9 @@ def _group_intro(session, group) -> str:
     [`intro`][osrlib.core.monsters.MonsterTemplate.intro]. A disguised creature gives the intro of the template it
     appears as (see `_shown_template`).
     [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] and
-    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] read this
-    function, so they never differ. The call reads state and takes no draw.
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros], and
+    [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro] read this function, so
+    they never differ. The call reads state and takes no draw.
     """
     template = _shown_template(session, session.combatant(group.monster_ids[0]))
     return template.intro if template is not None else ""
@@ -1092,6 +1093,7 @@ def _join_encounter(session, *, instances: list, distance_feet: int) -> list[Eve
             count=len(group.monster_ids),
             distance_feet=distance_feet,
             monster_ids=tuple(group.monster_ids),
+            intro=_group_intro(session, group),
         )
     )
     if session.battle is not None:

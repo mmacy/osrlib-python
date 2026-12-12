@@ -397,10 +397,18 @@ class ParleyAnsweredPattern(_Model):
     match.
 
     The interpreter reads a command's events after the command is done, so the trigger fires after the parley's
-    encounter round has ended, and after the battle a parley answered with `"attacks"` opens. A consequence that
-    ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], runs only when the encounter is
-    still open then. When the round has already closed it, or the session refuses the command for any other
-    reason, the interpreter drops it and records a note, and runs the trigger's other consequences.
+    encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens
+    a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the
+    hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of
+    `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, a
+    consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that battle
+    with the outcome the trigger gives. So to end a talk peacefully, match `stance="friendly"` or
+    `stance="indifferent"`, the answers that open no battle, and know that a trigger that ends the encounter on a
+    `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
+
+    An `EndEncounter` runs only when the encounter is still open when the trigger fires. When the round has already
+    closed it, or the session refuses the command for any other reason, the interpreter drops it and records a note,
+    and runs the trigger's other consequences.
 
     Examples:
         ```python
@@ -451,10 +459,18 @@ class StanceChangedPattern(_Model):
     not their stance moved, use a [`ParleyAnsweredPattern`][osrlib.crawl.triggers.ParleyAnsweredPattern].
 
     The interpreter reads a command's events after the command is done, so the trigger fires after that command's
-    encounter round has ended, and after the battle an attacking stance opens. A consequence that ends the
-    encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], runs only when the encounter is still open
-    then. When the round has already closed it, or the session refuses the command for any other reason, the
-    interpreter drops it and records a note, and runs the trigger's other consequences.
+    encounter round has ended, and after any battle the command opened. An `"attacks"` stance opens a battle at
+    once. A `"hostile"` stance that a parley set opens one at the end of the same round, because that round reaches
+    the hostile monsters' deadline. An `"uncertain"` stance is rolled again at the end of the round, and a roll of
+    `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, a
+    consequence that ends the encounter, an [`EndEncounter`][osrlib.crawl.commands.EndEncounter], ends that battle
+    with the outcome the trigger gives, so a trigger that ends the encounter on `stance="hostile"` or
+    `stance="uncertain"` calls off a fight that may have begun. To end a talk peacefully, match `"friendly"` or
+    `"indifferent"`, the stances that open no battle.
+
+    An `EndEncounter` runs only when the encounter is still open when the trigger fires. When the round has already
+    closed it, or the session refuses the command for any other reason, the interpreter drops it and records a note,
+    and runs the trigger's other consequences.
 
     Examples:
         ```python

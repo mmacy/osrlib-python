@@ -1081,6 +1081,7 @@ _allow(
     "the description of the template the players are shown for a group, never a disguised creature's own, the text"
     " the player view gives each group (issue #797)",
     "EncounterStartedEvent.group_intros",
+    "EncounterGroupJoinedEvent.intro",
 )
 _allow(
     "session-assigned ids of the monsters the party sees work a spell together and of the member it is aimed at, "

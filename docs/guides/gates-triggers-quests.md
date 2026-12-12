@@ -96,7 +96,7 @@ Set `TriggerSpec.when` to one of the event patterns:
 - [`StanceChangedPattern`][osrlib.crawl.triggers.StanceChangedPattern]: matches the monsters' stance changing, with an optional `stance` and `cause` (`"opened"`, `"parley"`, `"reroll"`, or `"turn_failed"`). Without a `cause`, it also matches the stance an encounter opens with.
 - [`EncounterEndedPattern`][osrlib.crawl.triggers.EncounterEndedPattern]: matches an encounter ending, with an optional `outcome`, such as a journal line when the party backs away from a group with `outcome="evaded"`.
 
-The four encounter patterns take an optional `template_id`, which matches when the encounter holds a creature of that template: a monster id from the monster catalog, or `npc:<class_id>`, such as `"npc:fighter"`, for an NPC adventurer. A creature disguised as another matches by its own template.
+Each encounter pattern takes an optional `template_id`, which matches when the encounter holds a creature of that template: a monster id from the monster catalog, or `npc:<class_id>`, such as `"npc:fighter"`, for an NPC adventurer. A creature disguised as another matches by its own template.
 
 A referee's [`PlaceParty`][osrlib.crawl.commands.PlaceParty] matches the entry patterns only when it crosses into what they name, as a walk does. A placement to another cell of the level the party is on matches no level or dungeon pattern, a placement to another level of the same dungeon matches the level pattern and not the dungeon pattern, and a placement in town while the party is in town matches nothing. A placement into an area the party wasn't in matches `AreaEnteredPattern`, but it opens no keyed encounter.
 
@@ -265,7 +265,9 @@ for direction in (Direction.EAST, Direction.WEST, Direction.WEST):
     assert session.mode is SessionMode.EXPLORING
 ```
 
-The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended. When that round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
+The interpreter reads a command's events after the command is done, so the trigger acts after the parley's encounter round has ended, and after any battle that the answer or the round opened. An `"attacks"` answer opens a battle at once. A `"hostile"` answer opens one at the end of the same round, because that round reaches the hostile monsters' deadline. An `"uncertain"` answer is rolled again at the end of the round, and a roll of `"attacks"` opens a battle. Neither happens while the monsters are still surprised. When a battle has opened, the trigger's `EndEncounter` ends that battle with the trigger's outcome. To end a talk peacefully, as this trigger does, match `"friendly"` or `"indifferent"`, the answers that open no battle. A trigger that ends the encounter on a `"hostile"` or `"uncertain"` answer calls off a fight that may have begun.
+
+When the parley's round already closed the encounter, or the session refuses the `EndEncounter` for another reason, the interpreter drops it with a note, as [When a consequence fails](#when-a-consequence-fails) describes, and runs the trigger's other consequences. Match `ParleyAnsweredPattern` rather than `StanceChangedPattern(stance="friendly")`, because a parley that rolls the stance the group already had emits no `StanceChangedEvent`, so a group that met the party friendly and stays friendly would never fire the trigger.
 
 ### Consequences, selectors, and visibility
 

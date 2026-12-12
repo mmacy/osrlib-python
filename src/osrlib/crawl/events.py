@@ -1507,6 +1507,18 @@ class EncounterGroupJoinedEvent(Event):
     [`BattleStartedEvent.group_member_ids`][osrlib.crawl.events.BattleStartedEvent.group_member_ids] lists for the
     first groups. A client that builds a battle board from the events adds the group with these members at
     `distance_feet`. It's empty on an event that osrlib 2.16.0 or earlier wrote."""
+    intro: str = ""
+    """The group's description: the [`intro`][osrlib.core.monsters.MonsterTemplate.intro] of the template the players
+    are shown for the group's first creature, like the OSE SRD's description of a goblin. It's the empty string for a
+    party of NPC adventurers and for a template with no intro. A creature disguised with
+    [`appears_as`][osrlib.core.monsters.MonsterTemplate.appears_as] gives the intro of the template it appears as, so
+    the text never tells the players what it is. It's the same text as the group's
+    [`EncounterGroupView.intro`][osrlib.crawl.views.EncounterGroupView.intro] in the player view, and as an entry of
+    [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] for the first
+    groups.
+
+    osrlib doesn't print it. A client decides when to show it, such as on the first meeting with a kind of creature.
+    It's empty on an event that osrlib 2.28.0 or earlier wrote."""
 
     @field_validator("label_plural")
     @classmethod

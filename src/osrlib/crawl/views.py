@@ -1419,7 +1419,9 @@ class EncounterGroupView(_Model):
     template it appears as, so the text never tells the players what it is. Once a disguised first creature has died
     and reverted, the text is its own template's, as `family_id` is. It's the text that
     [`EncounterStartedEvent.group_intros`][osrlib.crawl.events.EncounterStartedEvent.group_intros] gives the group
-    when the encounter opens. osrlib doesn't print it. A client decides when to show it, such as on the first meeting
+    when the encounter opens, and that
+    [`EncounterGroupJoinedEvent.intro`][osrlib.crawl.events.EncounterGroupJoinedEvent.intro] gives a group that joins
+    it. osrlib doesn't print it. A client decides when to show it, such as on the first meeting
     with a kind of creature. A view built by osrlib 2.28.0 or earlier validates with it empty."""
     count: int
     """How many of the group are still alive."""

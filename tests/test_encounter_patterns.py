@@ -11,14 +11,17 @@ The contract these tests hold:
   creatures.
 - `Parley` emits a `ParleyAnsweredEvent` for every parley that rolls a reaction, before the `StanceChangedEvent` that
   follows when the stance changed.
-- `EncounterStartedEvent.group_intros` and `EncounterGroupView.intro` give the intro of the template the players are
-  shown.
+- A trigger acts after everything its command did. Its `EndEncounter` ends a battle that the parley or its round
+  opened with the trigger's outcome, and is dropped with a note when the round already closed the encounter or the
+  party is dead.
+- `EncounterStartedEvent.group_intros`, `EncounterGroupJoinedEvent.intro`, and `EncounterGroupView.intro` give the
+  intro of the template the players are shown.
 - A save written before these fields loads with their defaults.
 
 The burrow is a corridor four cells long, entered at (0, 0). Two gnomes keep the den at (2, 0). They expect the party,
 the party expects them, and the author fixes their opening stance, so walking in always opens an encounter with no
 surprise roll and no reaction roll, and the first `Parley` is the first reaction roll. The level has no wandering
-monsters.
+monsters unless a test gives it some.
 """
 
 import copy
@@ -34,16 +37,20 @@ from osrlib.core.character import party_to_document
 from osrlib.core.events import Visibility
 from osrlib.core.items import GearTemplate
 from osrlib.core.monsters import MonsterTemplate
+from osrlib.core.ruleset import Ruleset
 from osrlib.core.tables import ReactionResult
 from osrlib.crawl.adventure import Adventure, TownSpec, validate_adventure
 from osrlib.crawl.commands import (
+    DamageMember,
     EndEncounter,
     EnterDungeon,
     Evade,
     GrantItem,
+    IncrementFlag,
     MoveParty,
     OpenDoor,
     Parley,
+    Rest,
     SessionMode,
     SetFlag,
     SpawnMonsters,
@@ -66,6 +73,7 @@ from osrlib.crawl.dungeon import (
 )
 from osrlib.crawl.events import (
     EncounterEndedEvent,
+    EncounterGroupJoinedEvent,
     EncounterStartedEvent,
     ParleyAnsweredEvent,
     ParleyUnansweredEvent,
@@ -133,7 +141,15 @@ def flagging(trigger_id: str, pattern: TriggerPattern, *, repeatable: bool = Fal
     )
 
 
-def burrow(stance: ReactionResult = ReactionResult.INDIFFERENT, *, triggers: tuple = ()) -> Adventure:
+def burrow(
+    stance: ReactionResult = ReactionResult.INDIFFERENT,
+    *,
+    triggers: tuple = (),
+    light: str = "dark",
+    wandering: int = 0,
+    monsters: tuple = (),
+) -> Adventure:
+    """The burrow, with `triggers`, lit by `light`, with a `wandering` chance in 6, and bundling `monsters`."""
     edges = {f"{x},0:west": Edge(kind=EdgeKind.OPEN) for x in range(1, 4)}
     den = AreaSpec(
         id="den",
@@ -154,13 +170,15 @@ def burrow(stance: ReactionResult = ReactionResult.INDIFFERENT, *, triggers: tup
         entrance=(0, 0),
         edges=edges,
         areas=(den,),
-        wandering=WanderingSpec(chance_in_six=0),
+        light=light,
+        wandering=WanderingSpec(chance_in_six=wandering),
     )
     return Adventure(
         name="The Burrow",
         town=TownSpec(name="Startingdale", travel_turns={"burrow": 1}),
         dungeons=(DungeonSpec(id="burrow", name="Burrow", levels=(level,)),),
         items=(BRASS_KEY,),
+        monsters=monsters,
         triggers=triggers,
     )
 
@@ -665,3 +683,283 @@ def test_a_save_written_before_the_fields_loads_with_their_defaults():
 def test_a_view_written_before_the_field_validates_with_no_intro():
     group = EncounterGroupView(id="group-0001", label="goblin", count=1, distance_feet=30, visible_conditions=())
     assert group.intro == ""
+
+
+# ---------------------------------------------------------------------- a group that joins
+
+
+def test_a_group_that_joins_gives_the_intro_the_players_are_shown():
+    adventure = Adventure.model_validate(burrow(monsters=(DOPPELGANGER,)).model_dump())
+    game = new_game(adventure, interpreter=False)
+    walk_into_den(game)
+    goblins = game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=60))
+    disguised = game.execute(SpawnMonsters(template_id="goblin_doppelganger", count_fixed=1, distance_feet=60))
+    (goblins_joined,) = of_type(goblins, EncounterGroupJoinedEvent)
+    (disguised_joined,) = of_type(disguised, EncounterGroupJoinedEvent)
+    goblin_intro = MONSTERS.get("goblin").intro
+    assert goblins_joined.intro == disguised_joined.intro == goblin_intro
+    assert player_copy(disguised_joined).intro == goblin_intro
+    assert DOPPELGANGER.intro not in disguised_joined.model_dump_json()
+    views = {group.id: group.intro for group in game.view(Visibility.PLAYER).encounter.groups}
+    for joined in (goblins_joined, disguised_joined):
+        assert views[joined.group_id] == joined.intro
+
+
+def test_a_joined_group_written_before_the_field_validates_with_no_intro():
+    joined = EncounterGroupJoinedEvent(group_id="group-0002", label="goblin", count=1, distance_feet=30)
+    assert joined.intro == ""
+
+
+# ---------------------------------------------------------------------- when the round or a battle gets there first
+
+
+VAMPIRE_SEED = 4
+"""A seed on which sunlight destroys the vampire at the end of the round in which the party parleys with it."""
+
+
+def test_an_end_the_round_already_made_is_dropped_with_a_note_and_the_rest_still_runs():
+    """The vampire answers, and the daylight destroys it as the round ends, which ends the encounter in victory.
+
+    The trigger's `EndEncounter` finds no encounter and is dropped with a note. Its `SetFlag` still runs.
+    """
+    talk = TriggerSpec(
+        id="talk",
+        when=ParleyAnsweredPattern(template_id="vampire_7"),
+        consequences=(EndEncounter(outcome="parley"), SetFlag(key="talked", value=True)),
+    )
+    won = flagging("won", EncounterEndedPattern(template_id="vampire_7", outcome="victory"))
+    game = new_game(burrow(triggers=(talk, won), light="daylight"), seed=VAMPIRE_SEED)
+    spawned = game.execute(
+        SpawnMonsters(template_id="vampire_7", count_fixed=1, distance_feet=120, stance=ReactionResult.INDIFFERENT)
+    )
+    assert spawned.accepted
+    result = game.execute(Parley(character_id=SPEAKER))
+    assert result.accepted
+    codes = [event.code for event in result.events]
+    assert (
+        codes.index("encounter.parley.answered") < codes.index("encounter.ended") < codes.index("session.trigger.fired")
+    )
+    assert [event.outcome for event in of_type(result, EncounterEndedEvent)] == ["victory"]
+    assert game.encounter is None
+    notes = [event.text for event in result.events if event.code == "session.note.recorded"]
+    assert len(notes) == 1
+    assert "end_encounter" in notes[0] and "session.command.wrong_mode" in notes[0]
+    assert game.flags["talked"] is True
+    assert game.flags["won"] is True
+
+
+def test_an_end_after_the_party_dies_in_the_same_firing_is_dropped_with_a_note():
+    doom = TriggerSpec(
+        id="doom",
+        when=ParleyAnsweredPattern(),
+        consequences=(
+            DamageMember(character_id="@party", amount=999),
+            EndEncounter(outcome="parley"),
+            SetFlag(key="after", value=True),
+        ),
+    )
+    game = new_game(burrow(triggers=(doom,)))
+    walk_into_den(game)
+    result = game.execute(Parley(character_id=SPEAKER))
+    assert result.accepted
+    assert not game.party.living_members()
+    assert game.mode is SessionMode.GAME_OVER
+    assert of_type(result, EncounterEndedEvent) == []
+    notes = [event.text for event in result.events if event.code == "session.note.recorded"]
+    assert any("end_encounter" in note for note in notes)
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+
+
+GOBLIN_ANSWERS = [
+    pytest.param(ReactionResult.INDIFFERENT, 2, "hostile", ["parley"], id="hostile-answer"),
+    pytest.param(ReactionResult.HOSTILE, 56, "uncertain", ["parley", "reroll"], id="uncertain-answer-seed-56"),
+    pytest.param(ReactionResult.HOSTILE, 137, "uncertain", ["parley", "reroll"], id="uncertain-answer-seed-137"),
+]
+"""Goblins spawned with an opening stance, a seed, the answer the first parley rolls, and the causes of the stance
+changes that follow. A hostile answer reaches the goblins' deadline as the round ends, and an uncertain answer is
+rolled again as the round ends, to `attacks`. Either way the round opens a battle before the trigger fires."""
+
+
+@pytest.mark.parametrize(("opening", "seed", "answer", "causes"), GOBLIN_ANSWERS)
+def test_an_end_on_an_answer_that_opened_a_battle_calls_the_battle_off(opening, seed, answer, causes):
+    calm = TriggerSpec(
+        id="calm",
+        when=ParleyAnsweredPattern(template_id="goblin", stance=answer),
+        consequences=(EndEncounter(outcome="parley"),),
+    )
+    ended = flagging("ended-by-parley", EncounterEndedPattern(template_id="goblin", outcome="parley"))
+    game = new_game(burrow(triggers=(calm, ended)), seed=seed)
+    assert game.execute(SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=120, stance=opening)).accepted
+    assert game.mode is SessionMode.ENCOUNTER
+    result = game.execute(Parley(character_id=SPEAKER))
+    assert result.accepted
+    (answered,) = of_type(result, ParleyAnsweredEvent)
+    assert answered.stance == answer
+    assert [event.cause for event in of_type(result, StanceChangedEvent)] == causes
+    codes = [event.code for event in result.events]
+    assert codes.index("battle.started") < codes.index("session.trigger.fired") < codes.index("encounter.ended")
+    assert [event.outcome for event in of_type(result, EncounterEndedEvent)] == ["parley"]
+    assert game.mode is SessionMode.EXPLORING
+    assert game.battle is None and game.encounter is None
+    assert game.fired_triggers == ["calm", "ended-by-parley"]
+
+
+@pytest.mark.parametrize("combat_mode", ["abstract", "tactical"])
+def test_a_trigger_ends_a_battle_and_the_end_matches(combat_mode):
+    stop = TriggerSpec(
+        id="stop",
+        when=StanceChangedPattern(template_id="goblin", stance="attacks"),
+        consequences=(EndEncounter(outcome="departed"),),
+    )
+    ended = flagging("ended", EncounterEndedPattern(template_id="goblin", outcome="departed"))
+    game = GameSession.new(
+        build_party(), burrow(triggers=(stop, ended)), seed=3, ruleset=Ruleset(combat_mode=combat_mode)
+    )
+    game.register_listener(Interpreter(game))
+    assert game.execute(EnterDungeon(dungeon_id="burrow")).accepted
+    result = game.execute(
+        SpawnMonsters(template_id="goblin", count_fixed=2, distance_feet=30, stance=ReactionResult.ATTACKS)
+    )
+    assert result.accepted
+    codes = [event.code for event in result.events]
+    assert codes.index("battle.started") < codes.index("session.trigger.fired") < codes.index("encounter.ended")
+    (event,) = of_type(result, EncounterEndedEvent)
+    assert event.outcome == "departed"
+    assert game.fired_triggers == ["stop", "ended"]
+    assert game.mode is SessionMode.EXPLORING
+    assert game.battle is None and game.encounter is None
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+
+
+# ---------------------------------------------------------------------- the other ways in and out
+
+
+def test_the_undead_a_cleric_turns_end_the_encounter_turned():
+    turned = flagging("turned", EncounterEndedPattern(template_id="skeleton", outcome="turned"))
+    game = new_game(burrow(triggers=(turned,)), seed=3)
+    assert game.execute(
+        SpawnMonsters(
+            template_id="skeleton",
+            count_fixed=2,
+            distance_feet=30,
+            stance=ReactionResult.INDIFFERENT,
+            aware=True,
+            party_aware=True,
+        )
+    ).accepted
+    ids = gnome_ids(game)
+    result = game.execute(TurnUndead(character_id="character-0003"))
+    assert result.accepted
+    (ended,) = of_type(result, EncounterEndedEvent)
+    assert (ended.outcome, ended.monster_ids) == ("turned", ids)
+    assert game.fired_triggers == ["turned"]
+
+
+def test_a_party_that_outlasts_a_chase_ends_the_encounter_escaped():
+    """The party evades orcs, who chase it at its own pace (seed 0) until the chase ends at its round cap."""
+    escaped = flagging("escaped", EncounterEndedPattern(template_id="orc", outcome="escaped"))
+    game = new_game(burrow(triggers=(escaped,)), seed=0)
+    assert game.execute(
+        SpawnMonsters(template_id="orc", count_fixed=1, distance_feet=60, stance=ReactionResult.HOSTILE)
+    ).accepted
+    ids = gnome_ids(game)
+    assert game.execute(Evade()).accepted
+    assert game.encounter.pursuit is not None
+    while game.mode is SessionMode.ENCOUNTER:
+        assert game.execute(Wait()).accepted
+    ended = [event for event in game.event_log if isinstance(event, EncounterEndedEvent)]
+    assert [(event.outcome, event.monster_ids) for event in ended] == [("escaped", ids)]
+    assert game.fired_triggers == ["escaped"]
+
+
+def test_a_wandering_encounter_matches_the_start():
+    met = flagging("met", EncounterStartedPattern(), repeatable=True)
+    game = new_game(burrow(triggers=(met,), wandering=6), seed=1)
+    for _ in range(10):
+        result = game.execute(Rest(kind="turn"))
+        assert result.accepted
+        if game.mode is SessionMode.ENCOUNTER:
+            break
+    (started,) = of_type(result, EncounterStartedEvent)
+    assert started.area_ref is None
+    assert started.monster_ids == gnome_ids(game)
+    assert game.encounter.kind == "wandering"
+    assert game.fired_triggers == ["met"]
+    assert _matches(
+        EncounterStartedPattern(template_id=game.combatant(started.monster_ids[0]).template.id), started, game
+    )
+
+
+def test_a_game_saved_mid_encounter_matches_after_it_loads():
+    friendly = flagging("friendly", ParleyAnsweredPattern(template_id="gnome", stance="friendly"))
+    ended = flagging("ended", EncounterEndedPattern(template_id="gnome", outcome="parley"))
+    game = new_game(burrow(triggers=(friendly, ended)))
+    walk_into_den(game)
+    ids = gnome_ids(game)
+    restored = load_game(json.loads(json.dumps(save_game(game))))
+    restored.register_listener(Interpreter(restored))
+    assert restored.encounter is not None and gnome_ids(restored) == ids
+    answered = restored.execute(Parley(character_id=SPEAKER))
+    (event,) = of_type(answered, ParleyAnsweredEvent)
+    assert (event.stance, event.monster_ids, event.area_ref) == ("friendly", ids, DEN_REF)
+    result = restored.execute(EndEncounter(outcome="parley"))
+    (event,) = of_type(result, EncounterEndedEvent)
+    assert (event.monster_ids, event.area_ref) == (ids, DEN_REF)
+    assert restored.fired_triggers == ["friendly", "ended"]
+
+
+# ---------------------------------------------------------------------- the interpreter's limits
+
+
+def test_a_cycle_through_the_encounter_events_stops_at_the_depth_limit():
+    """Each encounter that opens is ended, and each that ends spawns another, until the depth limit stops the chain."""
+    triggers = (
+        TriggerSpec(
+            id="end-it",
+            when=EncounterStartedPattern(),
+            repeatable=True,
+            consequences=(EndEncounter(outcome="departed"),),
+        ),
+        TriggerSpec(
+            id="spawn-again",
+            when=EncounterEndedPattern(),
+            repeatable=True,
+            consequences=(
+                SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance=ReactionResult.FRIENDLY),
+            ),
+        ),
+    )
+    game = new_game(burrow(triggers=triggers), seed=1)
+    result = game.execute(
+        SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance=ReactionResult.FRIENDLY)
+    )
+    assert result.accepted
+    notes = [event.text for event in game.event_log if event.code == "session.note.recorded"]
+    assert notes == ["trigger spawn-again: not fired, the cascade reached depth 5 past the limit of 4"]
+    assert len(of_type(result, EncounterStartedEvent)) == len(of_type(result, EncounterEndedEvent)) == 3
+    assert game.mode is SessionMode.EXPLORING
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
+
+
+def test_a_flood_of_consequences_on_an_encounter_stops_at_the_command_limit():
+    triggers = tuple(
+        TriggerSpec(
+            id=f"count-{index}",
+            when=EncounterStartedPattern(template_id="goblin"),
+            consequences=tuple(IncrementFlag(key=f"count-{index}") for _ in range(50)),
+        )
+        for index in range(25)
+    )
+    game = new_game(burrow(triggers=triggers), seed=1)
+    result = game.execute(
+        SpawnMonsters(template_id="goblin", count_fixed=1, distance_feet=60, stance=ReactionResult.FRIENDLY)
+    )
+    assert result.accepted
+    notes = [event.text for event in game.event_log if event.code == "session.note.recorded"]
+    assert len(notes) == 1
+    assert notes[0].endswith("the interpreter issued 1000 commands for one command, the limit")
+    game.view(Visibility.PLAYER)
+    game.view(Visibility.REFEREE)
