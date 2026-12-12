@@ -432,8 +432,9 @@ class DamageDealtEvent(Event):
 
     It reports how much damage was dealt and never how many hit points the target has left, because in B/X only
     the referee sees monster hit points. The hit points left are in the
-    [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows it, which only the referee
-    sees.
+    [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows it. Only the referee sees
+    that event, except that a [`GameSession`][osrlib.crawl.session.GameSession] shows the players the ones about
+    party members, whose hit points the player's view states.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"combat.damage.dealt"})
@@ -897,8 +898,9 @@ class HealingAppliedEvent(Event):
 
     visibility: Visibility = Visibility.PLAYER
     """Player visibility: everyone sees a wound close. The hit points the creature now has are in the
-    [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows, which only the referee
-    sees."""
+    [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] that follows. Only the referee sees
+    that event, except that a [`GameSession`][osrlib.crawl.session.GameSession] shows the players the ones about
+    party members."""
 
     target_id: str
     """The entity id of the creature that was healed."""
@@ -1148,13 +1150,33 @@ class HitPointsReportedEvent(Event):
 
     Every rules function that changes hit points reports one of these right after the change: the functions for
     damage, healing, death, energy drain, and regeneration. Follow them and you know every creature's hit points without
-    reading the creatures.
+    reading the creatures. A level gained is the one change that no such event follows:
+    [`level_up`][osrlib.core.classes.level_up] returns the hit points gained in its result, and a session reports
+    them in the `hp_gained` of a [`CharacterLeveledUpEvent`][osrlib.crawl.events.CharacterLeveledUpEvent].
 
     This is the only event with a creature's current and maximum hit points. The others report only the change:
     a [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] the damage, and a
-    [`LevelDrainedEvent`][osrlib.core.events.LevelDrainedEvent] the maximum hit points lost. Only the referee
-    sees this event, because in B/X the players don't see monster hit points. Show the players the events that
-    report the change.
+    [`LevelDrainedEvent`][osrlib.core.events.LevelDrainedEvent] the maximum hit points lost.
+
+    Every rules function marks this event for the referee, because in B/X the players don't see monster hit
+    points, and a rules function can't tell a party member from a monster. When you call the rules functions
+    yourself, show the players the events that report the change, and this one only for a creature whose hit points
+    they already know.
+
+    A [`GameSession`][osrlib.crawl.session.GameSession] makes that choice for you. In the events of an accepted
+    command, this event has player visibility when its `target_id` is a creature whose hit points the player's view
+    states, and referee visibility otherwise. The player's view states the hit points of the party's members and of
+    no other creature: each member in [`PlayerView.party`][osrlib.crawl.views.PlayerView.party] has a `current_hp`
+    and a `max_hp`, and no state of a member hides them, so a member who is dead, turned to stone, asleep, or
+    invisible counts as any other does. The event stays with the referee for every monster, a charmed one included,
+    and for every NPC adventurer. A session holds no other kind of creature. osrlib has no rules for retainers,
+    mounts, or allies, so a hireling that a game adds with [`AddMember`][osrlib.crawl.commands.AddMember] is a party
+    member and counts, and an animal or an ally that a game spawns as a monster is a monster and doesn't.
+
+    The session decides it by the party as the command left it, so a character that the command took out of the
+    party counts as no member. An event that a [`Listener`][osrlib.crawl.session.Listener] returns keeps the
+    visibility the listener gave it, and an event in a log that an earlier osrlib saved keeps the visibility it was
+    saved with.
     """
 
     allowed_codes: ClassVar[frozenset[str]] = frozenset({"combat.state.hit_points"})
@@ -1167,7 +1189,9 @@ class HitPointsReportedEvent(Event):
     """Fixed at `combat.state.hit_points`."""
 
     visibility: Visibility = Visibility.REFEREE
-    """Referee visibility: in B/X, the players don't see monster hit points."""
+    """Referee visibility from every rules function: in B/X, the players don't see monster hit points. In the
+    events of a [`GameSession`][osrlib.crawl.session.GameSession] command, it's player visibility when `target_id`
+    is a party member, because the player's view states each member's hit points."""
 
     target_id: str
     """The entity id of the creature reported on."""

@@ -1767,7 +1767,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -1844,7 +1844,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -1883,7 +1883,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -2066,7 +2066,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -2372,7 +2372,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -2589,7 +2589,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -2628,7 +2628,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -2773,7 +2773,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -2973,7 +2973,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -3230,7 +3230,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -3269,7 +3269,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -3401,7 +3401,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -3440,7 +3440,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -6048,7 +6048,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6086,7 +6086,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -6124,7 +6124,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6162,7 +6162,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6200,7 +6200,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -6238,7 +6238,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -6386,7 +6386,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -6475,7 +6475,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -6568,7 +6568,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -6606,7 +6606,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6644,7 +6644,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6699,7 +6699,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -6864,7 +6864,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6902,7 +6902,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -6940,7 +6940,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -6978,7 +6978,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -7016,7 +7016,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7181,7 +7181,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7219,7 +7219,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -7274,7 +7274,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7367,7 +7367,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -7405,7 +7405,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7477,7 +7477,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7515,7 +7515,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -7802,7 +7802,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -7878,7 +7878,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -7916,7 +7916,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -7954,7 +7954,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "character_id": "character-0003",
@@ -8159,7 +8159,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -8197,7 +8197,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -8398,7 +8398,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -8453,7 +8453,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -8641,7 +8641,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 150,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "talon",
@@ -11041,7 +11041,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "spells",
@@ -11079,7 +11079,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "spells",
@@ -11117,7 +11117,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0003",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "spells",
@@ -11155,7 +11155,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -11345,7 +11345,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Dagger",
@@ -11472,7 +11472,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Dagger",
@@ -11705,7 +11705,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Dagger",
@@ -11883,7 +11883,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -11976,7 +11976,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -12120,7 +12120,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Dagger",
@@ -12213,7 +12213,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Dagger",

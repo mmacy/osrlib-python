@@ -178,6 +178,7 @@ from osrlib.crawl._party_members import _load_limit_coins, _member_movement_rate
 from osrlib.crawl._readings import _Readings
 from osrlib.crawl._search import _inspect_rejections, _remove_trap_rejections, _search_rejections
 from osrlib.crawl._spells import _cast_context
+from osrlib.crawl._stated_hit_points import _creatures_with_stated_hit_points
 from osrlib.crawl._town import _temple_funds_gp, _temple_modes, _temple_offer, _temple_spell
 from osrlib.crawl._waking import _wake_rejections
 from osrlib.crawl.adventure import Adventure
@@ -421,7 +422,9 @@ class MemberView(_Model):
     """The character's experience level."""
     current_hp: int
     """Current hit points. Zero or less means the member is down, and `conditions` shows
-    what took them out."""
+    what took them out. Because the view states this number and `max_hp` for every member, the session gives
+    player visibility to each [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a
+    member, so the players' events state the same two numbers after each change."""
     max_hp: int
     """Maximum hit points at the current level."""
     conditions: tuple[str, ...]
@@ -3471,7 +3474,9 @@ def build_player_view(session) -> PlayerView:
         assert "flags" not in player.model_dump()  # a player view never includes the session flags
         ```
     """
-    members = tuple(_member_view(session, member) for member in session.party.members)
+    # The one list of the creatures whose hit points this view states, which also decides the hit points events that
+    # `GameSession.execute` shows the players.
+    members = tuple(_member_view(session, member) for member in _creatures_with_stated_hit_points(session))
     member_ids = {member.id for member in session.party.members}
     effects = tuple(
         MemberEffectView(

@@ -866,7 +866,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -914,7 +914,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -962,7 +962,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1010,7 +1010,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1181,7 +1181,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1266,7 +1266,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1334,7 +1334,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1402,7 +1402,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1486,7 +1486,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1554,7 +1554,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1622,7 +1622,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1670,7 +1670,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1718,7 +1718,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1786,7 +1786,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1890,7 +1890,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -1958,7 +1958,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -2026,7 +2026,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -2074,7 +2074,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -2122,7 +2122,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -2170,7 +2170,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -3828,7 +3828,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "effects.effect.attached",
@@ -3974,7 +3974,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "effects.effect.attached",
@@ -4120,7 +4120,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -5696,7 +5696,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -5834,7 +5834,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -5882,7 +5882,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -6161,7 +6161,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -6197,7 +6197,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.ranks.changed",
@@ -7738,7 +7738,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 116,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "touch",
@@ -7879,7 +7879,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 119,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "touch",
@@ -7915,7 +7915,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 110,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -8074,7 +8074,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 110,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.ranks.changed",

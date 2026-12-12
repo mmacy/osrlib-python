@@ -834,7 +834,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "breath",
@@ -865,7 +865,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "breath",
@@ -896,7 +896,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0003",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "breath",
@@ -927,7 +927,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -1226,7 +1226,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "claw",
@@ -1264,7 +1264,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "bite",
@@ -1305,7 +1305,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "encounter.ended",
@@ -2919,7 +2919,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -3071,7 +3071,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -3199,7 +3199,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -4699,7 +4699,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -4777,7 +4777,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -4855,7 +4855,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "encounter.ended",
@@ -6953,7 +6953,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -6991,7 +6991,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -7344,7 +7344,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -7552,7 +7552,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -7899,7 +7899,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -7937,7 +7937,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "Sword",
@@ -9965,7 +9965,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0004",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -10062,7 +10062,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -10245,7 +10245,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 60,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "paralysis",
@@ -11774,7 +11774,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -11877,7 +11877,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0001",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "attack_name": "weapon",
@@ -11915,7 +11915,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.round.started",
@@ -12010,7 +12010,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "category": "death",
@@ -12046,7 +12046,7 @@
           "event_type": "hit_points_reported",
           "max_hp": 120,
           "target_id": "character-0002",
-          "visibility": "referee"
+          "visibility": "player"
         },
         {
           "code": "battle.ranks.changed",

@@ -22,6 +22,7 @@ from osrlib.core.events import (
     DeathEvent,
     EquipmentDestroyedEvent,
     HealingAppliedEvent,
+    HitPointsReportedEvent,
     Visibility,
 )
 from osrlib.core.ruleset import Ruleset
@@ -78,9 +79,14 @@ class TestDamageMember:
         assert _hp(session) == before - 2
         assert _streams(session) == streams, "non-destructive damage draws nothing"
         players = [copy for event in result.events if (copy := player_copy(event)) is not None]
-        assert [(type(event), event.target_id, event.attacker_id, event.amount) for event in players] == [
-            (DamageDealtEvent, FIGHTER, None, 2)
-        ]
+        dealt, reported = players
+        assert (type(dealt), dealt.target_id, dealt.attacker_id, dealt.amount) == (DamageDealtEvent, FIGHTER, None, 2)
+        # The players see the member's hit points after the damage, as their view states them (#787).
+        assert (type(reported), reported.target_id, reported.current_hp) == (
+            HitPointsReportedEvent,
+            FIGHTER,
+            before - 2,
+        )
 
     def test_an_element_is_in_the_damage_keys(self):
         session = _session()
@@ -323,14 +329,18 @@ class TestLoggedAndReplayed:
             assert command_class.allowed_modes == frozenset(SessionMode)
 
     def test_the_damage_source_matches_a_trap_for_the_players(self):
-        """A referee's damage and a trap's look the same in the player copy."""
+        """A referee's damage and a trap's look the same in the player copy.
+
+        The trap's events here come straight from the kernel, which marks the hit points event for the referee. The
+        session shows the players the one about a member (#787), so the comparison is of the damage events.
+        """
         session = _session()
         member = session.member(FIGHTER)
         trap = [player_copy(event) for event in deal_damage(member, 1, source=DamageSource(kind="trap"))]
         referee = [player_copy(event) for event in session.execute(DamageMember(character_id=FIGHTER, amount=1)).events]
-        assert [event.model_dump() if event else None for event in trap] == [
-            event.model_dump() if event else None for event in referee
-        ]
+        assert [type(event) for event in trap] == [DamageDealtEvent, type(None)]
+        assert [type(event) for event in referee] == [DamageDealtEvent, HitPointsReportedEvent]
+        assert trap[0].model_dump() == referee[0].model_dump()
 
     """The referee's `invisible` and `afraid` follow their rules, and a clear's refusal says which case it is."""
 

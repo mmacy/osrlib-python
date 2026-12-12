@@ -5799,7 +5799,7 @@ class DamageMember(Command):
     Events:
         With `amount_dice`, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] first. Then
         the events of [`deal_damage`][osrlib.core.combat.deal_damage]: a
-        [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] and a referee-visible
+        [`DamageDealtEvent`][osrlib.core.events.DamageDealtEvent] and a player-visible
         [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent], then the events of the death when the
         damage kills, and an [`EquipmentDestroyedEvent`][osrlib.core.events.EquipmentDestroyedEvent] when a
         destructive source killed a member who carried something. In a battle, a
@@ -5885,7 +5885,7 @@ class HealMember(Command):
     Events:
         With `amount_dice`, a referee-visible [`DiceRolledEvent`][osrlib.crawl.events.DiceRolledEvent] first. Then a
         [`HealingAppliedEvent`][osrlib.core.events.HealingAppliedEvent] with the hit points restored, then a
-        referee-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
+        player-visible [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent].
     """
 
     command_type: Literal["heal_member"] = "heal_member"

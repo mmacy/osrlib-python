@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- In a session's events, a [`HitPointsReportedEvent`][osrlib.core.events.HitPointsReportedEvent] about a party member now has player visibility, because the player view states each member's hit points, so [`player_copy`][osrlib.crawl.events.player_copy] returns it and a player's messages gain its line, such as `character-0001 is at 3/8 hit points.`, after each change to a member's hit points. The events about monsters and NPC adventurers stay with the referee, as does every such event that comes straight from a rules function ([#788](https://github.com/mmacy/osrlib-python/pull/788)).
+
 ## [2.27.0] - 2026-12-11
 
 ### Added

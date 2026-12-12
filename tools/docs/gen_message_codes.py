@@ -29,6 +29,8 @@ references, and the helpers those call, appear in full at the bottom of the page
 The visibility column is the event class's field default. There is no per-code visibility.
 Specific emissions may override it: the referee's door-state command, for example, emits the
 door open/close codes at referee visibility so scripted changes stay hidden until discovered.
+A session emits `combat.state.hit_points` at player visibility when the event is about a party
+member, because the player view states each member's hit points.
 
 A code with no template formats to the code string itself, and unknown codes never raise, so
 logs from newer engine versions stay printable.

@@ -20,7 +20,13 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 from crawl_fixtures import build_party
-from osrlib.core.events import LevelDrainedEvent, TurningTypeOutcome, UndeadTurnedEvent, Visibility
+from osrlib.core.events import (
+    HitPointsReportedEvent,
+    LevelDrainedEvent,
+    TurningTypeOutcome,
+    UndeadTurnedEvent,
+    Visibility,
+)
 from osrlib.core.items import Coins
 from osrlib.core.monsters import MonsterTemplate
 from osrlib.crawl import events as crawl_events
@@ -461,7 +467,8 @@ def test_every_copy_names_the_family_the_view_showed_for_the_group(scenario):
 
     The test also checks that no event is looser than its class: an instance may be referee where its class is
     player, as the `DoorEvent` of a referee's `SetDoorState` is, and never player where its class is referee. The leak
-    test below relies on that.
+    test below relies on that. The classes in `SHOWN_BY_THE_SESSION` are the exception, and the leak test reads their
+    fields too: a `HitPointsReportedEvent` is a player event when it's about a party member, and only then (#787).
     """
     from osrlib.crawl.encounter import start_encounter
 
@@ -487,7 +494,11 @@ def test_every_copy_names_the_family_the_view_showed_for_the_group(scenario):
             result = fight_a_round(session, turn=round_number % 3 == 0)
             for event in result.events:
                 default = type(event).model_fields["visibility"].default
-                assert not (default is Visibility.REFEREE and event.visibility is Visibility.PLAYER), event
+                if isinstance(event, SHOWN_BY_THE_SESSION):
+                    about_a_member = event.target_id in {member.id for member in session.party.members}
+                    assert (event.visibility is Visibility.PLAYER) == about_a_member, event
+                else:
+                    assert not (default is Visibility.REFEREE and event.visibility is Visibility.PLAYER), event
                 copy = player_copy(event)
                 if isinstance(copy, MonsterDefeatedEvent):
                     seen["defeats"] += 1
@@ -640,6 +651,9 @@ def test_anything_else_is_refused():
 
 # No new field can leak unnoticed.
 
+SHOWN_BY_THE_SESSION = (HitPointsReportedEvent,)
+"""The classes whose default visibility is referee and whose events a session can show the players (#787)."""
+
 ALLOWED: dict[str, str] = {}
 """The text fields of player events that the copy keeps, as `"Class.field"`, each with the reason it is safe."""
 
@@ -682,6 +696,7 @@ _allow(
     "ConditionGainedEvent.target_id",
     "ConditionRemovedEvent.target_id",
     "HealingAppliedEvent.target_id",
+    "HitPointsReportedEvent.target_id",
     "DeathEvent.target_id",
     "EquipmentDestroyedEvent.target_id",
     "LevelDrainedEvent.target_id",
@@ -1132,12 +1147,14 @@ def test_every_text_field_of_a_player_event_is_withheld_or_allowed_with_a_reason
 
     The test reads each class's default visibility. An instance can be stricter than its class, as the referee-only
     `DoorEvent` of a `SetDoorState` is, and that's harmless. The test relies on no instance being looser, which the
-    play-throughs of `test_every_copy_names_the_family_the_view_showed_for_the_group` check on every event.
+    play-throughs of `test_every_copy_names_the_family_the_view_showed_for_the_group` check on every event. A class in
+    `SHOWN_BY_THE_SESSION` is referee by default and can be looser, so the test reads its fields as a player event's.
     """
     unaccounted = []
     seen = set()
     for event_class in ALL_EVENT_CLASSES:
-        if event_class.model_fields["visibility"].default is not Visibility.PLAYER:
+        shown = event_class in SHOWN_BY_THE_SESSION
+        if event_class.model_fields["visibility"].default is not Visibility.PLAYER and not shown:
             continue
         withheld = crawl_events._WITHHELD_FROM_PLAYERS.get(event_class, {})
         for field in _text_fields(event_class):

@@ -2526,7 +2526,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0002",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "attack_name": "Sword",
@@ -3385,7 +3385,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 9,
       "target_id": "character-0001",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "attack_name": "Sword",
@@ -3600,7 +3600,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 9,
       "target_id": "character-0001",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "attack_name": "Sword",
@@ -4111,7 +4111,7 @@
       "event_type": "hit_points_reported",
       "max_hp": 6,
       "target_id": "character-0002",
-      "visibility": "referee"
+      "visibility": "player"
     },
     {
       "character_id": "character-0001",
